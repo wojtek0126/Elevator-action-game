@@ -239,7 +239,7 @@
       });
     } else if (state.won) {
       card.classList.remove('game-over-card');
-      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + C.TUNING.lastDay + ' · DAWN</span><h2>LONG LIVE THE KING</h2><p>You kept the tower running through 36 shifts. Your tenants can finally trust that weird elevator noise.</p><button id="restart">RULE AGAIN</button></div>';
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + C.TUNING.lastDay + ' · DAWN</span><h2>LONG LIVE THE KING</h2><p>You kept the tower running through 36 shifts. Your tenants can finally trust that weird elevator noise.</p><p>Final shift: ' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · $' + state.summary.bonus.toLocaleString() + ' bonus</p><button id="restart">RULE AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
@@ -251,7 +251,7 @@
       });
     } else if (state.dayEnded) {
       card.classList.remove('game-over-card');
-      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · $' + state.summary.money + ' earned · ' + state.summary.shp + ' SHP</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · $' + state.summary.money.toLocaleString() + ' earned</p><p>' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · $' + state.summary.bonus.toLocaleString() + ' bonus included</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
       card.hidden = false;
       $('next-shift').addEventListener('click', () => {
         sim.nextDay(state);

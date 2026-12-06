@@ -2081,13 +2081,17 @@
   }
 
   function endShift(s) {
+    const bonus = Math.max(0, (s.stats.joyDay - (s.stats.shpDay || 0)) / 2);
+    s.money += bonus;
+    s.stats.moneyDay += bonus;
     s.summary = {
       day: s.day,
       delivered: s.stats.deliveredDay,
       joy: s.stats.joyDay,
-      money: Math.round(s.stats.moneyDay),
+      money: Math.round(s.stats.moneyDay * 100) / 100,
       incidents: s.stats.incidentsDay,
       shp: s.stats.shpDay || 0,
+      bonus,
       bestCombo: s.stats.bestCombo || 0,
     };
     if (s.day >= T.lastDay) {
