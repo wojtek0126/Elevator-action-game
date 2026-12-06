@@ -71,7 +71,7 @@
 
   const ROLES = {
     manager: { name: 'Manager', color: '#222244', icon: '👔', speed: 1.0, skills: 'Can do everything at half speed, use every dispenser item, stall criminals and phone for help.' },
-    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes fast and catches lost cats.' },
+    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches lost cats.' },
     medic: { name: 'Medic', color: '#e8e8e8', icon: '⛑️', speed: 1.1, skills: 'Heals: stabilizes the injured and restores health of hurt crew nearby.' },
     technician: { name: 'Technician', color: '#d9822b', icon: '🔧', speed: 0.95, skills: 'Repairs: broken elevators, worn parts, overheating servers.' },
   };
@@ -82,19 +82,21 @@
   // Vending dispensers (role-restricted like a workplace vending machine).
   const DISPENSER_FLOORS = [0, 5, 10, 14, 19, 25];
   const DISPENSER_COOLDOWN = 30; // seconds
+  // Items sit in the dispensers (limited stock, restocked every shift). A crew member
+  // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
-    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, desc: 'Walk 50% faster for 40 s.' },
-    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'medic'], uses: 2, desc: 'Medic works 2x faster; lets the manager stabilize injuries.' },
-    toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 3, desc: 'Repairs 2x faster.' },
-    mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, desc: 'Cleans 2x faster.' },
-    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, desc: 'Banishes ghosts, shadows and possessions instantly.' },
+    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Drink it: walk and climb 50% faster for 45 s.' },
+    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'medic'], uses: 2, stock: 2, desc: 'Use on an injured person: stabilized instantly. On hurt crew: +60 HP.' },
+    toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Use on a broken elevator or hot servers: fixed instantly.' },
+    mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
+    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 1, desc: 'Splash on a ghost, the Shadow or a possessed cab: banished!' },
   };
 
   // Emergency services on the phone.
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
   };
 
@@ -117,22 +119,30 @@
     staff: { name: 'Staff', weight: 3, unlock: 1, joy: 1.0, rageBelow: 30, icon: '🧑‍🔧' },
     claustro: { name: 'Claustrophobic', weight: 2, unlock: 2, joy: 2.0, rageBelow: -1, icon: '😰', trappedDeath: 35 },
     ceo: { name: 'CEO', weight: 1.5, unlock: 4, joy: 1.6, rageBelow: 55, icon: '💼' },
+    // Bigots: grumpy, impatient and they cause far more trouble than happy tenants.
+    bigot: { name: 'Bigot', weight: 1.2, unlock: 2, joy: 0.8, rageBelow: 45, icon: '🤬', startMood: 70, patienceMult: 1.4, troubleRate: 1 / 45 },
+    // Animals wander in, ride the cabs and... leave presents. Clean it up or there is NO joy.
+    dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70 },
+    chicken: { name: 'Chicken', weight: 0.45, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🐔', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
   };
+  const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
+  const CHICKEN_NAMES = ['Zosia', 'Kluseczka', 'Pani Kura', 'Gdakula', 'Jajcarka'];
   const CEO_NAMES = ['CEO Pan Prezes', 'CEO Mrs. Diamond', 'CEO Mr. Goldberg', 'CEO Lady Morawiecka', 'CEO Dr. Moneybags'];
 
   // Incident definitions.
   const INCIDENTS = {
-    trapped: { name: 'People trapped', icon: '🆘', role: null, work: 0, desc: 'Elevator stuck with people inside! Call the rescue team, then a technician repairs it.' },
-    malfunction: { name: 'Elevator failure', icon: '⚙️', role: 'technician', work: 5, desc: 'Elevator broke down. Send a technician.' },
-    injury: { name: 'Injured person', icon: '🩸', role: 'medic', work: 5, deadline: 90, desc: 'Someone is hurt! Medic to stabilize + call an ambulance.' },
-    mess: { name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
-    overheat: { name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
-    intruder: { name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
-    ghost: { name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'A ghost scares people. Manager can calm it, holy water banishes it.', horror: true },
-    shadow: { name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
-    possessed: { name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
-    robber: { name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
-    cat: { name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
+    trapped: { shp: 25, name: 'People trapped', icon: '🆘', role: null, work: 0, desc: 'Elevator stuck with people inside! Call the rescue team, then a technician repairs it.' },
+    malfunction: { shp: 10, name: 'Elevator failure', icon: '⚙️', role: 'technician', work: 5, desc: 'Elevator broke down. Send a technician.' },
+    injury: { shp: 20, name: 'Injured person', icon: '🩸', role: 'medic', work: 5, deadline: 90, desc: 'Someone is hurt! Medic to stabilize + call an ambulance.' },
+    mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
+    overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
+    intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
+    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'A ghost scares people. Manager can calm it, holy water banishes it.', horror: true },
+    shadow: { shp: 30, name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
+    possessed: { shp: 30, name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
+    robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
+    bum: { shp: 10, name: 'Bum', icon: '🧔', role: null, work: 0, desc: 'A smelly bum hops between the cabs and soils every one he rides (no joy!). Call the police, then let a janitor clean the cabs.' },
+    cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
   const MESS_KINDS = ['coffee spill', 'broken jar of pickles', 'vomit', 'muddy footprints'];
@@ -159,15 +169,39 @@
     baseBreakChance: 0.00035, // per floor travelled
     repairRate: 12, // durability points per second
     repairCostPerPoint: 0.25,
+    dirtPerTrip: 0.7, // cab filth added per passenger
+    filthyAt: 75, // a cab this dirty disgusts everybody (SHP!)
+    cleanRate: 20, // dirt removed per second by a janitor
     crewRegen: 1,
     maxIncidentsBase: 2,
+    // Joy multiplier: every `comboStep` utterly happy trips in a row add `comboBonus`, capped at `comboMax`.
+    utterlyHappy: 90,
+    comboStep: 5,
+    comboBonus: 0.25,
+    comboMax: 3,
+    superPerTrip: 1.5, // SUPER bar points per utterly happy trip (times the joy multiplier)
+    superDrainPerShp: 0.5, // SHP drains the SUPER bar
+    coolGrace: 12, // seconds without an utterly happy trip before bars cool down
+    superCoolRate: 1.5, // SUPER bar points lost per second while cooling
+    comboCoolEvery: 10, // while cooling, lose one multiplier tier this often
+  };
+
+  // SUUUPER events fire when the SUPER bar is fully loaded.
+  const SUPER_EVENTS = {
+    golden: { name: 'GOLDEN HOUR', icon: '🌟', desc: 'All trips give double joy for 40 s!' },
+    angel: { name: 'GUARDIAN ANGEL', icon: '😇', desc: 'Every elevator repaired to 100% and all horrors banished!' },
+    celebrity: { name: 'CELEBRITY VISIT', icon: '🎤', desc: 'A rock star rides your elevators: +500 joy and $250!' },
+    investor: { name: 'MYSTERY INVESTOR', icon: '🎩', desc: 'A stranger in a top hat leaves a briefcase of cash!' },
+    pizza: { name: 'PIZZA PARTY', icon: '🍕', desc: 'Crew fully healed and caffeinated for 60 s!' },
+    rest: { name: 'ETERNAL REST', icon: '🕊️', desc: 'The dead sleep: no horror events for 90 s.' },
   };
 
   KOE.config = {
+    SUPER_EVENTS,
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES,
     HIRE_PRICE, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

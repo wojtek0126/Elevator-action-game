@@ -28,6 +28,85 @@
     s.events.push(Object.assign({ kind, text }, extra || {}));
   }
 
+  // Joy multiplier earned by a streak of utterly happy passengers.
+  function joyMultiplier(s) {
+    return Math.min(T.comboMax, 1 + Math.floor((s.combo || 0) / T.comboStep) * T.comboBonus);
+  }
+  // Something bad happened: add Shit Happens Points and kill the happy streak.
+  function shitHappens(s, pts, why) {
+    if (!pts) return;
+    const hadMult = joyMultiplier(s) > 1;
+    s.shp = (s.shp || 0) + pts;
+    s.stats.shpDay = (s.stats.shpDay || 0) + pts;
+    s.combo = 0;
+    s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp);
+    emit(s, 'shp', '💩 +' + pts + ' SHP' + (why ? ' — ' + why : ''), { pts });
+    if (hadMult) emit(s, 'alarm', '💔 Joy multiplier lost! Back to ×1.');
+  }
+
+  // Nothing nice happening? The SUPER bar and the joy multiplier slowly cool down.
+  function coolDown(s, dt) {
+    s.idleT = (s.idleT || 0) + dt;
+    if (s.idleT <= T.coolGrace) return;
+    s.superBar = Math.max(0, (s.superBar || 0) - T.superCoolRate * dt);
+    if ((s.combo || 0) < T.comboStep) return;
+    s.comboCoolT = (s.comboCoolT || 0) + dt;
+    if (s.comboCoolT >= T.comboCoolEvery) {
+      s.comboCoolT = 0;
+      s.combo = (Math.floor(s.combo / T.comboStep) - 1) * T.comboStep;
+      emit(s, 'info', '❄ Things went quiet... joy multiplier cooled to ×' + joyMultiplier(s).toFixed(2));
+    }
+  }
+  function isCooling(s) {
+    return (s.idleT || 0) > T.coolGrace;
+  }
+
+  function dirty(s, e, amount) {
+    const before = e.dirt || 0;
+    e.dirt = Math.min(100, before + amount);
+    if (before < T.filthyAt && e.dirt >= T.filthyAt) {
+      emit(s, 'alarm', '🤢 Elevator ' + e.id + ' is FILTHY! Send a janitor to clean the cab.');
+      shitHappens(s, 5, 'filthy cab ' + e.id);
+    }
+  }
+
+  function superEvent(s, key) {
+    const keys = Object.keys(C.SUPER_EVENTS);
+    key = key || pick(s, keys);
+    const ev = C.SUPER_EVENTS[key];
+    s.superBar = 0;
+    s.lastSuper = key;
+    s.stats.supers = (s.stats.supers || 0) + 1;
+    if (key === 'golden') s.superT = 40;
+    else if (key === 'angel') {
+      s.elevators.forEach((e) => {
+        if (e.falling) return;
+        C.PARTS.forEach((p) => (e.parts[p] = 100));
+        e.possessed = false;
+      });
+      s.incidents
+        .filter((i) => C.INCIDENTS[i.type].horror || i.type === 'malfunction')
+        .forEach((i) => resolveIncident(s, i, 'blessed away by the Guardian Angel'));
+    } else if (key === 'celebrity') {
+      s.joyTotal += 500;
+      s.stats.joyDay += 500;
+      s.money += 250;
+      s.stats.moneyDay += 250;
+    } else if (key === 'investor') {
+      const cash = Math.round(300 + 400 * progress(s.day));
+      s.money += cash;
+      s.stats.moneyDay += cash;
+    } else if (key === 'pizza') {
+      s.crew.forEach((c) => {
+        if (c.state === 'hospital') return;
+        c.hp = 100;
+        c.buff = 60;
+      });
+    } else if (key === 'rest') s.restT = 90;
+    emit(s, 'super', ev.icon + ' SUUUPER EVENT: ' + ev.name + '! ' + ev.desc, { key });
+    emit(s, 'sfx', null, { sfx: 'super' });
+  }
+
   function clockHour(s) {
     return Math.floor(T.shiftStartHour + s.minutes / 60) % 24;
   }
@@ -105,7 +184,19 @@
       falling: false,
       fallV: 0,
       odometer: 0,
+      dirt: 0,
     };
+  }
+
+  // Fill every dispenser with items (holy water is rare: 50% chance per machine).
+  function restock(s) {
+    s.dispensers.forEach((d) => {
+      d.stock = {};
+      Object.keys(C.ITEMS).forEach((k) => {
+        const n = C.ITEMS[k].stock;
+        d.stock[k] = k === 'holywater' ? (rnd(s) < 0.5 ? n : 0) : n;
+      });
+    });
   }
 
   function newCrew(s, role, name) {
@@ -138,14 +229,22 @@
       minutes: 0,
       money: T.startMoney,
       joyTotal: 0,
+      shp: 0, // "Shit Happens Points": every negative occurrence piles up here
+      combo: 0, // utterly happy trips in a row
+      superBar: 0, // 0..100, SUUUPER event when fully loaded
+      superT: 0, // golden hour seconds left
+      restT: 0, // eternal rest seconds left
+      lastSuper: null,
+      idleT: 0, // seconds since the last utterly happy trip (bars cool down)
+      comboCoolT: 0,
       nextId: 1,
-      stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0 },
+      stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0, shpDay: 0, bestCombo: 0 },
       elevators: [],
       people: [],
       crew: [],
       incidents: [],
       responders: [],
-      dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0 })),
+      dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       upgrades: {},
       blackout: 0,
       spawnAcc: 0,
@@ -157,6 +256,7 @@
       events: [],
     };
     C.ELEVATORS.forEach((def, i) => s.elevators.push(newElevator(s, def, i)));
+    restock(s);
     s.crew.push(newCrew(s, 'manager', 'You (Wojtas)'));
     s.crew.push(newCrew(s, 'janitor', 'Zbyszek'));
     s.crew.push(newCrew(s, 'medic', 'Grażyna'));
@@ -296,7 +396,7 @@
     const p = {
       id: s.nextId++,
       kind,
-      name: kind === 'ceo' ? pick(s, C.CEO_NAMES) : pick(s, C.PEOPLE_NAMES),
+      name: kind === 'ceo' ? pick(s, C.CEO_NAMES) : kind === 'dog' ? pick(s, C.DOG_NAMES) + ' the dog' : kind === 'chicken' ? pick(s, C.CHICKEN_NAMES) + ' the chicken' : pick(s, C.PEOPLE_NAMES),
       trappedT: 0,
       floor: from,
       x: from === 0 && rnd(s) < 0.6 ? (rnd(s) < 0.5 ? 10 : C.WORLD_W - 12) : roomDoorX(s),
@@ -314,6 +414,8 @@
       scared: 0,
       face: 1,
     };
+    const kd = C.PERSON_KINDS[kind];
+    if (kd && kd.startMood) p.mood = kd.startMood;
     assignRoute(s, p);
     s.people.push(p);
     return p;
@@ -353,11 +455,49 @@
       rage(s, p);
       return;
     }
+    const cab = elevById(s, p.lastElev);
+    if (cab) dirty(s, cab, T.dirtPerTrip * (p.kind === 'ceo' ? 0.5 : 1));
+    // poo or pee in the cab / on the destination floor: NO joy until it is cleaned
+    const ew = (cab && cab.soiled) || s.incidents.some((i) => i.type === 'mess' && i.animal && i.floor === p.floor);
+    if (ew || kd.animal) {
+      s.stats.delivered++;
+      s.stats.deliveredDay++;
+      if (kd.animal) {
+        // animals do not care, but somebody's lost pet found its way: a tiny bit of joy
+        if (!ew) {
+          s.joyTotal += 10;
+          s.stats.joyDay += 10;
+        }
+        return;
+      }
+      emit(s, 'float', 'EW! 0 joy', { floor: p.floor, x: p.x, color: '#a0703a' });
+      p.mood = Math.min(p.mood, 40);
+      if (s.combo) shitHappens(s, 3, p.name + ' stepped in it');
+      return;
+    }
     let joy = Math.max(5, p.mood) * m.joy;
     // special guests pay back happiness generously
     if (p.mood >= 60) joy *= kd.joy;
     if (s.upgrades.muzak) joy *= 1.15;
     if (isNightmare(s)) joy *= 1.5;
+    if (p.mood >= T.utterlyHappy) {
+      s.idleT = 0;
+      s.comboCoolT = 0;
+      const before = joyMultiplier(s);
+      s.combo = (s.combo || 0) + 1;
+      s.stats.bestCombo = Math.max(s.stats.bestCombo || 0, s.combo);
+      const after = joyMultiplier(s);
+      if (after > before) {
+        emit(s, 'good', '🌈 ' + s.combo + ' utterly happy trips in a row! Joy multiplier ×' + after.toFixed(2));
+        emit(s, 'sfx', null, { sfx: 'combo' });
+      }
+      s.superBar = (s.superBar || 0) + T.superPerTrip * joyMultiplier(s) * (p.kind === 'claustro' ? 2 : 1);
+    } else if (p.mood < 30) {
+      shitHappens(s, 2, p.name + ' arrived grumpy');
+    }
+    joy *= joyMultiplier(s);
+    if (s.superT > 0) joy *= 2;
+    if (cab) joy *= 1 - (cab.dirt || 0) / 250; // nobody enjoys a filthy cab
     joy = Math.round(joy);
     const cash = joy / 8;
     s.joyTotal += joy;
@@ -367,6 +507,7 @@
     s.stats.joyDay += joy;
     s.stats.moneyDay += cash;
     if (joy >= 90) emit(s, 'float', '+' + joy, { floor: p.floor, x: p.x, color: '#ffe066' });
+    if (s.superBar >= 100) superEvent(s);
   }
 
   // Unhappy staff and CEOs go into a rage when they finally arrive.
@@ -374,6 +515,7 @@
     s.stats.delivered++;
     s.stats.deliveredDay++;
     s.stats.rages = (s.stats.rages || 0) + 1;
+    shitHappens(s, p.kind === 'ceo' ? 20 : 10, p.name + ' rages');
     if (p.kind === 'ceo') {
       const fine = Math.min(Math.max(0, Math.round(s.money)), Math.round(60 + 180 * progress(s.day)));
       s.money -= fine;
@@ -382,6 +524,7 @@
       emit(s, 'float', '-$' + fine, { floor: p.floor, x: p.x, color: '#ff4444' });
     } else {
       const e = elevById(s, p.lastElev);
+      if (e) dirty(s, e, 10);
       if (e && rnd(s) < 0.5) {
         const part = pick(s, C.PARTS);
         e.parts[part] = Math.max(1, e.parts[part] - 15);
@@ -394,8 +537,81 @@
     emit(s, 'sfx', null, { sfx: 'rage' });
   }
 
+  // Dogs and chickens do their business wherever they are.
+  function animalBusiness(s, p, dt) {
+    const kd = C.PERSON_KINDS[p.kind];
+    if (p.state === 'riding' || p.state === 'trapped') {
+      const e = s.elevators.find((x) => x.riders.indexOf(p.id) !== -1);
+      if (!e || e.soiled || rnd(s) >= kd.pooRate * dt) return;
+      e.soiled = p.kind === 'dog' && rnd(s) < 0.5 ? 'pee' : 'poo';
+      dirty(s, e, 30);
+      emit(s, 'alarm', (p.kind === 'dog' ? '🐕 ' : '🐔 ') + p.name + (e.soiled === 'pee' ? ' PEED' : ' POOPED') + ' in elevator ' + e.id + '! No joy from that cab until a janitor cleans it.');
+      emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
+      shitHappens(s, 8, 'animal accident in cab ' + e.id);
+      return;
+    }
+    if (p.state !== 'waiting' && p.state !== 'walkIn') return;
+    if (rnd(s) >= kd.floorPooRate * dt) return;
+    if (kd.eggChance && rnd(s) < kd.eggChance) {
+      s.money += 50;
+      s.stats.moneyDay += 50;
+      emit(s, 'good', '🥚 ' + p.name + ' laid a GOLDEN EGG on floor ' + floorLabel(p.floor) + '! +$50');
+      emit(s, 'float', '+$50 🥚', { floor: p.floor, x: p.x, color: '#ffd700' });
+      emit(s, 'sfx', null, { sfx: 'cluck' });
+      return;
+    }
+    if (s.incidents.some((i) => i.type === 'mess' && i.animal && i.floor === p.floor)) return;
+    const kind = p.kind === 'dog' ? (rnd(s) < 0.5 ? 'dog poo' : 'dog pee puddle') : 'chicken poop & feathers';
+    addIncident(s, 'mess', p.floor, p.x, { kind, animal: true });
+    emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
+  }
+
+  // Bigots make trouble wherever they go (more so the grumpier they get).
+  function bigotTrouble(s, p, dt) {
+    const kd = C.PERSON_KINDS[p.kind];
+    const grump = 1 + (100 - p.mood) / 50;
+    if (rnd(s) >= kd.troubleRate * grump * dt) return;
+    const riding = p.state === 'riding';
+    const e = riding ? s.elevators.find((x) => x.riders.indexOf(p.id) !== -1) : null;
+    const r = rnd(s);
+    if (r < 0.12) {
+      // a fight breaks out
+      const fl = e ? Math.round(e.pos) : p.floor;
+      emit(s, 'alarm', '🤬 ' + p.name + ' (bigot) started a FIGHT on floor ' + floorLabel(fl) + '!');
+      spawnInjury(s, fl, e ? doorX(e.idx) + 10 : p.x + 6, pick(s, C.PEOPLE_NAMES) + ' (punched by a bigot)');
+    } else if (r < 0.45 && e) {
+      const part = pick(s, C.PARTS);
+      e.parts[part] = Math.max(1, e.parts[part] - 8);
+      dirty(s, e, 6);
+      shitHappens(s, 4, p.name + ' kicked cab ' + e.id);
+      emit(s, 'alarm', '🤬 ' + p.name + ' kicks the wall of elevator ' + e.id + '! ' + part + ' -8%');
+    } else if (r < 0.7 && !riding) {
+      addIncident(s, 'mess', p.floor, p.x, { kind: 'litter thrown by a bigot' });
+    } else {
+      let n = 0;
+      s.people.forEach((q) => {
+        if (q === p || q.kind === 'bigot' || (C.PERSON_KINDS[q.kind] && C.PERSON_KINDS[q.kind].animal)) return;
+        const same = riding ? e && e.riders.indexOf(q.id) !== -1 : q.floor === p.floor && q.state !== 'riding' && Math.abs(q.x - p.x) < 50;
+        if (same) {
+          q.mood = Math.max(0, q.mood - 25);
+          n++;
+        }
+      });
+      if (n) {
+        shitHappens(s, 4, p.name + ' insulted ' + n + ' tenant' + (n > 1 ? 's' : ''));
+        emit(s, 'float', '🤬 #@!%', { floor: riding ? Math.round(e.pos) : p.floor, x: p.x, color: '#ff7043' });
+      }
+    }
+  }
+
   function updatePeople(s, dt) {
     const walkSpeed = T.walkSpeed;
+    for (const p of s.people.slice()) {
+      const kd = C.PERSON_KINDS[p.kind];
+      if (!kd || s.people.indexOf(p) === -1) continue;
+      if (kd.animal) animalBusiness(s, p, dt);
+      else if (kd.troubleRate && (p.state === 'waiting' || p.state === 'riding')) bigotTrouble(s, p, dt);
+    }
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
       if (p.scared > 0) p.scared -= dt;
@@ -413,6 +629,7 @@
         const stranded = !e;
         let rate = 100 / T.patienceSeconds;
         if (stranded) rate *= 2;
+        if (C.PERSON_KINDS[p.kind] && C.PERSON_KINDS[p.kind].patienceMult) rate *= C.PERSON_KINDS[p.kind].patienceMult;
         if (p.scared > 0) rate *= 1.5;
         p.patience -= rate * dt;
         if (p.waited > 15) p.mood = Math.max(0, p.mood - 1.2 * dt);
@@ -422,6 +639,11 @@
           const full = e && e.riders.length >= capacity(e);
           if (!e || !usable(e) || (full && Math.abs(e.pos - p.floor) < 0.5)) assignRoute(s, p);
           else if (!full) addStop(e, p.floor);
+        }
+        if (p.patience <= 0 && C.PERSON_KINDS[p.kind] && C.PERSON_KINDS[p.kind].animal) {
+          // a bored animal just wanders off
+          s.people.splice(i, 1);
+          continue;
         }
         if (p.patience <= 0) {
           gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!');
@@ -740,6 +962,7 @@
     if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
     s.incidents.push(inc);
     s.stats.incidentsDay++;
+    shitHappens(s, def.shp || 0, def.name);
     let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
     if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
     if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' is injured on floor ' + floorLabel(floor) + '!';
@@ -827,7 +1050,7 @@
     if (s.incidents.length >= maxIncidents(s)) return;
     const r = risk(s);
     const night = isNight(s) || isNightmare(s);
-    const horror = (s.upgrades.blessed ? 0.65 : 1) * (isNightmare(s) ? 2.5 : 1);
+    const horror = s.restT > 0 ? 0 : (s.upgrades.blessed ? 0.65 : 1) * (isNightmare(s) ? 2.5 : 1);
     // threats unlock evenly across the campaign
     const rates = {
       mess: (1 / 100) * (0.6 + 0.4 * r),
@@ -839,6 +1062,7 @@
       possessed: s.day >= 8 ? (1 / 420) * r * horror * (night ? 2 : 0.5) : 0,
       shadow: (s.day >= 12 && night) || isNightmare(s) ? (1 / 280) * r * horror : 0,
       cat: 1 / 350,
+      bum: s.day >= 2 && !s.incidents.some((i) => i.type === 'bum') ? (1 / 420) * r : 0,
     };
     for (const type in rates) {
       if (rnd(s) >= rates[type] * dt) continue;
@@ -849,6 +1073,11 @@
 
   function spawnRandomIncident(s, type) {
     const def = C.INCIDENTS[type];
+    if (type === 'bum') {
+      const inc = addIncident(s, 'bum', 0, 20, { hopT: 6 });
+      emit(s, 'alarm', '🧔 A smelly bum shuffled into the lobby and heads for the elevators! Call the police!');
+      return inc;
+    }
     if (type === 'overheat') {
       const f = pick(s, [3, 13]);
       const cooled = !!s.upgrades['cooling' + f];
@@ -909,6 +1138,30 @@
         inc.phase += dt * (inc.type === 'cat' ? 0.9 : 0.5);
         inc.x = clamp(inc.home + Math.sin(inc.phase) * 40, 20, C.WORLD_W - 20);
       }
+      if (inc.type === 'bum') {
+        const r = inc.responder !== null ? s.responders.find((x) => x.id === inc.responder) : null;
+        // he keeps hopping between cabs until the police are actually in the building
+        if (!r || r.phase === 'arriving') {
+          inc.hopT -= dt;
+          if (inc.hopT <= 0) {
+            inc.hopT = 18;
+            const options = s.elevators.filter((e) => !e.service && !e.falling);
+            const e = pick(s, options);
+            const f = pick(s, e.floors);
+            inc.floor = f;
+            inc.x = doorX(e.idx) + 8;
+            if (!e.soiled) {
+              e.soiled = 'stench';
+              dirty(s, e, 35);
+              emit(s, 'alarm', '🧔 The bum rode elevator ' + e.id + ' to floor ' + floorLabel(f) + '. The cab STINKS — no joy until cleaned!');
+              shitHappens(s, 4, 'bum soiled cab ' + e.id);
+            }
+          }
+        }
+        s.people.forEach((p) => {
+          if (p.floor === inc.floor && Math.abs(p.x - inc.x) < 40 && p.state !== 'riding') p.mood = Math.max(0, p.mood - 4 * dt);
+        });
+      }
       if (inc.type === 'possessed') {
         const e = elevById(s, inc.elev);
         if (e) {
@@ -919,20 +1172,6 @@
       const near = crewNear(s, inc, 18);
       near.forEach((c) => (c.task = inc.id));
       let paused = false;
-
-      // holy water banishes horror instantly
-      if (def.horror) {
-        const holder = near.find((c) => c.item && c.item.type === 'holywater');
-        if (holder) {
-          if (inc.type === 'possessed') {
-            const e = elevById(s, inc.elev);
-            if (!e || Math.abs(e.pos - Math.round(e.pos)) > 0.15) continue;
-          }
-          useItem(holder, 'holywater');
-          resolveIncident(s, inc, 'banished with holy water by ' + holder.name + '!');
-          continue;
-        }
-      }
 
       if (inc.type === 'shadow') {
         s.crew.forEach((c) => {
@@ -959,14 +1198,11 @@
         if (inc.type === 'trapped') {
           // only the rescue team can open a cab stuck between floors
         } else if (inc.type === 'malfunction' || inc.type === 'overheat') {
-          if (c.role === 'technician') work += c.item && c.item.type === 'toolbox' ? 2 : 1;
-          else work += boss * (c.item && c.item.type === 'toolbox' ? 2 : 1);
+          work += c.role === 'technician' ? 1 : boss;
         } else if (inc.type === 'injury') {
-          if (c.role === 'medic') work += c.item && c.item.type === 'medkit' ? 2 : 1;
-          else work += boss * (c.item && c.item.type === 'medkit' ? 2 : 1);
+          work += c.role === 'medic' ? 1 : boss;
         } else if (inc.type === 'mess') {
-          if (c.role === 'janitor') work += c.item && c.item.type === 'mop' ? 2 : 1;
-          else work += boss * (c.item && c.item.type === 'mop' ? 2 : 1);
+          work += c.role === 'janitor' ? 1 : boss;
         } else if (inc.type === 'ghost') {
           if (c.role === 'manager') work += 1;
         } else if (inc.type === 'cat') {
@@ -980,8 +1216,6 @@
           inc.progress += work * dt;
           if (inc.progress >= def.work) {
             inc.stabilized = true;
-            const kitUser = near.find((c) => c.item && c.item.type === 'medkit');
-            if (kitUser) useItem(kitUser, 'medkit');
             emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
           }
         }
@@ -996,8 +1230,6 @@
               emit(s, 'alarm', '⚡ ' + tech.name + ' got an electric shock!');
             }
           }
-          const tools = near.find((c) => c.item && (c.item.type === 'toolbox' || c.item.type === 'mop'));
-          if (tools) useItem(tools, tools.item.type);
           resolveIncident(s, inc, 'handled by ' + near.map((c) => c.name).join(' & '));
           continue;
         }
@@ -1070,6 +1302,7 @@
         }
         break;
       case 'overheat':
+        shitHappens(s, 20, 'blackout');
         s.blackout = 20;
         s.people.forEach((p) => (p.mood = Math.max(0, p.mood - 20)));
         emit(s, 'alarm', '🔌 BLACKOUT! Servers on floor ' + floorLabel(inc.floor) + ' fried. All elevators frozen!');
@@ -1082,6 +1315,7 @@
       case 'robber': {
         const loot = Math.min(Math.max(0, Math.round(s.money)), Math.max(50, Math.round(s.money * 0.25)));
         s.money -= loot;
+        shitHappens(s, 15, 'robbery');
         emit(s, 'alarm', '💰 The robber escaped with $' + loot + ' from the floor ' + floorLabel(inc.floor) + ' dispenser!');
         emit(s, 'float', '-$' + loot, { floor: inc.floor, x: inc.x, color: '#ff4444' });
         const d = s.dispensers.find((x) => x.floor === inc.floor);
@@ -1268,6 +1502,7 @@
       emit(s, 'vending', null, { crew: c.id, dispenser: g.intent.index });
     }
     if (g && g.intent && g.intent.type === 'incident') c.follow = g.intent.id;
+    if (g && g.intent && g.intent.type === 'use') applyItem(s, c, g.intent);
     if (g && g.intent && g.intent.type === 'heal') {
       const k = s.crew.find((x) => x.id === g.intent.crew);
       if (k && k.floor === c.floor && Math.abs(k.x - c.x) > 20) commandCrew(s, c.id, k.floor, k.x + 6, g.intent);
@@ -1276,7 +1511,6 @@
 
   // Can this crew member contribute to the incident directly?
   function canHelp(c, inc) {
-    const holy = c.item && c.item.type === 'holywater';
     switch (inc.type) {
       case 'trapped':
         return false; // call the rescue team
@@ -1288,7 +1522,7 @@
       case 'mess':
         return c.role === 'janitor' || c.role === 'manager';
       case 'ghost':
-        return c.role === 'manager' || holy;
+        return c.role === 'manager';
       case 'cat':
         return c.role === 'janitor' || c.role === 'manager';
       case 'intruder':
@@ -1296,15 +1530,13 @@
         return c.role === 'manager';
       case 'shadow':
       case 'possessed':
-        return holy;
+        return false; // holy water or the exorcist
     }
     return false;
   }
 
   function actionLabel(c, inc) {
-    const holy = c.item && c.item.type === 'holywater';
     const def = C.INCIDENTS[inc.type];
-    if (def.horror && holy) return 'Splash holy water on the ' + def.name.toLowerCase();
     switch (inc.type) {
       case 'trapped':
         return 'Free people from elevator ' + inc.elev;
@@ -1336,12 +1568,104 @@
     return who.concat(svc).join(' / ');
   }
 
+  // Which incidents can a carried item be used on?
+  const ITEM_TARGETS = {
+    medkit: ['injury'],
+    toolbox: ['malfunction', 'overheat'],
+    mop: ['mess'],
+    holywater: ['ghost', 'shadow', 'possessed'],
+  };
+
+  function itemActions(s, c, floor, x) {
+    const out = [];
+    if (!c.item) return out;
+    const it = C.ITEMS[c.item.type];
+    const k = c.item.type;
+    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink the coffee (speed boost)', drink: true, useful: true });
+    (ITEM_TARGETS[k] || []).forEach((type) => {
+      s.incidents
+        .filter((i) => i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
+        .forEach((inc) => {
+          if (k === 'medkit' && inc.stabilized) return;
+          const def = C.INCIDENTS[inc.type];
+          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
+        });
+    });
+    if (k === 'medkit') {
+      s.crew.forEach((m) => {
+        if (m === c || m.floor !== floor || Math.abs(m.x - x) > 30 || m.hp >= 100 || m.state === 'hospital' || m.state === 'down') return;
+        out.push({ icon: it.icon, label: 'Use ' + it.name + ' on ' + m.name + ' (' + Math.round(m.hp) + ' HP)', floor, x: m.x + 6, intent: { type: 'use', crew: m.id }, useful: true });
+      });
+    }
+    if (k === 'mop') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || (e.dirt || 0) < 1) return;
+        out.push({ icon: it.icon, label: 'Turbo-mop elevator ' + e.id + ' cab (must stand at this floor)', floor, x: doorX(e.idx), intent: { type: 'use', elev: e.id }, useful: true });
+      });
+    }
+    out.push({ icon: '🗑️', label: 'Drop the ' + it.name, drop: true, useful: true });
+    return out;
+  }
+
+  // Apply the carried item once the crew member reached the target.
+  function applyItem(s, c, intent) {
+    if (!c.item) return false;
+    const it = C.ITEMS[c.item.type];
+    const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= 24;
+    let ok = false;
+    if (intent.inc !== undefined) {
+      const inc = s.incidents.find((i) => i.id === intent.inc);
+      if (!inc || !near(inc.floor, inc.x) || (ITEM_TARGETS[c.item.type] || []).indexOf(inc.type) === -1) {
+        emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
+        return false;
+      }
+      if (c.item.type === 'medkit') {
+        inc.stabilized = true;
+        inc.progress = C.INCIDENTS.injury.work;
+        emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+        ok = true;
+      } else if (inc.type === 'possessed') {
+        const e = elevById(s, inc.elev);
+        if (!e || Math.abs(e.pos - c.floor) > 0.3) {
+          emit(s, 'horror', '😈 The cabin flew away before ' + c.name + ' could splash it! Try again.');
+          return false;
+        }
+        resolveIncident(s, inc, 'banished with holy water by ' + c.name + '!');
+        ok = true;
+      } else {
+        const how = { toolbox: 'fixed in a flash with the Pro Toolbox by ', mop: 'wiped out with the Turbo Mop by ', holywater: 'banished with holy water by ' }[c.item.type];
+        resolveIncident(s, inc, how + c.name + '!');
+        ok = true;
+      }
+    } else if (intent.crew !== undefined) {
+      const m = s.crew.find((k) => k.id === intent.crew);
+      if (m && near(m.floor, m.x) && m.state !== 'hospital') {
+        m.hp = Math.min(100, m.hp + 60);
+        emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
+        ok = true;
+      }
+    } else if (intent.elev !== undefined) {
+      const e = elevById(s, intent.elev);
+      if (e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling) {
+        e.dirt = 0;
+        e.soiled = null;
+        emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
+        ok = true;
+      } else emit(s, 'info', c.name + ': the cab of elevator ' + (e ? e.id : '?') + ' is not here. Call it first!');
+    }
+    if (ok) {
+      useItem(c, c.item.type);
+      emit(s, 'sfx', null, { sfx: 'resolve' });
+    }
+    return ok;
+  }
+
   // Context options for a tap/click at (floor, x) with crew member selected.
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.state === 'down' || c.state === 'hospital') return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
-    const out = [];
+    const out = itemActions(s, c, floor, x);
     s.incidents
       .filter((i) => i.floor === floor && Math.abs(i.x - x) < 40)
       .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
@@ -1379,6 +1703,12 @@
           });
         });
     }
+    if (c.role === 'janitor' || c.role === 'manager') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || ((e.dirt || 0) < 1 && !e.soiled)) return;
+        out.push({ icon: '🧽', label: 'Clean elevator ' + e.id + ' cab (' + (e.soiled ? e.soiled.toUpperCase() + '! ' : '') + Math.round(e.dirt) + '% dirty)', floor, x: doorX(e.idx), intent: { type: 'clean', elev: e.id }, useful: true });
+      });
+    }
     if (c.role === 'technician' || c.role === 'manager') {
       s.elevators.forEach((e) => {
         if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling) return;
@@ -1397,13 +1727,26 @@
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
     }
+    if (action.drink) {
+      if (!c.item || c.item.type !== 'coffee') return false;
+      c.buff = 45;
+      useItem(c, 'coffee');
+      emit(s, 'good', '☕ ' + c.name + ' downs the coffee. ZOOM!');
+      return true;
+    }
+    if (action.drop) {
+      if (!c.item) return false;
+      emit(s, 'info', c.name + ' dropped the ' + C.ITEMS[c.item.type].name + '.');
+      c.item = null;
+      return true;
+    }
     c.follow = null;
-    if (action.intent && action.intent.type === 'maint') {
+    if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
       const e = elevById(s, action.intent.elev);
       if (e && !e.broken && !e.possessed) {
         setOutOfService(s, e.idx, true);
         e.summon = action.floor;
-        e.autoReturn = true;
+        e.autoReturn = action.intent.type;
       }
     }
     return commandCrew(s, crewId, action.floor, action.x, action.intent);
@@ -1519,7 +1862,7 @@
       for (const k of s.crew) {
         if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= 100) continue;
         if (k.state === 'down' || k.state === 'hospital' || k.state === 'riding') continue;
-        k.hp = Math.min(100, k.hp + 15 * dt * (m.item && m.item.type === 'medkit' ? 2 : 1));
+        k.hp = Math.min(100, k.hp + 15 * dt);
         m.task = 'heal:' + k.id;
       }
     }
@@ -1527,11 +1870,11 @@
     for (const c of s.crew) {
       if ((c.role !== 'technician' && c.role !== 'manager') || c.state !== 'idle') continue;
       for (const e of s.elevators) {
-        if (e.falling || e.possessed || e.broken) continue;
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         if (minPart(e) >= 99.9 && C.PARTS.every((p) => e.parts[p] >= 99.9)) continue;
-        const pts = T.repairRate * dt * (c.item && c.item.type === 'toolbox' ? 2 : 1) * (c.role === 'manager' ? 0.5 : 1);
+        const pts = T.repairRate * dt * (c.role === 'manager' ? 0.5 : 1);
         const cost = pts * T.repairCostPerPoint;
         if (s.money < cost) {
           if (!c.noMoneyWarned) emit(s, 'alarm', '💸 No money for spare parts!');
@@ -1553,6 +1896,26 @@
         }
         e.held = true;
         c.task = 'maint:' + e.id;
+        break;
+      }
+    }
+    // janitors (and the manager, slowly) scrub stopped cabs they stand next to
+    for (const c of s.crew) {
+      if ((c.role !== 'janitor' && c.role !== 'manager') || c.state !== 'idle' || c.task) continue;
+      for (const e of s.elevators) {
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
+        if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
+        if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
+        e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * (c.role === 'manager' ? 0.5 : 1));
+        if (e.dirt <= 0) e.soiled = null;
+        if (e.dirt <= 0 && e.autoReturn) {
+          e.autoReturn = false;
+          setOutOfService(s, e.idx, false);
+          emit(s, 'good', '✨ Elevator ' + e.id + ' sparkles again and is back in operation.');
+          emit(s, 'sfx', null, { sfx: 'resolve' });
+        }
+        e.held = true;
+        c.task = 'clean:' + e.id;
         break;
       }
     }
@@ -1656,14 +2019,16 @@
     if (!c || !d || !item) return { ok: false, msg: 'Invalid' };
     if (!dispenserReach(s, c, index)) return { ok: false, msg: c.name + ' must stand at the dispenser' };
     if (d.cooldown > 0) return { ok: false, msg: 'Dispenser cooling down (' + Math.ceil(d.cooldown) + ' s)' };
+    if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (restocked next shift)' };
+    if (c.item) return { ok: false, msg: c.name + ' already carries the ' + C.ITEMS[c.item.type].name + '. Use or drop it first!' };
     if (item.roles.indexOf(c.role) === -1) return { ok: false, msg: 'ACCESS DENIED: ' + C.ROLES[c.role].name + 's cannot take ' + item.name };
     if (s.money < item.price) return { ok: false, msg: 'Not enough money' };
     s.money -= item.price;
     d.cooldown = C.DISPENSER_COOLDOWN;
-    if (itemKey === 'coffee') c.buff = 40;
-    else c.item = { type: itemKey, uses: item.uses };
+    d.stock[itemKey]--;
+    c.item = { type: itemKey, uses: item.uses };
     emit(s, 'sfx', null, { sfx: 'dispense' });
-    return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name };
+    return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name + '. Tap a target to use it!' };
   }
 
   // ---------- day cycle ----------
@@ -1680,6 +2045,8 @@
       joy: s.stats.joyDay,
       money: Math.round(s.stats.moneyDay),
       incidents: s.stats.incidentsDay,
+      shp: s.stats.shpDay || 0,
+      bestCombo: s.stats.bestCombo || 0,
     };
     if (s.day >= T.lastDay) {
       s.won = true;
@@ -1699,6 +2066,8 @@
     s.stats.joyDay = 0;
     s.stats.moneyDay = 0;
     s.stats.incidentsDay = 0;
+    s.stats.shpDay = 0;
+    restock(s);
     // dawn: ghosts fade away
     s.incidents = s.incidents.filter((i) => i.type !== 'ghost');
     if (s.day === T.lastDay) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE FINAL NIGHTMARE. Survive until dawn to become the King of Elevators!');
@@ -1722,6 +2091,9 @@
     if (s.over || s.won || s.dayEnded) return;
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
     if (s.blackout > 0) s.blackout = Math.max(0, s.blackout - dt);
+    if (s.superT > 0) s.superT = Math.max(0, s.superT - dt);
+    if (s.restT > 0) s.restT = Math.max(0, s.restT - dt);
+    coolDown(s, dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     if (!opts.noPeople) spawnPeople(s, dt);
     if (!opts.noIncidents) trySpawnIncidents(s, dt);
@@ -1758,6 +2130,7 @@
     const s = JSON.parse(json);
     if (!s || s.version !== 1 || !Array.isArray(s.elevators)) throw new Error('Invalid save');
     s.events = [];
+    s.dispensers.forEach((d) => (d.stock = d.stock || {}));
     return s;
   }
 
@@ -1765,6 +2138,7 @@
     createState, step, advance, nextDay, serialize, deserialize,
     commandCrew, crewActions, performAction, canHelp, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
+    joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, servicePrice, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, _rnd: rnd,
