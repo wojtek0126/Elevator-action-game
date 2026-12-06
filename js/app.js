@@ -19,7 +19,7 @@
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const crewStatus = (c) => c.state === 'idle' ? 'Ready for orders' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.task ? c.task.replace(':', ' ') : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
 
   function showToast(message) {
     let node = document.querySelector('.toast');
@@ -369,6 +369,57 @@
   }
 
   function setupControls() {
+    $('save-game').addEventListener('click', () => {
+      const blob = new Blob([sim.serialize(state)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'king-of-elevators-shift-' + state.day + '.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Save file downloaded.');
+    });
+    $('load-game').addEventListener('click', () => $('load-file').click());
+    $('load-file').addEventListener('change', async (event) => {
+      const input = event.target;
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        showToast('Save file is too large (maximum 2 MB).');
+        return;
+      }
+      let loaded;
+      try {
+        loaded = sim.deserialize(await file.text());
+      } catch (error) {
+        console.error('Could not load save file:', error);
+        showToast('Could not load save: invalid or incompatible file.');
+        return;
+      }
+      if (!window.confirm('Load this save? Your current unsaved progress will be replaced.')) return;
+      state = loaded;
+      paused = true;
+      lastFrame = 0;
+      selectedCrew = state.crew[0].id;
+      focusedGameOver = null;
+      renderer.view.selected = selectedCrew;
+      renderer.view.floats = [];
+      renderer.view.gore = [];
+      renderer.view.splats = [];
+      renderer.view.gorePop = [];
+      renderer.view.shake = 0;
+      renderer.view.zoom = 3 * (renderer.view.dpr || 1);
+      renderer.focusFloor(0);
+      if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
+      $('context-menu').hidden = true;
+      $('event-log').innerHTML = '';
+      $('canvas-hint').textContent = 'Save loaded and paused. Select a crew member, then click a floor to send them there.';
+      updateUi();
+      showToast('Save loaded. The game is paused.');
+    });
     $('pause').addEventListener('click', () => { paused = !paused; updateHeader(); });
     document.querySelectorAll('.speed-button').forEach((button) => {
       button.addEventListener('click', () => {

@@ -2174,9 +2174,46 @@
   }
   function deserialize(json) {
     const s = JSON.parse(json);
-    if (!s || s.version !== 1 || !Array.isArray(s.elevators)) throw new Error('Invalid save');
+    const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
+    const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
+    const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
+      known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
+      numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
+      Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
+    const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away']) &&
+      known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
+      (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
+      (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
+      (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
+    const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
+      Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
+    const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
+      known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer));
+    const validResponder = (r) => position(r) && numbers(r, ['id', 'inc', 't', 'work']) &&
+      known(C.SERVICES, r.kind) && typeof r.phase === 'string';
+    const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
+      Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
+    if (!object(s) || s.version !== 1 ||
+        !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
+        !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
+        !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
+        !Array.isArray(s.elevators) || s.elevators.length !== C.ELEVATORS.length || !s.elevators.every(validElevator) ||
+        !Array.isArray(s.crew) || !s.crew.length || !s.crew.every(validCrew) ||
+        !Array.isArray(s.people) || !s.people.every(validPerson) ||
+        !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
+        !Array.isArray(s.responders) || !s.responders.every(validResponder) ||
+        !Array.isArray(s.dispensers) || s.dispensers.length !== C.DISPENSER_FLOORS.length || !s.dispensers.every(validDispenser) ||
+        !Array.isArray(s.usedNames) || !s.usedNames.every((name) => typeof name === 'string') || !object(s.upgrades) ||
+        typeof s.won !== 'boolean' || typeof s.dayEnded !== 'boolean' ||
+        (s.over !== null && (!object(s.over) || typeof s.over.text !== 'string' || typeof s.over.clock !== 'string' ||
+          !Number.isFinite(s.over.day) || (s.over.location !== undefined && !position(s.over.location)))) ||
+        ((s.dayEnded || s.won) && !numbers(s.summary, ['day', 'delivered', 'joy', 'money', 'shp', 'bonus']))) {
+      throw new Error('Invalid or incompatible save file');
+    }
     s.events = [];
-    s.dispensers.forEach((d) => (d.stock = d.stock || {}));
     return s;
   }
 

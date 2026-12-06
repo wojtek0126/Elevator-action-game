@@ -35,6 +35,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .world-heading { border-bottom: 1px solid var(--line); }
 .world-heading h2 { font-size: 17px; }
 .world-controls, .speed-controls { display: flex; align-items: center; gap: 6px; }
+.speed-controls { flex-wrap: wrap; }
 .icon-button, .small-button, .speed-button { border: 1px solid #394957; border-radius: 6px; background: var(--surface-raised); }
 .icon-button { width: 30px; height: 28px; font-size: 18px; }
 .small-button { padding: 7px 10px; font: 500 10px ui-monospace, monospace; }
