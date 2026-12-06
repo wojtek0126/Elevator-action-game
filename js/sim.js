@@ -1,0 +1,2188 @@
+/* The King of Elevators — pure simulation core (no DOM).
+ * Everything lives in one JSON-serialisable `state` object so saves are trivial.
+ * Transient UI notifications are pushed to state.events (never saved). */
+(function (G) {
+  'use strict';
+  const KOE = (G.KOE = G.KOE || {});
+  const C = KOE.config;
+  const T = C.TUNING;
+
+  // ---------- helpers ----------
+  function rnd(s) {
+    // mulberry32, seed kept in state so saves stay deterministic
+    s.seed = (s.seed + 0x6d2b79f5) | 0;
+    let t = s.seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const rint = (s, a, b) => a + Math.floor(rnd(s) * (b - a + 1));
+  const pick = (s, arr) => arr[Math.floor(rnd(s) * arr.length)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const shaftX = (idx) => C.SHAFT_X0 + idx * C.SHAFT_W;
+  const doorX = (idx) => shaftX(idx) + C.SHAFT_W / 2;
+  const HALL_X = 196;
+  const STAIRS_CX = C.STAIRS_X + 8;
+
+  function emit(s, kind, text, extra) {
+    s.events.push(Object.assign({ kind, text }, extra || {}));
+  }
+
+  // Joy multiplier earned by a streak of utterly happy passengers.
+  function joyMultiplier(s) {
+    return Math.min(T.comboMax, 1 + Math.floor((s.combo || 0) / T.comboStep) * T.comboBonus);
+  }
+  // Something bad happened: add Shit Happens Points and kill the happy streak.
+  function shitHappens(s, pts, why) {
+    if (!pts) return;
+    const hadMult = joyMultiplier(s) > 1;
+    s.shp = (s.shp || 0) + pts;
+    s.stats.shpDay = (s.stats.shpDay || 0) + pts;
+    s.combo = 0;
+    s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp);
+    emit(s, 'shp', '💩 +' + pts + ' SHP' + (why ? ' — ' + why : ''), { pts });
+    if (hadMult) emit(s, 'alarm', '💔 Joy multiplier lost! Back to ×1.');
+  }
+
+  // Nothing nice happening? The SUPER bar and the joy multiplier slowly cool down.
+  function coolDown(s, dt) {
+    s.idleT = (s.idleT || 0) + dt;
+    if (s.idleT <= T.coolGrace) return;
+    s.superBar = Math.max(0, (s.superBar || 0) - T.superCoolRate * dt);
+    if ((s.combo || 0) < T.comboStep) return;
+    s.comboCoolT = (s.comboCoolT || 0) + dt;
+    if (s.comboCoolT >= T.comboCoolEvery) {
+      s.comboCoolT = 0;
+      s.combo = (Math.floor(s.combo / T.comboStep) - 1) * T.comboStep;
+      emit(s, 'info', '❄ Things went quiet... joy multiplier cooled to ×' + joyMultiplier(s).toFixed(2));
+    }
+  }
+  function isCooling(s) {
+    return (s.idleT || 0) > T.coolGrace;
+  }
+
+  function dirty(s, e, amount) {
+    const before = e.dirt || 0;
+    e.dirt = Math.min(100, before + amount);
+    if (before < T.filthyAt && e.dirt >= T.filthyAt) {
+      emit(s, 'alarm', '🤢 Elevator ' + e.id + ' is FILTHY! Send a janitor to clean the cab.');
+      shitHappens(s, 5, 'filthy cab ' + e.id);
+    }
+  }
+
+  function superEvent(s, key) {
+    const keys = Object.keys(C.SUPER_EVENTS);
+    key = key || pick(s, keys);
+    const ev = C.SUPER_EVENTS[key];
+    s.superBar = 0;
+    s.lastSuper = key;
+    s.stats.supers = (s.stats.supers || 0) + 1;
+    if (key === 'golden') s.superT = 40;
+    else if (key === 'angel') {
+      s.elevators.forEach((e) => {
+        if (e.falling) return;
+        C.PARTS.forEach((p) => (e.parts[p] = 100));
+        e.possessed = false;
+      });
+      s.incidents
+        .filter((i) => C.INCIDENTS[i.type].horror || i.type === 'malfunction')
+        .forEach((i) => resolveIncident(s, i, 'blessed away by the Guardian Angel'));
+    } else if (key === 'celebrity') {
+      s.joyTotal += 500;
+      s.stats.joyDay += 500;
+      s.money += 250;
+      s.stats.moneyDay += 250;
+    } else if (key === 'investor') {
+      const cash = Math.round(300 + 400 * progress(s.day));
+      s.money += cash;
+      s.stats.moneyDay += cash;
+    } else if (key === 'pizza') {
+      s.crew.forEach((c) => {
+        if (c.state === 'hospital') return;
+        c.hp = 100;
+        c.buff = 60;
+      });
+    } else if (key === 'rest') s.restT = 90;
+    emit(s, 'super', ev.icon + ' SUUUPER EVENT: ' + ev.name + '! ' + ev.desc, { key });
+    emit(s, 'sfx', null, { sfx: 'super' });
+  }
+
+  function clockHour(s) {
+    return Math.floor(T.shiftStartHour + s.minutes / 60) % 24;
+  }
+  function clockText(s) {
+    const total = (T.shiftStartHour * 60 + Math.floor(s.minutes)) % 1440;
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+  function isNight(s) {
+    const h = clockHour(s);
+    return h >= 22 || h < 5;
+  }
+  function isNightmare(s) {
+    return T.nightmareDays.indexOf(s.day) !== -1;
+  }
+  // Campaign progress 0..1, difficulty grows linearly across all shifts.
+  function progress(day) {
+    return clamp((day - 1) / (T.lastDay - 1), 0, 1);
+  }
+  function risk(s) {
+    return (1 + (T.riskFinal - 1) * progress(s.day)) * (isNightmare(s) ? 1.6 : 1);
+  }
+  // Lower floors are closer to the old cemetery: more wear, more trouble.
+  function haunt(s, floor) {
+    const low = 1 - floor / (C.FLOORS - 1);
+    return (1 + 2 * low * low) * (isNight(s) || isNightmare(s) ? 1.5 : 1);
+  }
+  function population(day) {
+    return Math.round(T.basePopulation + (T.populationFinal - T.basePopulation) * progress(day));
+  }
+
+  const HOUR_W = (() => {
+    const w = [];
+    for (let h = 0; h < 24; h++) {
+      let v = 1;
+      if (h >= 7 && h <= 9) v = 1.9;
+      else if (h >= 12 && h <= 13) v = 1.5;
+      else if (h >= 17 && h <= 19) v = 1.9;
+      else if (h >= 22 || h < 5) v = 0.3;
+      else if (h === 5 || h === 6 || h === 21) v = 0.6;
+      w.push(v);
+    }
+    const avg = w.reduce((a, b) => a + b, 0) / 24;
+    return w.map((v) => v / avg);
+  })();
+
+  // ---------- state creation ----------
+  function newElevator(s, def, idx) {
+    const parts = {};
+    C.PARTS.forEach((p) => (parts[p] = 70 + Math.floor(rnd(s) * 26)));
+    const startFloors = [0, 6, 0, 20, 10, 0, 0];
+    return {
+      id: def.id,
+      idx,
+      name: def.name,
+      floors: def.floors.slice(),
+      service: !!def.service,
+      model: 'rattlebox',
+      parts,
+      pos: startFloors[idx] || 0,
+      dir: 0,
+      phase: 'idle',
+      doorT: 0,
+      timer: 0,
+      stops: [],
+      riders: [],
+      broken: false,
+      oos: false,
+      summon: null,
+      possessed: false,
+      possTarget: null,
+      possWait: 0,
+      held: false,
+      falling: false,
+      fallV: 0,
+      odometer: 0,
+      dirt: 0,
+    };
+  }
+
+  // Fill every dispenser with items (holy water is rare: 50% chance per machine).
+  function restock(s) {
+    s.dispensers.forEach((d) => {
+      d.stock = {};
+      Object.keys(C.ITEMS).forEach((k) => {
+        const n = C.ITEMS[k].stock;
+        d.stock[k] = k === 'holywater' ? (rnd(s) < 0.5 ? n : 0) : n;
+      });
+    });
+  }
+
+  // 'f' or 'm' for every human character.
+  function genderOf(name) {
+    if (C.FEMALE_NAMES.indexOf(name) !== -1) return 'f';
+    if (/^(CEO )?(Ms\.|Mrs\.|Lady)/.test(name)) return 'f';
+    return 'm';
+  }
+
+  function newCrew(s, role, name, gender) {
+    return {
+      id: s.nextId++,
+      role,
+      name,
+      gender: gender || genderOf(name),
+      floor: 0,
+      x: 180 + rint(s, 0, 40),
+      state: 'idle',
+      goal: null,
+      wx: null,
+      hp: 100,
+      item: null,
+      buff: 0,
+      stairsT: 0,
+      liftFloor: null,
+      liftTarget: null,
+      away: 0,
+      task: null,
+      face: 1,
+    };
+  }
+
+  function createState(seed, opts) {
+    opts = opts || {};
+    const s = {
+      version: 1,
+      seed: (seed === undefined ? Date.now() : seed) | 0,
+      day: 1,
+      minutes: 0,
+      money: T.startMoney,
+      joyTotal: 0,
+      shp: 0, // "Shit Happens Points": every negative occurrence piles up here
+      combo: 0, // utterly happy trips in a row
+      superBar: 0, // 0..100, SUUUPER event when fully loaded
+      superT: 0, // golden hour seconds left
+      restT: 0, // eternal rest seconds left
+      lastSuper: null,
+      idleT: 0, // seconds since the last utterly happy trip (bars cool down)
+      comboCoolT: 0,
+      nextId: 1,
+      stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0, shpDay: 0, bestCombo: 0 },
+      elevators: [],
+      people: [],
+      crew: [],
+      incidents: [],
+      responders: [],
+      dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
+      upgrades: {},
+      blackout: 0,
+      spawnAcc: 0,
+      over: null,
+      won: false,
+      dayEnded: false,
+      summary: null,
+      usedNames: [],
+      events: [],
+    };
+    C.ELEVATORS.forEach((def, i) => s.elevators.push(newElevator(s, def, i)));
+    restock(s);
+    const female = opts.managerGender === 'f';
+    s.crew.push(newCrew(s, 'manager', female ? 'You (Wojtasia)' : 'You (Wojtas)', female ? 'f' : 'm'));
+    s.crew.push(newCrew(s, 'janitor', 'Zbyszek'));
+    s.crew.push(newCrew(s, 'medic', 'Grażyna'));
+    s.crew.push(newCrew(s, 'technician', 'Mietek'));
+    s.usedNames = ['Zbyszek', 'Grażyna', 'Mietek'];
+    return s;
+  }
+
+  // ---------- elevator helpers ----------
+  const serves = (e, f) => e.floors.indexOf(f) !== -1;
+  function usable(e) {
+    return !e.broken && !e.oos && !e.possessed && !e.falling;
+  }
+  function addStop(e, f) {
+    if (e.stops.indexOf(f) === -1) e.stops.push(f);
+  }
+  function model(e) {
+    return C.MODELS[e.model];
+  }
+  function capacity(e) {
+    return e.service ? 4 : model(e).capacity;
+  }
+  function minPart(e) {
+    return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
+  }
+  function overload(e) {
+    return Math.max(0, e.riders.length - capacity(e));
+  }
+  function getAgent(s, id) {
+    for (let i = 0; i < s.people.length; i++) if (s.people[i].id === id) return s.people[i];
+    for (let i = 0; i < s.crew.length; i++) if (s.crew[i].id === id) return s.crew[i];
+    return null;
+  }
+
+  function waitingFor(s, e) {
+    let n = 0;
+    for (const p of s.people) if (p.elev === e.id && (p.state === 'waiting' || p.state === 'walkIn')) n++;
+    return n;
+  }
+
+  // Route planning: compare a direct ride against one transfer using a rough
+  // "seconds to arrive" estimate, so busy cabs don't get every passenger.
+  function legCost(s, e, from, to) {
+    const load = e.riders.length + waitingFor(s, e);
+    const full = load >= capacity(e) ? 6 : 0;
+    return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed) + e.stops.length * 1.6 + load * 1.1 + full;
+  }
+
+  function planRoute(s, from, to) {
+    const pass = s.elevators.filter((e) => !e.service && usable(e));
+    let best = null;
+    let bestScore = Infinity;
+    for (const e of pass) {
+      if (!serves(e, from) || !serves(e, to)) continue;
+      const score = legCost(s, e, from, to) + rnd(s) * 0.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { elev: e.id, leg: to };
+      }
+    }
+    for (const e1 of pass) {
+      if (!serves(e1, from)) continue;
+      for (const e2 of pass) {
+        if (e2 === e1 || !serves(e2, to)) continue;
+        for (const t of e1.floors) {
+          if (t === from || t === to || !serves(e2, t)) continue;
+          const score = legCost(s, e1, from, t) + legCost(s, e2, t, to) + 5 + rnd(s) * 0.5;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { elev: e1.id, leg: t };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function elevById(s, id) {
+    for (const e of s.elevators) if (e.id === id) return e;
+    return null;
+  }
+
+  // ---------- people ----------
+  function randomFloorOfType(s, types) {
+    const list = [];
+    C.FLOOR_TYPES.forEach((t, f) => {
+      if (types.indexOf(t) !== -1) list.push(f);
+    });
+    return pick(s, list);
+  }
+
+  function chooseTrip(s) {
+    const h = clockHour(s);
+    const r = rnd(s);
+    const any = () => rint(s, 0, C.FLOORS - 1);
+    let from, to;
+    if (h >= 7 && h <= 9) {
+      if (r < 0.5) (from = 0), (to = randomFloorOfType(s, ['office']));
+      else if (r < 0.85) (from = randomFloorOfType(s, ['apartment'])), (to = 0);
+      else (from = any()), (to = any());
+    } else if (h >= 17 && h <= 19) {
+      if (r < 0.45) (from = randomFloorOfType(s, ['office'])), (to = 0);
+      else if (r < 0.85) (from = 0), (to = randomFloorOfType(s, ['apartment']));
+      else (from = any()), (to = any());
+    } else if (h >= 12 && h <= 13) {
+      if (r < 0.35) (from = randomFloorOfType(s, ['office'])), (to = 0);
+      else if (r < 0.7) (from = 0), (to = randomFloorOfType(s, ['office']));
+      else (from = any()), (to = any());
+    } else if (h >= 22 || h < 5) {
+      if (r < 0.4) (from = 0), (to = randomFloorOfType(s, ['apartment']));
+      else if (r < 0.7) (from = randomFloorOfType(s, ['servers', 'service'])), (to = any());
+      else (from = any()), (to = any());
+    } else {
+      if (r < 0.25) (from = 0), (to = any());
+      else if (r < 0.5) (from = any()), (to = 0);
+      else (from = any()), (to = any());
+    }
+    if (from === to) to = from === 0 ? rint(s, 1, C.FLOORS - 1) : 0;
+    return { from, to };
+  }
+
+  function roomDoorX(s) {
+    return rnd(s) < 0.5 ? pick(s, C.LEFT_DOORS) : pick(s, C.RIGHT_DOORS);
+  }
+
+  function pickKind(s) {
+    const kinds = Object.keys(C.PERSON_KINDS).filter((k) => C.PERSON_KINDS[k].unlock <= s.day);
+    let total = 0;
+    kinds.forEach((k) => (total += C.PERSON_KINDS[k].weight));
+    let r = rnd(s) * total;
+    for (const k of kinds) {
+      r -= C.PERSON_KINDS[k].weight;
+      if (r <= 0) return k;
+    }
+    return 'regular';
+  }
+
+  function spawnPerson(s, from, to, kind) {
+    kind = kind || pickKind(s);
+    const p = {
+      id: s.nextId++,
+      kind,
+      name: kind === 'ceo' ? pick(s, C.CEO_NAMES) : kind === 'dog' ? pick(s, C.DOG_NAMES) + ' the dog' : kind === 'chicken' ? pick(s, C.CHICKEN_NAMES) + ' the chicken' : pick(s, C.PEOPLE_NAMES),
+      trappedT: 0,
+      floor: from,
+      x: from === 0 && rnd(s) < 0.6 ? (rnd(s) < 0.5 ? 10 : C.WORLD_W - 12) : roomDoorX(s),
+      dest: to,
+      leg: null,
+      elev: null,
+      state: 'walkIn',
+      tx: HALL_X,
+      patience: 100,
+      mood: 100,
+      waited: 0,
+      replan: 0,
+      look: [rint(s, 0, 3), rint(s, 0, 4), rint(s, 0, 7)],
+      lastModel: 'rattlebox',
+      scared: 0,
+      face: 1,
+    };
+    const kd = C.PERSON_KINDS[kind];
+    if (kd && kd.startMood) p.mood = kd.startMood;
+    p.gender = kd && kd.animal ? null : genderOf(p.name);
+    assignRoute(s, p);
+    s.people.push(p);
+    return p;
+  }
+
+  function assignRoute(s, p) {
+    const r = planRoute(s, p.floor, p.dest);
+    if (r) {
+      p.elev = r.elev;
+      p.leg = r.leg;
+      const e = elevById(s, r.elev);
+      p.tx = doorX(e.idx) + rint(s, -6, 6);
+    } else {
+      p.elev = null;
+      p.leg = null;
+      p.tx = HALL_X + rint(s, -50, 50);
+    }
+    if (p.state !== 'walkIn' && p.state !== 'waiting') p.state = 'walkIn';
+    else p.state = Math.abs(p.x - p.tx) < 1 ? 'waiting' : 'walkIn';
+  }
+
+  function walk(a, tx, speed, dt) {
+    const d = tx - a.x;
+    if (Math.abs(d) <= speed * dt) {
+      a.x = tx;
+      return true;
+    }
+    a.face = d > 0 ? 1 : -1;
+    a.x += Math.sign(d) * speed * dt;
+    return false;
+  }
+
+  function deliver(s, p) {
+    const m = C.MODELS[p.lastModel] || C.MODELS.rattlebox;
+    const kd = C.PERSON_KINDS[p.kind] || C.PERSON_KINDS.regular;
+    if (p.mood < kd.rageBelow) {
+      rage(s, p);
+      return;
+    }
+    const cab = elevById(s, p.lastElev);
+    if (cab) dirty(s, cab, T.dirtPerTrip * (p.kind === 'ceo' ? 0.5 : 1));
+    // poo or pee in the cab / on the destination floor: NO joy until it is cleaned
+    const ew = (cab && cab.soiled) || s.incidents.some((i) => i.type === 'mess' && i.animal && i.floor === p.floor);
+    if (ew || kd.animal) {
+      s.stats.delivered++;
+      s.stats.deliveredDay++;
+      if (kd.animal) {
+        // animals do not care, but somebody's lost pet found its way: a tiny bit of joy
+        if (!ew) {
+          s.joyTotal += 10;
+          s.stats.joyDay += 10;
+        }
+        return;
+      }
+      emit(s, 'float', 'EW! 0 joy', { floor: p.floor, x: p.x, color: '#a0703a' });
+      p.mood = Math.min(p.mood, 40);
+      if (s.combo) shitHappens(s, 3, p.name + ' stepped in it');
+      return;
+    }
+    let joy = Math.max(5, p.mood) * m.joy;
+    // special guests pay back happiness generously
+    if (p.mood >= 60) joy *= kd.joy;
+    if (s.upgrades.muzak) joy *= 1.15;
+    if (isNightmare(s)) joy *= 1.5;
+    if (p.mood >= T.utterlyHappy) {
+      s.idleT = 0;
+      s.comboCoolT = 0;
+      const before = joyMultiplier(s);
+      s.combo = (s.combo || 0) + 1;
+      s.stats.bestCombo = Math.max(s.stats.bestCombo || 0, s.combo);
+      const after = joyMultiplier(s);
+      if (after > before) {
+        emit(s, 'good', '🌈 ' + s.combo + ' utterly happy trips in a row! Joy multiplier ×' + after.toFixed(2));
+        emit(s, 'sfx', null, { sfx: 'combo' });
+      }
+      s.superBar = (s.superBar || 0) + T.superPerTrip * joyMultiplier(s) * (p.kind === 'claustro' ? 2 : 1);
+    } else if (p.mood < 30) {
+      shitHappens(s, 2, p.name + ' arrived grumpy');
+    }
+    joy *= joyMultiplier(s);
+    if (s.superT > 0) joy *= 2;
+    if (cab) joy *= 1 - (cab.dirt || 0) / 250; // nobody enjoys a filthy cab
+    joy = Math.round(joy);
+    const cash = joy / 8;
+    s.joyTotal += joy;
+    s.money += cash;
+    s.stats.delivered++;
+    s.stats.deliveredDay++;
+    s.stats.joyDay += joy;
+    s.stats.moneyDay += cash;
+    if (joy >= 90) emit(s, 'float', '+' + joy, { floor: p.floor, x: p.x, color: '#ffe066' });
+    if (s.superBar >= 100) superEvent(s);
+  }
+
+  // Unhappy staff and CEOs go into a rage when they finally arrive.
+  function rage(s, p) {
+    s.stats.delivered++;
+    s.stats.deliveredDay++;
+    s.stats.rages = (s.stats.rages || 0) + 1;
+    shitHappens(s, p.kind === 'ceo' ? 20 : 10, p.name + ' rages');
+    if (p.kind === 'ceo') {
+      const fine = Math.min(Math.max(0, Math.round(s.money)), Math.round(60 + 180 * progress(s.day)));
+      s.money -= fine;
+      s.joyTotal = Math.max(0, s.joyTotal - 150);
+      emit(s, 'alarm', '💢 ' + p.name + ' is FURIOUS about the trip! Fined $' + fine + ' and -150 joy.');
+      emit(s, 'float', '-$' + fine, { floor: p.floor, x: p.x, color: '#ff4444' });
+    } else {
+      const e = elevById(s, p.lastElev);
+      if (e) dirty(s, e, 10);
+      if (e && rnd(s) < 0.5) {
+        const part = pick(s, C.PARTS);
+        e.parts[part] = Math.max(1, e.parts[part] - 15);
+        emit(s, 'alarm', '💢 ' + p.name + ' (staff) RAGES and kicks elevator ' + e.id + '! ' + part + ' -15%');
+      } else {
+        addIncident(s, 'mess', p.floor, p.x, { kind: 'trash thrown by a raging worker' });
+        emit(s, 'alarm', '💢 ' + p.name + ' (staff) RAGES and trashes floor ' + floorLabel(p.floor) + '!');
+      }
+    }
+    emit(s, 'sfx', null, { sfx: 'rage' });
+  }
+
+  // Dogs and chickens do their business wherever they are.
+  function animalBusiness(s, p, dt) {
+    const kd = C.PERSON_KINDS[p.kind];
+    if (p.state === 'riding' || p.state === 'trapped') {
+      const e = s.elevators.find((x) => x.riders.indexOf(p.id) !== -1);
+      if (!e || e.soiled || rnd(s) >= kd.pooRate * dt) return;
+      e.soiled = p.kind === 'dog' && rnd(s) < 0.5 ? 'pee' : 'poo';
+      dirty(s, e, 30);
+      emit(s, 'alarm', (p.kind === 'dog' ? '🐕 ' : '🐔 ') + p.name + (e.soiled === 'pee' ? ' PEED' : ' POOPED') + ' in elevator ' + e.id + '! No joy from that cab until a janitor cleans it.');
+      emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
+      shitHappens(s, 8, 'animal accident in cab ' + e.id);
+      return;
+    }
+    if (p.state !== 'waiting' && p.state !== 'walkIn') return;
+    if (rnd(s) >= kd.floorPooRate * dt) return;
+    if (kd.eggChance && rnd(s) < kd.eggChance) {
+      s.money += 50;
+      s.stats.moneyDay += 50;
+      emit(s, 'good', '🥚 ' + p.name + ' laid a GOLDEN EGG on floor ' + floorLabel(p.floor) + '! +$50');
+      emit(s, 'float', '+$50 🥚', { floor: p.floor, x: p.x, color: '#ffd700' });
+      emit(s, 'sfx', null, { sfx: 'cluck' });
+      return;
+    }
+    if (s.incidents.some((i) => i.type === 'mess' && i.animal && i.floor === p.floor)) return;
+    const kind = p.kind === 'dog' ? (rnd(s) < 0.5 ? 'dog poo' : 'dog pee puddle') : 'chicken poop & feathers';
+    addIncident(s, 'mess', p.floor, p.x, { kind, animal: true });
+    emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
+  }
+
+  // Bigots make trouble wherever they go (more so the grumpier they get).
+  function bigotTrouble(s, p, dt) {
+    const kd = C.PERSON_KINDS[p.kind];
+    const grump = 1 + (100 - p.mood) / 50;
+    if (rnd(s) >= kd.troubleRate * grump * dt) return;
+    const riding = p.state === 'riding';
+    const e = riding ? s.elevators.find((x) => x.riders.indexOf(p.id) !== -1) : null;
+    const r = rnd(s);
+    if (r < 0.12) {
+      // a fight breaks out
+      const fl = e ? Math.round(e.pos) : p.floor;
+      emit(s, 'alarm', '🤬 ' + p.name + ' (bigot) started a FIGHT on floor ' + floorLabel(fl) + '!');
+      spawnInjury(s, fl, e ? doorX(e.idx) + 10 : p.x + 6, pick(s, C.PEOPLE_NAMES) + ' (punched by a bigot)');
+    } else if (r < 0.45 && e) {
+      const part = pick(s, C.PARTS);
+      e.parts[part] = Math.max(1, e.parts[part] - 8);
+      dirty(s, e, 6);
+      shitHappens(s, 4, p.name + ' kicked cab ' + e.id);
+      emit(s, 'alarm', '🤬 ' + p.name + ' kicks the wall of elevator ' + e.id + '! ' + part + ' -8%');
+    } else if (r < 0.7 && !riding) {
+      addIncident(s, 'mess', p.floor, p.x, { kind: 'litter thrown by a bigot' });
+    } else {
+      let n = 0;
+      s.people.forEach((q) => {
+        if (q === p || q.kind === 'bigot' || (C.PERSON_KINDS[q.kind] && C.PERSON_KINDS[q.kind].animal)) return;
+        const same = riding ? e && e.riders.indexOf(q.id) !== -1 : q.floor === p.floor && q.state !== 'riding' && Math.abs(q.x - p.x) < 50;
+        if (same) {
+          q.mood = Math.max(0, q.mood - 25);
+          n++;
+        }
+      });
+      if (n) {
+        shitHappens(s, 4, p.name + ' insulted ' + n + ' tenant' + (n > 1 ? 's' : ''));
+        emit(s, 'float', '🤬 #@!%', { floor: riding ? Math.round(e.pos) : p.floor, x: p.x, color: '#ff7043' });
+      }
+    }
+  }
+
+  function updatePeople(s, dt) {
+    const walkSpeed = T.walkSpeed;
+    for (const p of s.people.slice()) {
+      const kd = C.PERSON_KINDS[p.kind];
+      if (!kd || s.people.indexOf(p) === -1) continue;
+      if (kd.animal) animalBusiness(s, p, dt);
+      else if (kd.troubleRate && (p.state === 'waiting' || p.state === 'riding')) bigotTrouble(s, p, dt);
+    }
+    for (let i = s.people.length - 1; i >= 0; i--) {
+      const p = s.people[i];
+      if (p.scared > 0) p.scared -= dt;
+      if (p.state === 'walkIn') {
+        if (walk(p, p.tx, walkSpeed, dt)) {
+          p.state = 'waiting';
+          const e = p.elev ? elevById(s, p.elev) : null;
+          if (e) addStop(e, p.floor);
+        }
+        continue;
+      }
+      if (p.state === 'waiting') {
+        p.waited += dt;
+        const e = p.elev ? elevById(s, p.elev) : null;
+        const stranded = !e;
+        let rate = 100 / T.patienceSeconds;
+        if (stranded) rate *= 2;
+        if (C.PERSON_KINDS[p.kind] && C.PERSON_KINDS[p.kind].patienceMult) rate *= C.PERSON_KINDS[p.kind].patienceMult;
+        if (p.scared > 0) rate *= 1.5;
+        p.patience -= rate * dt;
+        if (p.waited > 15) p.mood = Math.max(0, p.mood - 1.2 * dt);
+        p.replan -= dt;
+        if (p.replan <= 0) {
+          p.replan = 1;
+          const full = e && e.riders.length >= capacity(e);
+          if (!e || !usable(e) || (full && Math.abs(e.pos - p.floor) < 0.5)) assignRoute(s, p);
+          else if (!full) addStop(e, p.floor);
+        }
+        if (p.patience <= 0 && C.PERSON_KINDS[p.kind] && C.PERSON_KINDS[p.kind].animal) {
+          // a bored animal just wanders off
+          s.people.splice(i, 1);
+          continue;
+        }
+        if (p.patience <= 0) {
+          gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!');
+          return;
+        }
+        continue;
+      }
+      if (p.state === 'walkOut') {
+        if (p.floor !== p.dest) {
+          // transfer: plan the next leg right away
+          p.state = 'walkIn';
+          p.patience = Math.min(100, p.patience + 30);
+          assignRoute(s, p);
+          continue;
+        }
+        if (walk(p, p.tx, walkSpeed, dt)) {
+          deliver(s, p);
+          s.people.splice(i, 1);
+        }
+      }
+      // riding / trapped: positions follow the cab
+    }
+  }
+
+  function floorLabel(f) {
+    return f === 0 ? 'L' : String(f);
+  }
+
+  // ---------- elevators ----------
+  function wearMult(s, e) {
+    return model(e).wear * (s.upgrades.lube ? 0.7 : 1);
+  }
+
+  function onFloorPassed(s, e, f) {
+    e.odometer++;
+    const low = 1 - f / (C.FLOORS - 1);
+    const over = overload(e);
+    const w = wearMult(s, e) * (1 + 0.5 * low) * (e.possessed ? 3 : 1) * (1 + 0.6 * over);
+    e.parts.motor -= 0.05 * w * (0.5 + rnd(s));
+    e.parts.cable -= 0.04 * w * (0.5 + rnd(s));
+    e.parts.brakes -= 0.015 * w * (0.5 + rnd(s));
+    C.PARTS.forEach((p) => (e.parts[p] = Math.max(0, e.parts[p])));
+    if (e.parts.cable <= 0) {
+      startFall(s, e);
+      return true;
+    }
+    if (over > 0) {
+      const weakest = minPart(e);
+      if (weakest < T.overloadFallBelow && rnd(s) < T.overloadFallChance * over * (1 - weakest / T.overloadFallBelow + 0.2)) {
+        emit(s, 'alarm', '⚖️💥 Overloaded elevator ' + e.id + ' with worn parts gives way!');
+        startFall(s, e);
+        return true;
+      }
+      if (rnd(s) < T.overloadStuckChance * over) {
+        emit(s, 'alarm', '⚖️ Overloaded elevator ' + e.id + ' got STUCK between floors!');
+        breakdown(s, e, f - e.dir * 0.4);
+        return true;
+      }
+    }
+    const worn = 1 - minPart(e) / 100;
+    let p = T.baseBreakChance * risk(s) * haunt(s, f) * model(e).breaks * (1 + 4 * worn * worn);
+    if (e.service) {
+      if (e.riders.length) return false;
+      p *= 0.5;
+    }
+    if (!e.possessed && rnd(s) < p) {
+      breakdown(s, e, f - e.dir * 0.4);
+      return true;
+    }
+    return false;
+  }
+
+  function breakdown(s, e, pos) {
+    e.broken = true;
+    e.pos = clamp(pos, 0, C.FLOORS - 1);
+    e.phase = 'idle';
+    e.doorT = 0;
+    const part = pick(s, C.PARTS);
+    e.parts[part] = Math.max(1, e.parts[part] - rint(s, 8, 18));
+    const floor = Math.round(e.pos);
+    const people = e.riders.filter((id) => s.people.some((p) => p.id === id));
+    people.forEach((id) => {
+      const p = getAgent(s, id);
+      p.state = 'trapped';
+    });
+    const type = people.length ? 'trapped' : 'malfunction';
+    addIncident(s, type, floor, doorX(e.idx), { elev: e.id, part });
+    emit(s, 'sfx', null, { sfx: 'break' });
+  }
+
+  function startFall(s, e) {
+    if (e.falling) return;
+    e.falling = true;
+    e.fallV = 0;
+    e.phase = 'idle';
+    emit(s, 'sfx', null, { sfx: 'fall' });
+    emit(s, 'gore', null, { floor: Math.round(e.pos), x: doorX(e.idx), size: 3, words: ['AAAAAA!', 'NOOOO!'] });
+    emit(s, 'alarm', 'CABLE SNAPPED! Elevator ' + e.id + ' is falling!!!');
+  }
+
+  function alightAndBoard(s, e, f) {
+    let moved = false;
+    for (let i = e.riders.length - 1; i >= 0; i--) {
+      const a = getAgent(s, e.riders[i]);
+      if (!a) {
+        e.riders.splice(i, 1);
+        continue;
+      }
+      if (a.role) {
+        if (a.liftTarget === f) {
+          e.riders.splice(i, 1);
+          a.floor = f;
+          a.x = doorX(e.idx);
+          a.state = 'walk';
+          a.liftTarget = null;
+          a.wx = a.goal ? a.goal.x : a.x;
+          moved = true;
+        }
+      } else if (a.leg === f) {
+        e.riders.splice(i, 1);
+        a.floor = f;
+        a.x = doorX(e.idx);
+        a.state = 'walkOut';
+        a.tx = f === 0 ? (rnd(s) < 0.5 ? 6 : C.WORLD_W - 6) : roomDoorX(s);
+        moved = true;
+      }
+    }
+    if (e.oos || e.possessed) return moved;
+    const cap = capacity(e);
+    if (e.service) {
+      for (const c of s.crew) {
+        if (e.riders.length >= cap) break;
+        if (c.state === 'waitLift' && c.liftFloor === f) {
+          c.state = 'riding';
+          e.riders.push(c.id);
+          addStop(e, c.liftTarget);
+          moved = true;
+        }
+      }
+    } else {
+      const maxLoad = s.upgrades.scales ? cap : cap + T.overloadMax;
+      for (const p of s.people) {
+        if (e.riders.length >= maxLoad) break;
+        if (p.state === 'waiting' && p.elev === e.id && p.floor === f) {
+          if (e.riders.length >= cap) {
+            // full! only the impatient, the rude and the important squeeze in anyway
+            if (!(p.patience < 80 || p.kind === 'bigot' || p.kind === 'ceo' || p.kind === 'staff')) continue;
+            if (e.riders.length === cap) {
+              emit(s, 'alarm', '⚖️ Elevator ' + e.id + ' is OVERLOADED! ' + p.name + ' squeezed in. It may get stuck... or worse.');
+              emit(s, 'sfx', null, { sfx: 'overload' });
+            }
+            emit(s, 'float', 'SQUEEZE!', { floor: f, x: doorX(e.idx), color: '#ff9800' });
+          }
+          p.state = 'riding';
+          p.lastModel = e.model;
+          p.lastElev = e.id;
+          p.patience = Math.min(100, p.patience + 10);
+          e.riders.push(p.id);
+          addStop(e, p.leg);
+          moved = true;
+        }
+      }
+    }
+    return moved;
+  }
+
+  function updateElevator(s, e, dt) {
+    if (e.falling) {
+      e.fallV += 25 * dt;
+      e.pos -= e.fallV * dt;
+      if (e.pos <= -2) {
+        e.pos = -2;
+        gameOver(s, 'fall', 'Elevator ' + e.id + ' plunged into the old cemetery below. The building finally got what it wanted...');
+      }
+      return;
+    }
+    // keep riders glued to the cab
+    for (const id of e.riders) {
+      const a = getAgent(s, id);
+      if (a) {
+        a.floor = Math.round(e.pos);
+        a.x = doorX(e.idx);
+      }
+    }
+    if (e.broken) return;
+    if (s.blackout > 0) return;
+
+    if (e.possessed) {
+      e.riders.forEach((id) => {
+        const a = getAgent(s, id);
+        if (a && !a.role) {
+          a.mood = Math.max(0, a.mood - 4 * dt);
+          a.scared = 1;
+        }
+      });
+      if (e.possWait > 0) {
+        e.possWait -= dt;
+        return;
+      }
+      if (e.possTarget === null || e.possTarget === Math.round(e.pos)) {
+        e.possTarget = rint(s, 0, C.FLOORS - 1);
+      }
+      const dir = Math.sign(e.possTarget - e.pos);
+      e.dir = dir;
+      const speed = T.elevatorSpeed * 1.6;
+      const before = e.pos;
+      e.pos = clamp(e.pos + dir * speed * dt, 0, C.FLOORS - 1);
+      if (Math.floor(before) !== Math.floor(e.pos) || Math.ceil(before) !== Math.ceil(e.pos)) {
+        if (onFloorPassed(s, e, Math.round(e.pos))) return;
+      }
+      if ((dir > 0 && e.pos >= e.possTarget) || (dir < 0 && e.pos <= e.possTarget) || dir === 0) {
+        e.pos = e.possTarget;
+        e.possWait = 2.5 + rnd(s) * 2;
+        e.possTarget = null;
+      }
+      return;
+    }
+
+    const speed = T.elevatorSpeed * model(e).speed;
+    if (e.phase === 'idle') {
+      if (e.oos && e.riders.length === 0) {
+        e.stops = e.summon !== null ? [e.summon] : [];
+      }
+      if (e.held && e.riders.length === 0) return;
+      if (e.stops.length === 0) {
+        e.dir = 0;
+        return;
+      }
+      const f = Math.round(e.pos);
+      e.pos = f;
+      if (e.stops.indexOf(f) !== -1) {
+        e.stops.splice(e.stops.indexOf(f), 1);
+        if (e.summon === f) e.summon = null;
+        // a full cab with nobody getting out here would just reopen forever
+        const full = e.riders.length >= capacity(e);
+        const leaving = e.riders.some((id) => {
+          const a = getAgent(s, id);
+          return a && (a.role ? a.liftTarget === f : a.leg === f);
+        });
+        if (!full || leaving) {
+          e.phase = 'opening';
+          return;
+        }
+        if (e.stops.length === 0) return;
+      }
+      const ahead = e.dir !== 0 && e.stops.some((x) => (x - f) * e.dir > 0);
+      if (!ahead) {
+        let nearest = e.stops[0];
+        for (const x of e.stops) if (Math.abs(x - f) < Math.abs(nearest - f)) nearest = x;
+        e.dir = Math.sign(nearest - f);
+      }
+      e.phase = 'moving';
+      return;
+    }
+    if (e.phase === 'moving') {
+      let remaining = speed * dt;
+      while (remaining > 0) {
+        if (Math.abs(e.pos - Math.round(e.pos)) < 1e-6) e.pos = Math.round(e.pos);
+        const nf = e.dir > 0 ? Math.floor(e.pos) + 1 : Math.ceil(e.pos) - 1;
+        if (nf < 0 || nf > C.FLOORS - 1 || e.dir === 0) {
+          e.pos = clamp(Math.round(e.pos), 0, C.FLOORS - 1);
+          e.phase = 'idle';
+          return;
+        }
+        const dist = Math.abs(nf - e.pos);
+        if (dist > remaining) {
+          e.pos += e.dir * remaining;
+          break;
+        }
+        e.pos = nf;
+        remaining -= dist;
+        if (onFloorPassed(s, e, nf)) return;
+        if (e.stops.indexOf(nf) !== -1) {
+          e.stops.splice(e.stops.indexOf(nf), 1);
+          if (e.summon === nf) e.summon = null;
+          e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e));
+          e.phase = 'opening';
+          return;
+        }
+        const ahead = e.stops.some((x) => (x - nf) * e.dir > 0);
+        if (!ahead || nf <= 0 || nf >= C.FLOORS - 1) {
+          e.phase = 'idle';
+          return;
+        }
+      }
+      return;
+    }
+    if (e.phase === 'opening') {
+      e.doorT += dt / T.doorTime;
+      if (e.doorT >= 1) {
+        e.doorT = 1;
+        e.phase = 'open';
+        e.timer = T.dwellTime;
+        alightAndBoard(s, e, Math.round(e.pos));
+        e.parts.doors = Math.max(0, e.parts.doors - 0.2 * wearMult(s, e));
+      }
+      return;
+    }
+    if (e.phase === 'open') {
+      if (alightAndBoard(s, e, Math.round(e.pos))) e.timer = Math.max(e.timer, 0.6);
+      e.timer -= dt;
+      if (e.timer <= 0) e.phase = 'closing';
+      return;
+    }
+    if (e.phase === 'closing') {
+      e.doorT -= dt / T.doorTime;
+      if (e.doorT <= 0) {
+        e.doorT = 0;
+        e.phase = 'idle';
+      }
+    }
+  }
+
+  // ---------- incidents ----------
+  function maxIncidents(s) {
+    return T.maxIncidentsBase + Math.floor(progress(s.day) * 7) + (isNightmare(s) ? 2 : 0);
+  }
+
+  function addIncident(s, type, floor, x, data) {
+    const def = C.INCIDENTS[type];
+    const inc = Object.assign(
+      {
+        id: s.nextId++,
+        type,
+        floor,
+        x,
+        age: 0,
+        timer: def.deadline || null,
+        progress: 0,
+        stabilized: false,
+        paused: false,
+        responder: null,
+        slipT: 0,
+        trappedT: 0,
+        fainted: false,
+        victim: null,
+        crewVictim: null,
+      },
+      data || {}
+    );
+    if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
+    s.incidents.push(inc);
+    s.stats.incidentsDay++;
+    shitHappens(s, def.shp || 0, def.name);
+    let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
+    if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
+    if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' is injured on floor ' + floorLabel(floor) + '!';
+    if (type === 'trapped' || type === 'malfunction') text = def.icon + ' Elevator ' + inc.elev + ': ' + def.name.toLowerCase() + ' near floor ' + floorLabel(floor);
+    emit(s, def.horror ? 'horror' : 'alarm', text, { incident: inc.id });
+    emit(s, 'sfx', null, { sfx: def.horror ? 'horror' : def.bonus ? 'meow' : 'alarm' });
+    return inc;
+  }
+
+  function resolveIncident(s, inc, how) {
+    const i = s.incidents.indexOf(inc);
+    if (i === -1) return;
+    s.incidents.splice(i, 1);
+    s.stats.resolved++;
+    const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'trapped' || inc.type === 'malfunction') {
+      const e = elevById(s, inc.elev);
+      if (e && e.broken) {
+        e.broken = false;
+        e.pos = Math.round(e.pos);
+        e.phase = 'idle';
+        e.riders.forEach((id) => {
+          const p = getAgent(s, id);
+          if (p && !p.role) p.state = 'riding';
+        });
+      }
+    }
+    if (inc.type === 'possessed') {
+      const e = elevById(s, inc.elev);
+      if (e) {
+        e.possessed = false;
+        e.pos = Math.round(e.pos);
+        e.phase = 'idle';
+        e.possTarget = null;
+        e.riders.forEach((id) => {
+          const p = getAgent(s, id);
+          if (p && !p.role) addStop(e, p.leg);
+        });
+      }
+    }
+    if (inc.type === 'injury' && inc.crewVictim !== null) {
+      const c = s.crew.find((x) => x.id === inc.crewVictim);
+      if (c) {
+        c.state = 'hospital';
+        c.away = 45;
+        c.hp = 70;
+      }
+    }
+    if (inc.type === 'cat') {
+      s.joyTotal += 250;
+      s.money += 40;
+      emit(s, 'float', '+250 joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
+    }
+    if (how) emit(s, 'good', '✔ ' + def.name + ' on floor ' + floorLabel(inc.floor) + ' ' + how);
+    emit(s, 'sfx', null, { sfx: 'resolve' });
+  }
+
+  function randomFloorWeighted(s, horror) {
+    if (!horror) return rint(s, 0, C.FLOORS - 1);
+    let total = 0;
+    const w = [];
+    for (let f = 0; f < C.FLOORS; f++) {
+      const v = Math.pow(C.FLOORS + 1 - f, 2);
+      w.push(v);
+      total += v;
+    }
+    let r = rnd(s) * total;
+    for (let f = 0; f < C.FLOORS; f++) {
+      r -= w[f];
+      if (r <= 0) return f;
+    }
+    return 0;
+  }
+
+  function wingX(s) {
+    return rnd(s) < 0.5 ? rint(s, 22, 100) : rint(s, 290, 368);
+  }
+
+  function spawnInjury(s, floor, x, victim, crewVictim) {
+    emit(s, 'gore', null, { floor, x, size: 2, words: ['SPLAT!', 'OUCH!!', 'BONK!', 'CRUNCH!', 'OOF!'] });
+    return addIncident(s, 'injury', floor, x, { victim: victim || pick(s, C.PEOPLE_NAMES), crewVictim: crewVictim === undefined ? null : crewVictim });
+  }
+
+  function trySpawnIncidents(s, dt) {
+    if (s.day === 1 && s.minutes < 45) return;
+    if (s.incidents.length >= maxIncidents(s)) return;
+    const r = risk(s);
+    const night = isNight(s) || isNightmare(s);
+    const horror = s.restT > 0 ? 0 : (s.upgrades.blessed ? 0.65 : 1) * (isNightmare(s) ? 2.5 : 1);
+    // threats unlock evenly across the campaign
+    const rates = {
+      mess: (1 / 100) * (0.6 + 0.4 * r),
+      injury: (1 / 260) * r,
+      overheat: (1 / 230) * r,
+      ghost: s.day >= 2 ? (night ? 1 / 90 : 1 / 700) * r * horror : 0,
+      intruder: s.day >= 3 ? (1 / 320) * r * (night ? 2 : 0.6) : 0,
+      robber: s.day >= 5 ? (1 / 360) * r * (night ? 1.6 : 0.8) : 0,
+      possessed: s.day >= 8 ? (1 / 420) * r * horror * (night ? 2 : 0.5) : 0,
+      shadow: (s.day >= 12 && night) || isNightmare(s) ? (1 / 280) * r * horror : 0,
+      cat: 1 / 350,
+      bum: s.day >= 2 && !s.incidents.some((i) => i.type === 'bum') ? (1 / 420) * r : 0,
+    };
+    for (const type in rates) {
+      if (rnd(s) >= rates[type] * dt) continue;
+      spawnRandomIncident(s, type);
+      return;
+    }
+  }
+
+  function spawnRandomIncident(s, type) {
+    const def = C.INCIDENTS[type];
+    if (type === 'bum') {
+      const inc = addIncident(s, 'bum', 0, 20, { hopT: 6 });
+      emit(s, 'alarm', '🧔 A smelly bum shuffled into the lobby and heads for the elevators! Call the police!');
+      return inc;
+    }
+    if (type === 'overheat') {
+      const f = pick(s, [3, 13]);
+      const cooled = !!s.upgrades['cooling' + f];
+      // a cooling system prevents 75% of overheats and halves the heating speed
+      if (cooled && rnd(s) < 0.75) return null;
+      if (s.incidents.some((i) => i.type === 'overheat' && i.floor === f)) return null;
+      const inc = addIncident(s, 'overheat', f, 60);
+      if (cooled) inc.timer *= 2;
+      return inc;
+    }
+    if (type === 'robber') {
+      const d = pick(s, s.dispensers);
+      if (s.incidents.some((i) => i.type === 'robber' && i.floor === d.floor)) return null;
+      return addIncident(s, 'robber', d.floor, d.x + 10);
+    }
+    if (type === 'possessed') {
+      const cands = s.elevators.filter((e) => !e.service && usable(e) && !model(e).blessed);
+      if (!cands.length) return null;
+      const e = pick(s, cands);
+      e.possessed = true;
+      e.possTarget = null;
+      e.phase = 'idle';
+      e.doorT = 0;
+      e.stops = [];
+      s.people.forEach((p) => {
+        if (p.elev === e.id && (p.state === 'waiting' || p.state === 'walkIn')) p.replan = 0;
+      });
+      return addIncident(s, 'possessed', Math.round(e.pos), doorX(e.idx), { elev: e.id });
+    }
+    const floor = randomFloorWeighted(s, !!def.horror || type === 'intruder');
+    const x = wingX(s);
+    if (type === 'mess') {
+      const spooky = s.day >= 2 && (isNight(s) || isNightmare(s)) && rnd(s) < 0.5;
+      return addIncident(s, 'mess', floor, x, { kind: spooky ? pick(s, C.HORROR_MESS_KINDS) : pick(s, C.MESS_KINDS), spooky });
+    }
+    if (type === 'injury') return spawnInjury(s, floor, x);
+    return addIncident(s, type, floor, x, { home: x, phase: rnd(s) * 6 });
+  }
+
+  function crewNear(s, inc, radius) {
+    return s.crew.filter((c) => c.state === 'idle' && c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
+  }
+
+  function useItem(c, type) {
+    if (!c.item || c.item.type !== type) return false;
+    c.item.uses--;
+    if (c.item.uses <= 0) c.item = null;
+    return true;
+  }
+
+  function updateIncidents(s, dt) {
+    for (const inc of s.incidents.slice()) {
+      if (s.incidents.indexOf(inc) === -1) continue;
+      const def = C.INCIDENTS[inc.type];
+      inc.age += dt;
+      // moving incidents
+      if (inc.type === 'ghost' || inc.type === 'shadow' || inc.type === 'cat') {
+        inc.phase += dt * (inc.type === 'cat' ? 0.9 : 0.5);
+        inc.x = clamp(inc.home + Math.sin(inc.phase) * 40, 20, C.WORLD_W - 20);
+      }
+      if (inc.type === 'bum') {
+        const r = inc.responder !== null ? s.responders.find((x) => x.id === inc.responder) : null;
+        // he keeps hopping between cabs until the police are actually in the building
+        if (!r || r.phase === 'arriving') {
+          inc.hopT -= dt;
+          if (inc.hopT <= 0) {
+            inc.hopT = 18;
+            const options = s.elevators.filter((e) => !e.service && !e.falling);
+            const e = pick(s, options);
+            const f = pick(s, e.floors);
+            inc.floor = f;
+            inc.x = doorX(e.idx) + 8;
+            if (!e.soiled) {
+              e.soiled = 'stench';
+              dirty(s, e, 35);
+              emit(s, 'alarm', '🧔 The bum rode elevator ' + e.id + ' to floor ' + floorLabel(f) + '. The cab STINKS — no joy until cleaned!');
+              shitHappens(s, 4, 'bum soiled cab ' + e.id);
+            }
+          }
+        }
+        s.people.forEach((p) => {
+          if (p.floor === inc.floor && Math.abs(p.x - inc.x) < 40 && p.state !== 'riding') p.mood = Math.max(0, p.mood - 4 * dt);
+        });
+      }
+      if (inc.type === 'possessed') {
+        const e = elevById(s, inc.elev);
+        if (e) {
+          inc.floor = Math.round(e.pos);
+          inc.x = doorX(e.idx);
+        }
+      }
+      const near = crewNear(s, inc, 18);
+      near.forEach((c) => (c.task = inc.id));
+      let paused = false;
+
+      if (inc.type === 'shadow') {
+        s.crew.forEach((c) => {
+          if (c.state !== 'down' && c.state !== 'hospital' && c.state !== 'riding' && c.state !== 'stairs' && c.floor === inc.floor && Math.abs(c.x - inc.x) < 70) {
+            c.hp -= 7 * dt;
+            c.hurt = 0.3;
+          }
+        });
+      }
+      if (inc.type === 'ghost' || inc.type === 'shadow' || inc.type === 'intruder') {
+        s.people.forEach((p) => {
+          if (p.floor === inc.floor && Math.abs(p.x - inc.x) < 45 && p.state !== 'riding') {
+            p.scared = 1;
+            p.mood = Math.max(0, p.mood - 10 * dt);
+          }
+        });
+      }
+
+      // work by crew
+      let work = 0;
+      for (const c of near) {
+        // the manager can do everything, but only at half speed
+        const boss = c.role === 'manager' ? 0.5 : 0;
+        if (inc.type === 'trapped') {
+          // only the rescue team can open a cab stuck between floors
+        } else if (inc.type === 'malfunction' || inc.type === 'overheat') {
+          work += c.role === 'technician' ? 1 : boss;
+        } else if (inc.type === 'injury') {
+          work += c.role === 'medic' ? 1 : boss;
+        } else if (inc.type === 'mess') {
+          work += c.role === 'janitor' ? 1 : boss;
+        } else if (inc.type === 'ghost') {
+          if (c.role === 'manager') work += 1;
+        } else if (inc.type === 'cat') {
+          if (c.role === 'janitor' || c.role === 'manager') work += 1;
+        } else if (inc.type === 'intruder' || inc.type === 'robber') {
+          if (c.role === 'manager') paused = true;
+        }
+      }
+      if (inc.type === 'injury') {
+        if (!inc.stabilized && work > 0) {
+          inc.progress += work * dt;
+          if (inc.progress >= def.work) {
+            inc.stabilized = true;
+            emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+          }
+        }
+      } else if (def.work > 0 && work > 0) {
+        inc.progress += work * dt;
+        if (inc.progress >= def.work) {
+          if (inc.type === 'overheat' && rnd(s) < 0.15) {
+            const tech = near.find((c) => c.role === 'technician');
+            if (tech) {
+              tech.hp -= 35;
+              tech.hurt = 0.5;
+              emit(s, 'alarm', '⚡ ' + tech.name + ' got an electric shock!');
+              emit(s, 'gore', null, { floor: tech.floor, x: tech.x, size: 1, words: ['BZZZT!', 'CRISPY!'], zap: true });
+            }
+          }
+          resolveIncident(s, inc, 'handled by ' + near.map((c) => c.name).join(' & '));
+          continue;
+        }
+      }
+
+      // trapped people panic
+      if (inc.type === 'trapped') {
+        const e = elevById(s, inc.elev);
+        inc.trappedT += dt;
+        if (e) {
+          for (const id of e.riders) {
+            const p = getAgent(s, id);
+            if (!p || p.role) continue;
+            p.mood = Math.max(0, p.mood - 2.5 * dt);
+            if (p.kind === 'claustro') {
+              p.trappedT = (p.trappedT || 0) + dt;
+              if (p.trappedT >= C.PERSON_KINDS.claustro.trappedDeath) {
+                gameOver(s, 'death', p.name + ' (claustrophobic) died of a panic attack, trapped in elevator ' + e.id + '. Nobody came in time...');
+                return;
+              }
+            }
+          }
+          if (!inc.fainted && inc.trappedT >= T.trappedFaintAfter) {
+            inc.fainted = true;
+            const pid = e.riders.find((id) => s.people.some((p) => p.id === id));
+            if (pid !== undefined) {
+              const p = getAgent(s, pid);
+              e.riders.splice(e.riders.indexOf(pid), 1);
+              s.people.splice(s.people.indexOf(p), 1);
+              spawnInjury(s, Math.round(e.pos), doorX(e.idx) + 14, p.name + ' (fainted in the cab)');
+            }
+          }
+        }
+      }
+      if (inc.type === 'mess') {
+        inc.slipT += dt;
+        if (inc.slipT >= 25) {
+          inc.slipT = 0;
+          if (rnd(s) < 0.3 && !s.incidents.some((i) => i.type === 'injury' && i.floor === inc.floor)) {
+            spawnInjury(s, inc.floor, inc.x + 8, pick(s, C.PEOPLE_NAMES) + ' (slipped)');
+          }
+        }
+      }
+      if (inc.type === 'cat' && inc.age > 120) {
+        s.incidents.splice(s.incidents.indexOf(inc), 1);
+        emit(s, 'info', '🐈 The cat went home by itself. No bonus.');
+        continue;
+      }
+
+      // deadlines
+      if (inc.timer !== null && !(inc.type === 'injury' && inc.stabilized) && !paused) {
+        inc.timer -= dt;
+        if (inc.timer <= 0) deadline(s, inc);
+      }
+      inc.paused = paused || (inc.type === 'injury' && inc.stabilized);
+      if (s.over) return;
+    }
+  }
+
+  function deadline(s, inc) {
+    const i = s.incidents.indexOf(inc);
+    if (i !== -1) s.incidents.splice(i, 1);
+    switch (inc.type) {
+      case 'injury':
+        if (inc.crewVictim !== null) {
+          const c = s.crew.find((x) => x.id === inc.crewVictim);
+          gameOver(s, 'death', 'Your crew member ' + (c ? c.name + ' the ' + C.ROLES[c.role].name.toLowerCase() : '') + ' died on floor ' + floorLabel(inc.floor) + '. The building claims another soul...');
+        } else {
+          gameOver(s, 'death', inc.victim + ' died on floor ' + floorLabel(inc.floor) + ' waiting for help. The police seal the building.');
+        }
+        break;
+      case 'overheat':
+        shitHappens(s, 20, 'blackout');
+        s.blackout = 20;
+        s.people.forEach((p) => (p.mood = Math.max(0, p.mood - 20)));
+        emit(s, 'alarm', '🔌 BLACKOUT! Servers on floor ' + floorLabel(inc.floor) + ' fried. All elevators frozen!');
+        emit(s, 'sfx', null, { sfx: 'blackout' });
+        break;
+      case 'intruder':
+        emit(s, 'alarm', '🔪 The intruder attacked someone on floor ' + floorLabel(inc.floor) + ' and fled!');
+        spawnInjury(s, inc.floor, inc.x, pick(s, C.PEOPLE_NAMES) + ' (attacked)');
+        break;
+      case 'robber': {
+        const loot = Math.min(Math.max(0, Math.round(s.money)), Math.max(50, Math.round(s.money * 0.25)));
+        s.money -= loot;
+        shitHappens(s, 15, 'robbery');
+        emit(s, 'alarm', '💰 The robber escaped with $' + loot + ' from the floor ' + floorLabel(inc.floor) + ' dispenser!');
+        emit(s, 'float', '-$' + loot, { floor: inc.floor, x: inc.x, color: '#ff4444' });
+        const d = s.dispensers.find((x) => x.floor === inc.floor);
+        if (d) d.cooldown = 90;
+        break;
+      }
+      case 'shadow':
+        emit(s, 'horror', '👤 The Shadow took someone on floor ' + floorLabel(inc.floor) + '...');
+        spawnInjury(s, inc.floor, inc.x, pick(s, C.PEOPLE_NAMES) + ' (cursed)');
+        break;
+      case 'possessed': {
+        const e = elevById(s, inc.elev);
+        if (e) {
+          e.possessed = false;
+          e.parts.cable = Math.min(e.parts.cable, 8);
+          e.pos = Math.round(e.pos);
+          breakdown(s, e, e.pos);
+          emit(s, 'horror', '😈 The demon left elevator ' + e.id + ' — its cable is almost torn! Repair it NOW.');
+        }
+        break;
+      }
+    }
+  }
+
+  // Rescue team pulls trapped passengers out; the broken cab still needs a technician.
+  function evacuate(s, inc) {
+    const e = elevById(s, inc.elev);
+    const i = s.incidents.indexOf(inc);
+    if (i !== -1) s.incidents.splice(i, 1);
+    s.stats.resolved++;
+    if (!e) return;
+    const f = Math.round(e.pos);
+    for (const id of e.riders.slice()) {
+      const p = getAgent(s, id);
+      if (!p || p.role) continue;
+      e.riders.splice(e.riders.indexOf(id), 1);
+      p.floor = f;
+      p.x = doorX(e.idx) + rint(s, -8, 8);
+      p.mood = Math.max(0, p.mood - 15);
+      p.patience = Math.max(p.patience, 60);
+      p.trappedT = 0;
+      if (p.floor === p.dest) {
+        p.state = 'walkOut';
+        p.tx = roomDoorX(s);
+      } else {
+        p.state = 'walkIn';
+        assignRoute(s, p);
+      }
+    }
+    emit(s, 'good', '🚒 Rescue team evacuated elevator ' + e.id + '. Now send a technician to repair it.');
+    emit(s, 'sfx', null, { sfx: 'resolve' });
+    if (e.broken) addIncident(s, 'malfunction', f, doorX(e.idx), { elev: e.id });
+  }
+
+  // ---------- responders ----------
+  function servicePrice(s, kind) {
+    return Math.round(C.SERVICES[kind].price * (s.upgrades.contract ? 0.7 : 1));
+  }
+
+  function callService(s, kind) {
+    const svc = C.SERVICES[kind];
+    if (!svc) return { ok: false, msg: 'Unknown service' };
+    const needs = s.incidents
+      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null)
+      .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
+    if (!needs.length) return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
+    const price = servicePrice(s, kind);
+    if (s.money < price) return { ok: false, msg: 'Not enough money ($' + price + ')' };
+    s.money -= price;
+    const inc = needs[0];
+    const r = {
+      id: s.nextId++,
+      kind,
+      inc: inc.id,
+      phase: 'arriving',
+      t: svc.delay * (s.upgrades.contract ? 0.6 : 1),
+      floor: 0,
+      x: STAIRS_CX,
+      work: 0,
+    };
+    inc.responder = r.id;
+    s.responders.push(r);
+    emit(s, 'info', svc.icon + ' ' + svc.name + ' is on the way to floor ' + floorLabel(inc.floor) + '.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, msg: svc.name + ' called' };
+  }
+
+  function updateResponders(s, dt) {
+    for (let i = s.responders.length - 1; i >= 0; i--) {
+      const r = s.responders[i];
+      const inc = s.incidents.find((x) => x.id === r.inc);
+      if (!inc && r.phase !== 'leaving') {
+        r.phase = 'leaving';
+        r.t = 2;
+      }
+      if (r.phase === 'arriving') {
+        r.t -= dt;
+        if (r.t <= 0) {
+          r.phase = 'climb';
+          r.floor = 0;
+          r.x = STAIRS_CX;
+          r.stairsT = 0;
+        }
+      } else if (r.phase === 'climb') {
+        if (r.floor !== inc.floor) {
+          r.stairsT += dt;
+          if (r.stairsT >= 0.35) {
+            r.stairsT = 0;
+            r.floor += Math.sign(inc.floor - r.floor);
+          }
+        } else if (walk(r, inc.x, T.walkSpeed * 1.6, dt)) {
+          r.phase = 'work';
+          r.work = 0;
+        }
+      } else if (r.phase === 'work') {
+        if (inc.floor !== r.floor) {
+          r.phase = 'climb';
+          continue;
+        }
+        r.x = inc.x;
+        r.work += dt;
+        const need = inc.type === 'injury' ? (inc.stabilized ? 2 : 6) : 4;
+        if (r.work >= need) {
+          if (r.kind === 'rescue') evacuate(s, inc);
+          else {
+            const how = { ambulance: 'taken to hospital by paramedics', police: 'arrested by the police', exorcist: 'exorcised by Father Exorcist' }[r.kind];
+            resolveIncident(s, inc, how);
+          }
+          r.phase = 'leaving';
+          r.t = 2;
+        }
+      } else if (r.phase === 'leaving') {
+        r.t -= dt;
+        if (r.t <= 0) s.responders.splice(i, 1);
+      }
+    }
+  }
+
+  // ---------- crew ----------
+  function serviceElevator(s) {
+    return s.elevators.find((e) => e.service);
+  }
+
+  function commandCrew(s, crewId, floor, x, intent) {
+    const c = s.crew.find((k) => k.id === crewId);
+    if (!c) return false;
+    if (!intent || intent.type !== 'incident') c.follow = null;
+    if (c.state === 'down' || c.state === 'hospital') return false;
+    floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
+    x = clamp(x, 6, C.WORLD_W - 6);
+    c.goal = { floor, x, intent: intent || null };
+    if (c.state === 'waitLift') {
+      c.state = 'idle';
+      c.liftFloor = null;
+    }
+    if (c.state === 'idle' || c.state === 'walk') routeCrew(s, c);
+    // riding / stairs: re-routed on arrival
+    return true;
+  }
+
+  function routeCrew(s, c) {
+    const g = c.goal;
+    if (!g) {
+      c.state = 'idle';
+      return;
+    }
+    if (c.floor === g.floor) {
+      c.state = 'walk';
+      c.wx = g.x;
+      return;
+    }
+    const se = serviceElevator(s);
+    const lift = se && usable(se) && !se.held && Math.abs(g.floor - c.floor) > 1;
+    c.state = 'walk';
+    c.wx = lift ? doorX(se.idx) : STAIRS_CX;
+    c.via = lift ? 'lift' : 'stairs';
+  }
+
+  function crewArrived(s, c) {
+    const g = c.goal;
+    c.goal = null;
+    c.state = 'idle';
+    if (g && g.intent && g.intent.type === 'dispenser') {
+      emit(s, 'vending', null, { crew: c.id, dispenser: g.intent.index });
+    }
+    if (g && g.intent && g.intent.type === 'incident') c.follow = g.intent.id;
+    if (g && g.intent && g.intent.type === 'use') applyItem(s, c, g.intent);
+    if (g && g.intent && g.intent.type === 'heal') {
+      const k = s.crew.find((x) => x.id === g.intent.crew);
+      if (k && k.floor === c.floor && Math.abs(k.x - c.x) > 20) commandCrew(s, c.id, k.floor, k.x + 6, g.intent);
+    }
+  }
+
+  // Can this crew member contribute to the incident directly?
+  function canHelp(c, inc) {
+    switch (inc.type) {
+      case 'trapped':
+        return false; // call the rescue team
+      case 'malfunction':
+      case 'overheat':
+        return c.role === 'technician' || c.role === 'manager';
+      case 'injury':
+        return c.role === 'medic' || c.role === 'manager';
+      case 'mess':
+        return c.role === 'janitor' || c.role === 'manager';
+      case 'ghost':
+        return c.role === 'manager';
+      case 'cat':
+        return c.role === 'janitor' || c.role === 'manager';
+      case 'intruder':
+      case 'robber':
+        return c.role === 'manager';
+      case 'shadow':
+      case 'possessed':
+        return false; // holy water or the exorcist
+    }
+    return false;
+  }
+
+  function actionLabel(c, inc) {
+    const def = C.INCIDENTS[inc.type];
+    switch (inc.type) {
+      case 'trapped':
+        return 'Free people from elevator ' + inc.elev;
+      case 'malfunction':
+        return 'Repair elevator ' + inc.elev;
+      case 'overheat':
+        return 'Fix overheating servers';
+      case 'injury':
+        return c.role === 'medic' ? 'Heal ' + inc.victim : 'First aid for ' + inc.victim + ' (slow)';
+      case 'mess':
+        return 'Clean the ' + (inc.kind || 'mess');
+      case 'ghost':
+        return 'Calm the ghost';
+      case 'cat':
+        return 'Catch the cat';
+      case 'intruder':
+        return 'Stall the intruder';
+      case 'robber':
+        return 'Distract the robber';
+    }
+    return 'Go to ' + def.name.toLowerCase();
+  }
+
+  function needsText(inc) {
+    const svc = Object.keys(C.SERVICES).filter((k) => C.SERVICES[k].handles.indexOf(inc.type) !== -1).map((k) => C.SERVICES[k].name.toLowerCase());
+    const def = C.INCIDENTS[inc.type];
+    const who = def.role && def.role !== 'manager' ? [C.ROLES[def.role].name.toLowerCase()] : [];
+    if (def.horror) who.push('holy water');
+    return who.concat(svc).join(' / ');
+  }
+
+  // Which incidents can a carried item be used on?
+  const ITEM_TARGETS = {
+    medkit: ['injury'],
+    toolbox: ['malfunction', 'overheat'],
+    mop: ['mess'],
+    holywater: ['ghost', 'shadow', 'possessed'],
+  };
+
+  function itemActions(s, c, floor, x) {
+    const out = [];
+    if (!c.item) return out;
+    const it = C.ITEMS[c.item.type];
+    const k = c.item.type;
+    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink the coffee (speed boost)', drink: true, useful: true });
+    (ITEM_TARGETS[k] || []).forEach((type) => {
+      s.incidents
+        .filter((i) => i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
+        .forEach((inc) => {
+          if (k === 'medkit' && inc.stabilized) return;
+          const def = C.INCIDENTS[inc.type];
+          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
+        });
+    });
+    if (k === 'medkit') {
+      s.crew.forEach((m) => {
+        if (m === c || m.floor !== floor || Math.abs(m.x - x) > 30 || m.hp >= 100 || m.state === 'hospital' || m.state === 'down') return;
+        out.push({ icon: it.icon, label: 'Use ' + it.name + ' on ' + m.name + ' (' + Math.round(m.hp) + ' HP)', floor, x: m.x + 6, intent: { type: 'use', crew: m.id }, useful: true });
+      });
+    }
+    if (k === 'mop') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || (e.dirt || 0) < 1) return;
+        out.push({ icon: it.icon, label: 'Turbo-mop elevator ' + e.id + ' cab (must stand at this floor)', floor, x: doorX(e.idx), intent: { type: 'use', elev: e.id }, useful: true });
+      });
+    }
+    out.push({ icon: '🗑️', label: 'Drop the ' + it.name, drop: true, useful: true });
+    return out;
+  }
+
+  // Apply the carried item once the crew member reached the target.
+  function applyItem(s, c, intent) {
+    if (!c.item) return false;
+    const it = C.ITEMS[c.item.type];
+    const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= 24;
+    let ok = false;
+    if (intent.inc !== undefined) {
+      const inc = s.incidents.find((i) => i.id === intent.inc);
+      if (!inc || !near(inc.floor, inc.x) || (ITEM_TARGETS[c.item.type] || []).indexOf(inc.type) === -1) {
+        emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
+        return false;
+      }
+      if (c.item.type === 'medkit') {
+        inc.stabilized = true;
+        inc.progress = C.INCIDENTS.injury.work;
+        emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+        ok = true;
+      } else if (inc.type === 'possessed') {
+        const e = elevById(s, inc.elev);
+        if (!e || Math.abs(e.pos - c.floor) > 0.3) {
+          emit(s, 'horror', '😈 The cabin flew away before ' + c.name + ' could splash it! Try again.');
+          return false;
+        }
+        resolveIncident(s, inc, 'banished with holy water by ' + c.name + '!');
+        ok = true;
+      } else {
+        const how = { toolbox: 'fixed in a flash with the Pro Toolbox by ', mop: 'wiped out with the Turbo Mop by ', holywater: 'banished with holy water by ' }[c.item.type];
+        resolveIncident(s, inc, how + c.name + '!');
+        ok = true;
+      }
+    } else if (intent.crew !== undefined) {
+      const m = s.crew.find((k) => k.id === intent.crew);
+      if (m && near(m.floor, m.x) && m.state !== 'hospital') {
+        m.hp = Math.min(100, m.hp + 60);
+        emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
+        ok = true;
+      }
+    } else if (intent.elev !== undefined) {
+      const e = elevById(s, intent.elev);
+      if (e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling) {
+        e.dirt = 0;
+        e.soiled = null;
+        emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
+        ok = true;
+      } else emit(s, 'info', c.name + ': the cab of elevator ' + (e ? e.id : '?') + ' is not here. Call it first!');
+    }
+    if (ok) {
+      useItem(c, c.item.type);
+      emit(s, 'sfx', null, { sfx: 'resolve' });
+    }
+    return ok;
+  }
+
+  // Context options for a tap/click at (floor, x) with crew member selected.
+  function crewActions(s, crewId, floor, x) {
+    const c = s.crew.find((k) => k.id === crewId);
+    if (!c || c.state === 'down' || c.state === 'hospital') return [];
+    floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
+    const out = itemActions(s, c, floor, x);
+    s.incidents
+      .filter((i) => i.floor === floor && Math.abs(i.x - x) < 40)
+      .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
+      .forEach((inc) => {
+        const def = C.INCIDENTS[inc.type];
+        const ok = canHelp(c, inc);
+        out.push({
+          icon: def.icon,
+          label: ok ? actionLabel(c, inc) : 'Go to ' + def.name.toLowerCase() + ' (needs ' + needsText(inc) + ')',
+          floor,
+          x: inc.x,
+          intent: { type: 'incident', id: inc.id },
+          useful: ok,
+        });
+      });
+    s.dispensers.forEach((d, i) => {
+      if (d.floor === floor && Math.abs(d.x - x) < 24) out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
+    });
+    if (c.role === 'medic') {
+      s.crew.forEach((k) => {
+        if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= 100 || k.state === 'hospital' || k.state === 'down') return;
+        out.push({ icon: '💉', label: 'Heal ' + k.name + ' (' + Math.round(k.hp) + ' HP)', floor, x: k.x + 6, intent: { type: 'heal', crew: k.id }, useful: true });
+      });
+    }
+    if (c.role === 'manager') {
+      const seen = {};
+      s.incidents
+        .filter((i) => i.floor === floor && Math.abs(i.x - x) < 40 && i.responder === null)
+        .forEach((inc) => {
+          Object.keys(C.SERVICES).forEach((k) => {
+            const svc = C.SERVICES[k];
+            if (svc.handles.indexOf(inc.type) === -1 || seen[k]) return;
+            seen[k] = true;
+            out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' ($' + servicePrice(s, k) + ')', phone: k, useful: true });
+          });
+        });
+    }
+    if (c.role === 'janitor' || c.role === 'manager') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || ((e.dirt || 0) < 1 && !e.soiled)) return;
+        out.push({ icon: '🧽', label: 'Clean elevator ' + e.id + ' cab (' + (e.soiled ? e.soiled.toUpperCase() + '! ' : '') + Math.round(e.dirt) + '% dirty)', floor, x: doorX(e.idx), intent: { type: 'clean', elev: e.id }, useful: true });
+      });
+    }
+    if (c.role === 'technician' || c.role === 'manager') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling) return;
+        out.push({ icon: '🔧', label: 'Maintain elevator ' + e.id + ' (call it to floor ' + floorLabel(floor) + ')', floor, x: doorX(e.idx), intent: { type: 'maint', elev: e.id }, useful: true });
+      });
+    }
+    out.push({ icon: '🚶', label: 'Walk here (floor ' + floorLabel(floor) + ')', floor, x, intent: null, useful: true });
+    return out;
+  }
+
+  function performAction(s, crewId, action) {
+    const c = s.crew.find((k) => k.id === crewId);
+    if (!c) return false;
+    if (action.phone) {
+      const r = callService(s, action.phone);
+      emit(s, r.ok ? 'info' : 'alarm', r.msg);
+      return r.ok;
+    }
+    if (action.drink) {
+      if (!c.item || c.item.type !== 'coffee') return false;
+      c.buff = 45;
+      useItem(c, 'coffee');
+      emit(s, 'good', '☕ ' + c.name + ' downs the coffee. ZOOM!');
+      return true;
+    }
+    if (action.drop) {
+      if (!c.item) return false;
+      emit(s, 'info', c.name + ' dropped the ' + C.ITEMS[c.item.type].name + '.');
+      c.item = null;
+      return true;
+    }
+    c.follow = null;
+    if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
+      const e = elevById(s, action.intent.elev);
+      if (e && !e.broken && !e.possessed) {
+        setOutOfService(s, e.idx, true);
+        e.summon = action.floor;
+        e.autoReturn = action.intent.type;
+      }
+    }
+    return commandCrew(s, crewId, action.floor, action.x, action.intent);
+  }
+
+  function updateCrew(s, dt) {
+    for (const c of s.crew) {
+      c.task = null;
+      if (c.hurt > 0) c.hurt -= dt;
+      if (c.buff > 0) c.buff -= dt;
+      if (c.state === 'hospital') {
+        c.away -= dt;
+        if (c.away <= 0) {
+          c.state = 'idle';
+          c.floor = 0;
+          c.x = 200;
+          emit(s, 'good', '🏥 ' + c.name + ' is back from the hospital.');
+        }
+        continue;
+      }
+      if (c.state === 'down') continue;
+      if (c.hp <= 0) {
+        c.hp = 0;
+        c.state = 'down';
+        c.goal = null;
+        const se = serviceElevator(s);
+        if (se.riders.indexOf(c.id) !== -1) se.riders.splice(se.riders.indexOf(c.id), 1);
+        spawnInjury(s, c.floor, c.x, c.name + ' (crew)', c.id);
+        continue;
+      }
+      if (!c.hurt || c.hurt <= 0) c.hp = Math.min(100, c.hp + T.crewRegen * dt);
+      // chase moving incidents (ghosts, cats, possessed cabs)
+      const tgt = c.goal && c.goal.intent && c.goal.intent.type === 'incident' ? c.goal.intent.id : c.follow;
+      if (tgt) {
+        const inc = s.incidents.find((i) => i.id === tgt);
+        if (!inc) {
+          c.follow = null;
+          if (c.goal && c.goal.intent && c.goal.intent.type === 'incident') c.goal.intent = null;
+        } else if (c.goal) {
+          if (c.goal.floor !== inc.floor && c.state !== 'riding' && c.state !== 'stairs') {
+            c.goal.floor = inc.floor;
+            c.goal.x = inc.x;
+            routeCrew(s, c);
+          } else {
+            c.goal.floor = inc.floor;
+            c.goal.x = inc.x;
+            if (c.state === 'walk' && c.floor === inc.floor) c.wx = inc.x;
+          }
+        } else if (c.state === 'idle' && inc.floor === c.floor && Math.abs(inc.x - c.x) > 10) {
+          c.goal = { floor: inc.floor, x: inc.x, intent: { type: 'incident', id: inc.id } };
+          c.state = 'walk';
+          c.wx = inc.x;
+        }
+      }
+      const speed = T.walkSpeed * C.ROLES[c.role].speed * (c.buff > 0 ? 1.5 : 1) * 1.2;
+      if (c.state === 'walk') {
+        if (walk(c, c.wx, speed, dt)) {
+          if (c.goal && c.floor !== c.goal.floor) {
+            const se = serviceElevator(s);
+            if (c.via === 'lift' && usable(se)) {
+              c.state = 'waitLift';
+              c.liftFloor = c.floor;
+              c.liftTarget = c.goal.floor;
+              addStop(se, c.floor);
+            } else if (Math.abs(c.x - STAIRS_CX) < 1) {
+              c.state = 'stairs';
+              c.stairsT = 0;
+            } else {
+              c.via = 'stairs';
+              c.wx = STAIRS_CX;
+            }
+          } else if (c.goal) {
+            crewArrived(s, c);
+          } else {
+            c.state = 'idle';
+          }
+        }
+      } else if (c.state === 'waitLift') {
+        const se = serviceElevator(s);
+        if (!usable(se)) {
+          c.state = 'walk';
+          c.via = 'stairs';
+          c.wx = STAIRS_CX;
+        } else addStop(se, c.floor);
+      } else if (c.state === 'riding') {
+        // handled by elevator; when dropped off, state becomes 'walk'
+        if (c.goal && c.liftTarget !== null && c.goal.floor !== c.liftTarget) {
+          const se = serviceElevator(s);
+          c.liftTarget = c.goal.floor;
+          addStop(se, c.goal.floor);
+        }
+      } else if (c.state === 'stairs') {
+        if (!c.goal) {
+          c.state = 'idle';
+          continue;
+        }
+        c.stairsT += dt * (c.buff > 0 ? 1.5 : 1);
+        if (c.stairsT >= T.stairsSecondsPerFloor) {
+          c.stairsT = 0;
+          c.floor += Math.sign(c.goal.floor - c.floor);
+        }
+        if (c.floor === c.goal.floor) {
+          c.state = 'walk';
+          c.wx = c.goal.x;
+        }
+      } else if (c.state === 'walk' && !c.goal) {
+        c.state = 'idle';
+      }
+    }
+    // medics heal hurt crew mates standing next to them
+    for (const m of s.crew) {
+      if (m.role !== 'medic' || m.state !== 'idle') continue;
+      for (const k of s.crew) {
+        if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= 100) continue;
+        if (k.state === 'down' || k.state === 'hospital' || k.state === 'riding') continue;
+        k.hp = Math.min(100, k.hp + 15 * dt);
+        m.task = 'heal:' + k.id;
+      }
+    }
+    // technicians (and the manager, slowly) maintain stopped elevators they stand next to
+    for (const c of s.crew) {
+      if ((c.role !== 'technician' && c.role !== 'manager') || c.state !== 'idle') continue;
+      for (const e of s.elevators) {
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
+        if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
+        if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
+        if (minPart(e) >= 99.9 && C.PARTS.every((p) => e.parts[p] >= 99.9)) continue;
+        const pts = T.repairRate * dt * (c.role === 'manager' ? 0.5 : 1);
+        const cost = pts * T.repairCostPerPoint;
+        if (s.money < cost) {
+          if (!c.noMoneyWarned) emit(s, 'alarm', '💸 No money for spare parts!');
+          c.noMoneyWarned = true;
+          continue;
+        }
+        c.noMoneyWarned = false;
+        // fix the weakest part first
+        let weakest = C.PARTS[0];
+        C.PARTS.forEach((p) => {
+          if (e.parts[p] < e.parts[weakest]) weakest = p;
+        });
+        e.parts[weakest] = Math.min(100, e.parts[weakest] + pts);
+        s.money -= cost;
+        if (e.autoReturn && C.PARTS.every((p) => e.parts[p] >= 99.9)) {
+          e.autoReturn = false;
+          setOutOfService(s, e.idx, false);
+          emit(s, 'good', '🔧 Elevator ' + e.id + ' fully serviced and back in operation.');
+        }
+        e.held = true;
+        c.task = 'maint:' + e.id;
+        break;
+      }
+    }
+    // janitors (and the manager, slowly) scrub stopped cabs they stand next to
+    for (const c of s.crew) {
+      if ((c.role !== 'janitor' && c.role !== 'manager') || c.state !== 'idle' || c.task) continue;
+      for (const e of s.elevators) {
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
+        if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
+        if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
+        e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * (c.role === 'manager' ? 0.5 : 1));
+        if (e.dirt <= 0) e.soiled = null;
+        if (e.dirt <= 0 && e.autoReturn) {
+          e.autoReturn = false;
+          setOutOfService(s, e.idx, false);
+          emit(s, 'good', '✨ Elevator ' + e.id + ' sparkles again and is back in operation.');
+          emit(s, 'sfx', null, { sfx: 'resolve' });
+        }
+        e.held = true;
+        c.task = 'clean:' + e.id;
+        break;
+      }
+    }
+  }
+
+  // ---------- player actions ----------
+  function setOutOfService(s, idx, oos) {
+    const e = s.elevators[idx];
+    if (!e || e.falling) return false;
+    e.oos = !!oos;
+    if (e.oos) {
+      const keep = [];
+      e.riders.forEach((id) => {
+        const a = getAgent(s, id);
+        if (a && a.leg !== undefined && a.leg !== null) keep.push(a.leg);
+        if (a && a.role && a.liftTarget !== null) keep.push(a.liftTarget);
+      });
+      e.stops = e.stops.filter((f) => keep.indexOf(f) !== -1);
+      s.people.forEach((p) => {
+        if (p.elev === e.id && (p.state === 'waiting' || p.state === 'walkIn')) p.replan = 0;
+      });
+      if (e.service) {
+        s.crew.forEach((c) => {
+          if (c.state === 'waitLift') {
+            c.state = 'walk';
+            c.via = 'stairs';
+            c.wx = STAIRS_CX;
+          }
+        });
+      }
+    } else {
+      e.summon = null;
+      e.autoReturn = false;
+    }
+    return true;
+  }
+
+  function summon(s, idx, floor) {
+    const e = s.elevators[idx];
+    if (!e || !e.oos || !serves(e, floor)) return false;
+    e.summon = floor;
+    return true;
+  }
+
+  function hire(s, role) {
+    const price = C.HIRE_PRICE[role];
+    if (!price) return { ok: false, msg: 'Cannot hire that' };
+    if (s.crew.filter((c) => c.role === role).length >= C.MAX_PER_ROLE) return { ok: false, msg: 'Max ' + C.MAX_PER_ROLE + ' ' + role + 's' };
+    if (s.money < price) return { ok: false, msg: 'Not enough money' };
+    s.money -= price;
+    const free = C.CREW_NAMES.filter((n) => s.usedNames.indexOf(n) === -1);
+    const name = free.length ? pick(s, free) : 'Worker #' + s.nextId;
+    s.usedNames.push(name);
+    const c = newCrew(s, role, name);
+    s.crew.push(c);
+    return { ok: true, msg: name + ' the ' + C.ROLES[role].name.toLowerCase() + ' joined the crew!', crew: c };
+  }
+
+  function buyModel(s, modelKey, idx) {
+    const m = C.MODELS[modelKey];
+    const e = s.elevators[idx];
+    if (!m || !e) return { ok: false, msg: 'Invalid' };
+    if (e.falling) return { ok: false, msg: 'Too late...' };
+    if (e.riders.length) return { ok: false, msg: 'Elevator ' + e.id + ' has people inside!' };
+    if (e.possessed) return { ok: false, msg: 'Elevator ' + e.id + ' is possessed! Exorcise it first.' };
+    if (e.model === modelKey) return { ok: false, msg: 'Already installed' };
+    if (s.money < m.price) return { ok: false, msg: 'Not enough money' };
+    s.money -= m.price;
+    e.model = modelKey;
+    C.PARTS.forEach((p) => (e.parts[p] = 100));
+    if (e.broken) {
+      const inc = s.incidents.find((i) => i.elev === e.id && (i.type === 'malfunction' || i.type === 'trapped'));
+      if (inc) resolveIncident(s, inc, 'fixed by installing a new cabin');
+      e.broken = false;
+    }
+    e.pos = Math.round(e.pos);
+    e.phase = 'idle';
+    e.doorT = 0;
+    return { ok: true, msg: m.name + ' installed in elevator ' + e.id + '!' };
+  }
+
+  function buyUpgrade(s, key) {
+    const u = C.UPGRADES[key];
+    if (!u) return { ok: false, msg: 'Invalid' };
+    if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
+    if (s.money < u.price) return { ok: false, msg: 'Not enough money' };
+    s.money -= u.price;
+    s.upgrades[key] = true;
+    return { ok: true, msg: u.name + ' installed!' };
+  }
+
+  function dispenserReach(s, c, index) {
+    const d = s.dispensers[index];
+    return d && c.floor === d.floor && Math.abs(c.x - d.x) <= 16 && (c.state === 'idle' || c.state === 'walk');
+  }
+
+  function buyItem(s, crewId, index, itemKey) {
+    const c = s.crew.find((k) => k.id === crewId);
+    const d = s.dispensers[index];
+    const item = C.ITEMS[itemKey];
+    if (!c || !d || !item) return { ok: false, msg: 'Invalid' };
+    if (!dispenserReach(s, c, index)) return { ok: false, msg: c.name + ' must stand at the dispenser' };
+    if (d.cooldown > 0) return { ok: false, msg: 'Dispenser cooling down (' + Math.ceil(d.cooldown) + ' s)' };
+    if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (restocked next shift)' };
+    if (c.item) return { ok: false, msg: c.name + ' already carries the ' + C.ITEMS[c.item.type].name + '. Use or drop it first!' };
+    if (item.roles.indexOf(c.role) === -1) return { ok: false, msg: 'ACCESS DENIED: ' + C.ROLES[c.role].name + 's cannot take ' + item.name };
+    if (s.money < item.price) return { ok: false, msg: 'Not enough money' };
+    s.money -= item.price;
+    d.cooldown = C.DISPENSER_COOLDOWN;
+    d.stock[itemKey]--;
+    c.item = { type: itemKey, uses: item.uses };
+    emit(s, 'sfx', null, { sfx: 'dispense' });
+    return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name + '. Tap a target to use it!' };
+  }
+
+  // ---------- day cycle ----------
+  function gameOver(s, reason, text) {
+    if (s.over) return;
+    emit(s, 'gore', null, { size: 4, words: ['GAME OVER', 'SPLAT!', 'R.I.P.'], screen: true });
+    s.over = { reason, text, day: s.day, clock: clockText(s) };
+    emit(s, 'sfx', null, { sfx: 'gameover' });
+  }
+
+  function endShift(s) {
+    s.summary = {
+      day: s.day,
+      delivered: s.stats.deliveredDay,
+      joy: s.stats.joyDay,
+      money: Math.round(s.stats.moneyDay),
+      incidents: s.stats.incidentsDay,
+      shp: s.stats.shpDay || 0,
+      bestCombo: s.stats.bestCombo || 0,
+    };
+    if (s.day >= T.lastDay) {
+      s.won = true;
+      emit(s, 'sfx', null, { sfx: 'win' });
+    } else {
+      s.dayEnded = true;
+      emit(s, 'sfx', null, { sfx: 'dayend' });
+    }
+  }
+
+  function nextDay(s) {
+    s.day++;
+    s.minutes = 0;
+    s.dayEnded = false;
+    s.summary = null;
+    s.stats.deliveredDay = 0;
+    s.stats.joyDay = 0;
+    s.stats.moneyDay = 0;
+    s.stats.incidentsDay = 0;
+    s.stats.shpDay = 0;
+    restock(s);
+    // dawn: ghosts fade away
+    s.incidents = s.incidents.filter((i) => i.type !== 'ghost');
+    if (s.day === T.lastDay) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE FINAL NIGHTMARE. Survive until dawn to become the King of Elevators!');
+    else if (isNightmare(s)) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE NIGHTMARE BEGINS. The dead are awake all day...');
+    else emit(s, 'info', '☀ Day ' + s.day + ' begins. Tenants: ' + population(s.day) + '. Haunt level ×' + risk(s).toFixed(2));
+  }
+
+  function spawnPeople(s, dt) {
+    if (s.people.length >= 140) return;
+    const perSec = (population(s.day) * T.tripsPerPersonPerDay) / (T.shiftMinutes / T.gameMinutesPerSecond);
+    s.spawnAcc += perSec * HOUR_W[clockHour(s)] * dt;
+    while (s.spawnAcc >= 1) {
+      s.spawnAcc -= 1;
+      const t = chooseTrip(s);
+      spawnPerson(s, t.from, t.to);
+    }
+  }
+
+  function step(s, dt, opts) {
+    opts = opts || {};
+    if (s.over || s.won || s.dayEnded) return;
+    for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
+    if (s.blackout > 0) s.blackout = Math.max(0, s.blackout - dt);
+    if (s.superT > 0) s.superT = Math.max(0, s.superT - dt);
+    if (s.restT > 0) s.restT = Math.max(0, s.restT - dt);
+    coolDown(s, dt);
+    s.minutes += dt * T.gameMinutesPerSecond;
+    if (!opts.noPeople) spawnPeople(s, dt);
+    if (!opts.noIncidents) trySpawnIncidents(s, dt);
+    for (const e of s.elevators) e.held = false;
+    updateCrew(s, dt);
+    for (const e of s.elevators) {
+      updateElevator(s, e, dt);
+      if (s.over) return;
+    }
+    updatePeople(s, dt);
+    if (s.over) return;
+    updateIncidents(s, dt);
+    if (s.over) return;
+    updateResponders(s, dt);
+    if (s.minutes >= T.shiftMinutes) endShift(s);
+  }
+
+  // Simulate in small fixed sub-steps for stability.
+  function advance(s, dt, opts) {
+    let left = dt;
+    while (left > 1e-6) {
+      const h = Math.min(0.05, left);
+      step(s, h, opts);
+      left -= h;
+      if (s.over || s.won || s.dayEnded) break;
+    }
+  }
+
+  function serialize(s) {
+    const copy = Object.assign({}, s, { events: [] });
+    return JSON.stringify(copy);
+  }
+  function deserialize(json) {
+    const s = JSON.parse(json);
+    if (!s || s.version !== 1 || !Array.isArray(s.elevators)) throw new Error('Invalid save');
+    s.events = [];
+    s.dispensers.forEach((d) => (d.stock = d.stock || {}));
+    return s;
+  }
+
+  KOE.sim = {
+    createState, step, advance, nextDay, serialize, deserialize,
+    commandCrew, crewActions, performAction, canHelp, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
+    planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
+    overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
+    clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
+    doorX, shaftX, servicePrice, usable, serves, minPart, getAgent, dispenserReach,
+    HALL_X, STAIRS_CX, _rnd: rnd,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

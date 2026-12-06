@@ -1,0 +1,947 @@
+/* The King of Elevators — pixel-art renderer.
+ * The whole building is drawn at native resolution onto a small "world" canvas,
+ * then scaled up with smoothing disabled for crisp, chunky pixels. */
+(function (G) {
+  'use strict';
+  const KOE = (G.KOE = G.KOE || {});
+  const C = KOE.config;
+  const T = C.TUNING;
+
+  const FH = C.FLOOR_H;
+  const floorTop = (f) => C.ROOF_H + (C.FLOORS - 1 - f) * FH;
+  const feetY = (f) => floorTop(f) + FH - 2;
+  const cabTop = (pos) => C.ROOF_H + (C.FLOORS - 1 - pos) * FH + 2;
+  const UNDER_Y = C.ROOF_H + C.FLOORS * FH;
+
+  // ---------- tiny 3x5 bitmap font ----------
+  const GLYPHS = {
+    0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001',
+    5: '111100111001111', 6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111',
+    A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111',
+    F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010',
+    K: '101101110101101', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '010101101101010',
+    P: '110101110100100', Q: '010101101110011', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+    U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101', Y: '101101010010010',
+    Z: '111001010100111', '?': '111001010000010', '!': '010010010000010', ':': '000010000010000', '-': '000000111000000',
+    '+': '000010111010000', '%': '101001010100101', $: '011110010011110', '.': '000000000000010', '/': '001001010100100',
+    ' ': '000000000000000', x: '000101010101000', '#': '101111101111101',
+  };
+  function text(ctx, str, x, y, color, scale) {
+    scale = scale || 1;
+    ctx.fillStyle = color;
+    str = String(str).toUpperCase();
+    for (let i = 0; i < str.length; i++) {
+      const g = GLYPHS[str[i]] || GLYPHS['?'];
+      for (let b = 0; b < 15; b++) if (g[b] === '1') ctx.fillRect(x + i * 4 * scale + (b % 3) * scale, y + Math.floor(b / 3) * scale, scale, scale);
+    }
+  }
+  const textW = (str, scale) => String(str).length * 4 * (scale || 1) - (scale || 1);
+
+  // ---------- emoji → chunky pixel sprites ----------
+  const emojiCache = {};
+  function emoji(ch, size) {
+    const key = ch + size;
+    if (emojiCache[key]) return emojiCache[key];
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const x = c.getContext('2d');
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = size - 1 + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    x.fillText(ch, size / 2, size / 2 + 1);
+    emojiCache[key] = c;
+    return c;
+  }
+
+  function px(ctx, x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x), Math.round(y), w, h);
+  }
+
+  // A loading bar: v in 0..1.
+  function bar(ctx, x, y, w, v, fg, bg) {
+    v = Math.max(0, Math.min(1, v));
+    px(ctx, x - 1, y - 1, w + 2, 4, '#000');
+    px(ctx, x, y, w, 2, bg || '#333');
+    px(ctx, x, y, Math.round(w * v), 2, fg);
+  }
+  const healthColor = (v) => (v > 0.6 ? '#4caf50' : v > 0.3 ? '#ffc107' : '#f44336');
+
+  // ---------- palettes ----------
+  const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524'];
+  const HAIR = ['#2b1b0e', '#6b3e1e', '#d8b55b', '#a33a2a', '#9a9a9a'];
+  const SHIRT = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#f39c12', '#16a085', '#d35400', '#7f8c8d'];
+
+  function lerpColor(a, b, t) {
+    const pa = parseInt(a.slice(1), 16);
+    const pb = parseInt(b.slice(1), 16);
+    const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t);
+    const g = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t);
+    const bl = Math.round((pa & 255) * (1 - t) + (pb & 255) * t);
+    return '#' + ((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1);
+  }
+  const SKY_KEYS = [
+    [0, '#070a22'], [4.5, '#0d1238'], [6, '#e3876a'], [7.5, '#88c4ee'], [17, '#7ab8e6'], [19, '#ef8a5a'], [20.5, '#3b2a60'], [22, '#0a0d2a'], [24, '#070a22'],
+  ];
+  function skyColor(hour) {
+    for (let i = 0; i < SKY_KEYS.length - 1; i++) {
+      const a = SKY_KEYS[i];
+      const b = SKY_KEYS[i + 1];
+      if (hour >= a[0] && hour <= b[0]) return lerpColor(a[1], b[1], (hour - a[0]) / (b[0] - a[0]));
+    }
+    return SKY_KEYS[0][1];
+  }
+  function darkness(hour) {
+    if (hour >= 7.5 && hour <= 18.5) return 0;
+    if (hour > 18.5 && hour < 21.5) return (hour - 18.5) / 3;
+    if (hour > 4.5 && hour < 7.5) return 1 - (hour - 4.5) / 3;
+    return 1;
+  }
+
+  // ---------- static building layer ----------
+  function buildStatic() {
+    const c = document.createElement('canvas');
+    c.width = C.WORLD_W;
+    c.height = C.WORLD_H;
+    const g = c.getContext('2d');
+    // under the building: the old cemetery
+    px(g, 0, UNDER_Y, C.WORLD_W, C.UNDER_H, '#2a1d14');
+    for (let i = 0; i < 260; i++) {
+      const x = (i * 97) % C.WORLD_W;
+      const y = UNDER_Y + 6 + ((i * 53) % (C.UNDER_H - 8));
+      px(g, x, y, 1, 1, i % 3 ? '#3a2a1c' : '#1c130c');
+    }
+    px(g, 0, UNDER_Y, C.WORLD_W, 3, '#555');
+    for (let i = 0; i < 9; i++) {
+      // tombstones
+      const x = 14 + i * 42 + ((i * 13) % 11);
+      const y = UNDER_Y + 18 + ((i * 7) % 22);
+      if (x > 104 && x < 284) continue;
+      px(g, x, y, 9, 12, '#8b8b8b');
+      px(g, x + 1, y - 2, 7, 2, '#8b8b8b');
+      px(g, x + 2, y - 3, 5, 1, '#8b8b8b');
+      px(g, x + 3, y + 2, 3, 1, '#555');
+      px(g, x + 4, y + 1, 1, 4, '#555');
+      px(g, x - 2, y + 12, 13, 2, '#1c130c');
+    }
+    for (let i = 0; i < 6; i++) {
+      // bones & skulls
+      const x = 20 + i * 61;
+      const y = UNDER_Y + 50 + (i % 2) * 6;
+      px(g, x, y, 6, 1, '#d9d4c0');
+      px(g, x - 1, y - 1, 1, 3, '#d9d4c0');
+      px(g, x + 6, y - 1, 1, 3, '#d9d4c0');
+      if (i % 2) {
+        px(g, x + 12, y - 4, 4, 4, '#d9d4c0');
+        px(g, x + 13, y - 3, 1, 1, '#000');
+        px(g, x + 15, y - 3, 1, 1, '#000');
+      }
+    }
+    // coffin
+    px(g, 300, UNDER_Y + 36, 20, 8, '#4a2c17');
+    px(g, 302, UNDER_Y + 38, 16, 1, '#6a4327');
+    px(g, 309, UNDER_Y + 37, 1, 6, '#c9a94d');
+
+    // roof
+    px(g, 0, C.ROOF_H - 6, C.WORLD_W, 6, '#3d3d46');
+    px(g, 0, C.ROOF_H - 7, C.WORLD_W, 1, '#6b6b75');
+    // water tower + antenna
+    px(g, 330, C.ROOF_H - 24, 18, 14, '#7b5a3a');
+    px(g, 331, C.ROOF_H - 26, 16, 2, '#5e432a');
+    px(g, 333, C.ROOF_H - 10, 2, 4, '#444');
+    px(g, 343, C.ROOF_H - 10, 2, 4, '#444');
+    px(g, 40, C.ROOF_H - 30, 1, 24, '#888');
+    px(g, 37, C.ROOF_H - 26, 7, 1, '#888');
+    // machine rooms on top of the shafts
+    C.ELEVATORS.forEach((def, i) => {
+      const x = C.SHAFT_X0 + i * C.SHAFT_W;
+      px(g, x + 1, C.ROOF_H - 16, C.SHAFT_W - 2, 10, def.service ? '#4a4a2a' : '#2e2e38');
+      px(g, x + 1, C.ROOF_H - 16, C.SHAFT_W - 2, 1, '#555');
+    });
+
+    for (let f = 0; f < C.FLOORS; f++) {
+      const y = floorTop(f);
+      const type = C.FLOOR_TYPES[f];
+      const info = C.FLOOR_INFO[type];
+      // hall wall
+      px(g, 16, y, C.WORLD_W - 16, FH, info.color);
+      px(g, 16, y, C.WORLD_W - 16, 1, lerpColor(info.color, '#000000', 0.35));
+      // wainscot
+      px(g, 16, y + 15, C.WORLD_W - 16, 1, lerpColor(info.color, '#ffffff', 0.15));
+      // floor slab
+      px(g, 0, y + FH - 2, C.WORLD_W, 2, '#2a2a2a');
+      px(g, 0, y + FH - 2, C.WORLD_W, 1, '#5a5a5a');
+      // stairs
+      px(g, 0, y, 16, FH - 2, '#2b2b33');
+      for (let k = 0; k < 6; k++) px(g, 2 + k * 2, y + FH - 4 - k * 3, 4, 1, '#55555f');
+      // left / right doors
+      C.LEFT_DOORS.concat(C.RIGHT_DOORS).forEach((dx, k) => {
+        if (f === 0) return;
+        const doorColor = type === 'apartment' ? '#5b3a1e' : type === 'office' ? '#9aa6b2' : type === 'servers' ? '#3c4f4f' : type === 'storage' ? '#6b5a2e' : '#555';
+        px(g, dx - 5, y + 6, 10, 16, '#1d1d1d');
+        px(g, dx - 4, y + 7, 8, 15, doorColor);
+        px(g, dx + 2, y + 14, 1, 1, '#e0c060');
+        if (type === 'office') px(g, dx - 2, y + 9, 4, 3, '#cfe6f5');
+        if (k === 1 || k === 4) {
+          // room plate
+          px(g, dx - 2, y + 3, 5, 2, '#d8d0b0');
+        }
+      });
+      // decorations
+      if (type === 'servers') {
+        [184, 204, 224, 244].forEach(() => {});
+        for (let k = 0; k < 3; k++) {
+          const rx = 286 + k * 0;
+          void rx;
+        }
+      }
+      if (type === 'storage') {
+        px(g, 288, y + 15, 7, 7, '#a57c3a');
+        px(g, 289, y + 16, 5, 1, '#c79b52');
+        px(g, 368, y + 12, 8, 10, '#8a6a2f');
+        px(g, 366, y + 18, 5, 4, '#a57c3a');
+      }
+      if (type === 'office') {
+        px(g, 368, y + 16, 3, 6, '#3b2a1a');
+        px(g, 366, y + 12, 7, 5, '#3f8f3f');
+      }
+      if (type === 'service') {
+        px(g, 16, y + 3, C.WORLD_W - 16, 2, '#777');
+        px(g, 16, y + 8, 80, 1, '#a55');
+      }
+      if (f === 0) {
+        // lobby: reception desk + revolving doors
+        px(g, 300, y + 13, 50, 9, '#7a4b2a');
+        px(g, 300, y + 13, 50, 1, '#a8764a');
+        px(g, 18, y + 4, 10, 18, '#9fd3e8');
+        px(g, 22, y + 4, 1, 18, '#6aa');
+        px(g, C.WORLD_W - 12, y + 4, 10, 18, '#9fd3e8');
+        px(g, C.WORLD_W - 8, y + 4, 1, 18, '#6aa');
+        px(g, 60, y + 3, 26, 5, '#c9a94d');
+      }
+      // floor number on the stair wall
+      const lab = f === 0 ? 'L' : String(f);
+      px(g, 1, y + 2, textW(lab) + 2, 7, '#000');
+      text(g, lab, 2, y + 3, '#ffd54f');
+      // shafts
+      C.ELEVATORS.forEach((def, i) => {
+        const x = C.SHAFT_X0 + i * C.SHAFT_W;
+        const served = def.floors.indexOf(f) !== -1;
+        px(g, x, y, C.SHAFT_W, FH - 2, '#141419');
+        px(g, x, y, 1, FH - 2, '#000');
+        px(g, x + C.SHAFT_W - 1, y, 1, FH - 2, '#000');
+        if (served) {
+          // landing door frame
+          px(g, x + 2, y + 1, C.SHAFT_W - 4, 1, def.service ? '#a89a3a' : '#8a8a96');
+          px(g, x + 2, y + 1, 1, FH - 3, def.service ? '#a89a3a' : '#8a8a96');
+          px(g, x + C.SHAFT_W - 3, y + 1, 1, FH - 3, def.service ? '#a89a3a' : '#8a8a96');
+        } else {
+          // this elevator does NOT stop here: bricked wall pattern
+          for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) px(g, x + 3 + q * 6 + (r % 2) * 3, y + 2 + r * 4, 5, 3, '#25202a');
+        }
+      });
+    }
+    return c;
+  }
+
+  // ---------- sprites ----------
+  function drawHuman(ctx, x, y, look, gender, opts) {
+    // x = center, y = feet
+    opts = opts || {};
+    x = Math.round(x);
+    y = Math.round(y);
+    const skin = opts.skin || SKIN[look[0] % SKIN.length];
+    const hair = opts.hair || HAIR[look[1] % HAIR.length];
+    const shirt = opts.shirt || SHIRT[look[2] % SHIRT.length];
+    const pants = opts.pants || '#2c3e50';
+    const step = opts.walk ? Math.floor(opts.walk / 3) % 2 : 0;
+    const big = opts.big ? 1 : 0;
+    if (opts.lying) {
+      px(ctx, x - 5, y - 2, 3, 2, skin);
+      px(ctx, x - 2, y - 2, 5, 2, shirt);
+      px(ctx, x + 3, y - 2, 3, 2, pants);
+      return;
+    }
+    const legH = 3 + big;
+    const bodyH = 4 + big;
+    if (gender === 'f') {
+      // dress / skirt + legs
+      px(ctx, x - 1 + step - 0, y - 1, 1, 1, skin);
+      px(ctx, x + 1 - step, y - 1, 1, 1, skin);
+      px(ctx, x - 2 - big, y - legH, 5 + big * 2, 2, opts.skirt || shirt);
+      px(ctx, x - 1 - big, y - legH - bodyH + 1, 3 + big * 2, bodyH, shirt);
+    } else {
+      px(ctx, x - 1 - big + (step ? 0 : -0), y - legH, 1 + big, legH, pants);
+      px(ctx, x + 1, y - legH, 1 + big, legH, pants);
+      if (step) px(ctx, x - 2 - big, y - 1, 1, 1, pants);
+      px(ctx, x - 1 - big, y - legH - bodyH, 3 + big * 2, bodyH, shirt);
+    }
+    const headY = y - legH - bodyH - 3 - big;
+    px(ctx, x - 1 - big, headY, 3 + big * 2, 3 + big, skin);
+    px(ctx, x - 1 - big, headY - 1, 3 + big * 2, 1 + (gender === 'f' ? 1 : 0), hair);
+    if (gender === 'f') {
+      // long hair
+      px(ctx, x - 2 - big, headY, 1, 4 + big, hair);
+      px(ctx, x + 2 + big, headY, 1, 4 + big, hair);
+    }
+    if (opts.cap) px(ctx, x - 2 - big, headY - 2, 5 + big * 2, 2, opts.cap);
+    if (opts.tie) px(ctx, x, y - legH - bodyH, 1, 3, opts.tie);
+    if (opts.angry) {
+      px(ctx, x - 1 - big, headY + 1, 1, 1, '#000');
+      px(ctx, x + 1 + big, headY + 1, 1, 1, '#000');
+      px(ctx, x - 1 - big, headY + 2 + big, 3 + big * 2, 1, '#b71c1c');
+    }
+    return headY;
+  }
+
+  function drawDog(ctx, x, y, t, face) {
+    x = Math.round(x);
+    y = Math.round(y);
+    const f = face || 1;
+    const step = Math.floor(t * 8) % 2;
+    px(ctx, x - 3, y - 4, 6, 3, '#8d5a2b');
+    px(ctx, x + f * 3 - (f < 0 ? 2 : 0), y - 6, 3, 3, '#8d5a2b');
+    px(ctx, x + f * 4 - (f < 0 ? 0 : 0), y - 5, 1, 1, '#000');
+    px(ctx, x - 3 + step, y - 1, 1, 1, '#5a3a1a');
+    px(ctx, x + 2 - step, y - 1, 1, 1, '#5a3a1a');
+    px(ctx, x - f * 4, y - 6 + step, 1, 2, '#8d5a2b');
+  }
+  function drawChicken(ctx, x, y, t, face) {
+    x = Math.round(x);
+    y = Math.round(y);
+    const f = face || 1;
+    const bob = Math.floor(t * 6) % 2;
+    px(ctx, x - 2, y - 4, 4, 3, '#f5f5f5');
+    px(ctx, x + f * 1, y - 6 - bob, 2, 2, '#f5f5f5');
+    px(ctx, x + f * 1, y - 7 - bob, 2, 1, '#e53935');
+    px(ctx, x + f * 3 - (f < 0 ? 1 : 0), y - 5 - bob, 1, 1, '#ffb300');
+    px(ctx, x - 1, y - 1, 1, 1, '#ffb300');
+    px(ctx, x + 1, y - 1, 1, 1, '#ffb300');
+  }
+
+  function drawPerson(ctx, p, y, t) {
+    if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
+    if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
+    const moving = p.state === 'walkIn' || p.state === 'walkOut';
+    const o = { walk: moving ? p.x : 0 };
+    if (p.kind === 'ceo') {
+      o.shirt = '#1a1a1a';
+      o.pants = '#1a1a1a';
+      o.tie = '#ffd700';
+      o.skirt = '#1a1a1a';
+    } else if (p.kind === 'staff') {
+      o.shirt = '#1f5fa8';
+      o.pants = '#1f5fa8';
+      o.cap = '#f0c419';
+    } else if (p.kind === 'bigot') {
+      o.angry = true;
+      o.skin = '#e57373';
+    }
+    const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
+    if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
+    if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
+    if (p.scared > 0) text(ctx, '!', p.x - 1, headY - 8, '#ff5252');
+  }
+
+  const ROLE_STYLE = {
+    manager: { shirt: '#263238', pants: '#263238', tie: '#c62828', skirt: '#263238' },
+    janitor: { shirt: '#2e7d32', pants: '#1b5e20', cap: '#2e7d32', skirt: '#1b5e20' },
+    medic: { shirt: '#f5f5f5', pants: '#e0e0e0', skirt: '#f5f5f5' },
+    technician: { shirt: '#ef6c00', pants: '#37474f', cap: '#ffca28', skirt: '#37474f' },
+  };
+  function drawCrew(ctx, c, y, t) {
+    const o = Object.assign({ big: true, walk: c.state === 'walk' ? c.x : 0, lying: c.state === 'down' }, ROLE_STYLE[c.role]);
+    const look = [c.id % 4, c.id % 5, 0];
+    const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
+    if (c.state === 'down') return y - 4;
+    const x = Math.round(c.x);
+    const f = c.face || 1;
+    if (c.role === 'medic') {
+      px(ctx, x - 1, y - 8, 3, 1, '#e53935');
+      px(ctx, x, y - 9, 1, 3, '#e53935');
+    }
+    if (c.role === 'janitor') {
+      px(ctx, x + f * 3, y - 10, 1, 10, '#8d6e63');
+      px(ctx, x + f * 3 - 1, y - 1, 3, 1, '#bdbdbd');
+    }
+    if (c.role === 'technician') px(ctx, x + f * 3, y - 6, 2, 1, '#9e9e9e');
+    if (c.role === 'manager') px(ctx, x - f * 3 - (f > 0 ? 1 : 0), y - 7, 2, 3, '#efebe9');
+    if (c.hurt > 0 && Math.floor(t * 10) % 2) px(ctx, x - 2, headY, 5, 4, '#ff1744');
+    if (c.task && Math.floor(t * 4) % 2) {
+      // working sparkle
+      px(ctx, x + f * 5, y - 9, 1, 1, '#fff59d');
+      px(ctx, x + f * 6, y - 8, 1, 1, '#fff59d');
+    }
+    return headY;
+  }
+
+  function drawGhost(ctx, x, y, t, alpha) {
+    ctx.globalAlpha = alpha;
+    const bob = Math.round(Math.sin(t * 3) * 2);
+    x = Math.round(x);
+    const top = y - 16 + bob;
+    px(ctx, x - 3, top, 7, 1, '#f5f5ff');
+    px(ctx, x - 4, top + 1, 9, 10, '#f5f5ff');
+    for (let i = 0; i < 4; i++) px(ctx, x - 4 + i * 2 + (Math.floor(t * 4) % 2), top + 11, 1, 2, '#f5f5ff');
+    px(ctx, x - 2, top + 3, 1, 2, '#000');
+    px(ctx, x + 1, top + 3, 1, 2, '#000');
+    px(ctx, x - 1, top + 6, 2, 2, '#000');
+    ctx.globalAlpha = 1;
+  }
+  function drawShadow(ctx, x, y, t) {
+    x = Math.round(x);
+    ctx.globalAlpha = 0.85;
+    px(ctx, x - 3, y - 18, 7, 18, '#050505');
+    px(ctx, x - 4, y - 14, 9, 12, '#050505');
+    ctx.globalAlpha = 1;
+    if (Math.floor(t * 3) % 5) {
+      px(ctx, x - 2, y - 15, 1, 1, '#ff1744');
+      px(ctx, x + 2, y - 15, 1, 1, '#ff1744');
+    }
+  }
+
+  // ---------- renderer ----------
+  function create(canvas) {
+    const ctx = canvas.getContext('2d');
+    const world = document.createElement('canvas');
+    world.width = C.WORLD_W;
+    world.height = C.WORLD_H;
+    const w = world.getContext('2d');
+    let staticLayer = null;
+    const dark = document.createElement('canvas');
+    dark.width = C.WORLD_W;
+    dark.height = C.WORLD_H;
+    const dctx = dark.getContext('2d');
+
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [] };
+
+    function resize() {
+      const dpr = Math.min(G.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(canvas.clientWidth * dpr);
+      canvas.height = Math.floor(canvas.clientHeight * dpr);
+      view.dpr = dpr;
+      clampView();
+    }
+    function minZoom() {
+      return Math.max(canvas.width / C.WORLD_W, 0.5);
+    }
+    function clampView() {
+      view.zoom = Math.max(minZoom() * 0.999, Math.min(12 * (view.dpr || 1), view.zoom));
+      const hw = canvas.width / view.zoom / 2;
+      const hh = canvas.height / view.zoom / 2;
+      view.cx = C.WORLD_W / 2 <= hw ? C.WORLD_W / 2 : Math.max(hw, Math.min(C.WORLD_W - hw, view.cx));
+      view.cy = Math.max(hh - 30, Math.min(C.WORLD_H - hh + 10, view.cy));
+    }
+    function screenToWorld(sx, sy) {
+      const d = view.dpr || 1;
+      return {
+        x: view.cx + (sx * d - canvas.width / 2) / view.zoom,
+        y: view.cy + (sy * d - canvas.height / 2) / view.zoom,
+      };
+    }
+    function worldToScreen(x, y) {
+      const d = view.dpr || 1;
+      return { x: ((x - view.cx) * view.zoom + canvas.width / 2) / d, y: ((y - view.cy) * view.zoom + canvas.height / 2) / d };
+    }
+    function floorAt(y) {
+      return Math.max(0, Math.min(C.FLOORS - 1, C.FLOORS - 1 - Math.floor((y - C.ROOF_H) / FH)));
+    }
+    function focusFloor(f, x) {
+      view.cy = feetY(f) - 8;
+      if (x !== undefined) view.cx = x;
+      clampView();
+    }
+
+    function addFloat(ev) {
+      view.floats.push({ text: ev.text, color: ev.color || '#fff', x: ev.x, y: feetY(ev.floor) - 14, age: 0 });
+    }
+
+    // ---------- cartoon gore: over-the-top, bouncy, comic-book (never realistic) ----------
+    const GORE_BITS = ['#ff1744', '#ff1744', '#d50000', '#ff5252', '#ff80ab'];
+    const GORE_PROPS = ['🦷', '🩹', '👁️', '🦴', '⭐', '💫', '🍗'];
+    function addGore(ev) {
+      const size = ev.size || 1;
+      const screenWide = !!ev.screen;
+      const x = screenWide ? view.cx : ev.x;
+      const y = screenWide ? view.cy : feetY(ev.floor) - 8;
+      const n = 14 * size + (screenWide ? 40 : 0);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = 20 + Math.random() * 50 * Math.min(size, 3);
+        view.gore.push({
+          x: x + (screenWide ? (Math.random() - 0.5) * 160 : 0),
+          y: y + (screenWide ? (Math.random() - 0.5) * 80 : 0),
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v - 40,
+          c: ev.zap ? (i % 2 ? '#ffeb3b' : '#212121') : GORE_BITS[i % GORE_BITS.length],
+          s: 1 + (Math.random() < 0.3 ? 1 : 0),
+          age: 0,
+        });
+      }
+      // a few silly props fly out of the cartoon carnage
+      for (let i = 0; i < Math.min(5, size + 1); i++) {
+        view.gorePop.push({ x, y, vx: (Math.random() - 0.5) * 60, vy: -50 - Math.random() * 40, e: ev.zap ? '⚡' : GORE_PROPS[Math.floor(Math.random() * GORE_PROPS.length)], age: 0, spin: Math.random() * 6 });
+      }
+      if (!ev.zap && !screenWide) view.splats.push({ x, y: feetY(ev.floor), r: 3 + size * 2, age: 0 });
+      if (view.splats.length > 40) view.splats.shift();
+      const words = ev.words || ['SPLAT!'];
+      view.floats.push({ text: words[Math.floor(Math.random() * words.length)], color: ev.zap ? '#ffeb3b' : '#ff1744', x, y: y - 6, age: 0, big: true });
+      view.shake = Math.max(view.shake, 0.25 * size);
+    }
+
+    function drawGore(g, dt) {
+      // floor splats (comic puddles with a shiny highlight) that slowly fade
+      for (let i = view.splats.length - 1; i >= 0; i--) {
+        const sp = view.splats[i];
+        sp.age += dt;
+        if (sp.age > 45) {
+          view.splats.splice(i, 1);
+          continue;
+        }
+        g.globalAlpha = Math.max(0, 1 - sp.age / 45);
+        px(g, sp.x - sp.r, sp.y - 1, sp.r * 2, 1, '#d50000');
+        px(g, sp.x - sp.r + 2, sp.y - 2, sp.r * 2 - 4, 1, '#ff1744');
+        px(g, sp.x - 1, sp.y - 2, 1, 1, '#ffcdd2');
+        g.globalAlpha = 1;
+      }
+      for (let i = view.gore.length - 1; i >= 0; i--) {
+        const b = view.gore[i];
+        b.age += dt;
+        if (b.age > 2.2) {
+          view.gore.splice(i, 1);
+          continue;
+        }
+        b.vy += 140 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        px(g, Math.round(b.x), Math.round(b.y), b.s, b.s, b.c);
+      }
+      for (let i = view.gorePop.length - 1; i >= 0; i--) {
+        const b = view.gorePop[i];
+        b.age += dt;
+        if (b.age > 2) {
+          view.gorePop.splice(i, 1);
+          continue;
+        }
+        b.vy += 120 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        const im = emoji(b.e, 8);
+        if (im) g.drawImage(im, Math.round(b.x) - 4, Math.round(b.y) - 4, 8, 8);
+      }
+    }
+
+    function draw(s, t, dt) {
+      if (!staticLayer) staticLayer = buildStatic();
+      const hour = (T.shiftStartHour + s.minutes / 60) % 24;
+      const nightmare = KOE.sim.isNightmare(s);
+      const dk = Math.max(darkness(hour), nightmare ? 0.55 : 0);
+      let sky = skyColor(hour);
+      if (nightmare) sky = lerpColor(sky, '#4a0000', 0.7);
+
+      // sky strip above the roof
+      w.fillStyle = sky;
+      w.fillRect(0, 0, C.WORLD_W, C.ROOF_H);
+      if (dk > 0.3) {
+        for (let i = 0; i < 40; i++) px(w, (i * 71) % C.WORLD_W, (i * 37) % (C.ROOF_H - 8), 1, 1, 'rgba(255,255,255,' + (dk * (0.4 + ((i + Math.floor(t)) % 3) * 0.2)).toFixed(2) + ')');
+        const moonX = 250 + Math.round(Math.sin(hour / 4) * 60);
+        px(w, moonX, 6, 8, 8, nightmare ? '#d50000' : '#fff8d6');
+        px(w, moonX + 5, 6, 3, 3, sky);
+      } else {
+        px(w, 60 + Math.round(((hour - 6) / 12) * 260), 8, 8, 8, '#ffe082');
+      }
+      // neon sign
+      const neon = Math.floor(t * 2) % 7 ? (nightmare ? '#ff1744' : '#ff4fd8') : '#552244';
+      text(w, nightmare ? 'KING OF DEATH' : 'KING OF ELEVATORS', 160 - (nightmare ? 0 : 16), C.ROOF_H - 22, neon);
+
+      w.drawImage(staticLayer, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H);
+
+      // windows to the outside (show sky on every floor)
+      for (let f = 0; f < C.FLOORS; f++) {
+        const y = floorTop(f);
+        [42, 66, 314, 339].forEach((x, k) => {
+          if (f === 0) return;
+          px(w, x - 1, y + 5, 6, 7, '#222');
+          px(w, x, y + 6, 4, 5, sky);
+          if (dk > 0.5 && C.FLOOR_TYPES[f] === 'apartment' && (f * 7 + k) % 3 === 0) px(w, x, y + 6, 4, 5, '#ffe9a6');
+        });
+        if (C.FLOOR_TYPES[f] === 'servers') {
+          for (let k = 0; k < 4; k++) {
+            const rx = 182 + k * 0;
+            void rx;
+          }
+          const hot = s.incidents.some((i) => i.type === 'overheat' && i.floor === f);
+          for (let k = 0; k < 3; k++) {
+            const x = 286 + k * 30;
+            px(w, x, y + 6, 8, 16, '#1c2626');
+            for (let r = 0; r < 4; r++) px(w, x + 2 + ((r + Math.floor(t * 4) + k) % 3), y + 8 + r * 3, 1, 1, hot ? '#ff3d00' : (r + k) % 2 ? '#00e676' : '#29b6f6');
+          }
+          if (s.upgrades['cooling' + f]) {
+            px(w, 372, y + 4, 10, 8, '#b3e5fc');
+            px(w, 373, y + 5, 8, 6, '#4fc3f7');
+            if (Math.floor(t * 6) % 2) px(w, 376, y + 12, 2, 1, '#e1f5fe');
+          }
+        }
+      }
+
+      // dispensers (vending machines) + cooldown loading bar
+      s.dispensers.forEach((d, i) => {
+        const y = feetY(d.floor);
+        const x = d.x;
+        px(w, x - 5, y - 16, 10, 16, '#b71c1c');
+        px(w, x - 4, y - 15, 5, 9, d.cooldown > 0 ? '#3b3b3b' : '#80deea');
+        for (let r = 0; r < 3; r++) px(w, x - 3, y - 14 + r * 3, 3, 1, ['#ffeb3b', '#8bc34a', '#ff9800'][(r + i) % 3]);
+        px(w, x + 2, y - 14, 2, 1, d.cooldown > 0 ? '#ff1744' : '#00e676');
+        px(w, x + 2, y - 11, 2, 4, '#212121');
+        px(w, x - 4, y - 4, 8, 2, '#212121');
+        if (d.cooldown > 0) bar(w, x - 6, y - 20, 12, 1 - d.cooldown / C.DISPENSER_COOLDOWN, '#4fc3f7', '#102030');
+      });
+
+      // elevators
+      s.elevators.forEach((e) => drawElevator(w, s, e, t));
+
+      // incidents (ground layer)
+      s.incidents.forEach((inc) => drawIncidentGround(w, s, inc, t));
+
+      // people
+      for (const p of s.people) {
+        if (p.state === 'riding' || p.state === 'trapped') continue;
+        drawPerson(w, p, feetY(p.floor), t);
+      }
+      // responders
+      s.responders.forEach((r) => drawResponder(w, s, r, t));
+      // crew
+      for (const c of s.crew) {
+        if (c.state === 'hospital' || c.state === 'riding') continue;
+        let y = feetY(c.floor);
+        if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
+        drawCrew(w, c, y, t);
+      }
+      drawGore(w, dt);
+      // incident icons + bars (top layer)
+      s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
+      // thought clouds
+      for (const p of s.people) if (p.state === 'waiting') drawThought(w, s, p, t);
+      // crew overlays (hotkeys, hp, items, selection)
+      s.crew.forEach((c, i) => drawCrewOverlay(w, s, c, i, t));
+
+      // darkness: night / blackout / nightmare
+      const blackout = s.blackout > 0;
+      if (blackout || dk > 0.05 || nightmare) {
+        dctx.globalCompositeOperation = 'source-over';
+        dctx.clearRect(0, 0, C.WORLD_W, C.WORLD_H);
+        dctx.fillStyle = blackout ? 'rgba(0,0,0,0.86)' : nightmare ? 'rgba(40,0,0,' + (0.25 + dk * 0.2).toFixed(2) + ')' : 'rgba(8,12,40,' + (dk * 0.32).toFixed(2) + ')';
+        dctx.fillRect(0, C.ROOF_H - 6, C.WORLD_W, C.WORLD_H);
+        dctx.globalCompositeOperation = 'destination-out';
+        const lights = [];
+        s.crew.forEach((c) => c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
+        if (!blackout) s.elevators.forEach((e) => lights.push([C.SHAFT_X0 + e.idx * C.SHAFT_W + 12, cabTop(e.pos) + 10, 12]));
+        s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
+        lights.forEach((l) => {
+          const g = dctx.createRadialGradient(l[0], l[1], 2, l[0], l[1], l[2]);
+          g.addColorStop(0, 'rgba(0,0,0,1)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          dctx.fillStyle = g;
+          dctx.fillRect(l[0] - l[2], l[1] - l[2], l[2] * 2, l[2] * 2);
+        });
+        dctx.globalCompositeOperation = 'source-over';
+        w.drawImage(dark, 0, 0);
+      }
+      if (nightmare) {
+        // blood drips from the ceilings
+        for (let i = 0; i < 24; i++) {
+          const x = (i * 149) % C.WORLD_W;
+          const f = (i * 7) % C.FLOORS;
+          const len = 2 + ((Math.floor(t * 2) + i) % 6);
+          px(w, x, floorTop(f) + 1, 1, len, '#8b0000');
+        }
+      }
+      if (s.superT > 0 && Math.floor(t * 4) % 2) {
+        // golden hour sparkle
+        for (let i = 0; i < 30; i++) px(w, (i * 131 + Math.floor(t * 60)) % C.WORLD_W, C.ROOF_H + ((i * 389 + Math.floor(t * 40)) % (C.FLOORS * FH)), 1, 1, '#ffd700');
+      }
+
+      // composite to screen
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = nightmare ? '#1a0000' : '#0b0b12';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const shake = view.shake > 0 ? (Math.random() - 0.5) * view.shake * 6 : 0;
+      if (view.shake > 0) view.shake = Math.max(0, view.shake - dt);
+      const sw = canvas.width / view.zoom;
+      const sh = canvas.height / view.zoom;
+      const sx = view.cx - sw / 2 + shake;
+      const sy = view.cy - sh / 2;
+      ctx.drawImage(world, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+      // crisp overlay text: floats + selected crew name
+      const d = view.dpr || 1;
+      ctx.textAlign = 'center';
+      ctx.font = 'bold ' + Math.round(13 * d) + 'px monospace';
+      for (let i = view.floats.length - 1; i >= 0; i--) {
+        const fl = view.floats[i];
+        fl.age += dt;
+        if (fl.age > 1.8) {
+          view.floats.splice(i, 1);
+          continue;
+        }
+        const p = worldToScreen(fl.x, fl.y - fl.age * 10);
+        ctx.globalAlpha = Math.max(0, 1 - fl.age / 1.8);
+        ctx.font = 'bold ' + Math.round((fl.big ? 20 + 6 * Math.max(0, 0.3 - fl.age) * 10 : 13) * d) + 'px monospace';
+        ctx.fillStyle = '#000';
+        ctx.fillText(fl.text, p.x * d + d, p.y * d + d);
+        ctx.fillStyle = fl.color;
+        ctx.fillText(fl.text, p.x * d, p.y * d);
+        ctx.globalAlpha = 1;
+      }
+      const sel = s.crew.find((c) => c.id === view.selected);
+      if (sel && sel.state !== 'hospital') {
+        const p = worldToScreen(sel.x, feetY(sel.floor) - 26);
+        ctx.font = 'bold ' + Math.round(11 * d) + 'px monospace';
+        ctx.fillStyle = '#000';
+        ctx.fillText(sel.name, p.x * d + d, p.y * d + d);
+        ctx.fillStyle = '#ffeb3b';
+        ctx.fillText(sel.name, p.x * d, p.y * d);
+      }
+    }
+
+    function drawElevator(g, s, e, t) {
+      const x = C.SHAFT_X0 + e.idx * C.SHAFT_W;
+      const m = C.MODELS[e.model];
+      // machine room indicator: letter + current floor + health loading bar
+      const roofY = C.ROOF_H - 15;
+      text(g, e.id, x + 3, roofY + 1, e.service ? '#ffee58' : '#fff');
+      const fl = Math.round(Math.max(0, e.pos));
+      text(g, fl === 0 ? 'L' : fl, x + 10, roofY + 1, '#ff9800');
+      bar(g, x + 3, roofY + 8, 18, KOE.sim.minPart(e) / 100, healthColor(KOE.sim.minPart(e) / 100));
+      // cable
+      let top = cabTop(e.pos);
+      if (e.falling) top = Math.min(top, C.WORLD_H - 22);
+      const shakeX = e.possessed ? Math.round(Math.sin(t * 40) * 1) : 0;
+      if (!e.falling) px(g, x + 11, C.ROOF_H - 6, 1, Math.max(0, top - C.ROOF_H + 6), '#666');
+      // pending hall calls: tiny lit buttons
+      e.stops.forEach((f) => {
+        const y = floorTop(f);
+        px(g, x + 1, y + 10, 1, 2, '#ffeb3b');
+      });
+      const cx = x + 3 + shakeX;
+      const color = e.service ? '#8d8d3a' : m.color;
+      px(g, cx, top, 18, 20, '#000');
+      px(g, cx + 1, top + 1, 16, 18, color);
+      if (m.blessed) px(g, cx + 1, top + 1, 16, 1, '#fffde7');
+      // interior visible when doors open
+      const open = e.doorT || 0;
+      px(g, cx + 2, top + 3, 14, 15, '#1d1a14');
+      // rider heads
+      const n = e.riders.length;
+      for (let i = 0; i < n && i < 8; i++) {
+        const a = KOE.sim.getAgent(s, e.riders[i]);
+        const hx = cx + 3 + (i % 4) * 3 + (i >= 4 ? 1 : 0);
+        const hy = top + 8 + (i >= 4 ? 3 : 0);
+        let col = '#e0ac69';
+        if (a && a.role) col = ROLE_STYLE[a.role].shirt;
+        else if (a && a.kind === 'dog') col = '#8d5a2b';
+        else if (a && a.kind === 'chicken') col = '#fafafa';
+        else if (a && a.kind === 'ceo') col = '#ffd700';
+        else if (a && a.kind === 'bigot') col = '#e57373';
+        px(g, hx, hy, 2, 2, col);
+        px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+      }
+      // dirt and animal accidents
+      const dirt = e.dirt || 0;
+      for (let i = 0; i < Math.floor(dirt / 12); i++) px(g, cx + 3 + ((i * 5) % 12), top + 16 + (i % 2), 2, 1, '#5d4037');
+      if (e.soiled === 'pee') px(g, cx + 4, top + 17, 9, 1, '#fdd835');
+      if (e.soiled === 'poo') {
+        px(g, cx + 7, top + 15, 3, 2, '#6d4c41');
+        px(g, cx + 8, top + 14, 1, 1, '#6d4c41');
+      }
+      if (e.soiled && Math.floor(t * 3) % 2) {
+        px(g, cx + 5, top - 3, 1, 2, '#9ccc65');
+        px(g, cx + 11, top - 4, 1, 2, '#9ccc65');
+      }
+      // overload: cab sags, sparks, flashing weight warning
+      const over = n - KOE.sim._capacity(e);
+      if (over > 0 && !e.falling) {
+        px(g, cx + 1, top + 19, 16, 1, Math.floor(t * 6) % 2 ? '#ff1744' : '#ff9800');
+        if (Math.floor(t * 10) % 3 === 0) px(g, x + 11 + (Math.floor(t * 30) % 3) - 1, top - 2, 1, 1, '#ffeb3b');
+        if (Math.floor(t * 3) % 2) text(g, 'MAX', cx + 3, top - 7, '#ff1744');
+      }
+      // doors slide open
+      const half = Math.round(7 * (1 - open));
+      px(g, cx + 2, top + 3, half, 15, '#b0bec5');
+      px(g, cx + 16 - half, top + 3, half, 15, '#b0bec5');
+      if (half > 0) px(g, cx + 2 + half - 1, top + 3, 1, 15, '#78909c');
+      // status
+      if (e.oos && !e.broken) {
+        for (let i = 0; i < 4; i++) px(g, cx + 1 + i * 4, top + 1, 2, 2, i % 2 ? '#000' : '#ffeb3b');
+        if (e.autoReturn === 'maint') px(g, cx + 14, top + 12, 2, 2, '#ff9800');
+        if (e.autoReturn === 'clean') px(g, cx + 14, top + 12, 2, 2, '#4fc3f7');
+      }
+      if (e.broken && Math.floor(t * 8) % 2) {
+        px(g, cx + 2, top + 2, 2, 1, '#ffeb3b');
+        px(g, cx + 14, top + 18, 2, 1, '#ffeb3b');
+        px(g, cx + 8, top - 1, 1, 2, '#ff9800');
+      }
+      if (e.possessed) {
+        g.globalAlpha = 0.35 + 0.2 * Math.sin(t * 10);
+        px(g, cx - 1, top - 1, 20, 22, '#ff0000');
+        g.globalAlpha = 1;
+        px(g, cx + 5, top + 6, 2, 1, '#ff1744');
+        px(g, cx + 11, top + 6, 2, 1, '#ff1744');
+      }
+      if (e.falling) {
+        for (let i = 0; i < 4; i++) px(g, cx + 2 + i * 5, top - 6 - (Math.floor(t * 20) + i) % 6, 1, 4, '#fff');
+      }
+    }
+
+    function drawIncidentGround(g, s, inc, t) {
+      const y = feetY(inc.floor);
+      const x = inc.x;
+      switch (inc.type) {
+        case 'mess':
+          if (inc.animal) {
+            if (/pee/.test(inc.kind)) px(g, x - 5, y - 1, 10, 1, '#fdd835');
+            else {
+              px(g, x - 2, y - 2, 4, 2, '#6d4c41');
+              px(g, x - 1, y - 3, 2, 1, '#6d4c41');
+              if (/feather/.test(inc.kind)) {
+                px(g, x + 4, y - 1, 2, 1, '#fff');
+                px(g, x - 6, y - 2, 1, 1, '#fff');
+              }
+            }
+          } else px(g, x - 5, y - 1, 10, 1, inc.spooky ? '#4caf50' : '#8d6e63');
+          break;
+        case 'injury':
+          px(g, x - 6, y - 1, 12, 1, '#b71c1c');
+          drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
+          break;
+        case 'ghost':
+          drawGhost(g, x, y, t, 0.75);
+          break;
+        case 'shadow':
+          drawShadow(g, x, y, t);
+          break;
+        case 'intruder':
+          drawHuman(g, x, y, [0, 0, 0], 'm', { shirt: '#111', pants: '#111', skin: '#111', walk: inc.paused ? 0 : t * 20 });
+          px(g, x - 1, y - 9, 3, 1, '#fff');
+          break;
+        case 'robber':
+          drawHuman(g, x, y, [0, 0, 0], 'm', { shirt: Math.floor(t * 2) % 2 ? '#111' : '#eee', pants: '#111', cap: '#111' });
+          px(g, x + 2, y - 6, 4, 4, '#9e7c4a');
+          text(g, '$', x + 3, y - 12, '#ffd700');
+          break;
+        case 'cat':
+          px(g, x - 2, y - 3, 5, 2, '#ff9800');
+          px(g, x + 2, y - 5, 2, 2, '#ff9800');
+          px(g, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
+          break;
+        case 'bum':
+          drawHuman(g, x, y, [1, 4, 7], 'm', { shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
+          px(g, x - 1, y - 8, 3, 2, '#9e9e9e');
+          if (Math.floor(t * 3) % 2) {
+            px(g, x - 4, y - 16, 1, 3, '#9ccc65');
+            px(g, x + 4, y - 17, 1, 3, '#9ccc65');
+          }
+          break;
+        case 'overheat':
+          for (let i = 0; i < 6; i++) px(g, x - 6 + i * 2, y - 18 - ((Math.floor(t * 10) + i * 3) % 4), 1, 3, i % 2 ? '#ff6d00' : '#ffd600');
+          break;
+        default:
+      }
+    }
+
+    function drawIncidentTop(g, s, inc, t) {
+      const def = C.INCIDENTS[inc.type];
+      let x = inc.x;
+      let y = feetY(inc.floor) - 22;
+      if (inc.type === 'trapped' || inc.type === 'possessed' || inc.type === 'malfunction') {
+        const e = s.elevators.find((k) => k.id === inc.elev);
+        if (e) {
+          x = C.SHAFT_X0 + e.idx * C.SHAFT_W + 12;
+          y = cabTop(e.pos) - 12;
+        }
+      }
+      const bob = Math.round(Math.sin(t * 4 + inc.id) * 1.5);
+      const pulse = inc.timer !== null && inc.timer < 20 && Math.floor(t * 6) % 2;
+      if (pulse) px(g, x - 6, y - 6 + bob, 12, 12, '#ff1744');
+      g.drawImage(emoji(def.icon, 10), Math.round(x - 5), Math.round(y - 5 + bob));
+      // deadline loading bar (drains) and work progress bar (fills)
+      if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
+      if (def.work > 0 && inc.progress > 0) bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
+      if (inc.type === 'trapped') bar(g, x - 7, y + 7, 14, 1 - Math.min(1, inc.trappedT / T.trappedFaintAfter), '#ff9800', '#3a1a00');
+      if (inc.responder !== null) {
+        const r = s.responders.find((k) => k.id === inc.responder);
+        if (r) g.drawImage(emoji(C.SERVICES[r.kind].icon, 8), Math.round(x + 6), Math.round(y - 8));
+      }
+    }
+
+    function drawResponder(g, s, r, t) {
+      const svc = C.SERVICES[r.kind];
+      if (r.phase === 'arriving') {
+        // vehicle rolling up to the lobby entrance
+        const y = feetY(0);
+        const left = Math.max(0, r.t);
+        const x = 4 + Math.min(30, 30 - left * 2);
+        g.drawImage(emoji(svc.icon, 12), Math.round(x - 6), y - 12);
+        return;
+      }
+      const y = feetY(r.floor);
+      const style = {
+        rescue: { shirt: '#d84315', pants: '#3e2723', cap: '#ffd600' },
+        ambulance: { shirt: '#fafafa', pants: '#c62828', cap: '#fafafa' },
+        police: { shirt: '#1a237e', pants: '#0d1442', cap: '#1a237e' },
+        exorcist: { shirt: '#111', pants: '#111', tie: '#fff' },
+      }[r.kind];
+      drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
+      if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
+    }
+
+    function drawThought(g, s, p, t) {
+      const kd = C.PERSON_KINDS[p.kind];
+      if (kd && kd.animal) return;
+      const x = Math.round(p.x);
+      const y = feetY(p.floor) - 21;
+      const stranded = !p.elev;
+      const label = stranded ? '?!' : p.dest === 0 ? 'L' : String(p.dest);
+      const wdt = textW(label) + 4;
+      const v = p.patience / 100;
+      const edge = stranded ? '#ff1744' : healthColor(v);
+      px(g, x - wdt / 2 - 1, y - 1, wdt + 2, 9, edge);
+      px(g, x - wdt / 2, y, wdt, 7, '#fff');
+      px(g, x - 1, y + 8, 2, 1, '#fff');
+      px(g, x, y + 10, 1, 1, '#fff');
+      text(g, label, x - wdt / 2 + 2, y + 1, stranded ? '#d50000' : p.kind === 'ceo' ? '#b8860b' : p.kind === 'bigot' ? '#c62828' : '#111');
+      if (p.kind === 'ceo') px(g, x + wdt / 2, y - 2, 2, 2, '#ffd700');
+      if (p.kind === 'claustro') px(g, x - wdt / 2 - 2, y - 2, 2, 2, '#64b5f6');
+      if (p.patience < 30) bar(g, x - 5, y - 4, 10, v, healthColor(v));
+    }
+
+    function drawCrewOverlay(g, s, c, i, t) {
+      if (c.state === 'hospital' || c.state === 'riding') return;
+      let y = feetY(c.floor);
+      if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
+      const x = Math.round(c.x);
+      const selected = c.id === view.selected;
+      if (i < 9) {
+        px(g, x - 2, y - 22, 5, 7, selected ? '#ffeb3b' : '#000');
+        text(g, String(i + 1), x - 1, y - 21, selected ? '#000' : '#ffeb3b');
+      }
+      if (selected) {
+        const b = Math.floor(t * 4) % 2;
+        px(g, x - 1, y - 27 - b, 3, 1, '#ffeb3b');
+        px(g, x, y - 26 - b, 1, 1, '#ffeb3b');
+        if (c.goal) {
+          const gy = feetY(c.goal.floor);
+          px(g, c.goal.x, gy - 8, 1, 8, '#fff');
+          px(g, c.goal.x + 1, gy - 8, 4, 3, '#ffeb3b');
+        }
+      }
+      if (c.hp < 100) bar(g, x - 6, y - 14 - 4, 12, c.hp / 100, healthColor(c.hp / 100));
+      if (c.item) g.drawImage(emoji(C.ITEMS[c.item.type].icon, 7), x + 3, y - 17);
+      if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
+    }
+
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, addFloat, clampView, feetY };
+  }
+
+  KOE.render = { create, feetY, floorTop, cabTop, emoji };
+})(typeof window !== 'undefined' ? window : globalThis);
