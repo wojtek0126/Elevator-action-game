@@ -20,7 +20,7 @@
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = (value) => '$' + value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Sleeping · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to sleep' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
 
   function showToast(message) {
     let node = document.querySelector('.toast');
@@ -91,7 +91,7 @@
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
       button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '');
-      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">HP ' + Math.ceil(c.hp) + '%<br>STA ' + Math.ceil(c.stamina) + '%</span>';
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">HP ' + Math.ceil(c.hp) + '%<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '%</span></span>';
       button.addEventListener('click', () => {
         selectedCrew = c.id;
         renderer.view.selected = c.id;
@@ -102,6 +102,7 @@
     const c = state.crew.find((person) => person.id === selectedCrew);
     $('crew-detail').classList.toggle('muted', !c);
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
+    $('rest-crew').disabled = !c || c.exhausted || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || !!(c.goal && c.goal.intent && c.goal.intent.type === 'sleep');
     const roleCounts = {};
     state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
     const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < C.MAX_PER_ROLE);
@@ -450,6 +451,12 @@
     $('zoomIn').addEventListener('click', () => { renderer.view.zoom *= 1.2; renderer.clampView(); });
     $('zoomOut').addEventListener('click', () => { renderer.view.zoom /= 1.2; renderer.clampView(); });
     $('focusLobby').addEventListener('click', () => renderer.focusFloor(0));
+    $('rest-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      if (c && sim.performAction(state, c.id, { intent: { type: 'sleep' } })) showToast(c.name + ' is heading to the lobby staff quarters.');
+      else showToast('That staff member cannot be sent to rest.');
+      updateUi();
+    });
     $('hire').addEventListener('click', () => {
       const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < C.MAX_PER_ROLE);
       if (!roles.length) { showToast('Every role is fully staffed.'); return; }

@@ -60,8 +60,10 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .crew-copy strong { font-size: 11px; }
 .crew-copy small { overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .crew-health { flex: 0 0 55px; color: var(--muted); text-align: right; font: 10px/1.5 ui-monospace, monospace; }
+.crew-health .low-stamina { color: #ffba68; font-weight: bold; }
 .crew-detail { padding: 0 13px 12px; color: #c2cbd1; font-size: 10px; line-height: 1.5; }
 .crew-detail.muted { color: var(--muted); }
+.crew-controls { padding: 0 13px 12px; }
 .count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; border-radius: 10px; background: #2a3743; color: var(--muted); font: 10px ui-monospace, monospace; }
 .incident-card { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 7px; padding: 8px; border: 1px solid #4b3435; border-radius: 7px; background: #2a2225; }
 .incident-icon { font-size: 16px; text-align: center; }

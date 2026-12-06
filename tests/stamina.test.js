@@ -11,7 +11,7 @@ test('staff lose stamina slowly and consume coffee and food once', () => {
   const s = sim.createState(42);
   const c = s.crew[0];
   advance(s, 20);
-  assert.ok(Math.abs(c.stamina - 95) < 1e-8);
+  assert.ok(s.crew.every((worker) => Math.abs(worker.stamina - 95) < 1e-8));
   Object.assign(c, { floor: 0, x: config.DISPENSER_X, state: 'idle', stamina: 30 });
   assert.equal(sim.buyItem(s, c.id, 0, 'coffee').ok, true);
   assert.ok(sim.crewActions(s, c.id, 0, c.x).some((a) => a.drink));
@@ -37,7 +37,8 @@ test('exhausted crew abandon work and walk to a staff-room door before sleeping'
   advance(s, 0.05);
   assert.equal(c.exhausted, true);
   assert.equal(cab.oos, false);
-  assert.equal(c.goal.floor, 1);
+  assert.equal(c.goal.floor, config.STAFF_QUARTERS_FLOOR);
+  assert.equal(c.goal.x, config.STAFF_QUARTERS_X);
   assert.equal(c.goal.intent.type, 'sleep');
   assert.equal(sim.commandCrew(s, c.id, 8, 100, null), false);
   assert.deepEqual(sim.crewActions(s, c.id, 8, 100), []);
@@ -45,8 +46,8 @@ test('exhausted crew abandon work and walk to a staff-room door before sleeping'
   s.elevators.find((e) => e.service).broken = true;
   for (let i = 0; i < 2000 && c.state !== 'sleeping'; i++) advance(s, 0.05);
   assert.equal(c.state, 'sleeping');
-  assert.equal(c.floor, 1);
-  assert.ok(config.LEFT_DOORS.concat(config.RIGHT_DOORS).includes(c.x));
+  assert.equal(c.floor, config.STAFF_QUARTERS_FLOOR);
+  assert.equal(c.x, config.STAFF_QUARTERS_X);
   assert.equal(c.sleepRemaining, 240);
   assert.equal(sim.canHelp(c, { type: 'malfunction' }), false);
 });
@@ -54,8 +55,7 @@ test('exhausted crew abandon work and walk to a staff-room door before sleeping'
 test('sleep lasts four game hours, pauses between shifts, and survives save and load', () => {
   const s = sim.createState(12);
   const c = s.crew[0];
-  const door = config.LEFT_DOORS.concat(config.RIGHT_DOORS)[c.id % 6];
-  Object.assign(c, { floor: 1, x: door, stamina: 0.001 });
+  Object.assign(c, { floor: config.STAFF_QUARTERS_FLOOR, x: config.STAFF_QUARTERS_X, stamina: 0.001 });
   advance(s, 0.05);
   assert.equal(c.state, 'sleeping');
   s.minutes = config.TUNING.shiftMinutes - 30;
@@ -77,6 +77,50 @@ test('sleep lasts four game hours, pauses between shifts, and survives save and 
   assert.equal(c.exhausted, false);
 });
 
+test('staff may voluntarily rest at any stamina level with the same recovery rate as exhaustion', () => {
+  for (const stamina of [50, 100]) {
+    const s = sim.createState(44);
+    const c = s.crew[0];
+    Object.assign(c, { floor: 0, x: config.STAFF_QUARTERS_X, stamina });
+    const action = sim.crewActions(s, c.id, 0, config.STAFF_QUARTERS_X).find((option) => option.intent && option.intent.type === 'sleep');
+    assert.ok(action);
+    assert.equal(sim.performAction(s, c.id, action), true);
+    advance(s, 0.05);
+    assert.equal(c.state, 'sleeping');
+    const start = c.stamina;
+    assert.equal(c.sleepRemaining, 240);
+    assert.equal(sim.commandCrew(s, c.id, 4, 100, null), false);
+    assert.equal(sim.performAction(s, c.id, { phone: 'police' }), false);
+    assert.deepEqual(sim.crewActions(s, c.id, 0, config.STAFF_QUARTERS_X), []);
+    advance(s, 20);
+    assert.ok(Math.abs(c.stamina - Math.min(100, start + 25)) < 1e-8);
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 59.95);
+    advance(loaded, 59.95);
+    assert.equal(c.state, 'sleeping');
+    assert.deepEqual(JSON.parse(sim.serialize(s)), JSON.parse(sim.serialize(loaded)));
+    advance(s, 0.05);
+    assert.equal(c.state, 'idle');
+    assert.equal(c.stamina, 100);
+    assert.equal(c.exhausted, false);
+  }
+});
+
+test('voluntary rest cancels a maintenance job and can be redirected before arrival', () => {
+  const s = sim.createState(45);
+  const c = s.crew.find((person) => person.role === 'technician');
+  const cab = s.elevators[0];
+  assert.equal(sim.performAction(s, c.id, { floor: 5, x: sim.doorX(cab.idx), intent: { type: 'maint', elev: cab.id } }), true);
+  assert.equal(cab.oos, true);
+  assert.equal(sim.performAction(s, c.id, { intent: { type: 'sleep' } }), true);
+  assert.equal(cab.oos, false);
+  assert.equal(c.goal.floor, config.STAFF_QUARTERS_FLOOR);
+  assert.equal(c.goal.x, config.STAFF_QUARTERS_X);
+  assert.equal(sim.commandCrew(s, c.id, 3, 150, null), true);
+  assert.equal(c.goal.floor, 3);
+  assert.equal(c.exhausted, false);
+});
+
 test('exhaustion reroutes an employee already riding the service elevator', () => {
   const s = sim.createState(13);
   const c = s.crew[0];
@@ -85,11 +129,12 @@ test('exhaustion reroutes an employee already riding the service elevator', () =
   Object.assign(lift, { pos: 8, phase: 'idle', stops: [12], riders: [c.id] });
   advance(s, 0.05);
   assert.equal(c.state, 'riding');
-  assert.equal(c.liftTarget, 1);
+  assert.equal(c.liftTarget, config.STAFF_QUARTERS_FLOOR);
   assert.ok(lift.riders.includes(c.id));
   for (let i = 0; i < 2500 && c.state !== 'sleeping'; i++) advance(s, 0.05);
   assert.equal(c.state, 'sleeping');
-  assert.equal(c.floor, 1);
+  assert.equal(c.floor, config.STAFF_QUARTERS_FLOOR);
+  assert.equal(c.x, config.STAFF_QUARTERS_X);
   assert.ok(!lift.riders.includes(c.id));
 });
 
@@ -101,7 +146,7 @@ test('exhaustion on stairs survives saving and resumes the journey after treatme
   const loaded = sim.deserialize(sim.serialize(s));
   const restored = loaded.crew[0];
   assert.equal(restored.state, 'stairs');
-  assert.equal(restored.goal.floor, 1);
+  assert.equal(restored.goal.floor, config.STAFF_QUARTERS_FLOOR);
   restored.hp = 0;
   advance(loaded, 0.05);
   assert.equal(restored.state, 'down');
@@ -114,7 +159,61 @@ test('exhaustion on stairs survives saving and resumes the journey after treatme
   assert.equal(sim.applyItem(loaded, medic, { inc: injury.id }), true);
   advance(loaded, 0.05);
   assert.equal(restored.exhausted, true);
-  assert.equal(restored.goal.floor, 1);
+  assert.equal(restored.goal.floor, config.STAFF_QUARTERS_FLOOR);
+});
+
+test('all staff including new hires restore stamina with dispenser coffee', () => {
+  const s = sim.createState(20);
+  assert.equal(sim.hire(s, 'janitor').ok, true);
+  for (const c of s.crew) {
+    Object.assign(c, { floor: 0, x: config.DISPENSER_X, stamina: 25 });
+    s.dispensers[0].cooldown = 0;
+    s.dispensers[0].stock.coffee = 1;
+    assert.equal(sim.buyItem(s, c.id, 0, 'coffee').ok, true);
+    assert.equal(sim.performAction(s, c.id, { drink: true }), true);
+    assert.equal(c.stamina, 60);
+    assert.equal(c.item, null);
+  }
+});
+
+test('previous saves move sleepers to lobby quarters without losing rest time', () => {
+  const s = sim.createState(16);
+  const c = s.crew[0];
+  s.version = 2;
+  Object.assign(c, { floor: 1, x: config.LEFT_DOORS[0], state: 'sleeping', exhausted: true, stamina: 50, sleepRemaining: 120, goal: null });
+  const loaded = sim.deserialize(sim.serialize(s));
+  const restored = loaded.crew[0];
+  assert.equal(loaded.version, 3);
+  assert.equal(restored.floor, config.STAFF_QUARTERS_FLOOR);
+  assert.equal(restored.x, config.STAFF_QUARTERS_X);
+  assert.equal(restored.sleepRemaining, 120);
+  advance(loaded, 39.95);
+  assert.equal(restored.state, 'sleeping');
+  advance(loaded, 0.05);
+  assert.equal(restored.state, 'idle');
+  assert.equal(restored.stamina, 100);
+});
+
+test('previous saves reroute exhausted staff without teleporting them during travel', () => {
+  for (const state of ['walk', 'waitLift', 'riding', 'stairs']) {
+    const s = sim.createState(18);
+    const c = s.crew[0];
+    const lift = s.elevators.find((e) => e.service);
+    s.version = 2;
+    Object.assign(c, { floor: 5, x: state === 'stairs' ? sim.STAIRS_CX : sim.doorX(lift.idx), state, stamina: 0, exhausted: true, goal: { floor: 1, x: config.LEFT_DOORS[0], intent: { type: 'sleep' } }, wx: sim.doorX(lift.idx), liftFloor: 5, liftTarget: 1 });
+    if (state === 'riding') Object.assign(lift, { pos: 5, phase: 'idle', stops: [1], riders: [c.id] });
+    const loaded = sim.deserialize(sim.serialize(s));
+    const restored = loaded.crew[0];
+    assert.equal(restored.floor, 5);
+    assert.equal(restored.x, c.x);
+    assert.equal(restored.goal.floor, config.STAFF_QUARTERS_FLOOR);
+    assert.equal(restored.goal.x, config.STAFF_QUARTERS_X);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
+    for (let i = 0; i < 2500 && restored.state !== 'sleeping'; i++) advance(loaded, 0.05);
+    assert.equal(restored.state, 'sleeping', state);
+    assert.equal(restored.floor, config.STAFF_QUARTERS_FLOOR);
+    assert.equal(restored.x, config.STAFF_QUARTERS_X);
+  }
 });
 
 test('staff floor is excluded from generated passenger trips', () => {

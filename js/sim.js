@@ -245,7 +245,7 @@
   function createState(seed, opts) {
     opts = opts || {};
     const s = {
-      version: 2,
+      version: 3,
       seed: (seed === undefined ? Date.now() : seed) | 0,
       day: 1,
       minutes: 0,
@@ -1610,6 +1610,14 @@
     return s.elevators.find((e) => e.service);
   }
 
+  function releaseCrewService(s, c, task) {
+    const intent = c.goal && c.goal.intent;
+    const parts = typeof task === 'string' ? task.split(':') : [];
+    const operation = intent && (intent.type === 'maint' || intent.type === 'clean') ? intent : { type: parts[0], elev: parts[1] };
+    const e = operation.elev && elevById(s, operation.elev);
+    if (e && e.autoReturn === operation.type) setOutOfService(s, e.idx, false);
+  }
+
   function commandCrew(s, crewId, floor, x, intent) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
@@ -1656,8 +1664,9 @@
     if (g && g.intent && g.intent.type === 'use') applyItem(s, c, g.intent);
     if (g && g.intent && g.intent.type === 'sleep') {
       c.state = 'sleeping';
+      c.exhausted = true;
       c.sleepRemaining = T.sleepMinutes;
-      emit(s, 'info', '😴 ' + c.name + ' is sleeping on the staff floor for four hours.');
+      emit(s, 'info', '😴 ' + c.name + ' is resting in the lobby staff quarters for four hours.');
     }
     if (g && g.intent && g.intent.type === 'heal') {
       const k = s.crew.find((x) => x.id === g.intent.crew);
@@ -1863,6 +1872,9 @@
     s.dispensers.forEach((d, i) => {
       if (d.floor === floor && Math.abs(d.x - x) < 24) out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
     });
+    if (floor === C.STAFF_QUARTERS_FLOOR && Math.abs(C.STAFF_QUARTERS_X - x) < 14) {
+      out.push({ icon: '😴', label: 'Rest in staff quarters (4 game hours)', floor, x: C.STAFF_QUARTERS_X, intent: { type: 'sleep' }, useful: true });
+    }
     if (c.role === 'medic') {
       s.crew.forEach((k) => {
         if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= 100 || k.state === 'hospital' || k.state === 'down') return;
@@ -1927,6 +1939,10 @@
       c.item = null;
       return true;
     }
+    if (action.intent && action.intent.type === 'sleep') {
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, crewId, C.STAFF_QUARTERS_FLOOR, C.STAFF_QUARTERS_X, { type: 'sleep' });
+    }
     c.follow = null;
     if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
       if (c.role !== (action.intent.type === 'maint' ? 'technician' : 'janitor')) {
@@ -1987,15 +2003,10 @@
       if (!c.exhausted) {
         c.stamina = Math.max(0, c.stamina - T.staminaDrainPerHour * dt * T.gameMinutesPerSecond / 60);
         if (c.stamina <= 0) {
-          const intent = c.goal && c.goal.intent;
-          const task = typeof previousTask === 'string' ? previousTask.split(':') : [];
-          const operation = intent && (intent.type === 'maint' || intent.type === 'clean') ? intent : { type: task[0], elev: task[1] };
-          const e = operation.elev && elevById(s, operation.elev);
-          if (e && e.autoReturn === operation.type) setOutOfService(s, e.idx, false);
-          const doors = C.LEFT_DOORS.concat(C.RIGHT_DOORS);
-          commandCrew(s, c.id, 1, doors[c.id % doors.length], { type: 'sleep' });
+          releaseCrewService(s, c, previousTask);
+          commandCrew(s, c.id, C.STAFF_QUARTERS_FLOOR, C.STAFF_QUARTERS_X, { type: 'sleep' });
           c.exhausted = true;
-          emit(s, 'alarm', '😴 ' + c.name + ' is exhausted and heading to the staff floor.');
+          emit(s, 'alarm', '😴 ' + c.name + ' is exhausted and heading to the lobby staff quarters.');
         }
       }
       if (!c.hurt || c.hurt <= 0) c.hp = Math.min(100, c.hp + T.crewRegen * dt);
@@ -2386,8 +2397,10 @@
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       c.stamina >= 0 && c.stamina <= 100 && c.sleepRemaining >= 0 && c.sleepRemaining <= T.sleepMinutes &&
       typeof c.exhausted === 'boolean' &&
-      (c.state === 'sleeping' ? c.exhausted && c.floor === 1 && c.sleepRemaining > 0 && c.goal === null :
-        c.sleepRemaining === 0 && (!c.exhausted || (c.goal && c.goal.intent && c.goal.intent.type === 'sleep'))) &&
+      (c.state === 'sleeping' ? c.exhausted && c.floor === (s.version === 2 ? 1 : C.STAFF_QUARTERS_FLOOR) &&
+        (s.version === 2 || c.x === C.STAFF_QUARTERS_X) && c.sleepRemaining > 0 && c.goal === null :
+        c.sleepRemaining === 0 && (!c.exhausted || (c.goal && c.goal.intent && c.goal.intent.type === 'sleep' &&
+          (s.version === 2 || (c.goal.floor === C.STAFF_QUARTERS_FLOOR && c.goal.x === C.STAFF_QUARTERS_X))))) &&
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
@@ -2403,7 +2416,7 @@
       known(C.SERVICES, r.kind) && typeof r.phase === 'string';
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
-    if (!object(s) || s.version !== 2 ||
+    if (!object(s) || (s.version !== 2 && s.version !== 3) ||
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
@@ -2419,6 +2432,23 @@
           !Number.isFinite(s.over.day) || (s.over.location !== undefined && !position(s.over.location)))) ||
         ((s.dayEnded || s.won) && !numbers(s.summary, ['day', 'delivered', 'joy', 'money', 'shp', 'bonus']))) {
       throw new Error('Invalid or incompatible save file');
+    }
+    if (s.version === 2) {
+      s.crew.forEach((c) => {
+        if (c.state === 'sleeping') {
+          c.floor = C.STAFF_QUARTERS_FLOOR;
+          c.x = C.STAFF_QUARTERS_X;
+        } else if (c.exhausted) {
+          c.goal.floor = C.STAFF_QUARTERS_FLOOR;
+          c.goal.x = C.STAFF_QUARTERS_X;
+          if (c.state === 'waitLift') {
+            c.state = 'idle';
+            c.liftFloor = null;
+          }
+          if (c.state === 'idle' || c.state === 'walk') routeCrew(s, c);
+        }
+      });
+      s.version = 3;
     }
     s.events = [];
     return s;

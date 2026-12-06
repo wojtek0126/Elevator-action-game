@@ -15,8 +15,8 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 - Prices for crew, supplies, services, upgrades, elevator models, and spare parts rise by 3% of their original price per shift (105% total increase by shift 36). The hospital contract still discounts emergency services.
 - Light injuries need treatment and add 1 SHP every 20 seconds while unattended. Medium injuries need a medic or first aid kit; serious injuries require stabilization and an ambulance before the deadline.
 - The manager needs a dispenser item to clean, heal, maintain or repair; each item lasts for one use. A toolbox can maintain a stopped, empty cab for the usual spare-parts cost.
-- All staff lose 5 stamina per in-game hour. Buy coffee (+35 stamina and a temporary speed boost) or food (+60 stamina) from dispensers, then select the item action to consume it.
-- Floor 1 is the staff floor, with rest rooms. Exhausted staff stop working, travel to a staff-room door, and sleep for four in-game hours before returning fully rested. Sleep continues across shifts and saved games.
+- All staff lose 5 stamina per in-game hour; their roster stamina turns amber at 25% or below. Buy coffee (+35 stamina and a temporary speed boost) or food (+60 stamina) from dispensers, then select the item action to consume it.
+- Floor 1 is the staff floor. Exhausted staff stop working and travel to the **REST** door in the lobby. You can also send selected staff to rest at any time using **SEND TO REST** or the door's action menu. Once inside, they are unavailable for four in-game hours; stamina recovers at the same rate as when exhausted, up to 100%. Rest continues across shifts and saved games.
 - Rare drunken passengers roam and ride elevators, make messes, shove others, and sometimes start scuffles. Call the police to remove them; janitors can clean up after them.
 - On game over, the camera zooms in on the passenger, incident, or elevator that caused it.
 - Hire crew, install building upgrades, and toggle elevators in or out of service from the side panels.

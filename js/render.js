@@ -218,7 +218,10 @@
         px(g, 22, y + 4, 1, 18, '#6aa');
         px(g, C.WORLD_W - 12, y + 4, 10, 18, '#9fd3e8');
         px(g, C.WORLD_W - 8, y + 4, 1, 18, '#6aa');
-        px(g, 60, y + 3, 26, 5, '#c9a94d');
+        px(g, C.STAFF_QUARTERS_X - 6, y + 6, 12, 16, '#1d1d1d');
+        px(g, C.STAFF_QUARTERS_X - 5, y + 7, 10, 15, '#47665c');
+        px(g, C.STAFF_QUARTERS_X + 3, y + 14, 1, 1, '#e0c060');
+        text(g, 'REST', C.STAFF_QUARTERS_X - 7, y, '#d6f1dc');
       }
       // floor number on the stair wall
       const lab = f === 0 ? 'L' : String(f);
