@@ -19,7 +19,8 @@
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const money = (value) => '$' + value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Sleeping · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to sleep' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
 
   function showToast(message) {
     let node = document.querySelector('.toast');
@@ -65,7 +66,7 @@
     if (!crew || !machine) return;
     const options = Object.keys(C.ITEMS).filter((key) => C.ITEMS[key].roles.includes(crew.role));
     openMenu(12, 12, options.map((key) => ({
-      label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — $' + C.ITEMS[key].price,
+      label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — ' + money(sim.price(state, C.ITEMS[key].price)),
       run: () => {
         const result = sim.buyItem(state, crew.id, ev.dispenser, key);
         showToast(result.msg);
@@ -76,7 +77,7 @@
   function updateHeader() {
     $('day').textContent = String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
     $('clock').textContent = sim.clockText(state);
-    $('money').textContent = '$' + Math.floor(state.money).toLocaleString();
+    $('money').textContent = money(state.money);
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
     $('shp').textContent = Math.floor(state.shp).toLocaleString();
     $('incident-count').textContent = state.incidents.length;
@@ -90,7 +91,7 @@
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
       button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '');
-      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">' + Math.ceil(c.hp) + '%</span>';
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">HP ' + Math.ceil(c.hp) + '%<br>STA ' + Math.ceil(c.stamina) + '%</span>';
       button.addEventListener('click', () => {
         selectedCrew = c.id;
         renderer.view.selected = c.id;
@@ -100,10 +101,11 @@
     });
     const c = state.crew.find((person) => person.id === selectedCrew);
     $('crew-detail').classList.toggle('muted', !c);
-    $('crew-detail').textContent = c ? C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
+    $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
     const roleCounts = {};
     state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
-    $('hire').disabled = Object.keys(C.HIRE_PRICE).every((role) => roleCounts[role] >= C.MAX_PER_ROLE) || state.money < Math.min(...Object.values(C.HIRE_PRICE));
+    const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < C.MAX_PER_ROLE);
+    $('hire').disabled = !availableRoles.some((role) => state.money >= sim.price(state, C.HIRE_PRICE[role]));
   }
 
   const emergencyFor = { trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
@@ -192,11 +194,12 @@
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
       const owned = state.upgrades[key];
+      const cost = sim.price(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : '$' + item.price) + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : money(cost)) + '</button>';
       const button = row.querySelector('button');
-      button.disabled = owned || state.money < item.price;
+      button.disabled = owned || state.money < cost;
       button.addEventListener('click', () => {
         const result = sim.buyUpgrade(state, key);
         showToast(result.msg);
@@ -206,11 +209,12 @@
     });
     Object.keys(C.MODELS).filter((key) => key !== 'rattlebox').forEach((key) => {
       const model = C.MODELS[key];
+      const cost = sim.price(state, model.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">$' + model.price + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">' + money(cost) + '</button>';
       const button = row.querySelector('button');
-      button.disabled = state.money < model.price;
+      button.disabled = state.money < cost;
       button.addEventListener('click', () => {
         const elevator = state.elevators.find((e) => !e.service && e.model === 'rattlebox' && !e.riders.length && !e.falling);
         if (!elevator) {
@@ -228,6 +232,7 @@
   function showEndCard() {
     const card = $('end-card');
     if (state.over) {
+      card.classList.remove('victory-card');
       card.classList.add('game-over-card');
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
       card.hidden = false;
@@ -246,11 +251,17 @@
       });
     } else if (state.won) {
       card.classList.remove('game-over-card');
-      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + C.TUNING.lastDay + ' · DAWN</span><h2>LONG LIVE THE KING</h2><p>You kept the tower running through 36 shifts. Your tenants can finally trust that weird elevator noise.</p><p>Final shift: ' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · $' + state.summary.bonus.toLocaleString() + ' bonus</p><button id="restart">RULE AGAIN</button></div>';
+      card.classList.add('victory-card');
+      card.innerHTML = '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
         selectedCrew = state.crew[0].id;
+        lastEventCount = 0;
+        focusedGameOver = null;
+        renderer.view.selected = selectedCrew;
+        renderer.view.zoom = 3 * (renderer.view.dpr || 1);
+        renderer.focusFloor(0);
         $('event-log').innerHTML = '';
         card.hidden = true;
         paused = false;
@@ -258,7 +269,8 @@
       });
     } else if (state.dayEnded) {
       card.classList.remove('game-over-card');
-      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · $' + state.summary.money.toLocaleString() + ' earned</p><p>' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · $' + state.summary.bonus.toLocaleString() + ' bonus included</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
+      card.classList.remove('victory-card');
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · ' + money(state.summary.money) + ' earned</p><p>' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + ' bonus</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
       card.hidden = false;
       $('next-shift').addEventListener('click', () => {
         sim.nextDay(state);
@@ -267,6 +279,7 @@
       });
     } else {
       card.classList.remove('game-over-card');
+      card.classList.remove('victory-card');
       card.hidden = true;
     }
   }
@@ -319,7 +332,7 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
-    const crew = state.crew.find((c) => c.state !== 'hospital' && c.floor === floor && Math.abs(c.x - point.x) < 9);
+    const crew = state.crew.find((c) => c.state !== 'hospital' && c.state !== 'sleeping' && c.floor === floor && Math.abs(c.x - point.x) < 9);
     if (crew) {
       selectedCrew = crew.id;
       renderer.view.selected = crew.id;
@@ -329,7 +342,7 @@
       return;
     }
     const selected = state.crew.find((c) => c.id === selectedCrew);
-    if (!selected || selected.state === 'down' || selected.state === 'hospital') {
+    if (!selected || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
       showToast('Select an available crew member first.');
       return;
     }
@@ -441,7 +454,7 @@
       const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < C.MAX_PER_ROLE);
       if (!roles.length) { showToast('Every role is fully staffed.'); return; }
       openMenu($('hire').getBoundingClientRect().left, $('hire').getBoundingClientRect().bottom + 4, roles.map((role) => ({
-        label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — $' + C.HIRE_PRICE[role],
+        label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — ' + money(sim.price(state, C.HIRE_PRICE[role])),
         run: () => {
           const result = sim.hire(state, role);
           showToast(result.msg);

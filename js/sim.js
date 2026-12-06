@@ -139,6 +139,16 @@
     return Math.round(T.basePopulation + (T.populationFinal - T.basePopulation) * progress(day));
   }
 
+  function priceFactor(s) {
+    return 1 + (s.day - 1) * T.priceIncreasePerShift;
+  }
+  function price(s, base) {
+    return Math.round(base * priceFactor(s) * 100) / 100;
+  }
+  function bonusCap(day) {
+    return day <= 3 ? 3000 : day <= 9 ? 5000 : 10000;
+  }
+
   const HOUR_W = (() => {
     const w = [];
     for (let h = 0; h < 24; h++) {
@@ -218,6 +228,9 @@
       goal: null,
       wx: null,
       hp: 100,
+      stamina: 100,
+      exhausted: false,
+      sleepRemaining: 0,
       item: null,
       buff: 0,
       stairsT: 0,
@@ -232,7 +245,7 @@
   function createState(seed, opts) {
     opts = opts || {};
     const s = {
-      version: 1,
+      version: 2,
       seed: (seed === undefined ? Date.now() : seed) | 0,
       day: 1,
       minutes: 0,
@@ -332,7 +345,7 @@
       for (const e2 of pass) {
         if (e2 === e1 || !serves(e2, to)) continue;
         for (const t of e1.floors) {
-          if (t === from || t === to || !serves(e2, t)) continue;
+          if (t === 1 || t === from || t === to || !serves(e2, t)) continue;
           const score = legCost(s, e1, from, t) + legCost(s, e2, t, to) + 5 + rnd(s) * 0.5;
           if (score < bestScore) {
             bestScore = score;
@@ -361,7 +374,10 @@
   function chooseTrip(s) {
     const h = clockHour(s);
     const r = rnd(s);
-    const any = () => rint(s, 0, C.FLOORS - 1);
+    const any = () => {
+      const f = rint(s, 0, C.FLOORS - 2);
+      return f >= 1 ? f + 1 : f;
+    };
     let from, to;
     if (h >= 7 && h <= 9) {
       if (r < 0.5) (from = 0), (to = randomFloorOfType(s, ['office']));
@@ -384,7 +400,7 @@
       else if (r < 0.5) (from = any()), (to = 0);
       else (from = any()), (to = any());
     }
-    if (from === to) to = from === 0 ? rint(s, 1, C.FLOORS - 1) : 0;
+    if (from === to) to = from === 0 ? rint(s, 2, C.FLOORS - 1) : 0;
     return { from, to };
   }
 
@@ -716,7 +732,9 @@
         }
         if (walk(p, p.tx, walkSpeed, dt)) {
           if (p.kind === 'drunk') {
-            p.dest = (p.floor + rint(s, 1, C.FLOORS - 1)) % C.FLOORS;
+            p.dest = rint(s, 0, C.FLOORS - 2);
+            if (p.dest >= 1) p.dest++;
+            if (p.dest === p.floor) p.dest = p.floor === 0 ? 2 : 0;
             p.waited = 0;
             p.patience = 100;
             p.state = 'walkIn';
@@ -1229,7 +1247,7 @@
   }
 
   function crewNear(s, inc, radius) {
-    return s.crew.filter((c) => c.state === 'idle' && c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
+    return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
   }
 
   function useItem(c, type) {
@@ -1299,7 +1317,7 @@
 
       if (inc.type === 'shadow') {
         s.crew.forEach((c) => {
-          if (c.state !== 'down' && c.state !== 'hospital' && c.state !== 'riding' && c.state !== 'stairs' && c.floor === inc.floor && Math.abs(c.x - inc.x) < 70) {
+          if (c.state !== 'down' && c.state !== 'hospital' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' && c.floor === inc.floor && Math.abs(c.x - inc.x) < 70) {
             c.hp -= 7 * dt;
             c.hurt = 0.3;
           }
@@ -1503,7 +1521,7 @@
 
   // ---------- responders ----------
   function servicePrice(s, kind) {
-    return Math.round(C.SERVICES[kind].price * (s.upgrades.contract ? 0.7 : 1));
+    return price(s, C.SERVICES[kind].price * (s.upgrades.contract ? 0.7 : 1));
   }
 
   function callService(s, kind) {
@@ -1595,8 +1613,8 @@
   function commandCrew(s, crewId, floor, x, intent) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
+    if (c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
     if (!intent || intent.type !== 'incident') c.follow = null;
-    if (c.state === 'down' || c.state === 'hospital') return false;
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     x = clamp(x, 6, C.WORLD_W - 6);
     c.goal = { floor, x, intent: intent || null };
@@ -1636,6 +1654,11 @@
     }
     if (g && g.intent && g.intent.type === 'incident') c.follow = g.intent.id;
     if (g && g.intent && g.intent.type === 'use') applyItem(s, c, g.intent);
+    if (g && g.intent && g.intent.type === 'sleep') {
+      c.state = 'sleeping';
+      c.sleepRemaining = T.sleepMinutes;
+      emit(s, 'info', '😴 ' + c.name + ' is sleeping on the staff floor for four hours.');
+    }
     if (g && g.intent && g.intent.type === 'heal') {
       const k = s.crew.find((x) => x.id === g.intent.crew);
       if (k && k.floor === c.floor && Math.abs(k.x - c.x) > 20) commandCrew(s, c.id, k.floor, k.x + 6, g.intent);
@@ -1644,6 +1667,7 @@
 
   // Can this crew member contribute to the incident directly?
   function canHelp(c, inc) {
+    if (c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
     switch (inc.type) {
       case 'trapped':
         return false; // call the rescue team
@@ -1715,7 +1739,8 @@
     if (!c.item) return out;
     const it = C.ITEMS[c.item.type];
     const k = c.item.type;
-    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink the coffee (speed boost)', drink: true, useful: true });
+    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink coffee (+' + T.coffeeStamina + ' stamina and speed boost)', drink: true, useful: true });
+    if (k === 'food') out.push({ icon: it.icon, label: 'Eat sandwich (+' + T.foodStamina + ' stamina)', eat: true, useful: true });
     (ITEM_TARGETS[k] || []).forEach((type) => {
       s.incidents
         .filter((i) => i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
@@ -1749,7 +1774,7 @@
 
   // Apply the carried item once the crew member reached the target.
   function applyItem(s, c, intent) {
-    if (!c.item) return false;
+    if (!c.item || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
     const it = C.ITEMS[c.item.type];
     const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= 24;
     let ok = false;
@@ -1796,7 +1821,7 @@
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
       } else if (c.item.type === 'toolbox' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && !e.broken && !e.possessed && e.phase === 'idle' && !e.riders.length && minPart(e) < 99.9) {
-        const cost = C.PARTS.reduce((total, part) => total + Math.max(0, 100 - e.parts[part]), 0) * T.repairCostPerPoint;
+        const cost = C.PARTS.reduce((total, part) => total + Math.max(0, 100 - e.parts[part]), 0) * T.repairCostPerPoint * priceFactor(s);
         if (s.money < cost) {
           emit(s, 'alarm', '💸 Not enough money for elevator ' + e.id + ' spare parts ($' + cost.toFixed(2) + ').');
         } else {
@@ -1817,7 +1842,7 @@
   // Context options for a tap/click at (floor, x) with crew member selected.
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
-    if (!c || c.state === 'down' || c.state === 'hospital') return [];
+    if (!c || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x);
     s.incidents
@@ -1875,7 +1900,7 @@
 
   function performAction(s, crewId, action) {
     const c = s.crew.find((k) => k.id === crewId);
-    if (!c) return false;
+    if (!c || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
     if (action.phone) {
       const r = callService(s, action.phone);
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
@@ -1884,8 +1909,16 @@
     if (action.drink) {
       if (!c.item || c.item.type !== 'coffee') return false;
       c.buff = 45;
+      c.stamina = Math.min(100, c.stamina + T.coffeeStamina);
       useItem(c, 'coffee');
-      emit(s, 'good', '☕ ' + c.name + ' downs the coffee. ZOOM!');
+      emit(s, 'good', '☕ ' + c.name + ' downs the coffee: +' + T.coffeeStamina + ' stamina. ZOOM!');
+      return true;
+    }
+    if (action.eat) {
+      if (!c.item || c.item.type !== 'food') return false;
+      c.stamina = Math.min(100, c.stamina + T.foodStamina);
+      useItem(c, 'food');
+      emit(s, 'good', '🥪 ' + c.name + ' eats a sandwich: +' + T.foodStamina + ' stamina.');
       return true;
     }
     if (action.drop) {
@@ -1912,6 +1945,7 @@
 
   function updateCrew(s, dt) {
     for (const c of s.crew) {
+      const previousTask = c.task;
       c.task = null;
       if (c.hurt > 0) c.hurt -= dt;
       if (c.buff > 0) c.buff -= dt;
@@ -1930,10 +1964,39 @@
         c.hp = 0;
         c.state = 'down';
         c.goal = null;
+        c.exhausted = false;
+        c.sleepRemaining = 0;
         const se = serviceElevator(s);
         if (se.riders.indexOf(c.id) !== -1) se.riders.splice(se.riders.indexOf(c.id), 1);
         spawnInjury(s, c.floor, c.x, c.name + ' (crew)', c.id);
         continue;
+      }
+      if (c.state === 'sleeping') {
+        const rest = Math.min(c.sleepRemaining, dt * T.gameMinutesPerSecond);
+        c.sleepRemaining -= rest;
+        c.stamina = Math.min(100, c.stamina + rest * 100 / T.sleepMinutes);
+        if (c.sleepRemaining <= 1e-6) {
+          c.sleepRemaining = 0;
+          c.stamina = 100;
+          c.exhausted = false;
+          c.state = 'idle';
+          emit(s, 'good', '☀ ' + c.name + ' is rested and ready for work.');
+        }
+        continue;
+      }
+      if (!c.exhausted) {
+        c.stamina = Math.max(0, c.stamina - T.staminaDrainPerHour * dt * T.gameMinutesPerSecond / 60);
+        if (c.stamina <= 0) {
+          const intent = c.goal && c.goal.intent;
+          const task = typeof previousTask === 'string' ? previousTask.split(':') : [];
+          const operation = intent && (intent.type === 'maint' || intent.type === 'clean') ? intent : { type: task[0], elev: task[1] };
+          const e = operation.elev && elevById(s, operation.elev);
+          if (e && e.autoReturn === operation.type) setOutOfService(s, e.idx, false);
+          const doors = C.LEFT_DOORS.concat(C.RIGHT_DOORS);
+          commandCrew(s, c.id, 1, doors[c.id % doors.length], { type: 'sleep' });
+          c.exhausted = true;
+          emit(s, 'alarm', '😴 ' + c.name + ' is exhausted and heading to the staff floor.');
+        }
       }
       if (!c.hurt || c.hurt <= 0) c.hp = Math.min(100, c.hp + T.crewRegen * dt);
       // chase moving incidents (ghosts, cats, possessed cabs)
@@ -2016,24 +2079,24 @@
     }
     // medics heal hurt crew mates standing next to them
     for (const m of s.crew) {
-      if (m.role !== 'medic' || m.state !== 'idle') continue;
+      if (m.role !== 'medic' || m.state !== 'idle' || m.exhausted) continue;
       for (const k of s.crew) {
         if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= 100) continue;
-        if (k.state === 'down' || k.state === 'hospital' || k.state === 'riding') continue;
+        if (k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
         k.hp = Math.min(100, k.hp + 15 * dt);
         m.task = 'heal:' + k.id;
       }
     }
     // Technicians maintain stopped elevators they stand next to.
     for (const c of s.crew) {
-      if (c.role !== 'technician' || c.state !== 'idle') continue;
+      if (c.role !== 'technician' || c.state !== 'idle' || c.exhausted) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         if (minPart(e) >= 99.9 && C.PARTS.every((p) => e.parts[p] >= 99.9)) continue;
         const pts = T.repairRate * dt;
-        const cost = pts * T.repairCostPerPoint;
+        const cost = pts * T.repairCostPerPoint * priceFactor(s);
         if (s.money < cost) {
           if (!c.noMoneyWarned) emit(s, 'alarm', '💸 No money for spare parts!');
           c.noMoneyWarned = true;
@@ -2059,7 +2122,7 @@
     }
     // Janitors scrub stopped cabs they stand next to.
     for (const c of s.crew) {
-      if (c.role !== 'janitor' || c.state !== 'idle' || c.task) continue;
+      if (c.role !== 'janitor' || c.state !== 'idle' || c.exhausted || c.task) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
@@ -2119,11 +2182,12 @@
   }
 
   function hire(s, role) {
-    const price = C.HIRE_PRICE[role];
-    if (!price) return { ok: false, msg: 'Cannot hire that' };
+    const basePrice = C.HIRE_PRICE[role];
+    if (!basePrice) return { ok: false, msg: 'Cannot hire that' };
+    const cost = price(s, basePrice);
     if (s.crew.filter((c) => c.role === role).length >= C.MAX_PER_ROLE) return { ok: false, msg: 'Max ' + C.MAX_PER_ROLE + ' ' + role + 's' };
-    if (s.money < price) return { ok: false, msg: 'Not enough money' };
-    s.money -= price;
+    if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+    s.money -= cost;
     const free = C.CREW_NAMES.filter((n) => s.usedNames.indexOf(n) === -1);
     const name = free.length ? pick(s, free) : 'Worker #' + s.nextId;
     s.usedNames.push(name);
@@ -2140,8 +2204,9 @@
     if (e.riders.length) return { ok: false, msg: 'Elevator ' + e.id + ' has people inside!' };
     if (e.possessed) return { ok: false, msg: 'Elevator ' + e.id + ' is possessed! Exorcise it first.' };
     if (e.model === modelKey) return { ok: false, msg: 'Already installed' };
-    if (s.money < m.price) return { ok: false, msg: 'Not enough money' };
-    s.money -= m.price;
+    const cost = price(s, m.price);
+    if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+    s.money -= cost;
     e.model = modelKey;
     C.PARTS.forEach((p) => (e.parts[p] = 100));
     if (e.broken) {
@@ -2159,15 +2224,16 @@
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
     if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
-    if (s.money < u.price) return { ok: false, msg: 'Not enough money' };
-    s.money -= u.price;
+    const cost = price(s, u.price);
+    if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+    s.money -= cost;
     s.upgrades[key] = true;
     return { ok: true, msg: u.name + ' installed!' };
   }
 
   function dispenserReach(s, c, index) {
     const d = s.dispensers[index];
-    return d && c.floor === d.floor && Math.abs(c.x - d.x) <= 16 && (c.state === 'idle' || c.state === 'walk');
+    return d && !c.exhausted && c.floor === d.floor && Math.abs(c.x - d.x) <= 16 && (c.state === 'idle' || c.state === 'walk');
   }
 
   function buyItem(s, crewId, index, itemKey) {
@@ -2180,8 +2246,9 @@
     if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (restocked next shift)' };
     if (c.item) return { ok: false, msg: c.name + ' already carries the ' + C.ITEMS[c.item.type].name + '. Use or drop it first!' };
     if (item.roles.indexOf(c.role) === -1) return { ok: false, msg: 'ACCESS DENIED: ' + C.ROLES[c.role].name + 's cannot take ' + item.name };
-    if (s.money < item.price) return { ok: false, msg: 'Not enough money' };
-    s.money -= item.price;
+    const cost = price(s, item.price);
+    if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+    s.money -= cost;
     d.cooldown = C.DISPENSER_COOLDOWN;
     d.stock[itemKey]--;
     c.item = { type: itemKey, uses: c.role === 'manager' ? 1 : item.uses };
@@ -2198,7 +2265,7 @@
   }
 
   function endShift(s) {
-    const bonus = Math.max(0, (s.stats.joyDay - (s.stats.shpDay || 0)) / 2);
+    const bonus = Math.min(bonusCap(s.day), Math.max(0, (s.stats.joyDay - (s.stats.shpDay || 0)) / 2));
     s.money += bonus;
     s.stats.moneyDay += bonus;
     s.summary = {
@@ -2271,7 +2338,10 @@
     updateIncidents(s, dt);
     if (s.over) return;
     updateResponders(s, dt);
-    if (s.minutes >= T.shiftMinutes) endShift(s);
+    if (s.minutes >= T.shiftMinutes - 1e-7) {
+      s.minutes = T.shiftMinutes;
+      endShift(s);
+    }
   }
 
   // Simulate in small fixed sub-steps for stability.
@@ -2295,11 +2365,29 @@
     const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    if (object(s) && s.version === 1) {
+      if (Array.isArray(s.crew)) s.crew.forEach((c) => {
+        if (!object(c)) return;
+        if (c.stamina === undefined) c.stamina = 100;
+        if (c.exhausted === undefined) c.exhausted = false;
+        if (c.sleepRemaining === undefined) c.sleepRemaining = 0;
+      });
+      if (Array.isArray(s.dispensers)) {
+        s.dispensers.forEach((d) => {
+          if (object(d) && object(d.stock) && d.stock.food === undefined) d.stock.food = C.ITEMS.food.stock;
+        });
+      }
+      s.version = 2;
+    }
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
-    const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away']) &&
+    const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      c.stamina >= 0 && c.stamina <= 100 && c.sleepRemaining >= 0 && c.sleepRemaining <= T.sleepMinutes &&
+      typeof c.exhausted === 'boolean' &&
+      (c.state === 'sleeping' ? c.exhausted && c.floor === 1 && c.sleepRemaining > 0 && c.goal === null :
+        c.sleepRemaining === 0 && (!c.exhausted || (c.goal && c.goal.intent && c.goal.intent.type === 'sleep'))) &&
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
@@ -2315,7 +2403,7 @@
       known(C.SERVICES, r.kind) && typeof r.phase === 'string';
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
-    if (!object(s) || s.version !== 1 ||
+    if (!object(s) || s.version !== 2 ||
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
@@ -2342,7 +2430,7 @@
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
-    doorX, shaftX, servicePrice, usable, serves, minPart, getAgent, dispenserReach,
+    doorX, shaftX, priceFactor, price, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -94,12 +94,13 @@ test('drunks can vomit, shove and scuffle with an animal', () => {
   const originalRate = config.PERSON_KINDS.drunk.troubleRate;
   config.PERSON_KINDS.drunk.troubleRate = 100;
   try {
-    for (const [seed, expected] of [[1, 'vomit'], [3, 'push'], [6, 'fight']]) {
+    for (const [seed, expected] of [[1, 'vomit'], [5, 'push'], [9, 'fight']]) {
       const s = sim.createState(seed);
       const drunk = sim.spawnPerson(s, 5, 0, 'drunk');
       const dog = sim.spawnPerson(s, 5, 0, 'dog');
       Object.assign(drunk, { state: 'waiting', x: 320, replan: 10 });
       Object.assign(dog, { state: 'waiting', x: 325, replan: 10 });
+      s.seed = seed;
       advance(s, 0.05);
       if (expected === 'vomit') assert.ok(s.incidents.some((i) => i.type === 'mess' && i.foul));
       if (expected === 'push') assert.ok(dog.mood < 100);
@@ -117,12 +118,13 @@ test('drunks can pee or vomit in a cabin and janitors can clean it', () => {
   const originalRate = config.PERSON_KINDS.drunk.troubleRate;
   config.PERSON_KINDS.drunk.troubleRate = 100;
   try {
-    for (const [seed, mess] of [[4, 'vomit'], [6, 'pee']]) {
+    for (const [seed, mess] of [[1, 'vomit'], [2, 'pee']]) {
       const s = sim.createState(seed);
       const drunk = sim.spawnPerson(s, 5, 0, 'drunk');
       const cab = s.elevators[0];
       Object.assign(cab, { pos: 5, broken: true, riders: [drunk.id] });
       Object.assign(drunk, { state: 'riding', floor: 5, x: sim.doorX(cab.idx) });
+      s.seed = seed;
       advance(s, 0.05);
       assert.equal(cab.soiled, mess);
       const janitor = s.crew.find((c) => c.role === 'janitor');

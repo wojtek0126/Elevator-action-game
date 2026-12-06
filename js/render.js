@@ -209,6 +209,7 @@
         px(g, 16, y + 3, C.WORLD_W - 16, 2, '#777');
         px(g, 16, y + 8, 80, 1, '#a55');
       }
+      if (type === 'staff') text(g, 'STAFF', 363, y + 3, '#d6f1dc');
       if (f === 0) {
         // lobby: reception desk + revolving doors
         px(g, 300, y + 13, 50, 9, '#7a4b2a');
@@ -622,7 +623,7 @@
       s.responders.forEach((r) => drawResponder(w, s, r, t));
       // crew
       for (const c of s.crew) {
-        if (c.state === 'hospital' || c.state === 'riding') continue;
+        if (c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         drawCrew(w, c, y, t);
@@ -949,6 +950,10 @@
       if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
       const x = Math.round(c.x);
       const selected = c.id === view.selected;
+      if (c.state === 'sleeping') {
+        text(g, 'Z', x - 1, y - 22, selected ? '#ffeb3b' : '#c6e7ff');
+        return;
+      }
       if (i < 9) {
         px(g, x - 2, y - 22, 5, 7, selected ? '#ffeb3b' : '#000');
         text(g, String(i + 1), x - 1, y - 21, selected ? '#000' : '#ffeb3b');

@@ -17,7 +17,8 @@
   for (let f = 0; f < FLOORS; f++) {
     let t;
     if (f === 0) t = 'lobby';
-    else if (f === 1 || f === 10 || f === 19) t = 'service';
+    else if (f === 1) t = 'staff';
+    else if (f === 10 || f === 19) t = 'service';
     else if (f === 2 || f === 16) t = 'storage';
     else if (f === 3 || f === 13) t = 'servers';
     else if ((f >= 4 && f <= 9) || (f >= 17 && f <= 18) || (f >= 20 && f <= 22)) t = 'office';
@@ -32,6 +33,7 @@
     storage: { label: 'Store rooms', color: '#5b5440' },
     servers: { label: 'Server room', color: '#2f4f4f' },
     service: { label: 'Service rooms', color: '#4b4b4b' },
+    staff: { label: 'Staff floor', color: '#405b55' },
   };
 
   function range(a, b) {
@@ -85,7 +87,8 @@
   // Items sit in the dispensers (limited stock, restocked every shift). A crew member
   // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
-    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Drink it: walk and climb 50% faster for 45 s.' },
+    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Restores 35 stamina and boosts walking and climbing speed for 45 s.' },
+    food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
     medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'medic'], uses: 2, stock: 2, desc: 'Treat light or medium injuries, or stabilize serious injuries. On hurt crew: +60 HP.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
@@ -167,6 +170,7 @@
     lastDay: 36, // survive 36 shifts to win.
     nightmareDays: [13, 26, 36], // shift 13 is THE NIGHTMARE; 36 is the final one.
     startMoney: 500,
+    priceIncreasePerShift: 0.03,
     basePopulation: 50,
     populationFinal: 110, // tenants on the final shift (linear growth in between)
     riskFinal: 3.6, // haunt/break multiplier on the final shift (linear from 1)
@@ -189,6 +193,10 @@
     filthyAt: 75, // a cab this dirty disgusts everybody (SHP!)
     cleanRate: 20, // dirt removed per second by a janitor
     crewRegen: 1,
+    staminaDrainPerHour: 5,
+    coffeeStamina: 35,
+    foodStamina: 60,
+    sleepMinutes: 240,
     maxIncidentsBase: 2,
     // Joy multiplier: every `comboStep` utterly happy trips in a row add `comboBonus`, capped at `comboMax`.
     utterlyHappy: 90,

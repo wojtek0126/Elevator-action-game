@@ -48,6 +48,28 @@ test('final shift also awards and records the bonus', () => {
   assert.equal(state.money, config.TUNING.startMoney + 80);
 });
 
+test('bonus caps change at shifts 4 and 10 and cap cash, not joy', () => {
+  for (const [day, cap] of [[1, 3000], [3, 3000], [4, 5000], [9, 5000], [10, 10000], [36, 10000]]) {
+    const state = sim.createState(day);
+    state.day = day;
+    state.stats.joyDay = 25000;
+    state.stats.shpDay = 100;
+    finishShift(state);
+    assert.equal(state.summary.bonus, cap);
+    assert.equal(state.summary.joy, 25000);
+    assert.equal(state.money, config.TUNING.startMoney + cap);
+  }
+});
+
+test('exactly one shift of elapsed time completes the campaign on the final shift', () => {
+  const state = sim.createState(1);
+  state.day = config.TUNING.lastDay;
+  sim.advance(state, config.TUNING.shiftMinutes / config.TUNING.gameMinutesPerSecond, { noPeople: true, noIncidents: true });
+  assert.equal(state.won, true);
+  assert.equal(state.minutes, config.TUNING.shiftMinutes);
+  assert.equal(sim.deserialize(sim.serialize(state)).won, true);
+});
+
 test('game over does not award a completion bonus', () => {
   const state = sim.createState(1);
   state.stats.joyDay = 100;

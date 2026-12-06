@@ -22,7 +22,7 @@ test('save and load preserve a running simulation and its deterministic future',
 test('load rejects malformed, incomplete, and incompatible saves', () => {
   assert.throws(() => sim.deserialize('{'));
   for (const mutate of [
-    (s) => { s.version = 2; },
+    (s) => { s.version = 3; },
     (s) => { delete s.dispensers; },
     (s) => { s.crew = []; },
     (s) => { s.elevators[0].model = 'unknown'; },

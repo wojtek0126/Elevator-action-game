@@ -11,9 +11,12 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 - Pan the building by dragging, zoom with the mouse wheel or the zoom buttons, and choose 1×, 2×, or 3× simulation speed.
 - Pause with the button or Space. Finish a shift to review its summary and start the next one.
 - Use **Save** to download a JSON save file and **Load** to restore it. Loading replaces the current game and starts paused; keep your save file to play again later.
-- Each completed shift awards a cash bonus of (shift joy minus shift SHP) divided by two, with a minimum of $0.
+- Each completed shift awards a cash bonus of (shift joy minus shift SHP) divided by two, with a minimum of $0. The bonus is capped at $3,000 on shifts 1–3, $5,000 on shifts 4–9, and $10,000 thereafter; regular trip earnings are not capped.
+- Prices for crew, supplies, services, upgrades, elevator models, and spare parts rise by 3% of their original price per shift (105% total increase by shift 36). The hospital contract still discounts emergency services.
 - Light injuries need treatment and add 1 SHP every 20 seconds while unattended. Medium injuries need a medic or first aid kit; serious injuries require stabilization and an ambulance before the deadline.
 - The manager needs a dispenser item to clean, heal, maintain or repair; each item lasts for one use. A toolbox can maintain a stopped, empty cab for the usual spare-parts cost.
+- All staff lose 5 stamina per in-game hour. Buy coffee (+35 stamina and a temporary speed boost) or food (+60 stamina) from dispensers, then select the item action to consume it.
+- Floor 1 is the staff floor, with rest rooms. Exhausted staff stop working, travel to a staff-room door, and sleep for four in-game hours before returning fully rested. Sleep continues across shifts and saved games.
 - Rare drunken passengers roam and ride elevators, make messes, shove others, and sometimes start scuffles. Call the police to remove them; janitors can clean up after them.
 - On game over, the camera zooms in on the passenger, incident, or elevator that caused it.
 - Hire crew, install building upgrades, and toggle elevators in or out of service from the side panels.
