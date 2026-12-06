@@ -75,7 +75,7 @@ test('a modest 36-shift budget sustains operating costs and buys fleet and build
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
     const joy = 30 * 60;
-    const operating = Object.keys(config.SERVICES).reduce((sum, kind) => sum + sim.servicePrice(s, kind), 0) +
+    const operating = ['rescue', 'ambulance', 'police', 'exorcist'].reduce((sum, kind) => sum + sim.servicePrice(s, kind), 0) +
       6 * sim.price(s, config.ITEMS.food.price) + 100 * config.TUNING.repairCostPerPoint * sim.priceFactor(s);
     s.money += joy / 8;
     assert.ok(s.money >= operating, `shift ${day}: cannot afford operating costs`);

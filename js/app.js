@@ -7,6 +7,7 @@
   const renderer = K.render.create(canvas);
   let state = sim.createState();
   let selectedCrew = state.crew[0].id;
+  let trackedCrew = null;
   let paused = false;
   let speed = 1;
   let lastFrame = 0;
@@ -20,7 +21,7 @@
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = (value) => '$' + value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const crewStatus = (c) => c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const crewStatus = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
 
   function showToast(message) {
     let node = document.querySelector('.toast');
@@ -85,12 +86,14 @@
   }
 
   function updateCrew() {
+    const wasTracking = trackedCrew !== null;
+    if (trackedCrew !== selectedCrew) trackedCrew = null;
     const list = $('crew-list');
     list.innerHTML = '';
     state.crew.forEach((c) => {
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
-      button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '');
+      button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '');
       button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">HP ' + Math.ceil(c.hp) + '%<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '%</span></span>';
       button.addEventListener('click', () => {
         selectedCrew = c.id;
@@ -100,20 +103,25 @@
       list.appendChild(button);
     });
     const c = state.crew.find((person) => person.id === selectedCrew);
+    if (!c || c.state === 'dead' || c.state === 'hospital' || state.over) trackedCrew = null;
+    if (wasTracking && trackedCrew === null) $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+    $('track-crew').disabled = !c || c.state === 'dead' || c.state === 'hospital' || !!state.over;
+    $('track-crew').textContent = trackedCrew === selectedCrew ? 'STOP TRACKING' : 'TRACK CREW';
+    $('track-crew').setAttribute('aria-pressed', String(trackedCrew === selectedCrew));
     $('crew-detail').classList.toggle('muted', !c);
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
-    $('rest-crew').disabled = !c || c.exhausted || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || !!(c.goal && c.goal.intent && c.goal.intent.type === 'sleep');
+    $('rest-crew').disabled = !c || c.exhausted || c.state === 'dead' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || !!(c.goal && c.goal.intent && c.goal.intent.type === 'sleep');
     const roleCounts = {};
     state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
     const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < C.MAX_PER_ROLE);
     $('hire').disabled = !availableRoles.some((role) => state.money >= sim.price(state, C.HIRE_PRICE[role]));
   }
 
-  const emergencyFor = { trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
   function respondTo(inc) {
     const role = C.INCIDENTS[inc.type].role;
     const candidates = state.crew.filter((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
-    if (role === null || (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) {
+    if (role === null || (inc.type === 'ghost' && inc.basement) || (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) {
       const service = emergencyFor[inc.type];
       if (service) {
         const result = sim.callService(state, service);
@@ -140,6 +148,10 @@
 
   function updateIncidents() {
     const list = $('incident-list');
+    const cleanupPrice = sim.servicePrice(state, 'ghostbusters');
+    $('ghost-cleanup').textContent = '🚐 SPECTRAL CLEANUP · ' + money(cleanupPrice);
+    $('ghost-cleanup').disabled = state.money < cleanupPrice || !state.incidents.some((inc) => inc.type === 'ghost' && inc.responder === null) ||
+      state.responders.some((r) => r.kind === 'ghostbusters' && r.phase !== 'leaving');
     list.innerHTML = '';
     if (!state.incidents.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
@@ -150,22 +162,30 @@
       const floorName = sim.floorLabel(inc.floor);
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
-      const detail = inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') : '';
-      const action = inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : 'MEDIC') : inc.type === 'drunk' ? 'POLICE' : 'GO';
+      const detail = inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
+        inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '';
+      const action = inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : 'MEDIC') : inc.type === 'drunk' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
       const row = document.createElement('div');
       row.className = 'incident-card';
-      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small></span><button type="button">' + action + '</button>';
-      if (inc.responder !== null && (inc.type === 'drunk' || (inc.type === 'injury' && inc.stabilized))) {
+      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
+      if (inc.responder !== null && (inc.type === 'corpse' || inc.type === 'drunk' || inc.type === 'ghost' || (inc.type === 'injury' && inc.stabilized))) {
         row.querySelector('button').textContent = 'ON WAY';
         row.querySelector('button').disabled = true;
       }
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
+      const focus = () => {
+        trackedCrew = null;
+        updateCrew();
+        if (state.over) return;
+        const elevator = inc.elev && state.elevators.find((e) => e.id === inc.elev);
+        renderer.focusFloor(elevator ? elevator.pos : inc.floor, inc.x);
+        $('canvas-hint').textContent = def.name + ' on ' + floorName;
+        canvas.scrollIntoView({ block: 'nearest' });
+      };
+      row.querySelector('.focus-incident').addEventListener('click', focus);
       row.addEventListener('click', (event) => {
-        if (event.target.tagName !== 'BUTTON') {
-          renderer.focusFloor(inc.floor, inc.x);
-          $('canvas-hint').textContent = def.name + ' on ' + floorName;
-        }
+        if (!event.target.closest('button')) focus();
       });
       list.appendChild(row);
     });
@@ -239,6 +259,7 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
+        trackedCrew = null;
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         $('event-log').innerHTML = '';
@@ -257,6 +278,7 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
+        trackedCrew = null;
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         focusedGameOver = null;
@@ -343,7 +365,7 @@
       return;
     }
     const selected = state.crew.find((c) => c.id === selectedCrew);
-    if (!selected || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
+    if (!selected || selected.state === 'dead' || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
       showToast('Select an available crew member first.');
       return;
     }
@@ -358,6 +380,7 @@
     renderer.focusFloor(0);
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
+      if (event.pointerType === 'touch' && window.matchMedia('(max-width: 760px)').matches && !canvas.classList.contains('tower-pan-enabled')) return;
       dragging = { x: event.clientX, y: event.clientY, cx: renderer.view.cx, cy: renderer.view.cy, moved: false };
       canvas.setPointerCapture(event.pointerId);
     });
@@ -367,6 +390,11 @@
       const dy = event.clientY - dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 5) dragging.moved = true;
       if (dragging.moved) {
+        if (trackedCrew !== null) {
+          trackedCrew = null;
+          $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
+          updateCrew();
+        }
         renderer.view.cx = dragging.cx - dx / renderer.view.zoom;
         renderer.view.cy = dragging.cy - dy / renderer.view.zoom;
         renderer.clampView();
@@ -390,6 +418,19 @@
   }
 
   function setupControls() {
+    $('mobile-section').addEventListener('change', (event) => {
+      const section = $(event.target.value);
+      if (section.tagName === 'DETAILS') section.open = true;
+      $('context-menu').hidden = true;
+      section.scrollIntoView({ block: 'start' });
+    });
+    $('tower-pan').addEventListener('click', () => {
+      const enabled = canvas.classList.toggle('tower-pan-enabled');
+      $('tower-pan').setAttribute('aria-pressed', String(enabled));
+      $('tower-pan').textContent = enabled ? 'SCROLL PAGE' : 'MOVE TOWER';
+      $('canvas-hint').textContent = enabled ? 'Tower movement enabled · drag to explore. Choose SCROLL PAGE to exit.' : 'Page scrolling enabled · tap the tower for crew actions.';
+      $('context-menu').hidden = true;
+    });
     $('save-game').addEventListener('click', () => {
       const blob = new Blob([sim.serialize(state)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -422,6 +463,7 @@
       }
       if (!window.confirm('Load this save? Your current unsaved progress will be replaced.')) return;
       state = loaded;
+      trackedCrew = null;
       paused = true;
       lastFrame = 0;
       selectedCrew = state.crew[0].id;
@@ -450,7 +492,32 @@
     });
     $('zoomIn').addEventListener('click', () => { renderer.view.zoom *= 1.2; renderer.clampView(); });
     $('zoomOut').addEventListener('click', () => { renderer.view.zoom /= 1.2; renderer.clampView(); });
-    $('focusLobby').addEventListener('click', () => renderer.focusFloor(0));
+    $('focusLobby').addEventListener('click', () => {
+      trackedCrew = null;
+      updateCrew();
+      if (!state.over) renderer.focusFloor(0);
+      $('canvas-hint').textContent = 'Lobby · select crew, then click a destination.';
+    });
+    $('track-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      if (!c || c.state === 'dead' || c.state === 'hospital' || state.over) return;
+      if (trackedCrew === c.id) {
+        trackedCrew = null;
+        $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
+      } else if (renderer.focusCrew(state, c)) {
+        trackedCrew = c.id;
+        $('canvas-hint').textContent = 'Tracking ' + c.name + ' · drag to stop tracking.';
+        canvas.scrollIntoView({ block: 'nearest' });
+      } else {
+        showToast('Unable to locate that crew member.');
+      }
+      updateCrew();
+    });
+    $('ghost-cleanup').addEventListener('click', () => {
+      const result = sim.callService(state, 'ghostbusters');
+      showToast(result.msg);
+      updateUi();
+    });
     $('rest-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       if (c && sim.performAction(state, c.id, { intent: { type: 'sleep' } })) showToast(c.name + ' is heading to the lobby staff quarters.');
@@ -492,12 +559,24 @@
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
     if (state.over && state.over !== focusedGameOver) {
+      trackedCrew = null;
       focusedGameOver = state.over;
       if (state.over.location) renderer.focusGameOver(state.over.location);
       $('context-menu').hidden = true;
       updateUi();
     }
     collectEvents();
+    if (trackedCrew !== null) {
+      const c = state.crew.find((person) => person.id === trackedCrew);
+      if (!c || c.state === 'dead' || c.state === 'hospital' || state.over) {
+        updateCrew();
+      } else if (!renderer.focusCrew(state, c)) {
+        trackedCrew = null;
+        $('canvas-hint').textContent = 'Tracking stopped · crew location unavailable.';
+        showToast('Tracking stopped: unable to locate that crew member.');
+        updateCrew();
+      }
+    }
     renderer.draw(state, elapsed, dt);
     if (now - lastUiUpdate > 350) {
       updateUi();

@@ -91,7 +91,7 @@
   const ITEMS = {
     coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Restores 35 stamina and boosts walking and climbing speed for 45 s.' },
     food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
-    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'medic'], uses: 2, stock: 2, desc: 'Treat light or medium injuries, or stabilize serious injuries. On hurt crew: +60 HP.' },
+    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 2, desc: 'One use: treat light or medium injuries, or stabilize serious injuries. On hurt crew: +60 HP.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 1, desc: 'Splash on a ghost, the Shadow or a possessed cab: banished!' },
@@ -103,6 +103,8 @@
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
     police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
+    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: clears every active ghost and frees frightened tenants.' },
+    coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350 };
@@ -143,10 +145,11 @@
     trapped: { shp: 25, name: 'People trapped', icon: '🆘', role: null, work: 0, desc: 'Elevator stuck with people inside! Call the rescue team, then a technician repairs it.' },
     malfunction: { shp: 10, name: 'Elevator failure', icon: '⚙️', role: 'technician', work: 5, desc: 'Elevator broke down. Send a technician.' },
     injury: { shp: 20, name: 'Injured person', icon: '🩹', role: 'medic', work: 5, deadline: 90, desc: 'Light and medium injuries need a medic. Serious injuries need stabilization and an ambulance.' },
+    corpse: { shp: 25, name: 'Deceased staff', icon: '⚰️', role: null, work: 0, desc: 'Call the coroner. Uncollected bodies rot, attract flies and generate SHP.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
-    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'A ghost scares people. Manager can calm it, holy water banishes it.', horror: true },
+    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup.', horror: true },
     shadow: { shp: 30, name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
     possessed: { shp: 30, name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
     robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
@@ -199,6 +202,11 @@
     coffeeStamina: 35,
     foodStamina: 60,
     sleepMinutes: 240,
+    basementShift: 16,
+    staffAccidentSeconds: 240,
+    ghostStaminaShock: 20,
+    corpseRotSeconds: 30,
+    corpseShpSeconds: 10,
     maxIncidentsBase: 2,
     // Joy multiplier: every `comboStep` utterly happy trips in a row add `comboBonus`, capped at `comboMax`.
     utterlyHappy: 90,

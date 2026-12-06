@@ -459,6 +459,19 @@
       clampView();
     }
 
+    function focusCrew(s, c) {
+      let floor = c.floor;
+      if (c.state === 'riding') {
+        const elevator = s.elevators.find((e) => e.riders.includes(c.id));
+        if (!elevator) return false;
+        floor = elevator.pos;
+      } else if (c.state === 'stairs') {
+        floor += c.stairsT / T.stairsSecondsPerFloor * (c.stairsDir || 0);
+      }
+      focusFloor(floor, c.x);
+      return true;
+    }
+
     function focusGameOver(location) {
       view.zoom = Math.max(view.zoom, 5 * (view.dpr || 1));
       view.cx = location.x;
@@ -569,6 +582,12 @@
       text(w, nightmare ? 'KING OF DEATH' : 'KING OF ELEVATORS', 160 - (nightmare ? 0 : 16), C.ROOF_H - 22, neon);
 
       w.drawImage(staticLayer, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H);
+      if (s.day >= T.basementShift) {
+        px(w, 16, UNDER_Y + 4, 86, 22, '#242433');
+        px(w, 42, UNDER_Y + 7, 14, 19, '#090912');
+        text(w, 'BASEMENT', 62, UNDER_Y + 9, '#b9a1df');
+        if (s.incidents.some((inc) => inc.type === 'ghost' && inc.hidden)) drawGhost(w, 49, UNDER_Y + 25, t, 0.6);
+      }
 
       // windows to the outside (show sky on every floor)
       for (let f = 0; f < C.FLOORS; f++) {
@@ -621,12 +640,13 @@
       for (const p of s.people) {
         if (p.state === 'riding' || p.state === 'trapped') continue;
         drawPerson(w, p, feetY(p.floor), t);
+        if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
       // responders
       s.responders.forEach((r) => drawResponder(w, s, r, t));
       // crew
       for (const c of s.crew) {
-        if (c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
+        if (c.state === 'dead' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         drawCrew(w, c, y, t);
@@ -648,7 +668,7 @@
         dctx.fillRect(0, C.ROOF_H - 6, C.WORLD_W, C.WORLD_H);
         dctx.globalCompositeOperation = 'destination-out';
         const lights = [];
-        s.crew.forEach((c) => c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
+        s.crew.forEach((c) => c.state !== 'dead' && c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
         if (!blackout) s.elevators.forEach((e) => lights.push([C.SHAFT_X0 + e.idx * C.SHAFT_W + 12, cabTop(e.pos) + 10, 12]));
         s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
         lights.forEach((l) => {
@@ -823,9 +843,22 @@
     }
 
     function drawIncidentGround(g, s, inc, t) {
+      if (inc.hidden) return;
       const y = feetY(inc.floor);
       const x = inc.x;
       switch (inc.type) {
+        case 'corpse':
+          drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
+          if (inc.age >= T.corpseRotSeconds) {
+            for (let i = 0; i < 3; i++) {
+              const flyX = x + Math.round(Math.sin(t * 9 + i * 2) * 9);
+              const flyY = y - 6 - i * 3 + Math.round(Math.cos(t * 7 + i) * 2);
+              px(g, flyX, flyY, 2, 1, '#c8cbb0');
+              px(g, flyX, flyY + 1, 1, 1, '#111');
+              px(g, x - 4 + i * 4, y - 5 - (Math.floor(t * 3) + i) % 6, 1, 3, '#6b9155');
+            }
+          }
+          break;
         case 'mess':
           if (inc.foul) {
             px(g, x - 5, y - 2, 10, 2, '#91a34e');
@@ -882,6 +915,7 @@
     }
 
     function drawIncidentTop(g, s, inc, t) {
+      if (inc.hidden) return;
       const def = C.INCIDENTS[inc.type];
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
@@ -922,6 +956,8 @@
         ambulance: { shirt: '#fafafa', pants: '#c62828', cap: '#fafafa' },
         police: { shirt: '#1a237e', pants: '#0d1442', cap: '#1a237e' },
         exorcist: { shirt: '#111', pants: '#111', tie: '#fff' },
+        coroner: { shirt: '#67677c', pants: '#30303b', cap: '#67677c' },
+        ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
@@ -948,7 +984,7 @@
     }
 
     function drawCrewOverlay(g, s, c, i, t) {
-      if (c.state === 'hospital' || c.state === 'riding') return;
+      if (c.state === 'dead' || c.state === 'hospital' || c.state === 'riding') return;
       let y = feetY(c.floor);
       if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
       const x = Math.round(c.x);
@@ -976,7 +1012,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusGameOver, addFloat, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusGameOver, addFloat, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

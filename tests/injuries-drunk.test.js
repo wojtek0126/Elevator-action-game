@@ -61,6 +61,8 @@ test('first aid kits treat medium injuries and stabilize serious ones', () => {
   const medium = sim.addIncident(s, 'injury', 5, 340, { severity: 'medium', victim: 'Patient One' });
   assert.equal(sim.applyItem(s, medic, { inc: medium.id }), true);
   assert.ok(!s.incidents.includes(medium));
+  assert.equal(medic.item, null);
+  medic.item = { type: 'medkit', uses: 1 };
   const serious = sim.addIncident(s, 'injury', 5, 340, { severity: 'serious', victim: 'Patient Two' });
   assert.equal(sim.applyItem(s, medic, { inc: serious.id }), true);
   assert.ok(s.incidents.includes(serious));

@@ -27,8 +27,21 @@
         </div>
       </header>
 
+      <nav class="mobile-nav" aria-label="Game sections">
+        <label for="mobile-section">JUMP TO</label>
+        <select id="mobile-section">
+          <option value="tower-section">Tower</option>
+          <option value="crew-section">Crew</option>
+          <option value="incidents-section">Incidents</option>
+          <option value="fleet-section">Elevators</option>
+          <option value="shop-section">Improvements</option>
+          <option value="events-section">Event log</option>
+        </select>
+        <button id="tower-pan" class="small-button" type="button" aria-pressed="false">MOVE TOWER</button>
+      </nav>
+
       <section class="layout">
-        <section class="world-panel panel">
+        <section id="tower-section" class="world-panel panel">
           <div class="panel-heading world-heading">
             <div>
               <span class="eyebrow">YOUR EMPIRE</span>
@@ -61,24 +74,28 @@
         </section>
 
         <aside class="sidebar">
-          <section class="panel crew-panel">
+          <section id="crew-section" class="panel crew-panel">
             <div class="panel-heading">
               <div><span class="eyebrow">THE DREAM TEAM</span><h2>Crew</h2></div>
               <button id="hire" class="small-button accent-button">+ HIRE</button>
             </div>
             <div id="crew-list" class="crew-list"></div>
             <div id="crew-detail" class="crew-detail muted">Select a crew member to issue orders.</div>
-            <div class="crew-controls"><button id="rest-crew" class="small-button" type="button">😴 SEND TO REST</button></div>
+            <div class="crew-controls">
+              <button id="track-crew" class="small-button" type="button" aria-pressed="false">TRACK CREW</button>
+              <button id="rest-crew" class="small-button" type="button">😴 SEND TO REST</button>
+            </div>
           </section>
 
-          <section class="panel incident-panel">
+          <section id="incidents-section" class="panel incident-panel">
             <div class="panel-heading">
               <div><span class="eyebrow">KEEP YOUR COOL</span><h2>Incidents <span id="incident-count" class="count">0</span></h2></div>
             </div>
+            <div class="crew-controls"><button id="ghost-cleanup" class="small-button" type="button">CALL SPECTRAL CLEANUP</button></div>
             <div id="incident-list" class="incident-list"></div>
           </section>
 
-          <details class="panel fleet-panel" open>
+          <details id="fleet-section" class="panel fleet-panel" open>
             <summary class="panel-heading">
               <div><span class="eyebrow">UP, DOWN, AND ALL AROUND</span><h2>Elevators</h2></div>
               <span class="disclosure">⌄</span>
@@ -86,7 +103,7 @@
             <div id="elevator-list" class="elevator-list"></div>
           </details>
 
-          <details class="panel shop-panel">
+          <details id="shop-section" class="panel shop-panel">
             <summary class="panel-heading">
               <div><span class="eyebrow">INVEST IN THE FUTURE</span><h2>Improvements</h2></div>
               <span class="disclosure">⌄</span>
@@ -96,7 +113,7 @@
         </aside>
       </section>
 
-      <section class="panel event-panel">
+      <section id="events-section" class="panel event-panel">
         <div class="panel-heading"><div><span class="eyebrow">WHAT'S HAPPENING</span><h2>Building log</h2></div></div>
         <ol id="event-log" class="event-log" aria-live="polite"></ol>
       </section>
