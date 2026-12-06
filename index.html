@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10151b">
+    <title>The King of Elevators</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="game">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">K</span>
+          <div>
+            <p class="eyebrow">BUILDING MANAGEMENT SIM</p>
+            <h1>The King of Elevators</h1>
+          </div>
+        </div>
+        <div class="status-strip" aria-live="polite">
+          <div><span class="status-label">SHIFT</span><strong id="day">01 / 36</strong></div>
+          <div><span class="status-label">TIME</span><strong id="clock">06:00</strong></div>
+          <div><span class="status-label">CASH</span><strong id="money">$500</strong></div>
+          <div><span class="status-label">JOY</span><strong id="joy">0</strong></div>
+          <div><span class="status-label">S.H.P.</span><strong id="shp">0</strong></div>
+        </div>
+      </header>
+
+      <section class="layout">
+        <section class="world-panel panel">
+          <div class="panel-heading world-heading">
+            <div>
+              <span class="eyebrow">YOUR EMPIRE</span>
+              <h2>Cloudline Tower</h2>
+            </div>
+            <div class="world-controls">
+              <button id="zoomOut" class="icon-button" aria-label="Zoom out">−</button>
+              <button id="zoomIn" class="icon-button" aria-label="Zoom in">+</button>
+              <button id="focusLobby" class="small-button">LOBBY</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="world" aria-label="Interactive pixel-art tower. Select crew, then click a destination."></canvas>
+            <div id="canvas-hint" class="canvas-hint">Select a crew member, then click a floor to send them there.</div>
+            <div id="context-menu" class="context-menu" hidden></div>
+            <div id="end-card" class="end-card" hidden></div>
+          </div>
+          <div class="world-footer">
+            <div class="legend"><span><i class="dot dot-green"></i>Operating</span><span><i class="dot dot-red"></i>Incident</span><span><i class="dot dot-gold"></i>Selected crew</span></div>
+            <div class="speed-controls">
+              <button id="pause" class="small-button">Ⅱ PAUSE</button>
+              <button class="speed-button active" data-speed="1">1×</button>
+              <button class="speed-button" data-speed="2">2×</button>
+              <button class="speed-button" data-speed="3">3×</button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <section class="panel crew-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">THE DREAM TEAM</span><h2>Crew</h2></div>
+              <button id="hire" class="small-button accent-button">+ HIRE</button>
+            </div>
+            <div id="crew-list" class="crew-list"></div>
+            <div id="crew-detail" class="crew-detail muted">Select a crew member to issue orders.</div>
+          </section>
+
+          <section class="panel incident-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">KEEP YOUR COOL</span><h2>Incidents <span id="incident-count" class="count">0</span></h2></div>
+            </div>
+            <div id="incident-list" class="incident-list"></div>
+          </section>
+
+          <details class="panel fleet-panel" open>
+            <summary class="panel-heading">
+              <div><span class="eyebrow">UP, DOWN, AND ALL AROUND</span><h2>Elevators</h2></div>
+              <span class="disclosure">⌄</span>
+            </summary>
+            <div id="elevator-list" class="elevator-list"></div>
+          </details>
+
+          <details class="panel shop-panel">
+            <summary class="panel-heading">
+              <div><span class="eyebrow">INVEST IN THE FUTURE</span><h2>Improvements</h2></div>
+              <span class="disclosure">⌄</span>
+            </summary>
+            <div id="shop-list" class="shop-list"></div>
+          </details>
+        </aside>
+      </section>
+
+      <section class="panel event-panel">
+        <div class="panel-heading"><div><span class="eyebrow">WHAT'S HAPPENING</span><h2>Building log</h2></div></div>
+        <ol id="event-log" class="event-log" aria-live="polite"></ol>
+      </section>
+      <footer>Thirty floors. Seven elevators. One slightly haunted building. Make it to shift 36.</footer>
+    </main>
+
+    <script src="js/config.js"></script>
+    <script src="js/sim.js"></script>
+    <script src="js/render.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>

@@ -47,7 +47,7 @@
     const x = c.getContext('2d');
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.font = size - 1 + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    x.font = size - 1 + 'px sans-serif';
     x.fillText(ch, size / 2, size / 2 + 1);
     emojiCache[key] = c;
     return c;

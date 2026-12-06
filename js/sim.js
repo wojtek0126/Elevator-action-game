@@ -267,7 +267,7 @@
     C.ELEVATORS.forEach((def, i) => s.elevators.push(newElevator(s, def, i)));
     restock(s);
     const female = opts.managerGender === 'f';
-    s.crew.push(newCrew(s, 'manager', female ? 'You (Wojtasia)' : 'You (Wojtas)', female ? 'f' : 'm'));
+    s.crew.push(newCrew(s, 'manager', female ? 'You (Manager)' : 'You (Manager)', female ? 'f' : 'm'));
     s.crew.push(newCrew(s, 'janitor', 'Zbyszek'));
     s.crew.push(newCrew(s, 'medic', 'Grażyna'));
     s.crew.push(newCrew(s, 'technician', 'Mietek'));

@@ -130,7 +130,7 @@
   const CHICKEN_NAMES = ['Zosia', 'Kluseczka', 'Pani Kura', 'Gdakula', 'Jajcarka'];
   // Male / female characters: who is who (anything not listed falls back to the name prefix).
   const FEMALE_NAMES = ['Grażyna', 'Halina', 'Bożena', 'Wiesia', 'Danuta', 'Jadzia', 'Little Tosia', 'Dr. Lis', 'Prof. Kruk'];
-  const CEO_NAMES = ['CEO Pan Prezes', 'CEO Mrs. Diamond', 'CEO Mr. Goldberg', 'CEO Lady Morawiecka', 'CEO Dr. Moneybags'];
+  const CEO_NAMES = ['CEO Pan Prezes', 'CEO Mrs. Diamond', 'CEO Mr. Goldberg', 'CEO Lady Coppervale', 'CEO Dr. Moneybags'];
 
   // Incident definitions.
   const INCIDENTS = {

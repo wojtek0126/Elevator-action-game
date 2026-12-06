@@ -1,2 +1,20 @@
-# Elevator-action-game
-Elevator manager game
+# The King of Elevators
+
+A pixel-art elevator-management game about keeping a 30-floor tower running through a 36-shift campaign. Coordinate your crew, balance elevator maintenance with tenant happiness, respond to emergencies, and survive the building's increasingly strange night shifts.
+
+## Play
+
+Open `index.html` in a modern browser. The game uses classic browser scripts and needs no build step or dependencies.
+
+- Select a crew member in the roster or directly in the building, then click a destination to see available actions.
+- Use incident cards to dispatch the right specialist or call emergency services.
+- Pan the building by dragging, zoom with the mouse wheel or the zoom buttons, and choose 1×, 2×, or 3× simulation speed.
+- Pause with the button or Space. Finish a shift to review its summary and start the next one.
+- Hire crew, install building upgrades, and toggle elevators in or out of service from the side panels.
+
+## Project layout
+
+- `js/config.js` contains floors, elevators, campaign tuning, and game content.
+- `js/sim.js` is the DOM-free, deterministic simulation and player-action API.
+- `js/render.js` draws the pixel-art building and its inhabitants.
+- `js/app.js` connects the simulation, renderer, controls, and management interface.

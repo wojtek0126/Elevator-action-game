@@ -1,0 +1,415 @@
+(function () {
+  'use strict';
+  const K = window.KOE;
+  const C = K.config;
+  const sim = K.sim;
+  const canvas = document.getElementById('world');
+  const renderer = K.render.create(canvas);
+  let state = sim.createState();
+  let selectedCrew = state.crew[0].id;
+  let paused = false;
+  let speed = 1;
+  let lastFrame = 0;
+  let elapsed = 0;
+  let lastUiUpdate = 0;
+  let toastTimer = 0;
+  let dragging = null;
+  let lastEventCount = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const crewStatus = (c) => c.state === 'idle' ? 'Ready for orders' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.task ? c.task.replace(':', ' ') : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+
+  function showToast(message) {
+    let node = document.querySelector('.toast');
+    if (!node) {
+      node = document.createElement('div');
+      node.className = 'toast';
+      node.setAttribute('role', 'status');
+      document.body.appendChild(node);
+    }
+    node.textContent = message;
+    node.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { node.hidden = true; }, 2600);
+  }
+
+  function addLog(ev) {
+    if (!ev || !ev.text) return;
+    const list = $('event-log');
+    const item = document.createElement('li');
+    item.className = ev.kind || 'info';
+    const time = document.createElement('time');
+    time.textContent = sim.clockText(state) + ' · SHIFT ' + String(state.day).padStart(2, '0');
+    item.append(time, document.createTextNode(ev.text));
+    list.prepend(item);
+    while (list.children.length > 18) list.lastElementChild.remove();
+    if (Number.isFinite(ev.floor) && Number.isFinite(ev.x)) renderer.addFloat(ev);
+  }
+
+  function collectEvents() {
+    for (const ev of state.events) {
+      addLog(ev);
+      if (ev.kind === 'vending') showDispenserOptions(ev);
+      if (ev.kind === 'super' || ev.kind === 'alarm' || ev.kind === 'horror') {
+        if (ev.text) showToast(ev.text);
+      }
+    }
+    state.events.length = 0;
+  }
+
+  function showDispenserOptions(ev) {
+    const crew = state.crew.find((person) => person.id === ev.crew);
+    const machine = state.dispensers[ev.dispenser];
+    if (!crew || !machine) return;
+    const options = Object.keys(C.ITEMS).filter((key) => C.ITEMS[key].roles.includes(crew.role));
+    openMenu(12, 12, options.map((key) => ({
+      label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — $' + C.ITEMS[key].price,
+      run: () => {
+        const result = sim.buyItem(state, crew.id, ev.dispenser, key);
+        showToast(result.msg);
+      },
+    })));
+  }
+
+  function updateHeader() {
+    $('day').textContent = String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
+    $('clock').textContent = sim.clockText(state);
+    $('money').textContent = '$' + Math.floor(state.money).toLocaleString();
+    $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
+    $('shp').textContent = Math.floor(state.shp).toLocaleString();
+    $('incident-count').textContent = state.incidents.length;
+    $('pause').textContent = paused ? '▶ RESUME' : 'Ⅱ PAUSE';
+  }
+
+  function updateCrew() {
+    const list = $('crew-list');
+    list.innerHTML = '';
+    state.crew.forEach((c) => {
+      const def = C.ROLES[c.role];
+      const button = document.createElement('button');
+      button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '');
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small></span><span class="crew-health">' + Math.ceil(c.hp) + '%</span>';
+      button.addEventListener('click', () => {
+        selectedCrew = c.id;
+        renderer.view.selected = c.id;
+        updateCrew();
+      });
+      list.appendChild(button);
+    });
+    const c = state.crew.find((person) => person.id === selectedCrew);
+    $('crew-detail').classList.toggle('muted', !c);
+    $('crew-detail').textContent = c ? C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
+    const roleCounts = {};
+    state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
+    $('hire').disabled = Object.keys(C.HIRE_PRICE).every((role) => roleCounts[role] >= C.MAX_PER_ROLE) || state.money < Math.min(...Object.values(C.HIRE_PRICE));
+  }
+
+  const emergencyFor = { trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  function respondTo(inc) {
+    const role = C.INCIDENTS[inc.type].role;
+    const candidates = state.crew.filter((c) => (c.role === role || (role !== 'manager' && c.role === 'manager')) && c.state !== 'down' && c.state !== 'hospital');
+    if (role === null || !candidates.length) {
+      const service = emergencyFor[inc.type];
+      if (service) {
+        const result = sim.callService(state, service);
+        showToast(result.msg);
+        return;
+      }
+    }
+    const c = candidates.sort((a, b) => Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
+    if (!c) {
+      showToast('No available crew member can handle that incident.');
+      return;
+    }
+    const action = sim.crewActions(state, c.id, inc.floor, inc.x).find((item) => item.intent && item.intent.type === 'incident' && item.intent.id === inc.id);
+    if (action) {
+      sim.performAction(state, c.id, action);
+      selectedCrew = c.id;
+      renderer.view.selected = c.id;
+      showToast(c.name + ' dispatched to ' + C.INCIDENTS[inc.type].name.toLowerCase() + '.');
+    } else {
+      showToast('Unable to dispatch ' + c.name + ' to this incident.');
+    }
+    updateUi();
+  }
+
+  function updateIncidents() {
+    const list = $('incident-list');
+    list.innerHTML = '';
+    if (!state.incidents.length) {
+      list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
+      return;
+    }
+    state.incidents.slice().sort((a, b) => (a.deadline || Infinity) - (b.deadline || Infinity)).forEach((inc) => {
+      const def = C.INCIDENTS[inc.type];
+      const floorName = sim.floorLabel(inc.floor);
+      const deadline = Number.isFinite(inc.deadline) ? '<small class="incident-deadline">' + Math.ceil(inc.deadline) + 's</small>' : '';
+      const row = document.createElement('div');
+      row.className = 'incident-card';
+      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(def.name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + '</small></span><button type="button">GO</button>';
+      if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
+      row.querySelector('button').addEventListener('click', () => respondTo(inc));
+      row.addEventListener('click', (event) => {
+        if (event.target.tagName !== 'BUTTON') {
+          renderer.focusFloor(inc.floor, inc.x);
+          $('canvas-hint').textContent = def.name + ' on ' + floorName;
+        }
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function updateElevators() {
+    const list = $('elevator-list');
+    list.innerHTML = '';
+    state.elevators.forEach((e, index) => {
+      const status = e.falling ? 'FALLING' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
+      const row = document.createElement('div');
+      row.className = 'fleet-row';
+      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '</span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><button type="button">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button>';
+      row.querySelector('button').disabled = e.falling;
+      row.querySelector('button').addEventListener('click', () => {
+        if (sim.setOutOfService(state, index, !e.oos)) showToast('Elevator ' + e.id + (e.oos ? ' returned to service.' : ' taken out of service.'));
+        else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
+        updateUi();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function updateShop() {
+    const list = $('shop-list');
+    list.innerHTML = '';
+    Object.keys(C.UPGRADES).forEach((key) => {
+      const item = C.UPGRADES[key];
+      const owned = state.upgrades[key];
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : '$' + item.price) + '</button>';
+      const button = row.querySelector('button');
+      button.disabled = owned || state.money < item.price;
+      button.addEventListener('click', () => {
+        const result = sim.buyUpgrade(state, key);
+        showToast(result.msg);
+        updateUi();
+      });
+      list.appendChild(row);
+    });
+    Object.keys(C.MODELS).filter((key) => key !== 'rattlebox').forEach((key) => {
+      const model = C.MODELS[key];
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">$' + model.price + '</button>';
+      const button = row.querySelector('button');
+      button.disabled = state.money < model.price;
+      button.addEventListener('click', () => {
+        const elevator = state.elevators.find((e) => !e.service && e.model === 'rattlebox' && !e.riders.length && !e.falling);
+        if (!elevator) {
+          showToast('No empty passenger elevator is ready for an upgrade.');
+          return;
+        }
+        const result = sim.buyModel(state, key, elevator.idx);
+        showToast(result.msg);
+        updateUi();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function showEndCard() {
+    const card = $('end-card');
+    if (state.over) {
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
+      card.hidden = false;
+      $('restart').addEventListener('click', () => {
+        state = sim.createState();
+        selectedCrew = state.crew[0].id;
+        lastEventCount = 0;
+        $('event-log').innerHTML = '';
+        card.hidden = true;
+        paused = false;
+        updateUi();
+      });
+    } else if (state.won) {
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + C.TUNING.lastDay + ' · DAWN</span><h2>LONG LIVE THE KING</h2><p>You kept the tower running through 36 shifts. Your tenants can finally trust that weird elevator noise.</p><button id="restart">RULE AGAIN</button></div>';
+      card.hidden = false;
+      $('restart').addEventListener('click', () => {
+        state = sim.createState();
+        selectedCrew = state.crew[0].id;
+        $('event-log').innerHTML = '';
+        card.hidden = true;
+        paused = false;
+        updateUi();
+      });
+    } else if (state.dayEnded) {
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · $' + state.summary.money + ' earned · ' + state.summary.shp + ' SHP</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
+      card.hidden = false;
+      $('next-shift').addEventListener('click', () => {
+        sim.nextDay(state);
+        card.hidden = true;
+        updateUi();
+      });
+    } else card.hidden = true;
+  }
+
+  function updateUi() {
+    updateHeader();
+    updateCrew();
+    updateIncidents();
+    updateElevators();
+    updateShop();
+    showEndCard();
+  }
+
+  function openMenu(clientX, clientY, options) {
+    const menu = $('context-menu');
+    menu.innerHTML = '';
+    if (!options.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No actions available here.';
+      menu.appendChild(empty);
+    }
+    options.forEach((option) => {
+      const button = document.createElement('button');
+      button.className = 'action-option';
+      button.textContent = option.label;
+      button.disabled = option.useful === false;
+      button.addEventListener('click', () => {
+        if (option.run) option.run();
+        else {
+          const c = state.crew.find((person) => person.id === selectedCrew);
+          if (c) {
+            if (sim.performAction(state, c.id, option)) showToast(option.label);
+            else showToast('That action could not be completed.');
+          }
+        }
+        menu.hidden = true;
+        updateUi();
+      });
+      menu.appendChild(button);
+    });
+    const bounds = canvas.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(bounds.width - 275, clientX - bounds.left)) + 'px';
+    menu.style.top = Math.max(8, Math.min(bounds.height - 180, clientY - bounds.top)) + 'px';
+    menu.hidden = false;
+  }
+
+  function handleCanvasClick(event) {
+    if (dragging && dragging.moved) return;
+    const rect = canvas.getBoundingClientRect();
+    const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+    const floor = renderer.floorAt(point.y);
+    const crew = state.crew.find((c) => c.state !== 'hospital' && c.floor === floor && Math.abs(c.x - point.x) < 9);
+    if (crew) {
+      selectedCrew = crew.id;
+      renderer.view.selected = crew.id;
+      $('canvas-hint').textContent = crew.name + ' selected · click a destination to issue an order.';
+      $('context-menu').hidden = true;
+      updateCrew();
+      return;
+    }
+    const selected = state.crew.find((c) => c.id === selectedCrew);
+    if (!selected || selected.state === 'down' || selected.state === 'hospital') {
+      showToast('Select an available crew member first.');
+      return;
+    }
+    const actions = sim.crewActions(state, selected.id, floor, point.x);
+    openMenu(event.clientX, event.clientY, actions);
+    $('canvas-hint').textContent = 'Choose an action for ' + selected.name + ' on floor ' + sim.floorLabel(floor) + '.';
+  }
+
+  function setupCanvas() {
+    renderer.resize();
+    renderer.view.selected = selectedCrew;
+    renderer.focusFloor(0);
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      dragging = { x: event.clientX, y: event.clientY, cx: renderer.view.cx, cy: renderer.view.cy, moved: false };
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - dragging.x;
+      const dy = event.clientY - dragging.y;
+      if (Math.abs(dx) + Math.abs(dy) > 5) dragging.moved = true;
+      if (dragging.moved) {
+        renderer.view.cx = dragging.cx - dx / renderer.view.zoom;
+        renderer.view.cy = dragging.cy - dy / renderer.view.zoom;
+        renderer.clampView();
+      }
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      const wasDrag = dragging && dragging.moved;
+      dragging = null;
+      if (!wasDrag) handleCanvasClick(event);
+    });
+    canvas.addEventListener('pointercancel', () => { dragging = null; });
+    canvas.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      renderer.view.zoom *= event.deltaY < 0 ? 1.12 : 0.89;
+      renderer.clampView();
+    }, { passive: false });
+    window.addEventListener('resize', () => renderer.resize());
+  }
+
+  function setupControls() {
+    $('pause').addEventListener('click', () => { paused = !paused; updateHeader(); });
+    document.querySelectorAll('.speed-button').forEach((button) => {
+      button.addEventListener('click', () => {
+        speed = Number(button.dataset.speed);
+        document.querySelectorAll('.speed-button').forEach((other) => other.classList.toggle('active', other === button));
+      });
+    });
+    $('zoomIn').addEventListener('click', () => { renderer.view.zoom *= 1.2; renderer.clampView(); });
+    $('zoomOut').addEventListener('click', () => { renderer.view.zoom /= 1.2; renderer.clampView(); });
+    $('focusLobby').addEventListener('click', () => renderer.focusFloor(0));
+    $('hire').addEventListener('click', () => {
+      const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < C.MAX_PER_ROLE);
+      if (!roles.length) { showToast('Every role is fully staffed.'); return; }
+      openMenu($('hire').getBoundingClientRect().left, $('hire').getBoundingClientRect().bottom + 4, roles.map((role) => ({
+        label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — $' + C.HIRE_PRICE[role],
+        run: () => {
+          const result = sim.hire(state, role);
+          showToast(result.msg);
+          if (result.crew) {
+            selectedCrew = result.crew.id;
+            renderer.view.selected = selectedCrew;
+          }
+          updateUi();
+        },
+      })));
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!event.target.closest('.context-menu') && event.target.id !== 'hire') $('context-menu').hidden = true;
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'Space' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+        event.preventDefault();
+        paused = !paused;
+        updateHeader();
+      }
+      if (event.key === 'Escape') $('context-menu').hidden = true;
+    });
+  }
+
+  function frame(now) {
+    const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.1) : 0;
+    lastFrame = now;
+    elapsed += dt;
+    if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
+    collectEvents();
+    renderer.draw(state, elapsed, dt);
+    if (now - lastUiUpdate > 350) {
+      updateUi();
+      lastUiUpdate = now;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  setupCanvas();
+  setupControls();
+  updateUi();
+  requestAnimationFrame(frame);
+})();
