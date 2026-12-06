@@ -199,11 +199,19 @@
     });
   }
 
-  function newCrew(s, role, name) {
+  // 'f' or 'm' for every human character.
+  function genderOf(name) {
+    if (C.FEMALE_NAMES.indexOf(name) !== -1) return 'f';
+    if (/^(CEO )?(Ms\.|Mrs\.|Lady)/.test(name)) return 'f';
+    return 'm';
+  }
+
+  function newCrew(s, role, name, gender) {
     return {
       id: s.nextId++,
       role,
       name,
+      gender: gender || genderOf(name),
       floor: 0,
       x: 180 + rint(s, 0, 40),
       state: 'idle',
@@ -221,7 +229,8 @@
     };
   }
 
-  function createState(seed) {
+  function createState(seed, opts) {
+    opts = opts || {};
     const s = {
       version: 1,
       seed: (seed === undefined ? Date.now() : seed) | 0,
@@ -257,7 +266,8 @@
     };
     C.ELEVATORS.forEach((def, i) => s.elevators.push(newElevator(s, def, i)));
     restock(s);
-    s.crew.push(newCrew(s, 'manager', 'You (Wojtas)'));
+    const female = opts.managerGender === 'f';
+    s.crew.push(newCrew(s, 'manager', female ? 'You (Wojtasia)' : 'You (Wojtas)', female ? 'f' : 'm'));
     s.crew.push(newCrew(s, 'janitor', 'Zbyszek'));
     s.crew.push(newCrew(s, 'medic', 'Grażyna'));
     s.crew.push(newCrew(s, 'technician', 'Mietek'));
@@ -281,6 +291,9 @@
   }
   function minPart(e) {
     return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
+  }
+  function overload(e) {
+    return Math.max(0, e.riders.length - capacity(e));
   }
   function getAgent(s, id) {
     for (let i = 0; i < s.people.length; i++) if (s.people[i].id === id) return s.people[i];
@@ -416,6 +429,7 @@
     };
     const kd = C.PERSON_KINDS[kind];
     if (kd && kd.startMood) p.mood = kd.startMood;
+    p.gender = kd && kd.animal ? null : genderOf(p.name);
     assignRoute(s, p);
     s.people.push(p);
     return p;
@@ -680,7 +694,8 @@
   function onFloorPassed(s, e, f) {
     e.odometer++;
     const low = 1 - f / (C.FLOORS - 1);
-    const w = wearMult(s, e) * (1 + 0.5 * low) * (e.possessed ? 3 : 1);
+    const over = overload(e);
+    const w = wearMult(s, e) * (1 + 0.5 * low) * (e.possessed ? 3 : 1) * (1 + 0.6 * over);
     e.parts.motor -= 0.05 * w * (0.5 + rnd(s));
     e.parts.cable -= 0.04 * w * (0.5 + rnd(s));
     e.parts.brakes -= 0.015 * w * (0.5 + rnd(s));
@@ -688,6 +703,19 @@
     if (e.parts.cable <= 0) {
       startFall(s, e);
       return true;
+    }
+    if (over > 0) {
+      const weakest = minPart(e);
+      if (weakest < T.overloadFallBelow && rnd(s) < T.overloadFallChance * over * (1 - weakest / T.overloadFallBelow + 0.2)) {
+        emit(s, 'alarm', '⚖️💥 Overloaded elevator ' + e.id + ' with worn parts gives way!');
+        startFall(s, e);
+        return true;
+      }
+      if (rnd(s) < T.overloadStuckChance * over) {
+        emit(s, 'alarm', '⚖️ Overloaded elevator ' + e.id + ' got STUCK between floors!');
+        breakdown(s, e, f - e.dir * 0.4);
+        return true;
+      }
     }
     const worn = 1 - minPart(e) / 100;
     let p = T.baseBreakChance * risk(s) * haunt(s, f) * model(e).breaks * (1 + 4 * worn * worn);
@@ -726,6 +754,7 @@
     e.fallV = 0;
     e.phase = 'idle';
     emit(s, 'sfx', null, { sfx: 'fall' });
+    emit(s, 'gore', null, { floor: Math.round(e.pos), x: doorX(e.idx), size: 3, words: ['AAAAAA!', 'NOOOO!'] });
     emit(s, 'alarm', 'CABLE SNAPPED! Elevator ' + e.id + ' is falling!!!');
   }
 
@@ -769,9 +798,19 @@
         }
       }
     } else {
+      const maxLoad = s.upgrades.scales ? cap : cap + T.overloadMax;
       for (const p of s.people) {
-        if (e.riders.length >= cap) break;
+        if (e.riders.length >= maxLoad) break;
         if (p.state === 'waiting' && p.elev === e.id && p.floor === f) {
+          if (e.riders.length >= cap) {
+            // full! only the impatient, the rude and the important squeeze in anyway
+            if (!(p.patience < 80 || p.kind === 'bigot' || p.kind === 'ceo' || p.kind === 'staff')) continue;
+            if (e.riders.length === cap) {
+              emit(s, 'alarm', '⚖️ Elevator ' + e.id + ' is OVERLOADED! ' + p.name + ' squeezed in. It may get stuck... or worse.');
+              emit(s, 'sfx', null, { sfx: 'overload' });
+            }
+            emit(s, 'float', 'SQUEEZE!', { floor: f, x: doorX(e.idx), color: '#ff9800' });
+          }
           p.state = 'riding';
           p.lastModel = e.model;
           p.lastElev = e.id;
@@ -1042,6 +1081,7 @@
   }
 
   function spawnInjury(s, floor, x, victim, crewVictim) {
+    emit(s, 'gore', null, { floor, x, size: 2, words: ['SPLAT!', 'OUCH!!', 'BONK!', 'CRUNCH!', 'OOF!'] });
     return addIncident(s, 'injury', floor, x, { victim: victim || pick(s, C.PEOPLE_NAMES), crewVictim: crewVictim === undefined ? null : crewVictim });
   }
 
@@ -1228,6 +1268,7 @@
               tech.hp -= 35;
               tech.hurt = 0.5;
               emit(s, 'alarm', '⚡ ' + tech.name + ' got an electric shock!');
+              emit(s, 'gore', null, { floor: tech.floor, x: tech.x, size: 1, words: ['BZZZT!', 'CRISPY!'], zap: true });
             }
           }
           resolveIncident(s, inc, 'handled by ' + near.map((c) => c.name).join(' & '));
@@ -2034,6 +2075,7 @@
   // ---------- day cycle ----------
   function gameOver(s, reason, text) {
     if (s.over) return;
+    emit(s, 'gore', null, { size: 4, words: ['GAME OVER', 'SPLAT!', 'R.I.P.'], screen: true });
     s.over = { reason, text, day: s.day, clock: clockText(s) };
     emit(s, 'sfx', null, { sfx: 'gameover' });
   }
@@ -2138,7 +2180,7 @@
     createState, step, advance, nextDay, serialize, deserialize,
     commandCrew, crewActions, performAction, canHelp, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
-    joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
+    overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, servicePrice, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, _rnd: rnd,

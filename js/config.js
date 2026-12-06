@@ -109,6 +109,7 @@
     blessed: { name: 'Blessed Foundation', price: 900, icon: '⛪', desc: 'Horror events 35% less likely.' },
     muzak: { name: 'Elevator Muzak', price: 300, icon: '🎵', desc: '+15% joy from every trip.' },
     lube: { name: 'Auto-Lubrication', price: 650, icon: '🛢️', desc: 'All elevator parts wear 30% slower.' },
+    scales: { name: 'Overload Sensor', price: 350, icon: '⚖️', desc: 'Buzzes when a cab is full: nobody can squeeze in and overload it.' },
     cooling3: { name: 'Cooling System (floor 3)', price: 400, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
     cooling13: { name: 'Cooling System (floor 13)', price: 400, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
   };
@@ -127,6 +128,8 @@
   };
   const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
   const CHICKEN_NAMES = ['Zosia', 'Kluseczka', 'Pani Kura', 'Gdakula', 'Jajcarka'];
+  // Male / female characters: who is who (anything not listed falls back to the name prefix).
+  const FEMALE_NAMES = ['Grażyna', 'Halina', 'Bożena', 'Wiesia', 'Danuta', 'Jadzia', 'Little Tosia', 'Dr. Lis', 'Prof. Kruk'];
   const CEO_NAMES = ['CEO Pan Prezes', 'CEO Mrs. Diamond', 'CEO Mr. Goldberg', 'CEO Lady Morawiecka', 'CEO Dr. Moneybags'];
 
   // Incident definitions.
@@ -169,6 +172,10 @@
     baseBreakChance: 0.00035, // per floor travelled
     repairRate: 12, // durability points per second
     repairCostPerPoint: 0.25,
+    overloadMax: 3, // impatient people squeeze in up to this many over capacity
+    overloadStuckChance: 0.012, // per floor per extra passenger: cab gets stuck
+    overloadFallBelow: 30, // overloaded + weakest part below this = it may FALL
+    overloadFallChance: 0.04, // per floor per extra passenger, scaled by how worn it is
     dirtPerTrip: 0.7, // cab filth added per passenger
     filthyAt: 75, // a cab this dirty disgusts everybody (SHP!)
     cleanRate: 20, // dirt removed per second by a janitor
@@ -201,7 +208,7 @@
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,
     HIRE_PRICE, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
