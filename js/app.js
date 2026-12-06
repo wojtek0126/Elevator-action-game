@@ -106,11 +106,11 @@
     $('hire').disabled = Object.keys(C.HIRE_PRICE).every((role) => roleCounts[role] >= C.MAX_PER_ROLE) || state.money < Math.min(...Object.values(C.HIRE_PRICE));
   }
 
-  const emergencyFor = { trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const emergencyFor = { trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
   function respondTo(inc) {
     const role = C.INCIDENTS[inc.type].role;
-    const candidates = state.crew.filter((c) => (c.role === role || (role !== 'manager' && c.role === 'manager')) && c.state !== 'down' && c.state !== 'hospital');
-    if (role === null || !candidates.length) {
+    const candidates = state.crew.filter((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
+    if (role === null || (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) {
       const service = emergencyFor[inc.type];
       if (service) {
         const result = sim.callService(state, service);
@@ -145,10 +145,17 @@
     state.incidents.slice().sort((a, b) => (a.deadline || Infinity) - (b.deadline || Infinity)).forEach((inc) => {
       const def = C.INCIDENTS[inc.type];
       const floorName = sim.floorLabel(inc.floor);
-      const deadline = Number.isFinite(inc.deadline) ? '<small class="incident-deadline">' + Math.ceil(inc.deadline) + 's</small>' : '';
+      const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
+      const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
+      const detail = inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') : '';
+      const action = inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : 'MEDIC') : inc.type === 'drunk' ? 'POLICE' : 'GO';
       const row = document.createElement('div');
       row.className = 'incident-card';
-      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(def.name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + '</small></span><button type="button">GO</button>';
+      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small></span><button type="button">' + action + '</button>';
+      if (inc.responder !== null && (inc.type === 'drunk' || (inc.type === 'injury' && inc.stabilized))) {
+        row.querySelector('button').textContent = 'ON WAY';
+        row.querySelector('button').disabled = true;
+      }
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
       row.addEventListener('click', (event) => {

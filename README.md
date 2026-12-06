@@ -12,6 +12,9 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 - Pause with the button or Space. Finish a shift to review its summary and start the next one.
 - Use **Save** to download a JSON save file and **Load** to restore it. Loading replaces the current game and starts paused; keep your save file to play again later.
 - Each completed shift awards a cash bonus of (shift joy minus shift SHP) divided by two, with a minimum of $0.
+- Light injuries need treatment and add 1 SHP every 20 seconds while unattended. Medium injuries need a medic or first aid kit; serious injuries require stabilization and an ambulance before the deadline.
+- The manager needs a dispenser item to clean, heal, maintain or repair; each item lasts for one use. A toolbox can maintain a stopped, empty cab for the usual spare-parts cost.
+- Rare drunken passengers roam and ride elevators, make messes, shove others, and sometimes start scuffles. Call the police to remove them; janitors can clean up after them.
 - On game over, the camera zooms in on the passenger, incident, or elevator that caused it.
 - Hire crew, install building upgrades, and toggle elevators in or out of service from the side panels.
 

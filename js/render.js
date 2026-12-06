@@ -336,6 +336,9 @@
     } else if (p.kind === 'bigot') {
       o.angry = true;
       o.skin = '#e57373';
+    } else if (p.kind === 'drunk') {
+      o.shirt = '#a06b2e';
+      o.skin = '#e6a184';
     }
     const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
@@ -771,6 +774,7 @@
       const dirt = e.dirt || 0;
       for (let i = 0; i < Math.floor(dirt / 12); i++) px(g, cx + 3 + ((i * 5) % 12), top + 16 + (i % 2), 2, 1, '#5d4037');
       if (e.soiled === 'pee') px(g, cx + 4, top + 17, 9, 1, '#fdd835');
+      if (e.soiled === 'vomit') px(g, cx + 4, top + 16, 9, 2, '#91a34e');
       if (e.soiled === 'poo') {
         px(g, cx + 7, top + 15, 3, 2, '#6d4c41');
         px(g, cx + 8, top + 14, 1, 1, '#6d4c41');
@@ -819,7 +823,10 @@
       const x = inc.x;
       switch (inc.type) {
         case 'mess':
-          if (inc.animal) {
+          if (inc.foul) {
+            px(g, x - 5, y - 2, 10, 2, '#91a34e');
+            px(g, x - 2, y - 3, 5, 1, '#b7ba65');
+          } else if (inc.animal) {
             if (/pee/.test(inc.kind)) px(g, x - 5, y - 1, 10, 1, '#fdd835');
             else {
               px(g, x - 2, y - 2, 4, 2, '#6d4c41');

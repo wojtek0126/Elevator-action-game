@@ -432,6 +432,7 @@
     p.gender = kd && kd.animal ? null : genderOf(p.name);
     assignRoute(s, p);
     s.people.push(p);
+    if (kind === 'drunk') addIncident(s, 'drunk', p.floor, p.x, { person: p.id });
     return p;
   }
 
@@ -472,7 +473,7 @@
     const cab = elevById(s, p.lastElev);
     if (cab) dirty(s, cab, T.dirtPerTrip * (p.kind === 'ceo' ? 0.5 : 1));
     // poo or pee in the cab / on the destination floor: NO joy until it is cleaned
-    const ew = (cab && cab.soiled) || s.incidents.some((i) => i.type === 'mess' && i.animal && i.floor === p.floor);
+    const ew = (cab && cab.soiled) || s.incidents.some((i) => i.type === 'mess' && (i.animal || i.foul) && i.floor === p.floor);
     if (ew || kd.animal) {
       s.stats.delivered++;
       s.stats.deliveredDay++;
@@ -618,12 +619,51 @@
     }
   }
 
+  function drunkTrouble(s, p, dt) {
+    if (p.state === 'trapped' || rnd(s) >= C.PERSON_KINDS.drunk.troubleRate * dt) return;
+    const riding = p.state === 'riding';
+    const e = riding ? s.elevators.find((cab) => cab.riders.indexOf(p.id) !== -1) : null;
+    if (riding && !e) return;
+    const roll = rnd(s);
+    if (roll < 0.45) {
+      if (e) {
+        e.soiled = rnd(s) < 0.5 ? 'pee' : 'vomit';
+        dirty(s, e, 30);
+        shitHappens(s, 8, p.name + ' soiled cab ' + e.id);
+        emit(s, 'alarm', '🥴 ' + p.name + (e.soiled === 'pee' ? ' mistook elevator ' + e.id + ' for a restroom!' : ' redecorated elevator ' + e.id + ' with vomit!') + ' A janitor is needed.');
+      } else {
+        addIncident(s, 'mess', p.floor, p.x, { kind: 'drunken vomit', foul: true });
+        emit(s, 'alarm', '🥴 ' + p.name + ' left an unpleasant surprise on floor ' + floorLabel(p.floor) + '.');
+      }
+      return;
+    }
+    const targets = s.people.filter((q) => {
+      if (q === p || q.kind === 'drunk') return false;
+      return e ? e.riders.indexOf(q.id) !== -1 :
+        q.floor === p.floor && (q.state === 'waiting' || q.state === 'walkIn' || q.state === 'walkOut') && Math.abs(q.x - p.x) < 35;
+    });
+    if (!targets.length) return;
+    const target = pick(s, targets);
+    if (roll < 0.8) {
+      target.mood = Math.max(0, target.mood - 15);
+      if (!e) target.x = clamp(target.x + (target.x >= p.x ? 10 : -10), 6, C.WORLD_W - 6);
+      shitHappens(s, 3, p.name + ' shoved ' + target.name);
+      emit(s, 'alarm', '🥴 ' + p.name + ' bumped into ' + target.name + ' and insisted the floor moved.');
+    } else {
+      if (e) e.riders.splice(e.riders.indexOf(target.id), 1);
+      s.people.splice(s.people.indexOf(target), 1);
+      emit(s, 'alarm', '🥴 ' + p.name + ' got into a silly scuffle with ' + target.name + '.');
+      spawnInjury(s, e ? Math.round(e.pos) : target.floor, e ? doorX(e.idx) + 10 : target.x, target.name + ' (after a drunken scuffle)');
+    }
+  }
+
   function updatePeople(s, dt) {
     const walkSpeed = T.walkSpeed;
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
       if (kd.animal) animalBusiness(s, p, dt);
+      else if (p.kind === 'drunk') drunkTrouble(s, p, dt);
       else if (kd.troubleRate && (p.state === 'waiting' || p.state === 'riding')) bigotTrouble(s, p, dt);
     }
     for (let i = s.people.length - 1; i >= 0; i--) {
@@ -659,6 +699,7 @@
           s.people.splice(i, 1);
           continue;
         }
+        if (p.patience <= 0 && p.kind === 'drunk') p.patience = 60;
         if (p.patience <= 0) {
           gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!', { x: p.x, floor: p.floor });
           return;
@@ -674,8 +715,16 @@
           continue;
         }
         if (walk(p, p.tx, walkSpeed, dt)) {
-          deliver(s, p);
-          s.people.splice(i, 1);
+          if (p.kind === 'drunk') {
+            p.dest = (p.floor + rint(s, 1, C.FLOORS - 1)) % C.FLOORS;
+            p.waited = 0;
+            p.patience = 100;
+            p.state = 'walkIn';
+            assignRoute(s, p);
+          } else {
+            deliver(s, p);
+            s.people.splice(i, 1);
+          }
         }
       }
       // riding / trapped: positions follow the cab
@@ -998,13 +1047,18 @@
       },
       data || {}
     );
+    if (type === 'injury') {
+      inc.severity = inc.severity || 'serious';
+      if (inc.severity !== 'serious') inc.timer = null;
+    }
     if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
     s.incidents.push(inc);
     s.stats.incidentsDay++;
     shitHappens(s, def.shp || 0, def.name);
     let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
     if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
-    if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' is injured on floor ' + floorLabel(floor) + '!';
+    if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' has a ' + inc.severity + ' injury on floor ' + floorLabel(floor) + '!';
+    if (type === 'drunk') text = '🥴 A drunk passenger is roaming floor ' + floorLabel(floor) + '. Call the police!';
     if (type === 'trapped' || type === 'malfunction') text = def.icon + ' Elevator ' + inc.elev + ': ' + def.name.toLowerCase() + ' near floor ' + floorLabel(floor);
     emit(s, def.horror ? 'horror' : 'alarm', text, { incident: inc.id });
     emit(s, 'sfx', null, { sfx: def.horror ? 'horror' : def.bonus ? 'meow' : 'alarm' });
@@ -1045,9 +1099,19 @@
     if (inc.type === 'injury' && inc.crewVictim !== null) {
       const c = s.crew.find((x) => x.id === inc.crewVictim);
       if (c) {
-        c.state = 'hospital';
-        c.away = 45;
+        c.state = injurySeverity(inc) === 'serious' ? 'hospital' : 'idle';
+        c.away = injurySeverity(inc) === 'serious' ? 45 : 0;
         c.hp = 70;
+      }
+    }
+    if (inc.type === 'drunk') {
+      const person = s.people.find((p) => p.id === inc.person);
+      if (person) {
+        s.elevators.forEach((e) => {
+          const rider = e.riders.indexOf(person.id);
+          if (rider !== -1) e.riders.splice(rider, 1);
+        });
+        s.people.splice(s.people.indexOf(person), 1);
       }
     }
     if (inc.type === 'cat') {
@@ -1080,9 +1144,16 @@
     return rnd(s) < 0.5 ? rint(s, 22, 100) : rint(s, 290, 368);
   }
 
+  function injurySeverity(inc) {
+    return inc.severity || 'serious';
+  }
+
   function spawnInjury(s, floor, x, victim, crewVictim) {
+    const roll = rnd(s);
+    const severity = roll < 0.5 ? 'light' : roll < 0.8 ? 'medium' : 'serious';
+    const detail = victim || pick(s, C.PEOPLE_NAMES) + ' (' + pick(s, C.ACCIDENT_DETAILS) + ')';
     emit(s, 'gore', null, { floor, x, size: 2, words: ['SPLAT!', 'OUCH!!', 'BONK!', 'CRUNCH!', 'OOF!'] });
-    return addIncident(s, 'injury', floor, x, { victim: victim || pick(s, C.PEOPLE_NAMES), crewVictim: crewVictim === undefined ? null : crewVictim });
+    return addIncident(s, 'injury', floor, x, { victim: detail, severity, crewVictim: crewVictim === undefined ? null : crewVictim });
   }
 
   function trySpawnIncidents(s, dt) {
@@ -1163,6 +1234,10 @@
 
   function useItem(c, type) {
     if (!c.item || c.item.type !== type) return false;
+    if (c.role === 'manager') {
+      c.item = null;
+      return true;
+    }
     c.item.uses--;
     if (c.item.uses <= 0) c.item = null;
     return true;
@@ -1209,6 +1284,15 @@
           inc.x = doorX(e.idx);
         }
       }
+      if (inc.type === 'drunk') {
+        const person = s.people.find((p) => p.id === inc.person);
+        if (!person) {
+          resolveIncident(s, inc, 'left the building');
+          continue;
+        }
+        inc.floor = person.floor;
+        inc.x = person.x;
+      }
       const near = crewNear(s, inc, 18);
       near.forEach((c) => (c.task = inc.id));
       let paused = false;
@@ -1233,16 +1317,14 @@
       // work by crew
       let work = 0;
       for (const c of near) {
-        // the manager can do everything, but only at half speed
-        const boss = c.role === 'manager' ? 0.5 : 0;
         if (inc.type === 'trapped') {
           // only the rescue team can open a cab stuck between floors
         } else if (inc.type === 'malfunction' || inc.type === 'overheat') {
-          work += c.role === 'technician' ? 1 : boss;
+          work += c.role === 'technician' ? 1 : 0;
         } else if (inc.type === 'injury') {
-          work += c.role === 'medic' ? 1 : boss;
+          work += c.role === 'medic' ? 1 : 0;
         } else if (inc.type === 'mess') {
-          work += c.role === 'janitor' ? 1 : boss;
+          work += c.role === 'janitor' ? 1 : 0;
         } else if (inc.type === 'ghost') {
           if (c.role === 'manager') work += 1;
         } else if (inc.type === 'cat') {
@@ -1252,11 +1334,19 @@
         }
       }
       if (inc.type === 'injury') {
+        if (injurySeverity(inc) === 'light' && Math.floor((inc.age - dt) / 20) < Math.floor(inc.age / 20)) {
+          shitHappens(s, 1, inc.victim + ' is still waiting for help');
+        }
         if (!inc.stabilized && work > 0) {
           inc.progress += work * dt;
           if (inc.progress >= def.work) {
-            inc.stabilized = true;
-            emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+            if (injurySeverity(inc) === 'serious') {
+              inc.stabilized = true;
+              emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+            } else {
+              resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived by the crew' : 'treated by the crew');
+              continue;
+            }
           }
         }
       } else if (def.work > 0 && work > 0) {
@@ -1321,7 +1411,7 @@
       }
 
       // deadlines
-      if (inc.timer !== null && !(inc.type === 'injury' && inc.stabilized) && !paused) {
+      if (inc.timer !== null && !(inc.type === 'injury' && (inc.stabilized || injurySeverity(inc) !== 'serious')) && !paused) {
         inc.timer -= dt;
         if (inc.timer <= 0) deadline(s, inc);
       }
@@ -1420,7 +1510,8 @@
     const svc = C.SERVICES[kind];
     if (!svc) return { ok: false, msg: 'Unknown service' };
     const needs = s.incidents
-      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null)
+      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null &&
+        (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
     if (!needs.length) return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
     const price = servicePrice(s, kind);
@@ -1472,13 +1563,14 @@
           r.work = 0;
         }
       } else if (r.phase === 'work') {
-        if (inc.floor !== r.floor) {
+        if (inc.floor !== r.floor || (inc.type === 'drunk' && Math.abs(inc.x - r.x) > 18)) {
           r.phase = 'climb';
           continue;
         }
         r.x = inc.x;
+        if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized) continue;
         r.work += dt;
-        const need = inc.type === 'injury' ? (inc.stabilized ? 2 : 6) : 4;
+        const need = inc.type === 'injury' ? 2 : inc.type === 'drunk' ? 0 : 4;
         if (r.work >= need) {
           if (r.kind === 'rescue') evacuate(s, inc);
           else {
@@ -1557,11 +1649,11 @@
         return false; // call the rescue team
       case 'malfunction':
       case 'overheat':
-        return c.role === 'technician' || c.role === 'manager';
+        return c.role === 'technician';
       case 'injury':
-        return c.role === 'medic' || c.role === 'manager';
+        return c.role === 'medic';
       case 'mess':
-        return c.role === 'janitor' || c.role === 'manager';
+        return c.role === 'janitor';
       case 'ghost':
         return c.role === 'manager';
       case 'cat':
@@ -1586,7 +1678,7 @@
       case 'overheat':
         return 'Fix overheating servers';
       case 'injury':
-        return c.role === 'medic' ? 'Heal ' + inc.victim : 'First aid for ' + inc.victim + ' (slow)';
+        return (injurySeverity(inc) === 'medium' ? 'Revive ' : 'Treat ') + inc.victim;
       case 'mess':
         return 'Clean the ' + (inc.kind || 'mess');
       case 'ghost':
@@ -1602,6 +1694,7 @@
   }
 
   function needsText(inc) {
+    if (inc.type === 'injury') return injurySeverity(inc) === 'serious' ? 'medic / ambulance' : 'medic';
     const svc = Object.keys(C.SERVICES).filter((k) => C.SERVICES[k].handles.indexOf(inc.type) !== -1).map((k) => C.SERVICES[k].name.toLowerCase());
     const def = C.INCIDENTS[inc.type];
     const who = def.role && def.role !== 'manager' ? [C.ROLES[def.role].name.toLowerCase()] : [];
@@ -1640,8 +1733,14 @@
     }
     if (k === 'mop') {
       s.elevators.forEach((e) => {
-        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || (e.dirt || 0) < 1) return;
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || ((e.dirt || 0) < 1 && !e.soiled)) return;
         out.push({ icon: it.icon, label: 'Turbo-mop elevator ' + e.id + ' cab (must stand at this floor)', floor, x: doorX(e.idx), intent: { type: 'use', elev: e.id }, useful: true });
+      });
+    }
+    if (k === 'toolbox') {
+      s.elevators.forEach((e) => {
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || e.broken || e.possessed || minPart(e) >= 99.9) return;
+        out.push({ icon: it.icon, label: 'Maintain elevator ' + e.id + ' with toolbox (empty cab must be stopped here; spare parts cost extra)', floor, x: doorX(e.idx), intent: { type: 'use', elev: e.id }, useful: true });
       });
     }
     out.push({ icon: '🗑️', label: 'Drop the ' + it.name, drop: true, useful: true });
@@ -1661,9 +1760,13 @@
         return false;
       }
       if (c.item.type === 'medkit') {
-        inc.stabilized = true;
-        inc.progress = C.INCIDENTS.injury.work;
-        emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+        if (injurySeverity(inc) === 'serious') {
+          inc.stabilized = true;
+          inc.progress = C.INCIDENTS.injury.work;
+          emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
+        } else {
+          resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived with a First Aid Kit by ' + c.name : 'treated with a First Aid Kit by ' + c.name);
+        }
         ok = true;
       } else if (inc.type === 'possessed') {
         const e = elevById(s, inc.elev);
@@ -1680,19 +1783,29 @@
       }
     } else if (intent.crew !== undefined) {
       const m = s.crew.find((k) => k.id === intent.crew);
-      if (m && near(m.floor, m.x) && m.state !== 'hospital') {
+      if (c.item.type === 'medkit' && m && near(m.floor, m.x) && m.state !== 'hospital' && m.state !== 'down' && m.hp < 100) {
         m.hp = Math.min(100, m.hp + 60);
         emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
         ok = true;
       }
     } else if (intent.elev !== undefined) {
       const e = elevById(s, intent.elev);
-      if (e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling) {
+      if (c.item.type === 'mop' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && (e.dirt > 0 || e.soiled)) {
         e.dirt = 0;
         e.soiled = null;
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
-      } else emit(s, 'info', c.name + ': the cab of elevator ' + (e ? e.id : '?') + ' is not here. Call it first!');
+      } else if (c.item.type === 'toolbox' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && !e.broken && !e.possessed && e.phase === 'idle' && !e.riders.length && minPart(e) < 99.9) {
+        const cost = C.PARTS.reduce((total, part) => total + Math.max(0, 100 - e.parts[part]), 0) * T.repairCostPerPoint;
+        if (s.money < cost) {
+          emit(s, 'alarm', '💸 Not enough money for elevator ' + e.id + ' spare parts ($' + cost.toFixed(2) + ').');
+        } else {
+          s.money -= cost;
+          C.PARTS.forEach((part) => { e.parts[part] = 100; });
+          emit(s, 'good', '🔧 ' + c.name + ' maintained elevator ' + e.id + ' with a toolbox.');
+          ok = true;
+        }
+      } else emit(s, 'info', c.name + ': no suitable cab is stopped here for the ' + it.name + '.');
     }
     if (ok) {
       useItem(c, c.item.type);
@@ -1738,19 +1851,19 @@
         .forEach((inc) => {
           Object.keys(C.SERVICES).forEach((k) => {
             const svc = C.SERVICES[k];
-            if (svc.handles.indexOf(inc.type) === -1 || seen[k]) return;
+            if (svc.handles.indexOf(inc.type) === -1 || seen[k] || (k === 'ambulance' && injurySeverity(inc) !== 'serious')) return;
             seen[k] = true;
             out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' ($' + servicePrice(s, k) + ')', phone: k, useful: true });
           });
         });
     }
-    if (c.role === 'janitor' || c.role === 'manager') {
+    if (c.role === 'janitor') {
       s.elevators.forEach((e) => {
         if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || ((e.dirt || 0) < 1 && !e.soiled)) return;
         out.push({ icon: '🧽', label: 'Clean elevator ' + e.id + ' cab (' + (e.soiled ? e.soiled.toUpperCase() + '! ' : '') + Math.round(e.dirt) + '% dirty)', floor, x: doorX(e.idx), intent: { type: 'clean', elev: e.id }, useful: true });
       });
     }
-    if (c.role === 'technician' || c.role === 'manager') {
+    if (c.role === 'technician') {
       s.elevators.forEach((e) => {
         if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling) return;
         out.push({ icon: '🔧', label: 'Maintain elevator ' + e.id + ' (call it to floor ' + floorLabel(floor) + ')', floor, x: doorX(e.idx), intent: { type: 'maint', elev: e.id }, useful: true });
@@ -1783,6 +1896,10 @@
     }
     c.follow = null;
     if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
+      if (c.role !== (action.intent.type === 'maint' ? 'technician' : 'janitor')) {
+        emit(s, 'alarm', c.name + ' needs the appropriate dispenser item for this job.');
+        return false;
+      }
       const e = elevById(s, action.intent.elev);
       if (e && !e.broken && !e.possessed) {
         setOutOfService(s, e.idx, true);
@@ -1907,15 +2024,15 @@
         m.task = 'heal:' + k.id;
       }
     }
-    // technicians (and the manager, slowly) maintain stopped elevators they stand next to
+    // Technicians maintain stopped elevators they stand next to.
     for (const c of s.crew) {
-      if ((c.role !== 'technician' && c.role !== 'manager') || c.state !== 'idle') continue;
+      if (c.role !== 'technician' || c.state !== 'idle') continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         if (minPart(e) >= 99.9 && C.PARTS.every((p) => e.parts[p] >= 99.9)) continue;
-        const pts = T.repairRate * dt * (c.role === 'manager' ? 0.5 : 1);
+        const pts = T.repairRate * dt;
         const cost = pts * T.repairCostPerPoint;
         if (s.money < cost) {
           if (!c.noMoneyWarned) emit(s, 'alarm', '💸 No money for spare parts!');
@@ -1940,14 +2057,14 @@
         break;
       }
     }
-    // janitors (and the manager, slowly) scrub stopped cabs they stand next to
+    // Janitors scrub stopped cabs they stand next to.
     for (const c of s.crew) {
-      if ((c.role !== 'janitor' && c.role !== 'manager') || c.state !== 'idle' || c.task) continue;
+      if (c.role !== 'janitor' || c.state !== 'idle' || c.task) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
-        e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * (c.role === 'manager' ? 0.5 : 1));
+        e.dirt = Math.max(0, e.dirt - T.cleanRate * dt);
         if (e.dirt <= 0) e.soiled = null;
         if (e.dirt <= 0 && e.autoReturn) {
           e.autoReturn = false;
@@ -2067,7 +2184,7 @@
     s.money -= item.price;
     d.cooldown = C.DISPENSER_COOLDOWN;
     d.stock[itemKey]--;
-    c.item = { type: itemKey, uses: item.uses };
+    c.item = { type: itemKey, uses: c.role === 'manager' ? 1 : item.uses };
     emit(s, 'sfx', null, { sfx: 'dispense' });
     return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name + '. Tap a target to use it!' };
   }
@@ -2191,7 +2308,9 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
-      known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer));
+      known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
+      (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
+      (i.type !== 'drunk' || Number.isFinite(i.person));
     const validResponder = (r) => position(r) && numbers(r, ['id', 'inc', 't', 'work']) &&
       known(C.SERVICES, r.kind) && typeof r.phase === 'string';
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
