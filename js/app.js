@@ -15,6 +15,7 @@
   let toastTimer = 0;
   let dragging = null;
   let lastEventCount = 0;
+  let focusedGameOver = null;
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -220,6 +221,7 @@
   function showEndCard() {
     const card = $('end-card');
     if (state.over) {
+      card.classList.add('game-over-card');
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
@@ -229,9 +231,14 @@
         $('event-log').innerHTML = '';
         card.hidden = true;
         paused = false;
+        focusedGameOver = null;
+        renderer.view.selected = selectedCrew;
+        renderer.view.zoom = 3 * (renderer.view.dpr || 1);
+        renderer.focusFloor(0);
         updateUi();
       });
     } else if (state.won) {
+      card.classList.remove('game-over-card');
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + C.TUNING.lastDay + ' · DAWN</span><h2>LONG LIVE THE KING</h2><p>You kept the tower running through 36 shifts. Your tenants can finally trust that weird elevator noise.</p><button id="restart">RULE AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
@@ -243,6 +250,7 @@
         updateUi();
       });
     } else if (state.dayEnded) {
+      card.classList.remove('game-over-card');
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · $' + state.summary.money + ' earned · ' + state.summary.shp + ' SHP</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
       card.hidden = false;
       $('next-shift').addEventListener('click', () => {
@@ -250,7 +258,10 @@
         card.hidden = true;
         updateUi();
       });
-    } else card.hidden = true;
+    } else {
+      card.classList.remove('game-over-card');
+      card.hidden = true;
+    }
   }
 
   function updateUi() {
@@ -351,7 +362,10 @@
       renderer.view.zoom *= event.deltaY < 0 ? 1.12 : 0.89;
       renderer.clampView();
     }, { passive: false });
-    window.addEventListener('resize', () => renderer.resize());
+    window.addEventListener('resize', () => {
+      renderer.resize();
+      if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
+    });
   }
 
   function setupControls() {
@@ -399,6 +413,12 @@
     lastFrame = now;
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
+    if (state.over && state.over !== focusedGameOver) {
+      focusedGameOver = state.over;
+      if (state.over.location) renderer.focusGameOver(state.over.location);
+      $('context-menu').hidden = true;
+      updateUi();
+    }
     collectEvents();
     renderer.draw(state, elapsed, dt);
     if (now - lastUiUpdate > 350) {

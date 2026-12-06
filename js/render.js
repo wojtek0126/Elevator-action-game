@@ -452,6 +452,13 @@
       clampView();
     }
 
+    function focusGameOver(location) {
+      view.zoom = Math.max(view.zoom, 5 * (view.dpr || 1));
+      view.cx = location.x;
+      view.cy = feetY(location.floor) - 8 - canvas.height * 0.15 / view.zoom;
+      view.selected = null;
+    }
+
     function addFloat(ev) {
       view.floats.push({ text: ev.text, color: ev.color || '#fff', x: ev.x, y: feetY(ev.floor) - 14, age: 0 });
     }
@@ -659,6 +666,20 @@
       if (s.superT > 0 && Math.floor(t * 4) % 2) {
         // golden hour sparkle
         for (let i = 0; i < 30; i++) px(w, (i * 131 + Math.floor(t * 60)) % C.WORLD_W, C.ROOF_H + ((i * 389 + Math.floor(t * 40)) % (C.FLOORS * FH)), 1, 1, '#ffd700');
+      }
+
+      if (s.over && s.over.location) {
+        const x = s.over.location.x;
+        const y = feetY(s.over.location.floor) - 8;
+        const color = '#ffdb70';
+        px(w, x - 12, y - 14, 6, 1, color);
+        px(w, x - 12, y - 14, 1, 6, color);
+        px(w, x + 7, y - 14, 6, 1, color);
+        px(w, x + 12, y - 14, 1, 6, color);
+        px(w, x - 12, y + 10, 6, 1, color);
+        px(w, x - 12, y + 5, 1, 6, color);
+        px(w, x + 7, y + 10, 6, 1, color);
+        px(w, x + 12, y + 5, 1, 6, color);
       }
 
       // composite to screen
@@ -940,7 +961,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, addFloat, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusGameOver, addFloat, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

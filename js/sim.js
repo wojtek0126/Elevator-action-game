@@ -660,7 +660,7 @@
           continue;
         }
         if (p.patience <= 0) {
-          gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!');
+          gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!', { x: p.x, floor: p.floor });
           return;
         }
         continue;
@@ -830,7 +830,7 @@
       e.pos -= e.fallV * dt;
       if (e.pos <= -2) {
         e.pos = -2;
-        gameOver(s, 'fall', 'Elevator ' + e.id + ' plunged into the old cemetery below. The building finally got what it wanted...');
+        gameOver(s, 'fall', 'Elevator ' + e.id + ' plunged into the old cemetery below. The building finally got what it wanted...', { x: doorX(e.idx), floor: e.pos });
       }
       return;
     }
@@ -1288,7 +1288,7 @@
             if (p.kind === 'claustro') {
               p.trappedT = (p.trappedT || 0) + dt;
               if (p.trappedT >= C.PERSON_KINDS.claustro.trappedDeath) {
-                gameOver(s, 'death', p.name + ' (claustrophobic) died of a panic attack, trapped in elevator ' + e.id + '. Nobody came in time...');
+                gameOver(s, 'death', p.name + ' (claustrophobic) died of a panic attack, trapped in elevator ' + e.id + '. Nobody came in time...', { x: doorX(e.idx), floor: e.pos });
                 return;
               }
             }
@@ -1332,14 +1332,14 @@
 
   function deadline(s, inc) {
     const i = s.incidents.indexOf(inc);
-    if (i !== -1) s.incidents.splice(i, 1);
+    if (i !== -1 && inc.type !== 'injury') s.incidents.splice(i, 1);
     switch (inc.type) {
       case 'injury':
         if (inc.crewVictim !== null) {
           const c = s.crew.find((x) => x.id === inc.crewVictim);
-          gameOver(s, 'death', 'Your crew member ' + (c ? c.name + ' the ' + C.ROLES[c.role].name.toLowerCase() : '') + ' died on floor ' + floorLabel(inc.floor) + '. The building claims another soul...');
+          gameOver(s, 'death', 'Your crew member ' + (c ? c.name + ' the ' + C.ROLES[c.role].name.toLowerCase() : '') + ' died on floor ' + floorLabel(inc.floor) + '. The building claims another soul...', { x: inc.x, floor: inc.floor });
         } else {
-          gameOver(s, 'death', inc.victim + ' died on floor ' + floorLabel(inc.floor) + ' waiting for help. The police seal the building.');
+          gameOver(s, 'death', inc.victim + ' died on floor ' + floorLabel(inc.floor) + ' waiting for help. The police seal the building.', { x: inc.x, floor: inc.floor });
         }
         break;
       case 'overheat':
@@ -2073,10 +2073,10 @@
   }
 
   // ---------- day cycle ----------
-  function gameOver(s, reason, text) {
+  function gameOver(s, reason, text, location) {
     if (s.over) return;
     emit(s, 'gore', null, { size: 4, words: ['GAME OVER', 'SPLAT!', 'R.I.P.'], screen: true });
-    s.over = { reason, text, day: s.day, clock: clockText(s) };
+    s.over = { reason, text, day: s.day, clock: clockText(s), location };
     emit(s, 'sfx', null, { sfx: 'gameover' });
   }
 

@@ -10,6 +10,7 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 - Use incident cards to dispatch the right specialist or call emergency services.
 - Pan the building by dragging, zoom with the mouse wheel or the zoom buttons, and choose 1×, 2×, or 3× simulation speed.
 - Pause with the button or Space. Finish a shift to review its summary and start the next one.
+- On game over, the camera zooms in on the passenger, incident, or elevator that caused it.
 - Hire crew, install building upgrades, and toggle elevators in or out of service from the side panels.
 
 ## Project layout
