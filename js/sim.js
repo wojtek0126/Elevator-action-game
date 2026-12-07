@@ -1383,10 +1383,55 @@
     return inc;
   }
 
+  function clearCrewGoal(c) {
+    if (c.state === 'stairs') {
+      c.goal = { floor: c.floor + Math.sign(c.goal.floor - c.floor), x: c.x, intent: { type: 'finishTransit' } };
+    } else {
+      c.goal = null;
+      if (c.state === 'walk' || c.state === 'waitLift') {
+        c.state = 'idle';
+        c.liftId = null;
+        c.liftFloor = null;
+        c.liftTarget = null;
+      }
+    }
+  }
+
+  function clearIncidentAssignments(s, inc) {
+    for (const c of s.crew) {
+      if (c.task === inc.id) c.task = null;
+      if (c.follow === inc.id) c.follow = null;
+      const intent = c.goal && c.goal.intent;
+      if (!intent || !((['incident', 'revive'].includes(intent.type) && intent.id === inc.id) ||
+          (intent.type === 'use' && intent.inc === inc.id))) continue;
+      clearCrewGoal(c);
+    }
+  }
+
+  function clearElevatorAssignments(s, e, type) {
+    for (const c of s.crew) {
+      if (c.task === type + ':' + e.id) c.task = null;
+      const intent = c.goal && c.goal.intent;
+      if (intent && intent.elev === e.id && (intent.type === type ||
+          (intent.type === 'use' && c.item && c.item.type === (type === 'clean' ? 'mop' : 'toolbox')))) clearCrewGoal(c);
+    }
+    if (e.autoReturn === type) setOutOfService(s, e.idx, false);
+  }
+
+  function clearHealingAssignments(s, patient) {
+    for (const c of s.crew) {
+      if (c.task === 'heal:' + patient.id) c.task = null;
+      const intent = c.goal && c.goal.intent;
+      if (intent && intent.crew === patient.id && (intent.type === 'heal' ||
+          (intent.type === 'use' && c.item && c.item.type === 'medkit'))) clearCrewGoal(c);
+    }
+  }
+
   function resolveIncident(s, inc, how) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
     s.incidents.splice(i, 1);
+    clearIncidentAssignments(s, inc);
     if (inc.type === 'fire') syncFireLockdown(s);
     s.stats.resolved++;
     if (inc.type === 'ghost') {
@@ -1917,7 +1962,11 @@
       p.seat = null;
       p.socialRemaining = 0;
       p.abandoned = true;
-      s.incidents = s.incidents.filter((incident) => !(['drunk', 'drugvisitor'].includes(incident.type) && incident.person === p.id));
+      s.incidents = s.incidents.filter((incident) => {
+        const removed = ['drunk', 'drugvisitor'].includes(incident.type) && incident.person === p.id;
+        if (removed) clearIncidentAssignments(s, incident);
+        return !removed;
+      });
       p.elev = null;
       p.dest = 0;
       p.state = 'fleeLobby';
@@ -2077,7 +2126,7 @@
         inc.x = person.x;
       }
       const near = inc.hidden || (inc.type === 'ghost' && inc.basement) ? [] : crewNear(s, inc, 18);
-      near.forEach((c) => (c.task = inc.id));
+      if (inc.type !== 'injury' || !inc.stabilized) near.forEach((c) => (c.task = inc.id));
       let paused = false;
 
       if (inc.type === 'shadow') {
@@ -2134,6 +2183,7 @@
             workers.forEach((c) => awardCrewXp(s, c));
             if (injurySeverity(inc) === 'serious') {
               inc.stabilized = true;
+              clearIncidentAssignments(s, inc);
               emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
             } else {
               resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived by the crew' : 'treated by the crew');
@@ -2201,6 +2251,7 @@
       }
       if (inc.type === 'cat' && inc.age > 120) {
         s.incidents.splice(s.incidents.indexOf(inc), 1);
+        clearIncidentAssignments(s, inc);
         emit(s, 'info', '🐈 The cat went home by itself. No bonus.');
         continue;
       }
@@ -2217,9 +2268,13 @@
 
   function deadline(s, inc) {
     const i = s.incidents.indexOf(inc);
-    if (i !== -1 && inc.type !== 'injury') s.incidents.splice(i, 1);
+    if (i !== -1 && inc.type !== 'injury') {
+      s.incidents.splice(i, 1);
+      clearIncidentAssignments(s, inc);
+    }
     switch (inc.type) {
       case 'injury':
+        clearIncidentAssignments(s, inc);
         if (inc.crewVictim !== null) {
           const c = s.crew.find((x) => x.id === inc.crewVictim);
           if (!c) {
@@ -2287,6 +2342,7 @@
     const e = elevById(s, inc.elev);
     const i = s.incidents.indexOf(inc);
     if (i !== -1) s.incidents.splice(i, 1);
+    clearIncidentAssignments(s, inc);
     s.stats.resolved++;
     if (!e) return;
     const f = Math.round(e.pos);
@@ -2439,6 +2495,7 @@
     if (injurySeverity(inc) === 'serious') {
       inc.stabilized = true;
       inc.progress = C.INCIDENTS.injury.work;
+      clearIncidentAssignments(s, inc);
       emit(s, 'good', c.name + ' stabilized ' + inc.victim + '. An ambulance is still needed.');
     } else resolveIncident(s, inc, 'revived immediately by ' + c.name);
   }
@@ -2595,6 +2652,7 @@
     c.seat = null;
     c.socialRemaining = 0;
     if (!intent || intent.type !== 'incident') c.follow = null;
+    if (typeof c.task === 'string' && c.task.startsWith('catch:')) c.task = null;
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     x = clamp(x, 6, C.WORLD_W - 6);
     c.goal = { floor, x, intent: intent || null };
@@ -2872,6 +2930,7 @@
         if (injurySeverity(inc) === 'serious') {
           inc.stabilized = true;
           inc.progress = C.INCIDENTS.injury.work;
+          clearIncidentAssignments(s, inc);
           emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
         } else {
           resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived with a First Aid Kit by ' + c.name : 'treated with a First Aid Kit by ' + c.name);
@@ -2894,7 +2953,10 @@
       const m = s.crew.find((k) => k.id === intent.crew);
       if (c.item.type === 'medkit' && m && near(m.floor, m.x) && m.state !== 'dead' && m.state !== 'hidden' && m.state !== 'hospital' && m.state !== 'down' && m.hp < crewMax(m)) {
         m.hp = Math.min(crewMax(m), m.hp + 60);
-        if (m.hp === crewMax(m)) m.hurt = 0;
+        if (m.hp === crewMax(m)) {
+          m.hurt = 0;
+          clearHealingAssignments(s, m);
+        }
         emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
         ok = true;
       }
@@ -2903,6 +2965,7 @@
       if (c.item.type === 'mop' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && (e.dirt > 0 || e.soiled)) {
         e.dirt = 0;
         e.soiled = null;
+        clearElevatorAssignments(s, e, 'clean');
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
       } else if (c.item.type === 'toolbox' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && !e.broken && !e.possessed && e.phase === 'idle' && !e.riders.length && minPart(e) < durabilityCap(s) - 0.1) {
@@ -2913,6 +2976,7 @@
         } else {
           s.money -= cost;
           C.PARTS.forEach((part) => { e.parts[part] = limit; });
+          clearElevatorAssignments(s, e, 'maint');
           emit(s, 'good', '🔧 ' + c.name + ' maintained elevator ' + e.id + ' with a toolbox.');
           ok = true;
         }
@@ -3217,7 +3281,10 @@
           emit(s, 'alarm', '😴 ' + c.name + ' is exhausted and heading to the lobby staff quarters.');
         }
       }
-      if (!c.hurt || c.hurt <= 0) c.hp = Math.min(crewMax(c), c.hp + T.crewRegen * dt);
+      if ((!c.hurt || c.hurt <= 0) && c.hp < crewMax(c)) {
+        c.hp = Math.min(crewMax(c), c.hp + T.crewRegen * dt);
+        if (c.hp === crewMax(c)) clearHealingAssignments(s, c);
+      }
       if (c.state === 'chatting') {
         c.socialRemaining = Math.max(0, c.socialRemaining - dt);
         if (c.socialRemaining <= 0 || !loungeSafe(s, c.floor)) {
@@ -3233,7 +3300,7 @@
         const inc = s.incidents.find((i) => i.id === tgt);
         if (!inc) {
           c.follow = null;
-          if (c.goal && c.goal.intent && c.goal.intent.type === 'incident') c.goal.intent = null;
+          if (c.goal && c.goal.intent && c.goal.intent.type === 'incident') clearCrewGoal(c);
         } else if (c.goal) {
           if (c.goal.floor !== inc.floor && c.state !== 'riding' && c.state !== 'stairs') {
             c.goal.floor = inc.floor;
@@ -3254,9 +3321,8 @@
       if (catchIntent) {
         const animal = s.people.find((p) => p.id === catchIntent.person && ['dog', 'chicken'].includes(p.kind));
         if (!animal) {
-          c.goal = null;
+          clearCrewGoal(c);
           c.follow = null;
-          if (c.state === 'walk' || c.state === 'waitLift') c.state = 'idle';
           emit(s, 'info', 'The animal is no longer here to catch.');
         } else if (c.state !== 'riding' && c.state !== 'stairs') {
           if (c.floor === animal.floor && Math.abs(c.x - animal.x) <= 18 && !['riding', 'trapped', 'injured'].includes(animal.state)) {
@@ -3269,7 +3335,11 @@
               const xp = animalCatchXp(animal);
               awardCrewXp(s, c, xp);
               emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned ' + xp + ' XP.');
-              c.goal = null;
+              for (const worker of s.crew) {
+                if (worker.task === 'catch:' + animal.id) worker.task = null;
+                if (worker.goal && worker.goal.intent && worker.goal.intent.type === 'catchAnimal' &&
+                    worker.goal.intent.person === animal.id) clearCrewGoal(worker);
+              }
               c.patrolTimer = T.patrolPauseSeconds;
             }
           } else if (c.goal.floor !== animal.floor || c.state === 'idle') {
@@ -3381,8 +3451,11 @@
         if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= crewMax(k)) continue;
         if (k.state === 'dead' || k.state === 'hidden' || k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
         k.hp = Math.min(crewMax(k), k.hp + 15 * dt * crewWork(m));
-        if (k.hp === crewMax(k)) awardCrewXp(s, m);
-        m.task = 'heal:' + k.id;
+        if (k.hp === crewMax(k)) {
+          awardCrewXp(s, m);
+          clearHealingAssignments(s, k);
+        }
+        else m.task = 'heal:' + k.id;
       }
     }
     // Technicians maintain stopped elevators they stand next to.
@@ -3395,9 +3468,9 @@
         const limit = durabilityCap(s);
         if (minPart(e) >= limit - 0.1) {
           if (e.autoReturn === 'maint') {
-            setOutOfService(s, e.idx, false);
             emit(s, 'good', '🔧 Elevator ' + e.id + ' serviced to the current durability ceiling.');
           }
+          clearElevatorAssignments(s, e, 'maint');
           continue;
         }
         const pts = Math.min(T.repairRate * dt * crewWork(c), limit - minPart(e));
@@ -3415,14 +3488,14 @@
         });
         e.parts[weakest] = Math.min(limit, e.parts[weakest] + pts);
         s.money -= cost;
-        if (C.PARTS.every((p) => e.parts[p] >= limit - 0.1)) awardCrewXp(s, c);
-        if (e.autoReturn && C.PARTS.every((p) => e.parts[p] >= limit - 0.1)) {
-          e.autoReturn = false;
-          setOutOfService(s, e.idx, false);
+        const complete = C.PARTS.every((p) => e.parts[p] >= limit - 0.1);
+        if (complete) awardCrewXp(s, c);
+        if (e.autoReturn === 'maint' && complete) {
           emit(s, 'good', '🔧 Elevator ' + e.id + ' fully serviced and back in operation.');
         }
+        if (complete) clearElevatorAssignments(s, e, 'maint');
         e.held = true;
-        c.task = 'maint:' + e.id;
+        if (!complete) c.task = 'maint:' + e.id;
         break;
       }
     }
@@ -3438,14 +3511,13 @@
           e.soiled = null;
           awardCrewXp(s, c);
         }
-        if (e.dirt <= 0 && e.autoReturn) {
-          e.autoReturn = false;
-          setOutOfService(s, e.idx, false);
+        if (e.dirt <= 0 && e.autoReturn === 'clean') {
           emit(s, 'good', '✨ Elevator ' + e.id + ' sparkles again and is back in operation.');
           emit(s, 'sfx', null, { sfx: 'resolve' });
         }
+        if (e.dirt <= 0) clearElevatorAssignments(s, e, 'clean');
         e.held = true;
-        c.task = 'clean:' + e.id;
+        if (e.dirt > 0) c.task = 'clean:' + e.id;
         break;
       }
     }
@@ -3779,7 +3851,11 @@
     restock(s);
     s.fireExtinguishers.forEach((cabinet) => { cabinet.stock = 1; });
     // Ordinary ghosts fade at dawn; basement hauntings persist.
-    s.incidents = s.incidents.filter((i) => i.type !== 'ghost' || i.basement);
+    s.incidents = s.incidents.filter((i) => {
+      const faded = i.type === 'ghost' && !i.basement;
+      if (faded) clearIncidentAssignments(s, i);
+      return !faded;
+    });
     if (s.day === T.basementShift) emit(s, 'horror', '🚪 The basement is open. Something downstairs has been waiting for visitors...');
     if (s.day === T.lastDay) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE FINAL NIGHTMARE. Survive until dawn to become the King of Elevators!');
     else if (isNightmare(s)) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE NIGHTMARE BEGINS. The dead are awake all day...');
@@ -3879,6 +3955,8 @@
       if (c.exorcismDay === undefined) c.exorcismDay = 0;
       if (c.patrol === undefined) c.patrol = false;
       if (c.animalWatch === undefined) c.animalWatch = false;
+      if (typeof c.task === 'string' && c.task.startsWith('catch:') &&
+          !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal' && c.task === 'catch:' + c.goal.intent.person)) c.task = null;
       if (c.patrolTimer === undefined) c.patrolTimer = 0;
       if (c.socialRemaining === undefined) c.socialRemaining = 0;
       if (c.seat === undefined) c.seat = null;
@@ -4062,6 +4140,32 @@
     }
     const limit = durabilityCap(s);
     s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
+    s.crew.forEach((c) => {
+      const activeIncident = (id) => s.incidents.some((inc) => inc.id === id && !(inc.type === 'injury' && inc.stabilized));
+      if (typeof c.task === 'number' && !activeIncident(c.task)) c.task = null;
+      if (c.follow && !activeIncident(c.follow)) c.follow = null;
+      if (typeof c.task === 'string') {
+        const [type, id] = c.task.split(':');
+        const e = elevById(s, id);
+        const patient = s.crew.find((person) => String(person.id) === id);
+        if ((type === 'clean' && (!e || (!(e.dirt > 0) && !e.soiled))) ||
+            (type === 'maint' && (!e || minPart(e) >= limit - 0.1)) ||
+            (type === 'heal' && (!patient || patient.hp >= crewMax(patient))) ||
+            (type === 'catch' && !s.people.some((animal) => String(animal.id) === id))) c.task = null;
+      }
+      const intent = c.goal && c.goal.intent;
+      const targetLift = intent && intent.elev !== undefined ? elevById(s, intent.elev) : null;
+      const patient = intent && intent.crew !== undefined ? s.crew.find((person) => person.id === intent.crew) : null;
+      const cleanGoal = intent && (intent.type === 'clean' || (intent.type === 'use' && c.item && c.item.type === 'mop'));
+      const maintGoal = intent && (intent.type === 'maint' || (intent.type === 'use' && c.item && c.item.type === 'toolbox'));
+      const healGoal = intent && (intent.type === 'heal' || (intent.type === 'use' && c.item && c.item.type === 'medkit'));
+      if (intent && ((['incident', 'revive'].includes(intent.type) && !activeIncident(intent.id)) ||
+          (intent.type === 'use' && intent.inc !== undefined && !activeIncident(intent.inc)) ||
+          (intent.type === 'catchAnimal' && !s.people.some((animal) => animal.id === intent.person)) ||
+          (targetLift && cleanGoal && !(targetLift.dirt > 0) && !targetLift.soiled) ||
+          (targetLift && maintGoal && minPart(targetLift) >= limit - 0.1) ||
+          (patient && healGoal && patient.hp >= crewMax(patient)))) clearCrewGoal(c);
+    });
     s.crew.forEach((c) => { if (c.terrified === undefined) c.terrified = 0; });
     s.events = [];
     for (const e of s.elevators) {

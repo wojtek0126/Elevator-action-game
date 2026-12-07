@@ -1210,7 +1210,7 @@
         const b = Math.floor(t * 4) % 2;
         px(g, x - 1, y - 27 - b, 3, 1, '#ffeb3b');
         px(g, x, y - 26 - b, 1, 1, '#ffeb3b');
-        if (c.goal) {
+        if (c.goal && (!c.goal.intent || c.goal.intent.type !== 'finishTransit')) {
           const gy = feetY(c.goal.floor);
           px(g, c.goal.x, gy - 8, 1, 8, '#fff');
           px(g, c.goal.x + 1, gy - 8, 4, 3, '#ffeb3b');

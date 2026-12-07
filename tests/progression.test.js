@@ -120,6 +120,147 @@ test('completed crew work awards XP once, including stabilization and cab cleani
   assert.equal(medic.xp, 10);
 });
 
+test('completed incident, healing, cleaning and maintenance tasks clear their status immediately', () => {
+  const s = sim.createState(23);
+  s.money = 10000;
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { floor: 5, x: 320 });
+  const mess = sim.addIncident(s, 'mess', 5, 320);
+  mess.progress = config.INCIDENTS.mess.work - 0.05;
+  janitor.follow = mess.id;
+  advance(s, 0.05);
+  assert.ok(!s.incidents.includes(mess));
+  assert.equal(janitor.task, null);
+  assert.equal(janitor.follow, null);
+
+  const e = s.elevators[0];
+  Object.assign(e, { pos: 5, phase: 'idle', dirt: 0.01, riders: [] });
+  janitor.x = sim.doorX(e.idx);
+  advance(s, 0.05);
+  assert.equal(e.dirt, 0);
+  assert.equal(janitor.task, null);
+
+  const tech = s.crew.find((c) => c.role === 'technician');
+  Object.assign(tech, { floor: 6, x: sim.doorX(e.idx) });
+  Object.assign(e, { pos: 6, phase: 'idle', dirt: 0 });
+  config.PARTS.forEach((part) => { e.parts[part] = 100; });
+  e.parts.cable = 99.8;
+  advance(s, 0.05);
+  assert.ok(e.parts.cable >= 99.9);
+  assert.equal(tech.task, null);
+
+  const medic = s.crew.find((c) => c.role === 'medic');
+  const patient = s.crew[0];
+  Object.assign(medic, { floor: 7, x: 320 });
+  Object.assign(patient, { floor: 7, x: 320, hp: 99.9, hurt: 1 });
+  advance(s, 0.05);
+  assert.equal(patient.hp, sim.crewMax(patient));
+  assert.equal(medic.task, null);
+
+  const serious = sim.addIncident(s, 'injury', 7, 320, { severity: 'serious', victim: 'Patient' });
+  serious.progress = config.INCIDENTS.injury.work - 0.05;
+  medic.follow = serious.id;
+  advance(s, 0.05);
+  assert.equal(serious.stabilized, true);
+  assert.equal(medic.task, null);
+  assert.equal(medic.follow, null);
+  advance(s, 0.05);
+  assert.equal(medic.task, null);
+});
+
+test('resolved incidents clear assigned destination flags without interrupting unrelated work', () => {
+  const s = sim.createState(24);
+  const [manager, janitor, medic] = s.crew;
+  Object.assign(manager, { floor: 5, x: 320, item: { type: 'mop', uses: 1 } });
+  Object.assign(janitor, { floor: 2, x: 200 });
+  const mess = sim.addIncident(s, 'mess', 5, 320);
+  assert.equal(sim.commandCrew(s, janitor.id, 5, 320, { type: 'incident', id: mess.id }), true);
+  assert.equal(sim.commandCrew(s, medic.id, 4, 200), true);
+  assert.equal(sim.applyItem(s, manager, { inc: mess.id }), true);
+  assert.equal(janitor.goal, null);
+  assert.equal(janitor.state, 'idle');
+  assert.equal(medic.goal.floor, 4);
+});
+
+test('elevator and healing assignments clear when another worker completes the job', () => {
+  const s = sim.createState(26);
+  s.money = 10000;
+  const [manager, janitor, medic, tech] = s.crew;
+  const e = s.elevators[0];
+  const x = sim.doorX(e.idx);
+  Object.assign(e, { pos: 5, phase: 'idle', dirt: 10, riders: [] });
+  Object.assign(manager, { floor: 5, x, item: { type: 'mop', uses: 1 } });
+  Object.assign(janitor, { floor: 2, x: 200 });
+  assert.equal(sim.performAction(s, janitor.id, { floor: 5, x, intent: { type: 'clean', elev: e.id } }), true);
+  assert.equal(e.oos, true);
+  assert.equal(sim.applyItem(s, manager, { elev: e.id }), true);
+  assert.equal(janitor.goal, null);
+  assert.equal(e.oos, false);
+
+  config.PARTS.forEach((part) => { e.parts[part] = 90; });
+  Object.assign(manager, { item: { type: 'toolbox', uses: 1 } });
+  Object.assign(tech, { floor: 2, x: 200 });
+  assert.equal(sim.performAction(s, tech.id, { floor: 5, x, intent: { type: 'maint', elev: e.id } }), true);
+  assert.equal(sim.applyItem(s, manager, { elev: e.id }), true);
+  assert.equal(tech.goal, null);
+  assert.equal(e.oos, false);
+
+  Object.assign(janitor, { floor: 5, x: 320, hp: 80, hurt: 1 });
+  Object.assign(manager, { floor: 5, x: 320, item: { type: 'medkit', uses: 1 } });
+  Object.assign(medic, { floor: 2, x: 200 });
+  assert.equal(sim.commandCrew(s, medic.id, 5, 320, { type: 'heal', crew: janitor.id }), true);
+  assert.equal(sim.applyItem(s, manager, { crew: janitor.id }), true);
+  assert.equal(medic.goal, null);
+  assert.equal(medic.state, 'idle');
+});
+
+test('resolved destinations clear while riders and stair climbers finish their current transit safely', () => {
+  let s = sim.createState(25);
+  const [manager, janitor, medic] = s.crew;
+  Object.assign(manager, { floor: 5, x: 320, item: { type: 'mop', uses: 1 } });
+  const mess = sim.addIncident(s, 'mess', 5, 320);
+  const lift = s.elevators.find((e) => e.service);
+  Object.assign(lift, { pos: 2, phase: 'idle', stops: [3], riders: [medic.id] });
+  Object.assign(medic, { floor: 2, state: 'riding', liftId: lift.id, liftTarget: 3,
+    goal: { floor: 5, x: 320, intent: { type: 'incident', id: mess.id } } });
+  Object.assign(janitor, { floor: 2, x: 8, state: 'stairs', stairsT: 1,
+    goal: { floor: 5, x: 320, intent: { type: 'incident', id: mess.id } } });
+  assert.equal(sim.applyItem(s, manager, { inc: mess.id }), true);
+  assert.equal(medic.goal, null);
+  assert.equal(medic.state, 'riding');
+  assert.equal(janitor.floor, 2);
+  assert.equal(janitor.goal.intent.type, 'finishTransit');
+  assert.equal(janitor.goal.floor, 3);
+  s = sim.deserialize(sim.serialize(s));
+  const restoredJanitor = s.crew.find((c) => c.id === janitor.id);
+  const restoredMedic = s.crew.find((c) => c.id === medic.id);
+  advance(s, 6);
+  assert.equal(restoredJanitor.floor, 3);
+  assert.equal(restoredJanitor.goal, null);
+  assert.equal(restoredJanitor.state, 'idle');
+  assert.equal(restoredMedic.floor, 3);
+  assert.equal(restoredMedic.state, 'idle');
+});
+
+test('loading clears stale completed task flags', () => {
+  const s = sim.createState(27);
+  const [manager, janitor, medic, tech] = s.crew;
+  const lift = s.elevators[0];
+  config.PARTS.forEach((part) => { lift.parts[part] = 100; });
+  Object.assign(lift, { dirt: 0, soiled: null });
+  sim.commandCrew(s, manager.id, 5, 200, { type: 'incident', id: 999 });
+  manager.task = 999;
+  sim.commandCrew(s, janitor.id, 5, 200, { type: 'clean', elev: lift.id });
+  janitor.task = 'clean:' + lift.id;
+  sim.commandCrew(s, medic.id, 5, 200, { type: 'heal', crew: janitor.id });
+  tech.task = 'maint:' + lift.id;
+  const restored = sim.deserialize(sim.serialize(s));
+  for (const c of restored.crew) assert.equal(c.task, null);
+  assert.equal(restored.crew[0].goal, null);
+  assert.equal(restored.crew[1].goal, null);
+  assert.equal(restored.crew[2].goal, null);
+});
+
 test('reinforcement is purchased once per elevator between shifts and reduces actual wear', () => {
   const s = sim.createState(3);
   s.money = 10000;

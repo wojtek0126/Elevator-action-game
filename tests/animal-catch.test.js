@@ -32,6 +32,9 @@ test('manager and janitor catch animals after one second of contact for species-
       const { floor, x: catchX, face } = animal;
       sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
       assert.ok(!s.people.includes(animal), kind + ' should be caught');
+      assert.equal(worker.goal, null);
+      assert.equal(worker.task, null);
+      assert.equal(worker.state, 'idle');
       assert.deepEqual(s.events.filter((event) => event.kind === 'animalCaught').at(-1),
         { kind: 'animalCaught', text: null, animal: kind, floor, x: catchX, face });
       assert.equal(worker.xp, before + xp);
@@ -46,11 +49,14 @@ test('cat work emits one catch effect at the resolved cat location', () => {
   Object.assign(c, { floor: 5, x: 200 });
   const cat = sim.addIncident(s, 'cat', 5, 200);
   Object.assign(cat, { home: 200, phase: 0 });
+  c.follow = cat.id;
   cat.progress = globalThis.KOE.config.INCIDENTS.cat.work - 0.05;
   sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
   assert.ok(!s.incidents.includes(cat));
   assert.deepEqual(s.events.filter((event) => event.kind === 'animalCaught'),
     [{ kind: 'animalCaught', text: null, animal: 'cat', floor: cat.floor, x: cat.x, face: 1 }]);
+  assert.equal(c.task, null);
+  assert.equal(c.follow, null);
 });
 
 test('only the manager and janitor are offered animal catch actions', () => {
@@ -114,9 +120,89 @@ test('catching pauses while an animal rides, survives saving and stops when canc
   const restored = s.crew.find((person) => person.id === c.id);
   assert.ok(restored.goal.intent.progress > 0);
   assert.equal(sim.commandCrew(s, restored.id, 5, 300), true);
+  assert.equal(restored.task, null);
   sim.advance(s, 4, { noPeople: true, noIncidents: true });
   assert.ok(s.people.some((p) => p.id === dog.id));
   assert.equal(restored.xp, 0);
+});
+
+test('completed catches remain released in saves and allow a new manual order', () => {
+  for (const role of ['manager', 'janitor']) {
+    let s = sim.createState(720);
+    const c = s.crew.find((person) => person.role === role);
+    Object.assign(c, { floor: 5, x: 320 });
+    const dog = sim.spawnPerson(s, 5, 0, 'dog');
+    Object.assign(dog, { floor: 5, x: 320, state: 'waiting', patience: 100, replan: 1000 });
+    sim.performAction(s, c.id, sim.crewActions(s, c.id, 5, 320).find((a) => a.intent && a.intent.type === 'catchAnimal'));
+    sim.advance(s, 1, { noPeople: true, noIncidents: true });
+    assert.ok(!s.people.includes(dog));
+    assert.equal(c.task, null);
+    s = sim.deserialize(sim.serialize(s));
+    const restored = s.crew.find((person) => person.id === c.id);
+    assert.equal(restored.task, null);
+    assert.equal(sim.commandCrew(s, restored.id, 5, 360), true);
+    sim.advance(s, 2, { noPeople: true, noIncidents: true });
+    assert.equal(restored.state, 'idle');
+    assert.equal(restored.x, 360);
+  }
+});
+
+test('loading clears stale catch tasks but preserves an active catch', () => {
+  const s = sim.createState(722);
+  const [manager, janitor] = s.crew;
+  const dog = sim.spawnPerson(s, 0, 5, 'dog');
+  Object.assign(dog, { x: 320, state: 'waiting', patience: 100, replan: 1000 });
+  Object.assign(manager, { state: 'idle', task: 'catch:999', goal: null });
+  Object.assign(janitor, { floor: 0, x: dog.x });
+  sim.performAction(s, janitor.id, sim.crewActions(s, janitor.id, dog.floor, dog.x).find((a) => a.intent && a.intent.type === 'catchAnimal'));
+  sim.advance(s, 0.1, { noPeople: true, noIncidents: true });
+  manager.task = 'catch:999';
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.crew[0].task, null);
+  assert.equal(restored.crew[1].task, 'catch:' + dog.id);
+  assert.equal(restored.crew[1].goal.intent.person, dog.id);
+});
+
+test('Animal Watch can assign the next animal immediately after a catch', () => {
+  const s = sim.createState(721);
+  s.upgrades.cctv = true;
+  s.upgrades.animalWatch = true;
+  const c = s.crew.find((person) => person.role === 'janitor');
+  Object.assign(c, { floor: 5, x: 320 });
+  sim.setAnimalWatch(s, c.id, true);
+  const dog = sim.spawnPerson(s, 5, 0, 'dog');
+  const chicken = sim.spawnPerson(s, 5, 0, 'chicken');
+  Object.assign(dog, { floor: 5, x: 320, state: 'waiting', patience: 100, replan: 1000 });
+  Object.assign(chicken, { floor: 5, x: 350, state: 'waiting', patience: 100, replan: 1000 });
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  sim.advance(s, 1, { noPeople: true, noIncidents: true });
+  assert.ok(!s.people.includes(dog));
+  assert.equal(c.task, null);
+  assert.equal(c.goal.intent.person, chicken.id);
+  for (let i = 0; i < 100 && s.people.includes(chicken); i++) sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  assert.ok(!s.people.includes(chicken));
+  assert.equal(c.task, null);
+  assert.equal(c.goal, null);
+  assert.equal(c.xp, 10);
+});
+
+test('one worker catching an animal clears other workers assignments without interrupting stairs', () => {
+  const s = sim.createState(723);
+  const [manager, janitor] = s.crew;
+  Object.assign(manager, { floor: 5, x: 320 });
+  const dog = sim.spawnPerson(s, 5, 0, 'dog');
+  Object.assign(dog, { floor: 5, x: 320, state: 'waiting', patience: 100, replan: 1000 });
+  sim.performAction(s, manager.id, sim.crewActions(s, manager.id, 5, 320).find((a) => a.intent && a.intent.type === 'catchAnimal'));
+  Object.assign(janitor, { floor: 3, x: 8, state: 'stairs', stairsT: 1,
+    goal: { floor: 5, x: 320, intent: { type: 'catchAnimal', person: dog.id, progress: 0 } } });
+  sim.advance(s, 1, { noPeople: true, noIncidents: true });
+  assert.ok(!s.people.includes(dog));
+  assert.equal(janitor.floor, 3);
+  assert.equal(janitor.goal.intent.type, 'finishTransit');
+  sim.advance(s, 2, { noPeople: true, noIncidents: true });
+  assert.equal(janitor.floor, 4);
+  assert.equal(janitor.state, 'idle');
+  assert.equal(janitor.goal, null);
 });
 
 test('one continuous second of contact is required even for experienced crew', () => {
