@@ -382,6 +382,7 @@
     }
     if (c.role === 'technician') px(ctx, x + f * 3, y - 6, 2, 1, '#9e9e9e');
     if (c.role === 'manager') px(ctx, x - f * 3 - (f > 0 ? 1 : 0), y - 7, 2, 3, '#efebe9');
+    for (let i = 1; i < (c.level || 1); i++) px(ctx, x - 2 + i, y - 7, 1, 1, '#ffdc54');
     if (c.hurt > 0 && Math.floor(t * 10) % 2) px(ctx, x - 2, headY, 5, 4, '#ff1744');
     if (c.task && Math.floor(t * 4) % 2) {
       // working sparkle
@@ -1074,7 +1075,7 @@
           px(g, c.goal.x + 1, gy - 8, 4, 3, '#ffeb3b');
         }
       }
-      if (c.hp < 100) bar(g, x - 6, y - 14 - 4, 12, c.hp / 100, healthColor(c.hp / 100));
+      if (c.hp < KOE.sim.crewMax(c)) bar(g, x - 6, y - 14 - 4, 12, c.hp / KOE.sim.crewMax(c), healthColor(c.hp / KOE.sim.crewMax(c)));
       if (c.item) g.drawImage(emoji(C.ITEMS[c.item.type].icon, 7), x + 3, y - 17);
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }

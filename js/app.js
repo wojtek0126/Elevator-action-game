@@ -125,7 +125,8 @@
       const button = document.createElement('button');
       button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
-      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '%<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '%</span></span>';
+      const xp = c.level === C.TUNING.crewXpThresholds.length ? 'MAX' : c.xp + '/' + C.TUNING.crewXpThresholds[c.level] + ' XP';
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
       button.addEventListener('click', () => {
         selectedCrew = c.id;
         renderer.view.selected = c.id;
@@ -146,7 +147,7 @@
     $('calm-crew').hidden = !c || !(c.terrified > 0) || !c.item || !['holywater', 'coffee'].includes(c.item.type);
     $('calm-crew').textContent = c && c.item && c.item.type === 'coffee' ? 'CALM WITH COFFEE' : 'CALM WITH HOLY WATER';
     $('calm-crew').disabled = unavailable;
-    $('heal-self').hidden = !c || c.hp >= 100 || !c.item || c.item.type !== 'medkit';
+    $('heal-self').hidden = !c || c.hp >= sim.crewMax(c) || !c.item || c.item.type !== 'medkit';
     $('heal-self').disabled = unavailable;
     $('hide-crew').disabled = unavailable || !!(c.goal && c.goal.intent && c.goal.intent.type === 'hide');
     $('resume-crew').hidden = !c || c.state !== 'hidden';
@@ -239,7 +240,8 @@
       const status = e.falling ? 'FALLING' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
       const row = document.createElement('div');
       row.className = 'fleet-row';
-      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '</span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><button type="button">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button>';
+      const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
+      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Durability ' + Math.floor(sim.minPart(e)) + '/' + sim.durabilityCap(state) + ' · reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '<br>' + escapeHtml(parts) + '</small></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><button type="button">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button>';
       row.querySelector('button').disabled = e.falling;
       row.querySelector('button').addEventListener('click', () => {
         if (sim.setOutOfService(state, index, !e.oos)) showToast('Elevator ' + e.id + (e.oos ? ' returned to service.' : ' taken out of service.'));
@@ -333,10 +335,26 @@
         updateUi();
       });
     } else if (state.dayEnded) {
+      const scrollTop = card.scrollTop;
       card.classList.remove('game-over-card');
       card.classList.remove('victory-card');
-      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · ' + money(state.summary.money) + ' earned</p><p>' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + ' bonus</p><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
+      const upgrades = state.elevators.map((e) => {
+        const maxed = e.reinforcement >= C.TUNING.elevatorReinforcementMax;
+        const done = e.reinforcementDay === state.day;
+        const cost = sim.reinforcementPrice(state, e);
+        const label = maxed ? 'MAX' : done ? 'UPGRADED' : 'REINFORCE · ' + money(cost);
+        return '<div class="night-upgrade"><span>' + escapeHtml(e.id) + ' · tier ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '</span><button type="button" data-reinforce="' + e.idx + '"' + (maxed || done || state.money < cost ? ' disabled' : '') + '>' + label + '</button></div>';
+      }).join('');
+      card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.summary.day + ' COMPLETE</span><h2>THE NIGHT IS YOURS</h2><p>' + state.summary.delivered + ' trips completed · ' + money(state.summary.money) + ' earned</p><p>' + state.summary.joy + ' joy − ' + state.summary.shp + ' SHP · ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + ' bonus</p><p>Reinforce each elevator once per shift for 10% less normal wear per tier. Cash: ' + money(state.money) + '</p><div class="night-upgrades">' + upgrades + '</div><button id="next-shift">START SHIFT ' + String(state.day + 1).padStart(2, '0') + '</button></div>';
       card.hidden = false;
+      card.scrollTop = scrollTop;
+      card.querySelectorAll('[data-reinforce]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const result = sim.reinforceElevator(state, Number(button.dataset.reinforce));
+          showToast(result.msg);
+          updateUi();
+        });
+      });
       $('next-shift').addEventListener('click', () => {
         sim.nextDay(state);
         card.hidden = true;

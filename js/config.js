@@ -200,6 +200,10 @@
     baseBreakChance: 0.00035, // per floor travelled
     repairRate: 12, // durability points per second
     repairCostPerPoint: 0.25,
+    crewXpThresholds: [0, 30, 75, 135, 210],
+    crewXpPerJob: 10,
+    elevatorReinforcementMax: 4,
+    elevatorReinforcementPrice: 200,
     overloadMax: 3, // impatient people squeeze in up to this many over capacity
     overloadStuckChance: 0.012, // per floor per extra passenger: cab gets stuck
     overloadFallBelow: 30, // overloaded + weakest part below this = it may FALL
