@@ -181,6 +181,11 @@
     $('patrol-crew').setAttribute('aria-pressed', String(!!c && c.patrol));
     $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || !state.upgrades.patrol || c.level < 3));
     $('patrol-crew').title = 'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
+    $('animal-watch-crew').textContent = c && c.animalWatch ? 'STOP ANIMAL WATCH' : 'ANIMAL WATCH';
+    $('animal-watch-crew').setAttribute('aria-pressed', String(!!c && c.animalWatch));
+    $('animal-watch-crew').disabled = !c || c.role !== 'janitor' || !!state.over || state.dayEnded || state.won ||
+      (!c.animalWatch && (unavailable || !state.upgrades.cctv || !state.upgrades.animalWatch));
+    $('animal-watch-crew').title = 'Requires CCTV Cameras and Animal Watch. Janitors watch the whole tower; manual orders take priority.';
     $('sit-crew').textContent = c && c.state === 'seated' ? 'STAND UP' : 'SIT AND RECOVER';
     $('sit-crew').disabled = unavailable;
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
@@ -450,11 +455,12 @@
       const item = C.UPGRADES[key];
       const owned = state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const locked = (item.unlock && state.day < item.unlock) || crewLocked;
+      const prerequisiteLocked = item.requires && !state.upgrades[item.requires];
+      const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? 'REQUIRES CCTV' : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost;
       button.addEventListener('click', () => {
@@ -805,6 +811,12 @@
     $('patrol-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       const result = sim.setCrewPatrol(state, selectedCrew, c ? !c.patrol : true);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('animal-watch-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      const result = sim.setAnimalWatch(state, selectedCrew, c ? !c.animalWatch : true);
       showToast(result.msg);
       updateUi();
     });

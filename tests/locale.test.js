@@ -35,7 +35,8 @@ test('locale switches translate dynamic interface statuses and restore original 
 test('shared ride controls and love messages translate while preserving crew names', () => {
   locale.setLanguage('pl');
   assert.equal(locale.t('Board elevator F from your current floor'), 'Wsiądź do windy F z obecnego piętra');
-  assert.equal(locale.t('Catch Burek the dog (+1 XP)'), 'Złap psa: Burek (+1 PD)');
+  assert.equal(locale.t('Catch Burek the dog (+3 XP)'), 'Złap psa: Burek (+3 PD)');
+  assert.equal(locale.t('Grażyna caught Zosia the chicken and earned 7 XP.'), 'Grażyna łapie kurę: Zosia i zdobywa 7 PD.');
   assert.equal(locale.t('Assigned: Grażyna · 45% complete'), 'Przydzielono: Grażyna · ukończono 45%');
   assert.equal(locale.t('Responder arriving · 12s'), 'Pomoc przybędzie za 12 s');
   assert.equal(locale.t('Disabled: purchase Fire Systems in Improvements to unlock ceiling sprinklers.'), 'Wyłączone: kup systemy przeciwpożarowe w ulepszeniach, aby odblokować zraszacze sufitowe.');

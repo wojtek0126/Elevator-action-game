@@ -111,6 +111,7 @@ test('a modest 36-shift budget can reserve operating costs and invest selectivel
     const upgrade = upgrades.find((key) => !s.upgrades[key] &&
       (!config.UPGRADES[key].unlock || s.day >= config.UPGRADES[key].unlock) &&
       (!config.UPGRADES[key].crewLevel || s.crew.some((c) => c.level >= config.UPGRADES[key].crewLevel)) &&
+      (!config.UPGRADES[key].requires || s.upgrades[config.UPGRADES[key].requires]) &&
       budget >= sim.improvementPrice(s, config.UPGRADES[key].price));
     const cab = s.elevators.find((e) => !e.service && e.model === 'rattlebox');
     if (day % 3 === 0 && cab && budget >= sim.improvementPrice(s, config.MODELS.steady.price)) assert.equal(sim.buyModel(s, 'steady', cab.idx).ok, true);
@@ -146,7 +147,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 });
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
-  const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && (!item.unlock || item.unlock <= 1));
+  const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
   assert.equal(starters.length, 4);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;

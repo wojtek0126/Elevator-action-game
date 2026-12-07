@@ -29,6 +29,7 @@
   const crewMax = (c) => 100 + crewLevelHealthGain(c) * ((c.level || 1) - 1);
   const crewSpeed = (c) => (1 + 0.05 * ((c.level || 1) - 1)) * (c.speedBurst > 0 ? 1.5 : 1);
   const crewWork = (c) => 1 + 0.08 * ((c.level || 1) - 1);
+  const animalCatchXp = (animal) => animal.kind === 'dog' ? 3 : 7;
 
   function emit(s, kind, text, extra) {
     s.events.push(Object.assign({ kind, text }, extra || {}));
@@ -280,6 +281,7 @@
       speedBurst: 0,
       exorcismDay: 0,
       patrol: false,
+      animalWatch: false,
       patrolTimer: 0,
       socialRemaining: 0,
       seat: null,
@@ -1896,6 +1898,7 @@
       inc.seen.push(c.id);
       releaseCrewService(s, c, c.task);
       c.patrol = false;
+      c.animalWatch = false;
       commandCrew(s, c.id, 0, 30, { type: 'flee' });
       if (c.floor > 0) {
         c.via = 'stairs';
@@ -2565,6 +2568,7 @@
     if (e.riders.length >= capacity(e)) return { ok: false, msg: 'Elevator full: six people maximum.' };
     releaseCrewService(s, c, c.task);
     c.patrol = false;
+    c.animalWatch = false;
     c.preferredLift = e.id;
     commandCrew(s, c.id, c.floor, doorX(e.idx), { type: 'board', elev: e.id });
     return { ok: true, msg: 'Boarding for shelter. New orders or LEAVE ELEVATOR end the stay.' };
@@ -2931,7 +2935,7 @@
       s.people.filter((p) => ['dog', 'chicken'].includes(p.kind) && p.floor === floor && Math.abs(p.x - x) < 28)
         .forEach((animal) => out.unshift({
           icon: C.PERSON_KINDS[animal.kind].icon,
-          label: 'Catch ' + animal.name + ' (+1 XP)',
+          label: 'Catch ' + animal.name + ' (+' + animalCatchXp(animal) + ' XP)',
           floor: animal.floor,
           x: animal.x,
           intent: { type: 'catchAnimal', person: animal.id },
@@ -3257,23 +3261,26 @@
           if (c.floor === animal.floor && Math.abs(c.x - animal.x) <= 18 && !['riding', 'trapped', 'injured'].includes(animal.state)) {
             c.state = 'idle';
             c.task = 'catch:' + animal.id;
-            catchIntent.progress = (catchIntent.progress || 0) + crewWork(c) * dt;
-            if (catchIntent.progress >= C.INCIDENTS.cat.work) {
+            catchIntent.progress = (catchIntent.progress || 0) + dt;
+            if (catchIntent.progress >= T.animalCatchSeconds - 1e-7) {
               s.people.splice(s.people.indexOf(animal), 1);
-              awardCrewXp(s, c, 1);
-              emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned 1 XP.');
+              const xp = animalCatchXp(animal);
+              awardCrewXp(s, c, xp);
+              emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned ' + xp + ' XP.');
               c.goal = null;
               c.patrolTimer = T.patrolPauseSeconds;
             }
           } else if (c.goal.floor !== animal.floor || c.state === 'idle') {
+            catchIntent.progress = 0;
             c.goal.floor = animal.floor;
             c.goal.x = animal.x;
             routeCrew(s, c);
           } else {
+            catchIntent.progress = 0;
             c.goal.x = animal.x;
             if (c.state === 'walk' && c.floor === animal.floor) c.wx = animal.x;
           }
-        }
+        } else catchIntent.progress = 0;
       }
       const speed = T.walkSpeed * C.ROLES[c.role].speed * (c.buff > 0 ? 1.5 : 1) * (c.fleeing ? 2 : 1) * 1.2 * crewSpeed(c);
       if (c.state === 'walk') {
@@ -3456,6 +3463,40 @@
       commandCrew(s, c.id, c.floor, c.x);
     }
     return { ok: true, msg: c.name + (enabled ? ' is on auto-patrol. Manual orders still take priority.' : ' has stopped auto-patrol.') };
+  }
+
+  function setAnimalWatch(s, crewId, enabled) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || c.role !== 'janitor' || typeof enabled !== 'boolean') return { ok: false, msg: 'Select a janitor.' };
+    if (enabled && (!s.upgrades.cctv || !s.upgrades.animalWatch)) return { ok: false, msg: 'Buy CCTV Cameras and Animal Watch first.' };
+    if (enabled && (s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
+      ['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state))) {
+      return { ok: false, msg: 'Only an active janitor can start Animal Watch.' };
+    }
+    c.animalWatch = enabled;
+    if (!enabled && c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal' && c.goal.intent.automatic) {
+      commandCrew(s, c.id, c.floor, c.x);
+    }
+    return { ok: true, msg: c.name + (enabled ? ' is watching for loose animals. Manual orders still take priority.' : ' stopped watching for loose animals.') };
+  }
+
+  function updateAnimalWatch(s) {
+    if (!s.upgrades.cctv || !s.upgrades.animalWatch) return;
+    for (const c of s.crew) {
+      if (c.role !== 'janitor' || !c.animalWatch || c.awaitingOrders || c.hp <= 0 || c.exhausted ||
+          !['idle', 'walk', 'chatting'].includes(c.state) || c.task) continue;
+      if (c.follow && s.incidents.some((inc) => inc.id === c.follow)) continue;
+      const intent = c.goal && c.goal.intent;
+      if (c.goal && (!intent || !['patrol', 'social'].includes(intent.type))) continue;
+      const animals = s.people.filter((p) => ['dog', 'chicken'].includes(p.kind) &&
+        !p.abandoned && !['riding', 'trapped', 'injured'].includes(p.state) &&
+        !s.crew.some((other) => other.goal && other.goal.intent &&
+          other.goal.intent.type === 'catchAnimal' && other.goal.intent.person === p.id));
+      animals.sort((a, b) => (Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x)) -
+        (Math.abs(c.floor - b.floor) * C.FLOOR_H + Math.abs(c.x - b.x)));
+      const animal = animals[0];
+      if (animal) commandCrew(s, c.id, animal.floor, animal.x, { type: 'catchAnimal', person: animal.id, progress: 0, automatic: true });
+    }
   }
 
   function updatePatrol(s, dt) {
@@ -3650,6 +3691,7 @@
   function buyUpgrade(s, key) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (u.requires && !s.upgrades[u.requires]) return { ok: false, msg: 'Buy CCTV Cameras first.' };
     if (u.unlock && s.day < u.unlock) return { ok: false, msg: u.name + ' unlocks on shift ' + u.unlock };
     if (u.crewLevel && !s.crew.some((c) => c.level >= u.crewLevel)) return { ok: false, msg: u.name + ' requires a crew member at level ' + u.crewLevel };
     if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
@@ -3784,6 +3826,7 @@
     updateIncidents(s, dt);
     if (s.over) return;
     updateResponders(s, dt);
+    updateAnimalWatch(s);
     updatePatrol(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
@@ -3833,6 +3876,7 @@
       if (c.speedBurst === undefined) c.speedBurst = 0;
       if (c.exorcismDay === undefined) c.exorcismDay = 0;
       if (c.patrol === undefined) c.patrol = false;
+      if (c.animalWatch === undefined) c.animalWatch = false;
       if (c.patrolTimer === undefined) c.patrolTimer = 0;
       if (c.socialRemaining === undefined) c.socialRemaining = 0;
       if (c.seat === undefined) c.seat = null;
@@ -3886,6 +3930,7 @@
       (c.liftId === null || C.ELEVATORS.some((e) => e.id === c.liftId)) &&
       typeof c.awaitingOrders === 'boolean' && typeof c.fleeing === 'boolean' &&
       typeof c.patrol === 'boolean' && Number.isFinite(c.patrolTimer) && c.patrolTimer >= 0 && c.patrolTimer <= T.patrolPauseSeconds &&
+      typeof c.animalWatch === 'boolean' && (!c.animalWatch || c.role === 'janitor') &&
       Number.isFinite(c.socialRemaining) && c.socialRemaining >= 0 && c.socialRemaining <= 8 && validSeat(c.seat) &&
       (c.state !== 'chatting' || (c.seat && c.floor === c.seat.floor && c.x === c.seat.x && c.socialRemaining > 0)) &&
       (c.state !== 'seated' || (c.seat && c.floor === c.seat.floor && c.x === c.seat.x &&
@@ -4056,7 +4101,7 @@
     commandCrew, crewActions, performAction, canHelp, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
     reinforceElevator, reinforcementPrice, crewMax, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
-    setCrewPatrol, loungeSafe, startFire, hasChatPartner,
+    setCrewPatrol, setAnimalWatch, loungeSafe, startFire, hasChatPartner,
     renameElevator,
     sitCrew, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
