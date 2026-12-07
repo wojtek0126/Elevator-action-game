@@ -227,6 +227,19 @@
   }
 
   const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  function incidentActionDisabled(inc) {
+    if (inc.responder !== null) return 'A responder is already assigned to this incident.';
+    const def = C.INCIDENTS[inc.type];
+    const service = def.role === null || (inc.type === 'ghost' && inc.basement) ||
+      (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized) ? emergencyFor[inc.type] : null;
+    if (service) {
+      const cost = sim.servicePrice(state, service);
+      return state.money < cost ? 'Not enough money to call ' + C.SERVICES[service].name + ' (' + money(cost) + ').' : '';
+    }
+    return state.crew.some((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital') ? '' :
+      "No available crew member meets this incident's role and level requirements.";
+  }
+
   function respondTo(inc) {
     const role = C.INCIDENTS[inc.type].role;
     const candidates = state.crew.filter((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
@@ -299,12 +312,16 @@
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '';
       const action = inc.type === 'disruptor' ? 'MANAGER · -50 HP' : inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
+      const actionDisabled = incidentActionDisabled(inc);
       const row = document.createElement('div');
       row.className = 'incident-card';
       row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small><small class="incident-status">' + escapeHtml(status) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
+      if (actionDisabled) {
+        row.querySelector('button').disabled = true;
+        row.querySelector('button').title = actionDisabled;
+      }
       if (inc.responder !== null && responder) {
         row.querySelector('button').textContent = inc.type === 'roofdamage' ? 'BOOKED' : 'ON WAY';
-        row.querySelector('button').disabled = true;
       }
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
@@ -554,7 +571,9 @@
     $('fire-systems').disabled = !state.upgrades.fireSystems || state.sprinklerDay === state.day || !!state.over || state.won || state.dayEnded ||
       !state.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers');
     $('fire-systems').textContent = state.sprinklerDay === state.day ? 'CEILING SPRINKLERS · USED THIS SHIFT' : 'CEILING SPRINKLERS · ONCE/SHIFT';
-    $('fire-systems').title = 'Extinguishes every non-server fire at once. Server rooms need foam or the Fire Brigade.';
+    $('fire-systems').title = state.upgrades.fireSystems ?
+      'Extinguishes every non-server fire at once. Server rooms need foam or the Fire Brigade.' :
+      'Disabled: purchase Fire Systems in Improvements to unlock ceiling sprinklers.';
     showEndCard();
   }
 
