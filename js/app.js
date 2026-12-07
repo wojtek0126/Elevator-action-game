@@ -722,7 +722,9 @@
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'king-of-elevators-shift-' + state.day + '.json';
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      link.download = 'king-of-elevators-shift-' + state.day + '-' + timestamp + '-' + id + '.json';
       document.body.appendChild(link);
       link.click();
       link.remove();
