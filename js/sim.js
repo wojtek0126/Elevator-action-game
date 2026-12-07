@@ -19,6 +19,7 @@
   const rint = (s, a, b) => a + Math.floor(rnd(s) * (b - a + 1));
   const pick = (s, arr) => arr[Math.floor(rnd(s) * arr.length)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const formatMoney = (value) => '$' + value.toLocaleString(undefined, { maximumFractionDigits: 0 });
   const shaftX = (idx) => C.SHAFT_X0 + idx * C.SHAFT_W;
   const doorX = (idx) => shaftX(idx) + C.SHAFT_W / 2;
   const HALL_X = 196;
@@ -1833,7 +1834,7 @@
     if (!needs.length) return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
     if (kind === 'ghostbusters' && s.responders.some((r) => r.kind === kind && r.phase !== 'leaving')) return { ok: false, msg: 'The spectral cleanup crew is already on its way.' };
     const price = servicePrice(s, kind);
-    if (s.money < price) return { ok: false, msg: 'Not enough money ($' + price + ')' };
+    if (s.money < price) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(price) + ')' };
     s.money -= price;
     const inc = needs[0];
     const r = {
@@ -2173,7 +2174,7 @@
         const limit = durabilityCap(s);
         const cost = C.PARTS.reduce((total, part) => total + Math.max(0, limit - e.parts[part]), 0) * T.repairCostPerPoint * priceFactor(s);
         if (s.money < cost) {
-          emit(s, 'alarm', '💸 Not enough money for elevator ' + e.id + ' spare parts ($' + cost.toFixed(2) + ').');
+          emit(s, 'alarm', '💸 Not enough money for elevator ' + e.id + ' spare parts (' + formatMoney(cost) + ').');
         } else {
           s.money -= cost;
           C.PARTS.forEach((part) => { e.parts[part] = limit; });
@@ -2235,7 +2236,7 @@
             const svc = C.SERVICES[k];
             if (svc.handles.indexOf(inc.type) === -1 || seen[k] || (k === 'ambulance' && injurySeverity(inc) !== 'serious')) return;
             seen[k] = true;
-            out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' ($' + servicePrice(s, k) + ')', phone: k, useful: true });
+            out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' (' + formatMoney(servicePrice(s, k)) + ')', phone: k, useful: true });
           });
         });
     }
@@ -2929,7 +2930,7 @@
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
-    doorX, shaftX, priceFactor, price, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
+    doorX, shaftX, priceFactor, price, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, badLuck, staffAccident, startRoofStrike, durabilityCap, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

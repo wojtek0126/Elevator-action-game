@@ -20,6 +20,28 @@ test('prices rise each shift without compounding and retain service discounts', 
   assert.equal(sim.servicePrice(s, 'ambulance'), 86.1);
 });
 
+test('money displays whole dollars while purchases keep fractional precision', () => {
+  const s = sim.createState(3);
+  s.day = 36;
+  s.upgrades.contract = true;
+  sim.addIncident(s, 'injury', 5, 320, { severity: 'serious', victim: 'Patient' });
+  const action = sim.crewActions(s, s.crew[0].id, 5, 320).find((item) => item.phone === 'ambulance');
+  assert.ok(action.label.includes('($86)'));
+  s.money = 86;
+  assert.equal(sim.callService(s, 'ambulance').msg, 'Not enough money (price rounded for display: $86)');
+  s.money = 86.1;
+  assert.equal(sim.callService(s, 'ambulance').ok, true);
+  assert.equal(s.money, 0);
+
+  const cab = s.elevators[0];
+  Object.assign(cab, { pos: 5, phase: 'idle', parts: { motor: 90, cable: 100, brakes: 100, doors: 100 } });
+  const manager = s.crew[0];
+  Object.assign(manager, { floor: 5, x: sim.doorX(cab.idx), item: { type: 'toolbox', uses: 1 } });
+  assert.equal(sim.applyItem(s, manager, { elev: cab.id }), false);
+  assert.ok(s.events.some((event) => event.text && event.text.includes('spare parts ($5).')));
+  assert.equal(sim.formatMoney(20.5), '$21');
+});
+
 test('purchases charge the current shift price and reject insufficient funds', () => {
   const actions = [
     { base: config.HIRE_PRICE.janitor, buy: (s) => sim.hire(s, 'janitor') },
