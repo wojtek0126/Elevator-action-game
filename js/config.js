@@ -80,8 +80,8 @@
   };
 
   const ROLES = {
-    manager: { name: 'Manager', color: '#222244', icon: '👔', speed: 1.0, skills: 'Uses dispenser items once to clean, heal, maintain or repair. Can also catch cats, calm ghosts, stall criminals and phone for help.' },
-    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches lost cats.' },
+    manager: { name: 'Manager', color: '#222244', icon: '👔', speed: 1.0, skills: 'Uses dispenser items once to clean, heal, maintain or repair. Can also catch cats, dogs and chickens, calm ghosts, stall criminals and phone for help.' },
+    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches cats, dogs and chickens.' },
     medic: { name: 'Medic', color: '#e8e8e8', icon: '⛑️', speed: 1.1, skills: 'Treats light injuries, revives medium injuries, stabilizes serious injuries, and heals nearby crew.' },
     technician: { name: 'Technician', color: '#d9822b', icon: '🔧', speed: 0.95, skills: 'Repairs: broken elevators, worn parts, overheating servers.' },
   };

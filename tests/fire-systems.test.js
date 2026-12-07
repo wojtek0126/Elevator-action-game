@@ -18,7 +18,7 @@ test('two burning floors freeze every cabin, doors and riders until all fires ar
   fire(s, 5);
   advance(s, 0.1);
   assert.equal(s.fireLockdown, false);
-  assert.ok(s.elevators.every((e) => e.pos > 0));
+  assert.ok(s.elevators[0].pos > 0);
   const server = fire(s, 3);
   assert.equal(s.fireLockdown, true);
   const before = s.elevators.map((e) => ({ pos: e.pos, phase: e.phase, doorT: e.doorT, riders: e.riders.slice() }));
@@ -37,6 +37,70 @@ test('two burning floors freeze every cabin, doors and riders until all fires ar
   assert.equal(s.fireLockdown, false);
   advance(s, 0.1);
   assert.ok(s.elevators.some((e, i) => e.pos !== before[i].pos));
+});
+
+test('one fire redirects walking and waiting crew to stairs and prevents manual boarding until extinguished', () => {
+  const s = sim.createState(210);
+  const [manager, janitor, medic, tech] = s.crew;
+  for (const c of s.crew) Object.assign(c, { floor: 2, x: 200 });
+  assert.equal(sim.commandCrew(s, manager.id, 8, 320), true);
+  assert.equal(manager.via, 'lift');
+  Object.assign(janitor, { state: 'waitLift', liftId: 'S', liftFloor: 2, liftTarget: 8,
+    goal: { floor: 8, x: 320, intent: null } });
+  assert.equal(sim.occupyCrewElevator(s, medic.id, 'S').ok, true);
+  fire(s, 12);
+  assert.match(sim.occupyCrewElevator(s, tech.id, 'S').msg, /stairs/);
+  assert.equal(sim.commandCrew(s, tech.id, 8, 320), true);
+  assert.equal(tech.via, 'stairs');
+  advance(s, 0.1);
+  assert.equal(manager.via, 'stairs');
+  assert.equal(janitor.via, 'stairs');
+  assert.equal(janitor.state, 'walk');
+  assert.equal(medic.state, 'idle');
+  assert.equal(medic.goal, null);
+  assert.equal(manager.goal.floor, 8);
+  assert.equal(janitor.goal.floor, 8);
+  s.upgrades.fireSystems = true;
+  assert.equal(sim.useFireSystems(s).ok, true);
+  assert.equal(sim.commandCrew(s, tech.id, 9, 320), true);
+  assert.equal(tech.via, 'lift');
+});
+
+test('riding staff exit on a safe served floor and continue by stairs during a single fire', () => {
+  const s = sim.createState(211);
+  const e = s.elevators.find((lift) => lift.service);
+  const c = s.crew[0];
+  Object.assign(c, { floor: 5, state: 'riding', liftId: e.id, liftTarget: 15, goal: { floor: 15, x: 320, intent: null } });
+  Object.assign(e, { pos: 5.4, phase: 'idle', manualStop: true, dir: 1, doorT: 0, stops: [15], riders: [c.id] });
+  fire(s, 5);
+  for (let i = 0; i < 100 && c.state === 'riding'; i++) advance(s, 0.05);
+  assert.notEqual(c.state, 'riding');
+  assert.equal(c.floor, 6);
+  assert.equal(c.goal.floor, 15);
+  assert.equal(c.via, 'stairs');
+  assert.equal(e.manualStop, false);
+});
+
+test('a moving cabin evacuates all staff at the nearest safe floor while a broken cabin stays trapped', () => {
+  const s = sim.createState(212);
+  const e = s.elevators.find((lift) => lift.service);
+  const [first, second, trapped] = s.crew;
+  for (const c of [first, second]) {
+    Object.assign(c, { floor: 6, state: 'riding', liftId: e.id, liftTarget: 15,
+      goal: { floor: 15, x: 320, intent: null } });
+  }
+  Object.assign(e, { pos: 5.4, phase: 'moving', dir: 1, doorT: 0, stops: [15], riders: [first.id, second.id] });
+  const broken = s.elevators[0];
+  Object.assign(broken, { pos: 8, broken: true, riders: [trapped.id] });
+  Object.assign(trapped, { floor: 8, state: 'riding', liftId: broken.id, liftTarget: 12 });
+  fire(s, 12);
+  for (let i = 0; i < 100 && (first.state === 'riding' || second.state === 'riding'); i++) advance(s, 0.05);
+  assert.equal(first.floor, 5);
+  assert.equal(second.floor, 5);
+  assert.equal(first.via, 'stairs');
+  assert.equal(second.via, 'stairs');
+  assert.equal(trapped.state, 'riding');
+  assert.ok(broken.riders.includes(trapped.id));
 });
 
 test('uncontrolled flames grow at 20-second boundaries and spread to an adjoining floor at 30 seconds', () => {

@@ -22,6 +22,7 @@
   const formatMoney = (value) => '$' + value.toLocaleString(undefined, { maximumFractionDigits: 0 });
   const shaftX = (idx) => C.SHAFT_X0 + idx * C.SHAFT_W;
   const doorX = (idx) => shaftX(idx) + C.SHAFT_W / 2;
+  const fireActive = (s) => s.incidents.some((inc) => inc.type === 'fire');
   const HALL_X = 196;
   const STAIRS_CX = C.STAIRS_X + 8;
   const crewLevelHealthGain = (c) => c.role === 'manager' ? 10 : 5;
@@ -1096,7 +1097,7 @@
     const cap = capacity(e);
     for (const c of s.crew) {
       if (e.riders.length >= cap) break;
-      if (c.state === 'waitLift' && c.liftFloor === f && c.liftId === e.id) {
+      if (!fireActive(s) && c.state === 'waitLift' && c.liftFloor === f && c.liftId === e.id) {
         if ((f === 0 || f === 1) && c.liftTarget === C.FLOORS - 1 && c.goal && c.goal.floor === C.FLOORS - 1) {
           for (const id of e.riders) {
             const other = getAgent(s, id);
@@ -1849,7 +1850,9 @@
   }
 
   function crewNear(s, inc, radius) {
-    return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && !c.awaitingOrders && c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
+    return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && !c.awaitingOrders &&
+      !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
+      c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
   }
 
   function updateDisruptor(s, inc, dt) {
@@ -2557,6 +2560,7 @@
       addStop(current, floor);
       return { ok: true, msg: 'Leaving at the nearest served floor.' };
     }
+    if (fireActive(s)) return { ok: false, msg: 'Staff must use the stairs while a fire is active.' };
     if (!usable(e) || e.held || s.fireLockdown || !serves(e, c.floor)) return { ok: false, msg: 'That elevator cannot board here.' };
     if (e.riders.length >= capacity(e)) return { ok: false, msg: 'Elevator full: six people maximum.' };
     releaseCrewService(s, c, c.task);
@@ -2606,10 +2610,10 @@
     }
     if (g.intent && g.intent.type === 'board') {
       const e = elevById(s, g.intent.elev);
-      if (!e) {
+      if (!e || fireActive(s)) {
         c.goal = null;
         c.state = 'idle';
-        emit(s, 'alarm', 'That elevator cannot board here.');
+        emit(s, 'alarm', fireActive(s) ? 'Staff must use the stairs while a fire is active.' : 'That elevator cannot board here.');
         return;
       }
       c.state = 'walk';
@@ -2622,7 +2626,7 @@
       return;
     }
     const se = elevById(s, c.preferredLift);
-    const lift = se && usable(se) && !se.held && !s.fireLockdown && serves(se, c.floor) && serves(se, g.floor) &&
+    const lift = se && usable(se) && !se.held && !fireActive(s) && !s.fireLockdown && serves(se, c.floor) && serves(se, g.floor) &&
       (Math.abs(g.floor - c.floor) > 1 || c.preferredLift !== 'S');
     c.liftId = lift ? se.id : null;
     c.state = 'walk';
@@ -2634,7 +2638,7 @@
     const g = c.goal;
     if (g && g.intent && g.intent.type === 'board') {
       const e = elevById(s, g.intent.elev);
-      if (e && usable(e) && serves(e, c.floor)) {
+      if (e && usable(e) && !fireActive(s) && serves(e, c.floor)) {
         c.goal = null;
         c.state = 'waitLift';
         c.liftId = e.id;
@@ -2647,14 +2651,8 @@
     }
     if (g && g.intent && g.intent.type === 'catchAnimal') {
       const animal = s.people.find((p) => p.id === g.intent.person && ['dog', 'chicken'].includes(p.kind));
-      if (animal && animal.floor === c.floor && Math.abs(animal.x - c.x) <= 24) {
-        s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== animal.id); });
-        s.people.splice(s.people.indexOf(animal), 1);
-        awardCrewXp(s, c, 1);
-        emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned 1 XP.');
-        c.goal = null;
+      if (animal && animal.floor === c.floor && Math.abs(animal.x - c.x) <= 18) {
         c.state = 'idle';
-        c.patrolTimer = T.patrolPauseSeconds;
         return;
       }
       if (animal) {
@@ -2929,7 +2927,7 @@
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x);
-    if (c.role === 'manager') {
+    if (c.role === 'manager' || c.role === 'janitor') {
       s.people.filter((p) => ['dog', 'chicken'].includes(p.kind) && p.floor === floor && Math.abs(p.x - x) < 28)
         .forEach((animal) => out.unshift({
           icon: C.PERSON_KINDS[animal.kind].icon,
@@ -3048,8 +3046,8 @@
     }
     if (action.intent && action.intent.type === 'catchAnimal') {
       const animal = s.people.find((p) => p.id === action.intent.person && ['dog', 'chicken'].includes(p.kind));
-      if (c.role !== 'manager' || !animal) return false;
-      return commandCrew(s, c.id, animal.floor, animal.x, action.intent);
+      if (!['manager', 'janitor'].includes(c.role) || !animal) return false;
+      return commandCrew(s, c.id, animal.floor, animal.x, { type: 'catchAnimal', person: animal.id, progress: 0 });
     }
     if (action.drink || (action.calm && c.item && c.item.type === 'coffee' && c.terrified > 0)) {
       if (!c.item || c.item.type !== 'coffee') return false;
@@ -3157,6 +3155,18 @@
         }
         continue;
       }
+      if (fireActive(s)) {
+        if (c.state === 'walk' && c.goal && c.goal.intent && c.goal.intent.type === 'board') {
+          c.goal = null;
+          c.state = 'idle';
+          c.liftId = null;
+          emit(s, 'alarm', 'Staff must use the stairs while a fire is active.');
+        } else if (c.state === 'walk' && c.goal && c.via === 'lift' && c.goal.floor !== c.floor) {
+          c.via = 'stairs';
+          c.liftId = null;
+          c.wx = STAIRS_CX;
+        }
+      }
       if (!opts.noIncidents && !c.exhausted && c.state !== 'seated' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' &&
           !(c.goal && c.goal.intent && c.goal.intent.type === 'sleep') && s.minutes >= 45) {
         const drunk = s.people.some((p) => p.kind === 'drunk' && p.state !== 'riding' && p.floor === c.floor && Math.abs(p.x - c.x) < 35);
@@ -3241,15 +3251,27 @@
         if (!animal) {
           c.goal = null;
           c.follow = null;
-          if (c.state === 'walk') c.state = 'idle';
+          if (c.state === 'walk' || c.state === 'waitLift') c.state = 'idle';
+          emit(s, 'info', 'The animal is no longer here to catch.');
         } else if (c.state !== 'riding' && c.state !== 'stairs') {
-          if (c.goal.floor !== animal.floor) {
+          if (c.floor === animal.floor && Math.abs(c.x - animal.x) <= 18 && !['riding', 'trapped', 'injured'].includes(animal.state)) {
+            c.state = 'idle';
+            c.task = 'catch:' + animal.id;
+            catchIntent.progress = (catchIntent.progress || 0) + crewWork(c) * dt;
+            if (catchIntent.progress >= C.INCIDENTS.cat.work) {
+              s.people.splice(s.people.indexOf(animal), 1);
+              awardCrewXp(s, c, 1);
+              emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned 1 XP.');
+              c.goal = null;
+              c.patrolTimer = T.patrolPauseSeconds;
+            }
+          } else if (c.goal.floor !== animal.floor || c.state === 'idle') {
             c.goal.floor = animal.floor;
             c.goal.x = animal.x;
             routeCrew(s, c);
           } else {
             c.goal.x = animal.x;
-            if (c.state === 'walk') c.wx = animal.x;
+            if (c.state === 'walk' && c.floor === animal.floor) c.wx = animal.x;
           }
         }
       }
@@ -3258,7 +3280,7 @@
         if (walk(c, c.wx, speed, dt)) {
           if (c.goal && c.floor !== c.goal.floor) {
             const se = elevById(s, c.liftId);
-            if (c.via === 'lift' && se && usable(se) && serves(se, c.goal.floor)) {
+            if (c.via === 'lift' && se && usable(se) && !fireActive(s) && serves(se, c.goal.floor)) {
               c.state = 'waitLift';
               c.liftFloor = c.floor;
               c.liftTarget = c.goal.floor;
@@ -3278,7 +3300,7 @@
         }
       } else if (c.state === 'waitLift') {
         const se = elevById(s, c.liftId);
-        if (!se || !usable(se) || s.fireLockdown) {
+        if (!se || !usable(se) || fireActive(s) || s.fireLockdown) {
           if (!c.goal) {
             c.state = 'idle';
             c.liftId = null;
@@ -3287,11 +3309,36 @@
           }
           c.state = 'walk';
           c.via = 'stairs';
+          c.liftId = null;
+          c.liftFloor = null;
+          c.liftTarget = null;
           c.wx = STAIRS_CX;
         } else crewHallCall(se, c.floor);
       } else if (c.state === 'riding') {
         // handled by elevator; when dropped off, state becomes 'walk'
-        if (c.goal && c.goal.floor !== c.liftTarget) {
+        if (fireActive(s) && !s.fireLockdown) {
+          const se = s.elevators.find((e) => e.riders.includes(c.id));
+          if (se && !se.broken && !se.falling && !se.possessed && !s.blackout) {
+            const safe = se.floors.filter((f) => !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === f));
+            if (safe.length) {
+              const target = safe.reduce((best, f) => Math.abs(f - se.pos) < Math.abs(best - se.pos) ? f : best);
+              c.liftTarget = target;
+              addStop(se, target);
+              if (se.phase === 'moving') {
+                se.dir = Math.sign(target - se.pos);
+                if (!se.dir) se.phase = 'idle';
+              }
+              if (se.manualStop) {
+                se.manualStop = false;
+                if (se.doorT > 0) se.phase = 'closing';
+                else if (Math.abs(se.pos - Math.round(se.pos)) > 1e-6) {
+                  se.dir = Math.sign(target - se.pos);
+                  se.phase = 'moving';
+                }
+              }
+            }
+          }
+        } else if (c.goal && c.goal.floor !== c.liftTarget) {
           const se = s.elevators.find((e) => e.riders.includes(c.id));
           if (se) {
             const target = serves(se, c.goal.floor) ? c.goal.floor :
