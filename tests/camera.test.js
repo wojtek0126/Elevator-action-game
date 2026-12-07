@@ -44,3 +44,16 @@ test('crew camera follows the actual elevator position instead of the rounded cr
   s.elevators[0].riders = [];
   assert.equal(renderer.focusCrew(s, c), false);
 });
+
+test('elevator camera follows the shaft and fractional cabin position', () => {
+  const renderer = camera();
+  const s = sim.createState(3);
+  const e = s.elevators[3];
+  e.pos = 10.25;
+  renderer.focusElevator(e);
+  assert.equal(renderer.view.cx, sim.doorX(e.idx));
+  assert.equal(renderer.view.cy, renderer.feetY(10.25) - 8);
+  e.pos = 11.75;
+  renderer.focusElevator(e);
+  assert.equal(renderer.view.cy, renderer.feetY(11.75) - 8);
+});

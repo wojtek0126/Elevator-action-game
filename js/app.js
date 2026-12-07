@@ -8,6 +8,7 @@
   let state = sim.createState();
   let selectedCrew = state.crew[0].id;
   let trackedCrew = null;
+  let trackedElevator = null;
   let paused = false;
   let speed = 1;
   let lastFrame = 0;
@@ -77,7 +78,9 @@
       addLog(ev);
       if (ev.roofStrike && !state.over) {
         trackedCrew = null;
+        trackedElevator = null;
         updateCrew();
+        updateElevators();
         renderer.focusFloor(C.FLOORS - 1, ev.x);
         canvas.scrollIntoView({ block: 'nearest' });
         $('canvas-hint').textContent = 'Incoming roof strike! Watch the roof, then help the injured tenants.';
@@ -125,9 +128,18 @@
       const button = document.createElement('button');
       button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
-      const xp = c.level === C.TUNING.crewXpThresholds.length ? 'MAX' : c.xp + '/' + C.TUNING.crewXpThresholds[c.level] + ' XP';
-      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
+      const maxLevel = c.level === C.TUNING.crewXpThresholds.length;
+      const previous = C.TUNING.crewXpThresholds[c.level - 1];
+      const needed = maxLevel ? 1 : C.TUNING.crewXpThresholds[c.level] - previous;
+      const earned = maxLevel ? 1 : c.xp - previous;
+      const xp = maxLevel ? 'MAX LEVEL · ' + c.xp + ' TOTAL XP' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
       button.addEventListener('click', () => {
+        if (trackedElevator !== null) {
+          trackedElevator = null;
+          $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+          updateElevators();
+        }
         selectedCrew = c.id;
         renderer.view.selected = c.id;
         updateCrew();
@@ -177,6 +189,10 @@
     const action = sim.crewActions(state, c.id, inc.floor, inc.x).find((item) => item.intent && item.intent.type === 'incident' && item.intent.id === inc.id);
     if (action) {
       sim.performAction(state, c.id, action);
+      if (trackedElevator !== null) {
+        trackedElevator = null;
+        $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+      }
       selectedCrew = c.id;
       renderer.view.selected = c.id;
       showToast(c.name + ' dispatched to ' + C.INCIDENTS[inc.type].name.toLowerCase() + '.');
@@ -218,7 +234,9 @@
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
       const focus = () => {
         trackedCrew = null;
+        trackedElevator = null;
         updateCrew();
+        updateElevators();
         if (state.over) return;
         const elevator = inc.elev && state.elevators.find((e) => e.id === inc.elev);
         renderer.focusFloor(elevator ? elevator.pos : inc.floor, inc.x);
@@ -239,11 +257,30 @@
     state.elevators.forEach((e, index) => {
       const status = e.falling ? 'FALLING' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
       const row = document.createElement('div');
-      row.className = 'fleet-row';
+      row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
-      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Durability ' + Math.floor(sim.minPart(e)) + '/' + sim.durabilityCap(state) + ' · reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '<br>' + escapeHtml(parts) + '</small></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><button type="button">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button>';
-      row.querySelector('button').disabled = e.falling;
-      row.querySelector('button').addEventListener('click', () => {
+      const weakest = Math.max(0, Math.min(100, sim.minPart(e)));
+      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Weakest part ' + Math.floor(weakest) + '/100 · ceiling ' + sim.durabilityCap(state) + '<br>' + escapeHtml(parts) + '<br>Reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '</small><progress class="fleet-progress" value="' + weakest + '" max="100" aria-label="Elevator ' + escapeHtml(e.id) + ' weakest part durability ' + Math.floor(weakest) + ' of 100; current ceiling ' + sim.durabilityCap(state) + '"></progress></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><span class="fleet-actions"><button type="button" class="track-elevator" aria-label="' + (trackedElevator === e.id ? 'Stop tracking elevator ' : 'Track elevator ') + escapeHtml(e.id) + '" aria-pressed="' + (trackedElevator === e.id) + '">' + (trackedElevator === e.id ? 'STOP' : 'TRACK') + '</button><button type="button" class="service-elevator">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button></span>';
+      const track = row.querySelector('.track-elevator');
+      track.disabled = !!state.over;
+      track.addEventListener('click', () => {
+        if (state.over) return;
+        if (trackedElevator === e.id) {
+          trackedElevator = null;
+          $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
+        } else {
+          trackedCrew = null;
+          trackedElevator = e.id;
+          renderer.focusElevator(e);
+          $('canvas-hint').textContent = 'Tracking elevator ' + e.id + ' · drag to stop tracking.';
+          canvas.scrollIntoView({ block: 'nearest' });
+        }
+        updateCrew();
+        updateElevators();
+      });
+      const service = row.querySelector('.service-elevator');
+      service.disabled = e.falling;
+      service.addEventListener('click', () => {
         if (sim.setOutOfService(state, index, !e.oos)) showToast('Elevator ' + e.id + (e.oos ? ' returned to service.' : ' taken out of service.'));
         else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
         updateUi();
@@ -304,6 +341,7 @@
       $('restart').addEventListener('click', () => {
         state = sim.createState();
         trackedCrew = null;
+        trackedElevator = null;
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         $('event-log').innerHTML = '';
@@ -323,6 +361,7 @@
       $('restart').addEventListener('click', () => {
         state = sim.createState();
         trackedCrew = null;
+        trackedElevator = null;
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         focusedGameOver = null;
@@ -450,10 +489,12 @@
       const dy = event.clientY - dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 5) dragging.moved = true;
       if (dragging.moved) {
-        if (trackedCrew !== null) {
+        if (trackedCrew !== null || trackedElevator !== null) {
           trackedCrew = null;
+          trackedElevator = null;
           $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
           updateCrew();
+          updateElevators();
         }
         renderer.view.cx = dragging.cx - dx / renderer.view.zoom;
         renderer.view.cy = dragging.cy - dy / renderer.view.zoom;
@@ -524,6 +565,7 @@
       if (!window.confirm('Load this save? Your current unsaved progress will be replaced.')) return;
       state = loaded;
       trackedCrew = null;
+      trackedElevator = null;
       paused = true;
       lastFrame = 0;
       selectedCrew = state.crew[0].id;
@@ -554,7 +596,9 @@
     $('zoomOut').addEventListener('click', () => { renderer.view.zoom /= 1.2; renderer.clampView(); });
     $('focusLobby').addEventListener('click', () => {
       trackedCrew = null;
+      trackedElevator = null;
       updateCrew();
+      updateElevators();
       if (!state.over) renderer.focusFloor(0);
       $('canvas-hint').textContent = 'Lobby · select crew, then click a destination.';
     });
@@ -565,6 +609,7 @@
         trackedCrew = null;
         $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
       } else if (renderer.focusCrew(state, c)) {
+        trackedElevator = null;
         trackedCrew = c.id;
         $('canvas-hint').textContent = 'Tracking ' + c.name + ' · drag to stop tracking.';
         canvas.scrollIntoView({ block: 'nearest' });
@@ -572,6 +617,7 @@
         showToast('Unable to locate that crew member.');
       }
       updateCrew();
+      updateElevators();
     });
     $('ghost-cleanup').addEventListener('click', () => {
       const result = sim.callService(state, 'ghostbusters');
@@ -615,6 +661,10 @@
           const result = sim.hire(state, role);
           showToast(result.msg);
           if (result.crew) {
+            if (trackedElevator !== null) {
+              trackedElevator = null;
+              $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+            }
             selectedCrew = result.crew.id;
             renderer.view.selected = selectedCrew;
           }
@@ -642,6 +692,7 @@
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
     if (state.over && state.over !== focusedGameOver) {
       trackedCrew = null;
+      trackedElevator = null;
       focusedGameOver = state.over;
       if (state.over.location) renderer.focusGameOver(state.over.location);
       $('context-menu').hidden = true;
@@ -657,6 +708,14 @@
         $('canvas-hint').textContent = 'Tracking stopped · crew location unavailable.';
         showToast('Tracking stopped: unable to locate that crew member.');
         updateCrew();
+      }
+    } else if (trackedElevator !== null) {
+      const e = state.elevators.find((elevator) => elevator.id === trackedElevator);
+      if (e && !state.over) renderer.focusElevator(e);
+      else {
+        trackedElevator = null;
+        $('canvas-hint').textContent = 'Tracking stopped · elevator location unavailable.';
+        updateElevators();
       }
     }
     renderer.draw(state, elapsed, dt);

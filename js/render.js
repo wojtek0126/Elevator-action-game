@@ -482,6 +482,10 @@
       return true;
     }
 
+    function focusElevator(e) {
+      focusFloor(e.pos, C.SHAFT_X0 + e.idx * C.SHAFT_W + C.SHAFT_W / 2);
+    }
+
     function focusGameOver(location) {
       view.zoom = Math.max(view.zoom, 5 * (view.dpr || 1));
       view.cx = location.x;
@@ -1080,7 +1084,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusGameOver, addFloat, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };
