@@ -34,6 +34,10 @@ test('locale switches translate dynamic interface statuses and restore original 
 
 test('shared ride controls and love messages translate while preserving crew names', () => {
   locale.setLanguage('pl');
+  assert.equal(locale.t('Board elevator F from your current floor'), 'Wsiądź do windy F z obecnego piętra');
+  assert.equal(locale.t('RELEASE STOP'), 'ZWOLNIJ STOP');
+  assert.equal(locale.t('Trapped in elevator S · unconscious'), 'Uwięziony w windzie S · nieprzytomny');
+  assert.equal(locale.t('Manager · Trapped in elevator S'), 'Kierownik · Uwięziony w windzie S');
   assert.equal(locale.t('BOARD AND STAY'), 'WSIĄDŹ I ZOSTAŃ');
   assert.equal(locale.t('LEAVE ELEVATOR'), 'WYJDŹ Z WINDY');
   const text = locale.t('Love in elevator F: Zbyszek and Grażyna found a spark. Full health and stamina; HR has left the chat.');

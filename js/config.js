@@ -227,6 +227,9 @@
     stairsSecondsPerFloor: 2.2,
     patienceSeconds: 100,
     trappedFaintAfter: 60,
+    trappedCrewHealthPerSecond: 0.5,
+    trappedCrewStaminaPerSecond: 1,
+    trappedCrewHeartAttackChance: 0.1,
     baseBreakChance: 0.00035, // per floor travelled
     repairRate: 12, // durability points per second
     repairCostPerPoint: 0.25,

@@ -126,6 +126,41 @@ test('sheltering staff stay aboard, survive nearby hazards and leave on a manual
   assert.ok(!e.riders.includes(c.id));
 });
 
+test('elevator shaft actions select the clicked cabin and board from the crew member’s current floor', () => {
+  const s = sim.createState(181);
+  const c = s.crew[1];
+  const e = s.elevators[5];
+  Object.assign(c, { floor: 5, x: sim.doorX(e.idx), patrol: true });
+  Object.assign(e, { pos: 5, phase: 'idle' });
+  const actions = sim.crewActions(s, c.id, 12, sim.doorX(e.idx));
+  const board = actions.find((action) => action.boardElev);
+  assert.equal(board.boardElev, 'F');
+  assert.match(board.label, /current floor/);
+  assert.ok(actions.some((action) => action.label.startsWith('Walk here')));
+  assert.equal(sim.occupyCrewElevator(s, c.id, board.boardElev).ok, true);
+  assert.equal(c.patrol, false);
+  advance(s, 2);
+  assert.equal(c.state, 'riding');
+  assert.ok(e.riders.includes(c.id));
+  assert.ok(!sim.crewActions(s, c.id, 5, sim.doorX(e.idx)).some((action) => action.boardElev));
+});
+
+test('shaft boarding offers only the clicked elevator and retains normal unavailable and full errors', () => {
+  const s = sim.createState(182);
+  const c = s.crew[0];
+  const e = s.elevators[0];
+  const find = (x) => sim.crewActions(s, c.id, 0, x).filter((action) => action.boardElev);
+  assert.deepEqual(find(sim.doorX(e.idx)).map((action) => action.boardElev), ['A']);
+  assert.equal(find(C.SHAFT_X0 - 1).length, 0);
+  e.oos = true;
+  assert.match(sim.occupyCrewElevator(s, c.id, find(sim.doorX(e.idx))[0].boardElev).msg, /cannot board/);
+  e.oos = false;
+  e.riders = [100, 101, 102, 103, 104, 105];
+  assert.match(sim.occupyCrewElevator(s, c.id, 'A').msg, /six people/);
+  c.state = 'stairs';
+  assert.equal(find(sim.doorX(e.idx)).length, 0);
+});
+
 test('leave control stops at a served floor and unsupported new destinations continue by stairs', () => {
   const { s, e, pair } = prepareRide(0, 'C');
   advance(s, 4);

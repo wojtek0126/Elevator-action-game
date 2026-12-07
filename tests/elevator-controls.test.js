@@ -98,3 +98,140 @@ test('door operations hold at served floors and cabin control cannot override fi
   e.broken = false;
   assert.equal(sim.controlOccupiedElevator(s, 5, 'floor', 10).ok, true);
 });
+
+test('occupied service elevator can select floors and release an emergency stop without jumping', () => {
+  const { s, a, b } = setup();
+  const e = s.elevators.find((lift) => lift.service);
+  s.elevators[5].riders = [];
+  Object.assign(e, { pos: 5.5, phase: 'moving', dir: 1, stops: [10], riders: [a.id, b.id], doorT: 0 });
+  a.liftId = b.liftId = e.id;
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'stop').ok, true);
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'release').ok, true);
+  advance(s, 0.05);
+  assert.ok(e.pos > 5.5 && e.pos < 6);
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'floor', 12).ok, true);
+  assert.ok(e.stops.includes(12));
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'release').ok, false);
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'stop').ok, true);
+  e.stops = [];
+  const before = e.pos;
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'release').ok, true);
+  assert.ok(e.stops.includes(6));
+  assert.equal(e.pos, before);
+  e.broken = true;
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'release').ok, false);
+});
+
+test('crew-only breakdowns require rescue, drain crew, and retain survivors until evacuation', () => {
+  const s = sim.createState(44);
+  const e = s.elevators.find((lift) => lift.service);
+  const c = s.crew[1];
+  Object.assign(c, { state: 'riding', liftId: e.id, liftTarget: null, hp: 10, stamina: 20 });
+  e.riders = [c.id];
+  sim.breakdown(s, e, 5.4);
+  assert.ok(s.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id));
+  assert.match(sim.dispatchElevatorTechnician(s, e.idx).msg, /rescue team/);
+  advance(s, 2);
+  assert.ok(Math.abs(c.hp - 9) < 1e-8);
+  assert.ok(Math.abs(c.stamina - 18) < 1e-8);
+  Object.assign(c, { hp: 0.01, stamina: 0.01 });
+  s.seed = seedNear(0.1, 0.2);
+  advance(s, 0.05);
+  assert.equal(c.state, 'riding');
+  assert.equal(sim.callService(s, 'rescue').ok, true);
+  for (let i = 0; i < 2000 && e.riders.includes(c.id); i++) advance(s, 0.05);
+  assert.ok(!e.riders.includes(c.id));
+  advance(s, 0.05);
+  assert.equal(c.state, 'down');
+  assert.ok(s.incidents.some((inc) => inc.type === 'injury' && inc.crewVictim === c.id));
+  assert.ok(s.incidents.some((inc) => inc.type === 'malfunction' && inc.elev === e.id));
+});
+
+test('occupied service elevators can break naturally, and rescue evacuates every crew member and tenant', () => {
+  const s = sim.createState(47);
+  const e = s.elevators.find((lift) => lift.service);
+  const crew = s.crew.slice(1, 3);
+  for (const c of crew) Object.assign(c, { state: 'riding', liftId: e.id, liftTarget: null });
+  const tenant = sim.spawnPerson(s, 5, 10, 'regular');
+  tenant.state = 'riding';
+  Object.assign(e, { pos: 5.9, dir: 1, phase: 'moving', stops: [10], riders: [...crew.map((c) => c.id), tenant.id] });
+  const original = C.TUNING.baseBreakChance;
+  try {
+    C.TUNING.baseBreakChance = 100;
+    advance(s, 0.2);
+  } finally {
+    C.TUNING.baseBreakChance = original;
+  }
+  assert.equal(e.broken, true);
+  assert.equal(tenant.state, 'trapped');
+  assert.equal(sim.callService(s, 'rescue').ok, true);
+  for (let i = 0; i < 2000 && e.riders.length; i++) advance(s, 0.05);
+  assert.equal(e.riders.length, 0);
+  assert.ok(crew.every((c) => c.state !== 'riding' && c.liftId === null));
+  assert.notEqual(tenant.state, 'trapped');
+});
+
+test('older saves with crew in a malfunctioning cabin become rescuable', () => {
+  const s = sim.createState(48);
+  const e = s.elevators.find((lift) => lift.service);
+  const c = s.crew[1];
+  Object.assign(c, { state: 'riding', liftId: e.id });
+  e.riders = [c.id];
+  sim.breakdown(s, e, 5.4);
+  s.incidents.find((inc) => inc.elev === e.id).type = 'malfunction';
+  delete c.trappedHeartAttackRolled;
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.ok(restored.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id));
+  assert.equal(sim.callService(restored, 'rescue').ok, true);
+});
+
+test('heart attack rolls once at the 10% boundary and persists until rescue', () => {
+  for (const [seed, death] of [[seedNear(0.0999, 0.1), true], [seedNear(0.1, 0.1001), false]]) {
+    let s = sim.createState(45);
+    let e = s.elevators.find((lift) => lift.service);
+    let c = s.crew[1];
+    Object.assign(c, { state: 'riding', liftId: e.id, liftTarget: null, hp: 0.01, stamina: 0.01 });
+    e.riders = [c.id];
+    sim.breakdown(s, e, 5.4);
+    s.seed = seed;
+    advance(s, 0.05);
+    assert.equal(c.state, death ? 'dead' : 'riding');
+    assert.equal(c.hp, 0);
+    assert.equal(c.stamina, 0);
+    assert.ok(e.riders.includes(c.id));
+    assert.equal(c.trappedHeartAttackRolled, true);
+    if (!death) {
+      assert.deepEqual(sim.crewActions(s, c.id, 5, sim.doorX(e.idx)), []);
+      assert.equal(sim.performAction(s, c.id, { eat: true }), false);
+      assert.equal(sim.commandCrew(s, c.id, 0, 100), false);
+    }
+    s = sim.deserialize(sim.serialize(s));
+    e = s.elevators.find((lift) => lift.service);
+    c = s.crew[1];
+    const afterRoll = s.seed;
+    advance(s, 1);
+    assert.equal(s.seed, afterRoll);
+    assert.equal(sim.callService(s, 'rescue').ok, true);
+    for (let i = 0; i < 2000 && e.riders.includes(c.id); i++) advance(s, 0.05);
+    assert.ok(!e.riders.includes(c.id));
+    advance(s, 0.05);
+    assert.equal(c.state, death ? 'dead' : 'down');
+    assert.equal(c.trappedHeartAttackRolled, false);
+    assert.ok(s.incidents.some((inc) => inc.type === (death ? 'corpse' : 'injury') && inc.crewVictim === c.id));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('a trapped manager dying of a heart attack ends the game', () => {
+  const s = sim.createState(46);
+  const e = s.elevators.find((lift) => lift.service);
+  const c = s.crew.find((person) => person.role === 'manager');
+  Object.assign(c, { state: 'riding', liftId: e.id, hp: 0, stamina: 0 });
+  e.riders = [c.id];
+  sim.breakdown(s, e, 5.4);
+  s.seed = seedNear(0, 0.1);
+  advance(s, 0.05);
+  assert.equal(c.state, 'dead');
+  assert.ok(s.over);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});

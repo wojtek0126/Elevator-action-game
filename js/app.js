@@ -41,6 +41,9 @@
     return conditions;
   }
   function crewStatus(c) {
+    const trapped = state.elevators.find((e) => e.broken && e.riders.includes(c.id));
+    if (trapped && c.state === 'dead') return 'Deceased in elevator ' + trapped.id + ' · call rescue team';
+    if (trapped && c.state === 'riding') return 'Trapped in elevator ' + trapped.id + (c.hp <= 0 ? ' · unconscious' : '');
     const injury = crewInjury(c);
     if (injury) {
       const severity = injury.severity || 'serious';
@@ -371,7 +374,7 @@
         updateUi();
       });
       row.querySelector('.fleet-actions').appendChild(rename);
-      if (e.riders.some((id) => { const person = sim.getAgent(state, id); return person && person.role && person.state === 'riding'; })) {
+      if (e.riders.some((id) => { const person = sim.getAgent(state, id); return person && person.role && person.state === 'riding' && person.hp > 0; })) {
         const controls = document.createElement('div');
         controls.className = 'crew-controls';
         const picker = document.createElement('select');
@@ -386,7 +389,7 @@
           e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]));
         picker.addEventListener('change', () => { crewFloorChoices[e.id] = Number(picker.value); });
         controls.appendChild(picker);
-        for (const [label, action] of [['GO TO FLOOR', 'floor'], ['EMERGENCY STOP', 'stop'], ['OPEN DOORS', 'open'], ['CLOSE DOORS', 'close']]) {
+        for (const [label, action] of [['GO TO FLOOR', 'floor'], ['EMERGENCY STOP', 'stop'], ['RELEASE STOP', 'release'], ['OPEN DOORS', 'open'], ['CLOSE DOORS', 'close']]) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'small-button';
@@ -556,7 +559,8 @@
         else {
           const c = state.crew.find((person) => person.id === selectedCrew);
           if (c) {
-            if (sim.performAction(state, c.id, option)) showToast(option.label);
+            if (option.boardElev) showToast(sim.occupyCrewElevator(state, c.id, option.boardElev).msg);
+            else if (sim.performAction(state, c.id, option)) showToast(option.label);
             else showToast('That action could not be completed.');
           }
         }
@@ -576,7 +580,9 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
-    const crew = state.crew.find((c) => c.state !== 'hospital' && c.state !== 'hidden' && c.state !== 'sleeping' && c.floor === floor && Math.abs(c.x - point.x) < 9);
+    const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
+    const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding'].includes(c.state) &&
+      !(onShaft && c.id === selectedCrew) && c.floor === floor && Math.abs(c.x - point.x) < 9);
     if (crew) {
       selectedCrew = crew.id;
       renderer.view.selected = crew.id;
@@ -586,7 +592,7 @@
       return;
     }
     const selected = state.crew.find((c) => c.id === selectedCrew);
-    if (!selected || selected.state === 'dead' || selected.state === 'hidden' || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
+    if (!selected || selected.hp <= 0 || selected.state === 'dead' || selected.state === 'hidden' || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
       showToast('Select an available crew member first.');
       return;
     }

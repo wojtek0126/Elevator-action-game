@@ -18,6 +18,9 @@
     'Travel elevator': 'Winda dla ekipy', 'BOARD AND STAY': 'WSIĄDŹ I ZOSTAŃ', 'LEAVE ELEVATOR': 'WYJDŹ Z WINDY',
     'GET EXTINGUISHER': 'WEŹ GAŚNICĘ', 'USE FOAM': 'UŻYJ PIANY', 'CHARGES': 'ŁADUNKI', 'STAGE': 'STOPIEŃ',
     'GO TO FLOOR': 'JEDŹ NA PIĘTRO', 'EMERGENCY STOP': 'STOP AWARYJNY', 'OPEN DOORS': 'OTWÓRZ DRZWI', 'CLOSE DOORS': 'ZAMKNIJ DRZWI',
+    'RELEASE STOP': 'ZWOLNIJ STOP',
+    'Emergency stop is not engaged.': 'Stop awaryjny nie jest włączony.',
+    'Emergency stop released. Elevator resuming its queued stops.': 'Stop awaryjny zwolniony. Winda wraca do zaplanowanych przystanków.',
     'CLEAN': 'SPRZĄTNIJ',
     'This elevator cannot be cleaned now.': 'Tej windy nie można teraz posprzątać.',
     'Repair the elevator and clear any fire lockdown or haunting before cleaning.': 'Przed sprzątaniem napraw windę oraz usuń blokadę pożarową i nawiedzenie.',
@@ -350,6 +353,13 @@
     'HIDE': 'KRYJ', 'STAFF': 'EKIPA', 'REST': 'ODPOCZ.',
   };
   const rules = [
+    [/Deceased in elevator (\w+) · call rescue team/, 'Zmarły w windzie $1 · wezwij ekipę ratunkową'],
+    [/Trapped in elevator (\w+) · unconscious/, 'Uwięziony w windzie $1 · nieprzytomny'],
+    [/Trapped in elevator (\w+)/, 'Uwięziony w windzie $1'],
+    [/^(.*) died of a heart attack trapped in elevator (\w+)\. Call the rescue team\.$/, '$1 umiera na zawał w uwięzionej windzie $2. Wezwij ekipę ratunkową.'],
+    [/^(.*) collapsed in elevator (\w+)\. Rescue them before treating their injuries\.$/, '$1 traci przytomność w windzie $2. Uwolnij tę osobę przed udzieleniem pomocy.'],
+    [/^The manager died of a heart attack trapped in elevator (\w+)\. The tower has no ruler\.$/, 'Kierownik umiera na zawał w uwięzionej windzie $1. Wieża nie ma władcy.'],
+    [/^Board elevator (\w+) from your current floor$/, 'Wsiądź do windy $1 z obecnego piętra'],
     [/^(.*) dispatched to clean elevator (\w+)\.$/, '$1 rusza posprzątać windę $2. Mop już zaciera ręce.'],
     [/^Love between floors in elevator (\w+): (.*) and (.*) found a spark\. Full health and stamina; the emergency stop found romance\.$/, 'Miłość między piętrami w windzie $1: $2 i $3 poczuli iskrę. Pełne zdrowie i energia; stop awaryjny znalazł romans.'],
     [/^Fire on floor ([\dL]+) grew to stage (\d+)\. The carpet has joined the rebellion\.$/, 'Pożar na piętrze $1 osiąga stopień $2. Dywan dołączył do buntu.'],
