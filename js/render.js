@@ -26,16 +26,17 @@
     '+': '000010111010000', '%': '101001010100101', $: '011110010011110', '.': '000000000000010', '/': '001001010100100',
     ' ': '000000000000000', x: '000101010101000', '#': '101111101111101',
   };
+  const canvasText = (str) => (KOE.locale ? KOE.locale.t(str) : String(str)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toUpperCase();
   function text(ctx, str, x, y, color, scale) {
     scale = scale || 1;
     ctx.fillStyle = color;
-    str = String(str).toUpperCase();
+    str = canvasText(str);
     for (let i = 0; i < str.length; i++) {
       const g = GLYPHS[str[i]] || GLYPHS['?'];
       for (let b = 0; b < 15; b++) if (g[b] === '1') ctx.fillRect(x + i * 4 * scale + (b % 3) * scale, y + Math.floor(b / 3) * scale, scale, scale);
     }
   }
-  const textW = (str, scale) => String(str).length * 4 * (scale || 1) - (scale || 1);
+  const textW = (str, scale) => canvasText(str).length * 4 * (scale || 1) - (scale || 1);
 
   // ---------- emoji → chunky pixel sprites ----------
   const emojiCache = {};
@@ -331,8 +332,8 @@
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
-    const moving = p.state === 'walkIn' || p.state === 'walkOut' || p.state === 'visitorSpot';
-    const o = { walk: moving ? p.x : 0, sitting: p.state === 'sitting' };
+    const moving = p.state === 'walkIn' || p.state === 'walkOut' || p.state === 'visitorSpot' || p.state === 'walkToSeat';
+    const o = { walk: moving ? p.x : 0, sitting: p.state === 'sitting' || p.state === 'chatting' };
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
       o.pants = '#1a1a1a';
@@ -366,12 +367,20 @@
     technician: { shirt: '#ef6c00', pants: '#37474f', cap: '#ffca28', skirt: '#37474f' },
   };
   function drawCrew(ctx, c, y, t) {
-    const o = Object.assign({ big: true, walk: c.state === 'walk' ? c.x : 0, lying: c.state === 'down' }, ROLE_STYLE[c.role]);
+    const o = Object.assign({ big: true, walk: c.state === 'walk' ? c.x : 0, lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
     if (c.state === 'down') return y - 4;
     const x = Math.round(c.x);
     const f = c.face || 1;
+    if (c.speedBurst > 0) {
+      const phase = Math.floor(t * 12) % 3;
+      for (let i = 0; i < 3; i++) {
+        const trailX = x - f * (7 + i * 4 + phase);
+        px(ctx, trailX - (f > 0 ? 3 : 0), y - 10 + i * 4, 3 + phase, 1, i === 1 ? '#e0fff5' : '#69f0ae');
+      }
+      px(ctx, x - 4 + phase * 3, y + 1, 2, 1, '#b9f6ca');
+    }
     if (c.role === 'medic') {
       px(ctx, x - 1, y - 8, 3, 1, '#e53935');
       px(ctx, x, y - 9, 1, 3, '#e53935');
@@ -632,6 +641,27 @@
       }
 
       drawRoofDamage(w, s);
+      C.LOUNGES.forEach((spot) => {
+        const y = feetY(spot.floor);
+        px(w, spot.x - 6, y - 7, 12, 2, '#bd9564');
+        px(w, spot.x - 4, y - 5, 1, 5, '#6b4a32');
+        px(w, spot.x + 3, y - 5, 1, 5, '#6b4a32');
+        px(w, spot.x - 1, y - 10, 2, 3, '#eee0ba');
+        spot.seats.forEach((x, i) => {
+          px(w, x - 3, y - 3, 7, 2, '#507b80');
+          px(w, x + (i ? 3 : -3), y - 8, 1, 6, '#76a6ad');
+          px(w, x - 2, y - 1, 1, 1, '#384b51');
+          px(w, x + 2, y - 1, 1, 1, '#384b51');
+        });
+        C.REST_CHAIRS.forEach((chair) => {
+          const y = feetY(chair.floor);
+          px(w, chair.x - 4, y - 4, 8, 2, '#457a82');
+          px(w, chair.x - 4, y - 11, 2, 8, '#73b2b4');
+          px(w, chair.x - 3, y - 2, 1, 2, '#384b51');
+          px(w, chair.x + 3, y - 2, 1, 2, '#384b51');
+          text(w, '+', chair.x - 1, y - 17, '#a5d6a7');
+        });
+      });
       // dispensers (vending machines) + cooldown loading bar
       s.dispensers.forEach((d, i) => {
         const y = feetY(d.floor);
@@ -655,6 +685,7 @@
       for (const p of s.people) {
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         drawPerson(w, p, feetY(p.floor), t);
+        if (p.state === 'chatting' && KOE.sim.hasChatPartner(s, p)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', p.x - 4, feetY(p.floor) - 22, '#d8fff0');
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
       // responders
@@ -665,6 +696,7 @@
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         drawCrew(w, c, y, t);
+        if (c.state === 'chatting' && KOE.sim.hasChatPartner(s, c)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', c.x - 4, y - 22, '#d8fff0');
       }
       drawGore(w, dt);
       // incident icons + bars (top layer)
@@ -977,6 +1009,15 @@
             px(g, x + 4, y - 17, 1, 3, '#9ccc65');
           }
           break;
+        case 'disruptor': {
+          const sway = Math.round(Math.sin(t * 2));
+          const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
+          px(g, x - 1 + sway, headY - 1, 3, 1, '#deb18b');
+          px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
+          px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
+          for (let i = 0; i < 3; i++) px(g, x - 8 + i * 7, y - 13 - (Math.floor(t * 4) + i) % 5, 1, 2, '#a8bd59');
+          break;
+        }
         case 'overheat':
           for (let i = 0; i < 6; i++) px(g, x - 6 + i * 2, y - 18 - ((Math.floor(t * 10) + i * 3) % 4), 1, 3, i % 2 ? '#ff6d00' : '#ffd600');
           break;

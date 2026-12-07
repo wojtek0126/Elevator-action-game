@@ -3,6 +3,11 @@
   const K = window.KOE;
   const C = K.config;
   const sim = K.sim;
+  const locale = K.locale;
+  const requestedLanguage = new URL(window.location.href).searchParams.get('lang');
+  locale.setLanguage(requestedLanguage === 'pl' ? 'pl' : 'en');
+  document.documentElement.lang = locale.getLanguage();
+  const domLocale = locale.createDomLocalizer(document.documentElement);
   const canvas = document.getElementById('world');
   const renderer = K.render.create(canvas);
   let state = sim.createState();
@@ -22,7 +27,7 @@
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = sim.formatMoney;
-  const crewAvailability = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hidden' ? 'Hidden in staff floor · awaiting release' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'hide' ? 'Going to staff hideout' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const crewAvailability = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hidden' ? 'Hidden in staff floor · awaiting release' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.fleeing ? 'Fleeing to lobby · job cancelled' : c.awaitingOrders ? 'Awaiting new orders in lobby' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'hide' ? 'Going to staff hideout' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
   const crewInjury = (c) => state.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id);
   function crewConditions(c) {
     if (c.state === 'dead') return [];
@@ -155,6 +160,35 @@
     $('crew-detail').classList.toggle('muted', !c);
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
+    $('patrol-crew').textContent = c && c.patrol ? 'STOP PATROL' : 'AUTO-PATROL';
+    $('patrol-crew').setAttribute('aria-pressed', String(!!c && c.patrol));
+    $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || !state.upgrades.patrol || c.level < 3));
+    $('patrol-crew').title = 'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
+    $('sit-crew').textContent = c && c.state === 'seated' ? 'STAND UP' : 'SIT AND RECOVER';
+    $('sit-crew').disabled = unavailable;
+    $('sit-crew').title = 'Safe chairs on floors L, 5, 10, 19 and 25 restore a net 10 stamina per game hour. New orders make crew stand up.';
+    const abilities = $('crew-abilities');
+    abilities.innerHTML = '';
+    if (c) Object.keys(C.CREW_ABILITIES).forEach((kind) => {
+      const def = C.CREW_ABILITIES[kind];
+      if (!def.levels[c.role]) return;
+      const status = sim.crewAbilityStatus(state, c, kind);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'small-button';
+      const ready = kind === 'exorcism' ? 'ONCE/SHIFT' : kind === 'speed' && c.speedBurst > 0 ? Math.ceil(c.speedBurst) + 's ACTIVE' : '30s COOLDOWN';
+      button.textContent = def.name + ' · ' + (status.ok ? ready : status.msg);
+      button.title = kind === 'revive' ? 'Travel to the nearest injured colleague and immediately treat or stabilize them. Serious injuries still need an ambulance.' :
+        kind === 'speed' ? '+50% walking and climbing speed for 10 seconds.' :
+        kind === 'exorcism' ? 'Clear all ordinary and basement ghosts once per shift.' : 'Call the usual responders for free; normal arrival time and treatment rules apply.';
+      button.disabled = !status.ok;
+      button.addEventListener('click', () => {
+        const result = sim.useCrewAbility(state, c.id, kind);
+        showToast(result.msg);
+        updateUi();
+      });
+      abilities.appendChild(button);
+    });
     $('rest-crew').disabled = unavailable || !!(c.goal && c.goal.intent && c.goal.intent.type === 'sleep');
     $('calm-crew').hidden = !c || !(c.terrified > 0) || !c.item || !['holywater', 'coffee'].includes(c.item.type);
     $('calm-crew').textContent = c && c.item && c.item.type === 'coffee' ? 'CALM WITH COFFEE' : 'CALM WITH HOLY WATER';
@@ -165,7 +199,7 @@
     $('resume-crew').hidden = !c || c.state !== 'hidden';
     const roleCounts = {};
     state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
-    const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < C.MAX_PER_ROLE);
+    const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < sim.maxCrewPerRole(state));
     $('hire').disabled = !availableRoles.some((role) => state.money >= sim.price(state, C.HIRE_PRICE[role]));
   }
 
@@ -220,9 +254,10 @@
       const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
       const detail = inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
+        inc.type === 'fire' ? ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '';
-      const action = inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
+      const action = inc.type === 'disruptor' ? 'MANAGER · -50 HP' : inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
       const row = document.createElement('div');
       row.className = 'incident-card';
       row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
@@ -260,7 +295,7 @@
       row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
       const weakest = Math.max(0, Math.min(100, sim.minPart(e)));
-      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Weakest part ' + Math.floor(weakest) + '/100 · ceiling ' + sim.durabilityCap(state) + '<br>' + escapeHtml(parts) + '<br>Reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '</small><progress class="fleet-progress" value="' + weakest + '" max="100" aria-label="Elevator ' + escapeHtml(e.id) + ' weakest part durability ' + Math.floor(weakest) + ' of 100; current ceiling ' + sim.durabilityCap(state) + '"></progress></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><span class="fleet-actions"><button type="button" class="track-elevator" aria-label="' + (trackedElevator === e.id ? 'Stop tracking elevator ' : 'Track elevator ') + escapeHtml(e.id) + '" aria-pressed="' + (trackedElevator === e.id) + '">' + (trackedElevator === e.id ? 'STOP' : 'TRACK') + '</button><button type="button" class="service-elevator">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button></span>';
+      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Weakest part ' + Math.floor(weakest) + '/100 · ceiling ' + sim.durabilityCap(state) + '<br>' + escapeHtml(parts) + '<br>Reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '</small><progress class="fleet-progress" value="' + weakest + '" max="100" aria-label="Elevator ' + escapeHtml(e.id) + ' weakest part durability ' + Math.floor(weakest) + ' of 100; current ceiling ' + sim.durabilityCap(state) + '"></progress></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><span class="fleet-actions"><button type="button" class="track-elevator" aria-label="' + (trackedElevator === e.id ? 'Stop tracking elevator ' : 'Track elevator ') + escapeHtml(e.id) + '" aria-pressed="' + (trackedElevator === e.id) + '">' + (trackedElevator === e.id ? 'STOP' : 'TRACK') + '</button><button type="button" class="fix-elevator" aria-label="Dispatch nearest technician to elevator ' + escapeHtml(e.id) + '">FIX</button><button type="button" class="service-elevator">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button></span>';
       const track = row.querySelector('.track-elevator');
       track.disabled = !!state.over;
       track.addEventListener('click', () => {
@@ -278,6 +313,13 @@
         updateCrew();
         updateElevators();
       });
+      const fix = row.querySelector('.fix-elevator');
+      fix.disabled = !!state.over || state.won;
+      fix.addEventListener('click', () => {
+        const result = sim.dispatchElevatorTechnician(state, index);
+        showToast(result.msg);
+        updateUi();
+      });
       const service = row.querySelector('.service-elevator');
       service.disabled = e.falling;
       service.addEventListener('click', () => {
@@ -285,6 +327,19 @@
         else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
         updateUi();
       });
+      const rename = document.createElement('button');
+      rename.type = 'button';
+      rename.textContent = 'RENAME';
+      rename.setAttribute('aria-label', 'Rename elevator ' + e.id);
+      rename.addEventListener('click', () => {
+        const name = window.prompt(locale.t('New elevator name (1–24 characters):'), e.name);
+        if (name === null) return;
+        const result = sim.renameElevator(state, index, name);
+        showToast(result.msg);
+        updateUi();
+      });
+      row.querySelector('.fleet-actions').appendChild(rename);
+      if (e.customName) row.querySelector('.fleet-name').setAttribute('data-no-localize-name', '');
       list.appendChild(row);
     });
   }
@@ -295,11 +350,12 @@
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
       const owned = state.upgrades[key];
-      const locked = item.unlock && state.day < item.unlock;
-      const cost = sim.price(state, item.price);
+      const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
+      const locked = (item.unlock && state.day < item.unlock) || crewLocked;
+      const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? 'SHIFT ' + item.unlock : money(cost)) + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost;
       button.addEventListener('click', () => {
@@ -311,12 +367,13 @@
     });
     Object.keys(C.MODELS).filter((key) => key !== 'rattlebox').forEach((key) => {
       const model = C.MODELS[key];
-      const cost = sim.price(state, model.price);
+      const locked = model.unlock && state.day < model.unlock;
+      const cost = sim.improvementPrice(state, model.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">' + money(cost) + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">' + (locked ? 'SHIFT ' + model.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
-      button.disabled = state.money < cost;
+      button.disabled = !!locked || state.money < cost;
       button.addEventListener('click', () => {
         const elevator = state.elevators.find((e) => !e.service && e.model === 'rattlebox' && !e.riders.length && !e.falling);
         if (!elevator) {
@@ -519,6 +576,21 @@
   }
 
   function setupControls() {
+    $('switch-language').textContent = locale.getLanguage() === 'en' ? 'POLSKI' : 'ENGLISH';
+    $('switch-language').addEventListener('click', () => {
+      if (!window.confirm(locale.t('Save before switching languages? OK downloads your current save and switches language. Cancel keeps the current language and game.'))) return;
+      $('save-game').click();
+      const next = locale.getLanguage() === 'en' ? 'pl' : 'en';
+      locale.setLanguage(next);
+      document.documentElement.lang = next;
+      const url = new URL(window.location.href);
+      url.searchParams.set('lang', next);
+      window.history.replaceState(null, '', url);
+      $('switch-language').textContent = next === 'en' ? 'POLSKI' : 'ENGLISH';
+      domLocale.refresh();
+      updateUi();
+      showToast('Language changed. Your running game is unchanged.');
+    });
     $('mobile-section').addEventListener('change', (event) => {
       const section = $(event.target.value);
       if (section.tagName === 'DETAILS') section.open = true;
@@ -562,7 +634,7 @@
         showToast('Could not load save: invalid or incompatible file.');
         return;
       }
-      if (!window.confirm('Load this save? Your current unsaved progress will be replaced.')) return;
+      if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
       state = loaded;
       trackedCrew = null;
       trackedElevator = null;
@@ -624,6 +696,17 @@
       showToast(result.msg);
       updateUi();
     });
+    $('patrol-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      const result = sim.setCrewPatrol(state, selectedCrew, c ? !c.patrol : true);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('sit-crew').addEventListener('click', () => {
+      const result = sim.sitCrew(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
     $('rest-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       if (c && sim.performAction(state, c.id, { intent: { type: 'sleep' } })) showToast(c.name + ' is heading to the lobby staff quarters.');
@@ -653,7 +736,7 @@
       updateUi();
     });
     $('hire').addEventListener('click', () => {
-      const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < C.MAX_PER_ROLE);
+      const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < sim.maxCrewPerRole(state));
       if (!roles.length) { showToast('Every role is fully staffed.'); return; }
       openMenu($('hire').getBoundingClientRect().left, $('hire').getBoundingClientRect().bottom + 4, roles.map((role) => ({
         label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — ' + money(sim.price(state, C.HIRE_PRICE[role])),

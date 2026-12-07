@@ -86,7 +86,7 @@ test('hideout upgrades unlock after levels 6 and 12 and restore stamina and heal
   assert.equal(sim.buyUpgrade(s, 'refreshments').ok, false);
   assert.equal(s.money, money);
   s.day = 7;
-  const price = sim.price(s, config.UPGRADES.refreshments.price);
+  const price = sim.improvementPrice(s, config.UPGRADES.refreshments.price);
   assert.equal(sim.buyUpgrade(s, 'refreshments').ok, true);
   assert.equal(s.money, money - price);
   advance(s, 20);

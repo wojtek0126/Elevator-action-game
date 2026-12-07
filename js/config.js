@@ -54,6 +54,9 @@
   const STAFF_HIDEOUT_FLOOR = 1;
   const STAFF_HIDEOUT_X = 78;
   const DISPENSER_X = 100;
+  const LOUNGES = FLOOR_TYPES.flatMap((type, floor) => type === 'office' || type === 'apartment' ?
+    [{ floor, x: 324, seats: [314, 338] }] : []);
+  const REST_CHAIRS = [0, 5, 10, 19, 25].map((floor) => ({ floor, x: 88 }));
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
   const ELEVATORS = [
@@ -70,9 +73,9 @@
 
   const MODELS = {
     rattlebox: { name: 'Rattlebox 1962', price: 0, speed: 1.0, wear: 1.0, breaks: 1.0, joy: 1.0, capacity: 6, color: '#8a6d3b', desc: 'Came with the building. Smells like 1962.' },
-    steady: { name: 'SteadyLift S2', price: 600, speed: 1.15, wear: 0.7, breaks: 0.55, joy: 1.15, capacity: 6, color: '#4a7fb5', desc: 'Boring. Reliable. Boringly reliable.' },
-    titan: { name: 'Titan Pro X', price: 1300, speed: 1.35, wear: 0.5, breaks: 0.35, joy: 1.3, capacity: 8, color: '#b54a4a', desc: 'Fast, roomy, plays smooth jazz.' },
-    seraphim: { name: 'Seraphim Glass', price: 2600, speed: 1.5, wear: 0.35, breaks: 0.15, joy: 1.6, capacity: 8, color: '#e6d27a', desc: 'Blessed glass cabin. Ghosts cannot possess it.', blessed: true },
+    steady: { name: 'SteadyLift S2', price: 1800, speed: 1.15, wear: 0.7, breaks: 0.55, joy: 1.15, capacity: 6, color: '#4a7fb5', desc: 'Boring. Reliable. Boringly reliable.' },
+    titan: { name: 'Titan Pro X', price: 3900, unlock: 10, speed: 1.35, wear: 0.5, breaks: 0.35, joy: 1.3, capacity: 8, color: '#b54a4a', desc: 'Fast, roomy, plays smooth jazz.' },
+    seraphim: { name: 'Seraphim Glass', price: 7800, unlock: 18, speed: 1.5, wear: 0.35, breaks: 0.15, joy: 1.6, capacity: 8, color: '#e6d27a', desc: 'Blessed glass cabin. Ghosts cannot possess it.', blessed: true },
   };
 
   const ROLES = {
@@ -112,19 +115,30 @@
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350 };
+  const CREW_ABILITIES = {
+    rescue: { name: 'FREE RESCUE TEAM', levels: { manager: 4, technician: 4 } },
+    ambulance: { name: 'FREE AMBULANCE', levels: { manager: 5, medic: 4 } },
+    revive: { name: 'RAPID CREW REVIVE', levels: { manager: 5 } },
+    exorcism: { name: 'EXORCISE ALL GHOSTS', levels: { manager: 6 } },
+    speed: { name: 'MOP DASH', levels: { janitor: 4 } },
+  };
   const MAX_PER_ROLE = 3;
 
   const UPGRADES = {
-    cctv: { name: 'CCTV Cameras', price: 500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
-    contract: { name: 'Hospital Contract', price: 450, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
-    blessed: { name: 'Blessed Foundation', price: 900, icon: '⛪', desc: 'Horror events 35% less likely.' },
-    muzak: { name: 'Elevator Muzak', price: 300, icon: '🎵', desc: '+15% joy from every trip.' },
-    lube: { name: 'Auto-Lubrication', price: 650, icon: '🛢️', desc: 'All elevator parts wear 30% slower.' },
-    scales: { name: 'Overload Sensor', price: 350, icon: '⚖️', desc: 'Buzzes when a cab is full: nobody can squeeze in and overload it.' },
-    cooling3: { name: 'Cooling System (floor 3)', price: 400, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
-    cooling13: { name: 'Cooling System (floor 13)', price: 400, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
-    refreshments: { name: 'Staff Refreshment Corner', price: 350, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
-    recovery: { name: 'Staff Recovery Cots', price: 600, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
+    patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
+    cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
+    contract: { name: 'Hospital Contract', price: 1350, unlock: 4, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
+    blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
+    muzak: { name: 'Elevator Muzak', price: 900, icon: '🎵', desc: '+15% joy from every trip.' },
+    lube: { name: 'Auto-Lubrication', price: 1950, unlock: 6, icon: '🛢️', desc: 'All elevator parts wear 30% slower.' },
+    scales: { name: 'Overload Sensor', price: 1050, icon: '⚖️', desc: 'Buzzes when a cab is full: nobody can squeeze in and overload it.' },
+    cooling3: { name: 'Cooling System (floor 3)', price: 1200, unlock: 3, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
+    cooling13: { name: 'Cooling System (floor 13)', price: 1200, unlock: 9, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
+    staffing: { name: 'Staff Expansion I', price: 2400, unlock: 8, icon: '👥', desc: 'Add one hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
+    staffing2: { name: 'Staff Expansion II', price: 4800, unlock: 16, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
+    staffing3: { name: 'Staff Expansion III', price: 9600, unlock: 32, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
+    refreshments: { name: 'Staff Refreshment Corner', price: 1050, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
+    recovery: { name: 'Staff Recovery Cots', price: 1800, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
   };
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.
@@ -165,6 +179,7 @@
     drugvisitor: { shp: 2, name: 'Drug-affected visitor', icon: '😵', role: null, work: 0, desc: 'Non-aggressive visitor roaming or resting. Call police before an overdose; afterward, send a medic and ambulance.' },
     roofdamage: { shp: 0, name: 'Damaged building', icon: '🏚️', role: null, work: 0, desc: 'Damage accumulates, raises SHP and fire risk, and limits elevator durability. Book repairs for shift end.' },
     fire: { shp: 30, name: 'Building fire', icon: '🔥', role: null, work: 0, deadline: 90, desc: 'Call the Fire Brigade. Uncontrolled fire closes the tower.' },
+    disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. Only the manager can tackle him, losing 50 HP. Everyone else flees to the lobby; staff need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -186,6 +201,7 @@
     nightmareDays: [13, 26, 36], // shift 13 is THE NIGHTMARE; 36 is the final one.
     startMoney: 500,
     priceIncreasePerShift: 0.03,
+    improvementPriceAcceleration: 0.0005,
     basePopulation: 50,
     populationFinal: 110, // tenants on the final shift (linear growth in between)
     riskFinal: 3.6, // haunt/break multiplier on the final shift (linear from 1)
@@ -200,8 +216,13 @@
     baseBreakChance: 0.00035, // per floor travelled
     repairRate: 12, // durability points per second
     repairCostPerPoint: 0.25,
-    crewXpThresholds: [0, 30, 75, 135, 210],
+    crewXpThresholds: [0, 30, 75, 135, 210, 300],
     crewXpPerJob: 10,
+    crewAbilityCooldown: 30,
+    janitorSpeedDuration: 10,
+    patrolPauseSeconds: 6,
+    seatedStaminaPerHour: 15,
+    funnyFireSeconds: 900,
     elevatorReinforcementMax: 4,
     elevatorReinforcementPrice: 200,
     overloadMax: 3, // impatient people squeeze in up to this many over capacity
@@ -268,14 +289,22 @@
       injuries: ['was ambushed by a bouncing moon pebble', 'was buried in a very small avalanche of office cushions', 'lost a duel with a flying astronomy textbook'],
     },
   };
+  const FIRE_CAUSES = {
+    server: ['A server rack tried to calculate infinity. The cooling fan resigned and the cables caught fire.'],
+    damage: ['Rain found the roof crater, then the wiring. The wiring was not amused.'],
+    funny: ['Someone microwaved a trophy to warm up their career. The break room is on fire.',
+      'The office toaster declared war on a bagel. Firefighters are now the referees.',
+      'A motivational candle took "burn with ambition" far too literally.',
+      'The photocopier tried to print a barbecue invitation. It supplied the barbecue.'],
+  };
 
   KOE.config = {
-    ROOF_EVENTS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS,
     SUPER_EVENTS,
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,
-    HIRE_PRICE, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
+    HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

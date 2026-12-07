@@ -114,7 +114,7 @@ test('fires require the Fire Brigade, preserve roof damage and offer phone actio
   assert.equal(fatal.over.reason, 'fire');
 });
 
-test('random fire spawning is enabled by unrepaired damage only', () => {
+test('random damage fires still spawn while undamaged towers can have funny fires after shift 10', () => {
   let seed;
   for (let candidate = 0; candidate < 500000 && seed === undefined; candidate++) {
     const random = { seed: candidate };
@@ -131,6 +131,7 @@ test('random fire spawning is enabled by unrepaired damage only', () => {
       sim.addIncident(s, 'roofdamage', 29, 80);
     }
     sim.advance(s, 0.05, { noPeople: true });
-    assert.equal(s.incidents.some((inc) => inc.type === 'fire'), damaged);
+    assert.equal(s.incidents.some((inc) => inc.type === 'fire'), true);
+    if (!damaged) assert.equal(s.incidents.find((inc) => inc.type === 'fire').source, 'funny');
   }
 });

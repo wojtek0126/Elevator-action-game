@@ -38,6 +38,65 @@ test('medium injuries never expire and revive injured crew when treated', () => 
   assert.ok(victim.hp > 0);
 });
 
+test('level 3 staff can revive injured colleagues without equipment but cannot replace medics for tenants', () => {
+  for (const role of ['manager', 'janitor', 'technician']) {
+    const s = sim.createState(20);
+    const worker = s.crew.find((c) => c.role === role);
+    const victim = s.crew.find((c) => c.role === 'medic');
+    Object.assign(worker, { floor: 9, x: 340, level: 2, xp: 30 });
+    Object.assign(victim, { floor: 9, x: 340, state: 'down', hp: 0 });
+    const inc = sim.addIncident(s, 'injury', 9, 340, { severity: 'medium', victim: victim.name, crewVictim: victim.id });
+    assert.equal(sim.canHelp(worker, inc), false);
+    advance(s, 6);
+    assert.equal(victim.state, 'down');
+    Object.assign(worker, { level: 3, xp: 80 });
+    assert.equal(sim.canHelp(worker, inc), true);
+    assert.ok(sim.crewActions(s, worker.id, 9, 340).some((a) => a.intent && a.intent.id === inc.id && a.useful));
+    advance(s, 5);
+    assert.equal(victim.state, 'idle');
+    assert.ok(victim.hp >= 70 && victim.hp < 72);
+    assert.ok(!s.incidents.includes(inc));
+    assert.ok(worker.xp > 80);
+    const tenant = sim.addIncident(s, 'injury', 9, 340, { severity: 'medium', victim: 'Tenant' });
+    assert.equal(sim.canHelp(worker, tenant), false);
+  }
+});
+
+test('experienced staff stabilize serious crew injuries but still need an ambulance', () => {
+  const s = sim.createState(21);
+  const worker = s.crew.find((c) => c.role === 'technician');
+  const victim = s.crew[0];
+  Object.assign(worker, { floor: 9, x: 340, level: 3, xp: 80 });
+  Object.assign(victim, { floor: 9, x: 340, state: 'down', hp: 0 });
+  const inc = sim.addIncident(s, 'injury', 9, 340, { severity: 'serious', victim: victim.name, crewVictim: victim.id });
+  advance(s, 5);
+  assert.equal(inc.stabilized, true);
+  assert.equal(victim.state, 'down');
+  assert.equal(sim.callService(s, 'ambulance').ok, true);
+  const ambulance = s.responders.find((r) => r.kind === 'ambulance');
+  Object.assign(ambulance, { phase: 'work', floor: 9, x: 340 });
+  advance(s, 2.1);
+  assert.equal(victim.state, 'hospital');
+  assert.ok(!s.incidents.includes(inc));
+});
+
+test('level 3 janitors treat light tenant injuries but not medium or serious ones', () => {
+  const s = sim.createState(22);
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { floor: 9, x: 340, level: 2, xp: 30 });
+  const light = sim.addIncident(s, 'injury', 9, 340, { severity: 'light', victim: 'Tenant' });
+  assert.equal(sim.canHelp(janitor, light), false);
+  Object.assign(janitor, { level: 3, xp: 80 });
+  assert.equal(sim.canHelp(janitor, light), true);
+  for (const severity of ['medium', 'serious']) {
+    const inc = sim.addIncident(s, 'injury', 10, 340, { severity, victim: 'Tenant' });
+    assert.equal(sim.canHelp(janitor, inc), false);
+  }
+  advance(s, 5);
+  assert.ok(!s.incidents.includes(light));
+  assert.equal(janitor.xp, 90);
+});
+
 test('serious injuries require stabilization even if an ambulance arrives first', () => {
   const s = sim.createState(3);
   const inc = sim.addIncident(s, 'injury', 9, 340, { severity: 'serious', victim: 'Patient Pat' });

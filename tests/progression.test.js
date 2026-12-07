@@ -16,19 +16,56 @@ test('completed work earns increasing XP thresholds and levels improve health an
     assert.equal(c.xp, i * 10);
     assert.equal(c.level, i < 3 ? 1 : i < 8 ? 2 : i < 14 ? 3 : i < 21 ? 4 : 5);
   }
-  assert.equal(sim.crewMax(c), 120);
-  assert.equal(c.hp, 100);
-  assert.equal(c.stamina, 90);
+  assert.equal(sim.crewMax(c), 140);
+  assert.equal(c.hp, 120);
+  assert.equal(c.stamina, 110);
   const loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.crew[0].level, 5);
   assert.equal(loaded.crew[0].xp, 210);
   c.item = { type: 'coffee', uses: 1 };
   assert.equal(sim.performAction(s, c.id, { drink: true }), true);
-  assert.equal(c.stamina, 120);
+  assert.equal(c.stamina, 140);
   c.item = { type: 'medkit', uses: 1 };
   assert.equal(sim.performAction(s, c.id, { selfHeal: true }), true);
-  assert.equal(c.hp, 120);
+  assert.equal(c.hp, 140);
   assert.equal(c.xp, 210);
+});
+
+test('manager gains more HP and stamina per level than other staff', () => {
+  const s = sim.createState(12);
+  const manager = s.crew[0];
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(manager, { floor: 5, x: 320, xp: 20 });
+  Object.assign(janitor, { floor: 6, x: 320, xp: 20 });
+  for (const c of [manager, janitor]) {
+    const inc = sim.addIncident(s, 'mess', c.floor, c.x);
+    c.item = { type: 'mop', uses: 1 };
+    assert.equal(sim.applyItem(s, c, { inc: inc.id }), true);
+  }
+  assert.equal(manager.level, 2);
+  assert.equal(manager.hp, 110);
+  assert.equal(manager.stamina, 110);
+  assert.equal(janitor.level, 2);
+  assert.equal(janitor.hp, 105);
+  assert.equal(janitor.stamina, 105);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(sim.crewMax(loaded.crew[0]), 110);
+});
+
+test('level 5 crew can earn level 6 and stop earning XP at the new cap', () => {
+  const s = sim.createState(13);
+  const c = s.crew[0];
+  Object.assign(c, { floor: 5, x: 320, level: 5, xp: 290, hp: 140, stamina: 140 });
+  for (let i = 0; i < 2; i++) {
+    const inc = sim.addIncident(s, 'mess', 5, 320);
+    c.item = { type: 'mop', uses: 1 };
+    assert.equal(sim.applyItem(s, c, { inc: inc.id }), true);
+  }
+  assert.equal(c.level, 6);
+  assert.equal(c.xp, 300);
+  assert.equal(c.hp, 150);
+  assert.equal(c.stamina, 150);
+  assert.equal(sim.deserialize(sim.serialize(s)).crew[0].level, 6);
 });
 
 test('higher levels move and complete incident work faster without rewarding unsuccessful actions', () => {

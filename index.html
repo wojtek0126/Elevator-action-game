@@ -64,6 +64,7 @@
             <div class="speed-controls">
               <button id="save-game" class="small-button">↓ SAVE</button>
               <button id="load-game" class="small-button">↑ LOAD</button>
+              <button id="switch-language" class="small-button" type="button">POLSKI</button>
               <input id="load-file" type="file" accept=".json,application/json" hidden>
               <button id="pause" class="small-button">Ⅱ PAUSE</button>
               <button class="speed-button active" data-speed="1">1×</button>
@@ -81,8 +82,11 @@
             </div>
             <div id="crew-list" class="crew-list"></div>
             <div id="crew-detail" class="crew-detail muted">Select a crew member to issue orders.</div>
+            <div id="crew-abilities" class="crew-controls"></div>
             <div class="crew-controls">
               <button id="track-crew" class="small-button" type="button" aria-pressed="false">TRACK CREW</button>
+              <button id="patrol-crew" class="small-button" type="button" aria-pressed="false">AUTO-PATROL</button>
+              <button id="sit-crew" class="small-button" type="button">SIT AND RECOVER</button>
               <button id="calm-crew" class="small-button" type="button" hidden>CALM WITH HOLY WATER</button>
               <button id="heal-self" class="small-button" type="button" hidden>HEAL SELF WITH KIT</button>
               <button id="hide-crew" class="small-button" type="button">HIDE IN STAFF QUARTERS</button>
@@ -125,6 +129,7 @@
     </main>
 
     <script src="js/config.js"></script>
+    <script src="js/locale.js"></script>
     <script src="js/sim.js"></script>
     <script src="js/render.js"></script>
     <script src="js/app.js"></script>

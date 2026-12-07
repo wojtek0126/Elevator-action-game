@@ -45,8 +45,8 @@ test('money displays whole dollars while purchases keep fractional precision', (
 test('purchases charge the current shift price and reject insufficient funds', () => {
   const actions = [
     { base: config.HIRE_PRICE.janitor, buy: (s) => sim.hire(s, 'janitor') },
-    { base: config.UPGRADES.muzak.price, buy: (s) => sim.buyUpgrade(s, 'muzak') },
-    { base: config.MODELS.steady.price, buy: (s) => sim.buyModel(s, 'steady', 0) },
+    { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak') },
+    { base: config.MODELS.steady.price, price: sim.improvementPrice, buy: (s) => sim.buyModel(s, 'steady', 0) },
     { base: config.ITEMS.coffee.price, buy: (s) => {
       Object.assign(s.crew[0], { floor: 0, x: config.DISPENSER_X });
       return sim.buyItem(s, s.crew[0].id, 0, 'coffee');
@@ -59,7 +59,7 @@ test('purchases charge the current shift price and reject insufficient funds', (
   for (const action of actions) {
     const s = sim.createState(4);
     s.day = 10;
-    const cost = sim.price(s, action.base);
+    const cost = (action.price || sim.price)(s, action.base);
     s.money = cost - 0.01;
     assert.equal(action.buy(s).ok, false);
     s.money = cost;
@@ -90,7 +90,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
   }
 });
 
-test('a modest 36-shift budget sustains operating costs and buys fleet and building upgrades', () => {
+test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
   const upgrades = Object.keys(config.UPGRADES);
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
@@ -106,17 +106,93 @@ test('a modest 36-shift budget sustains operating costs and buys fleet and build
     s.stats.shpDay = 100;
     s.minutes = config.TUNING.shiftMinutes - 0.01;
     sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+    const reserve = operating * 1.03;
+    const budget = s.money - reserve;
     const upgrade = upgrades.find((key) => !s.upgrades[key] &&
       (!config.UPGRADES[key].unlock || s.day >= config.UPGRADES[key].unlock) &&
-      s.money >= sim.price(s, config.UPGRADES[key].price));
-    if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true);
-    else {
-      const cab = s.elevators.find((e) => !e.service && e.model === 'rattlebox');
-      if (cab && s.money >= sim.price(s, config.MODELS.steady.price)) assert.equal(sim.buyModel(s, 'steady', cab.idx).ok, true);
-    }
+      (!config.UPGRADES[key].crewLevel || s.crew.some((c) => c.level >= config.UPGRADES[key].crewLevel)) &&
+      budget >= sim.improvementPrice(s, config.UPGRADES[key].price));
+    const cab = s.elevators.find((e) => !e.service && e.model === 'rattlebox');
+    if (day % 3 === 0 && cab && budget >= sim.improvementPrice(s, config.MODELS.steady.price)) assert.equal(sim.buyModel(s, 'steady', cab.idx).ok, true);
+    else if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true);
     if (day < config.TUNING.lastDay) sim.nextDay(s);
   }
-  assert.ok(upgrades.every((key) => s.upgrades[key]));
-  assert.ok(s.elevators.filter((e) => !e.service).every((e) => e.model === 'steady'));
+  const owned = upgrades.filter((key) => s.upgrades[key]).length;
+  assert.ok(owned >= 5 && owned < upgrades.length);
+  assert.ok(s.elevators.some((e) => !e.service && e.model === 'steady'));
   assert.equal(s.won, true);
+});
+
+test('shop improvements cost at least three times their previous prices', () => {
+  const previous = { cctv: 500, contract: 450, blessed: 900, muzak: 300, lube: 650, scales: 350,
+    cooling3: 400, cooling13: 400, refreshments: 350, recovery: 600 };
+  for (const [key, price] of Object.entries(previous)) assert.ok(config.UPGRADES[key].price >= price * 3);
+  for (const [key, price] of Object.entries({ steady: 600, titan: 1300, seraphim: 2600 })) {
+    assert.ok(config.MODELS[key].price >= price * 3);
+  }
+});
+
+test('shop prices rise faster later while ordinary prices keep their existing scale', () => {
+  const s = sim.createState(9);
+  const prices = [];
+  for (let day = 1; day <= 36; day++) {
+    s.day = day;
+    prices.push(sim.improvementPrice(s, 1000));
+  }
+  assert.equal(prices[0], 1000);
+  assert.equal(prices[35], 2662.5);
+  for (let i = 2; i < prices.length; i++) assert.ok(prices[i] - prices[i - 1] > prices[i - 1] - prices[i - 2]);
+  assert.equal(sim.price(s, 1000), 2050);
+});
+
+test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
+  const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && (!item.unlock || item.unlock <= 1));
+  assert.equal(starters.length, 3);
+  for (const [key, item] of Object.entries(config.UPGRADES)) {
+    if (!item.unlock) continue;
+    const s = sim.createState(3);
+    s.money = 100000;
+    s.day = item.unlock - 1;
+    assert.equal(sim.buyUpgrade(s, key).ok, false);
+    s.day = item.unlock;
+    assert.equal(sim.buyUpgrade(s, key).ok, true);
+  }
+  for (const key of ['titan', 'seraphim']) {
+    const s = sim.createState(4);
+    s.money = 100000;
+    s.day = config.MODELS[key].unlock - 1;
+    assert.equal(sim.buyModel(s, key, 0).ok, false);
+    s.day++;
+    assert.equal(sim.buyModel(s, key, 0).ok, true);
+  }
+  const old = sim.createState(5);
+  old.upgrades.blessed = true;
+  old.elevators[0].model = 'seraphim';
+  const loaded = sim.deserialize(sim.serialize(old));
+  assert.equal(loaded.upgrades.blessed, true);
+  assert.equal(loaded.elevators[0].model, 'seraphim');
+});
+
+test('each staff expansion unlocks another hire per specialist role and persists', () => {
+  const s = sim.createState(5);
+  s.money = 100000;
+  for (const role of Object.keys(config.HIRE_PRICE)) {
+    assert.equal(sim.hire(s, role).ok, true);
+    assert.equal(sim.hire(s, role).ok, true);
+    assert.equal(sim.hire(s, role).ok, false);
+  }
+  let state = s;
+  for (const [key, day, limit] of [['staffing', 8, 4], ['staffing2', 16, 5], ['staffing3', 32, 6]]) {
+    state.day = day - 1;
+    assert.equal(sim.buyUpgrade(state, key).ok, false);
+    state.day = day;
+    assert.equal(sim.buyUpgrade(state, key).ok, true);
+    state = sim.deserialize(sim.serialize(state));
+    assert.equal(sim.maxCrewPerRole(state), limit);
+    for (const role of Object.keys(config.HIRE_PRICE)) {
+      assert.equal(sim.hire(state, role).ok, true);
+      assert.equal(sim.hire(state, role).ok, false);
+    }
+  }
+  assert.equal(state.crew.filter((c) => c.role === 'manager').length, 1);
 });
