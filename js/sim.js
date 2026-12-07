@@ -33,9 +33,9 @@
     s.events.push(Object.assign({ kind, text }, extra || {}));
   }
 
-  function awardCrewXp(s, c) {
+  function awardCrewXp(s, c, amount) {
     if (c.level >= T.crewXpThresholds.length) return;
-    c.xp += T.crewXpPerJob;
+    c.xp += amount === undefined ? T.crewXpPerJob : amount;
     while (c.level < T.crewXpThresholds.length && c.xp >= T.crewXpThresholds[c.level]) {
       c.level++;
       c.hp = Math.min(crewMax(c), c.hp + crewLevelHealthGain(c));
@@ -2645,6 +2645,26 @@
       }
       emit(s, 'alarm', 'That elevator cannot board here.');
     }
+    if (g && g.intent && g.intent.type === 'catchAnimal') {
+      const animal = s.people.find((p) => p.id === g.intent.person && ['dog', 'chicken'].includes(p.kind));
+      if (animal && animal.floor === c.floor && Math.abs(animal.x - c.x) <= 24) {
+        s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== animal.id); });
+        s.people.splice(s.people.indexOf(animal), 1);
+        awardCrewXp(s, c, 1);
+        emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned 1 XP.');
+        c.goal = null;
+        c.state = 'idle';
+        c.patrolTimer = T.patrolPauseSeconds;
+        return;
+      }
+      if (animal) {
+        g.floor = animal.floor;
+        g.x = animal.x;
+        routeCrew(s, c);
+        return;
+      }
+      emit(s, 'info', 'The animal is no longer here to catch.');
+    }
     if (g && g.intent && g.intent.type === 'extinguisher') {
       const cabinet = s.fireExtinguishers[g.intent.index];
       if (cabinet && cabinet.stock && !c.item && cabinet.floor === c.floor && Math.abs(cabinet.x - c.x) <= 24) {
@@ -2909,6 +2929,17 @@
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x);
+    if (c.role === 'manager') {
+      s.people.filter((p) => ['dog', 'chicken'].includes(p.kind) && p.floor === floor && Math.abs(p.x - x) < 28)
+        .forEach((animal) => out.unshift({
+          icon: C.PERSON_KINDS[animal.kind].icon,
+          label: 'Catch ' + animal.name + ' (+1 XP)',
+          floor: animal.floor,
+          x: animal.x,
+          intent: { type: 'catchAnimal', person: animal.id },
+          useful: true,
+        }));
+    }
     const shaft = Math.floor((x - C.SHAFT_X0) / C.SHAFT_W);
     const elevator = s.elevators[shaft];
     if (elevator && !['riding', 'stairs'].includes(c.state)) {
@@ -3014,6 +3045,11 @@
       const r = callService(s, action.phone);
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
+    }
+    if (action.intent && action.intent.type === 'catchAnimal') {
+      const animal = s.people.find((p) => p.id === action.intent.person && ['dog', 'chicken'].includes(p.kind));
+      if (c.role !== 'manager' || !animal) return false;
+      return commandCrew(s, c.id, animal.floor, animal.x, action.intent);
     }
     if (action.drink || (action.calm && c.item && c.item.type === 'coffee' && c.terrified > 0)) {
       if (!c.item || c.item.type !== 'coffee') return false;
@@ -3197,6 +3233,24 @@
           c.goal = { floor: inc.floor, x: inc.x, intent: { type: 'incident', id: inc.id } };
           c.state = 'walk';
           c.wx = inc.x;
+        }
+      }
+      const catchIntent = c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal' ? c.goal.intent : null;
+      if (catchIntent) {
+        const animal = s.people.find((p) => p.id === catchIntent.person && ['dog', 'chicken'].includes(p.kind));
+        if (!animal) {
+          c.goal = null;
+          c.follow = null;
+          if (c.state === 'walk') c.state = 'idle';
+        } else if (c.state !== 'riding' && c.state !== 'stairs') {
+          if (c.goal.floor !== animal.floor) {
+            c.goal.floor = animal.floor;
+            c.goal.x = animal.x;
+            routeCrew(s, c);
+          } else {
+            c.goal.x = animal.x;
+            if (c.state === 'walk') c.wx = animal.x;
+          }
         }
       }
       const speed = T.walkSpeed * C.ROLES[c.role].speed * (c.buff > 0 ? 1.5 : 1) * (c.fleeing ? 2 : 1) * 1.2 * crewSpeed(c);

@@ -235,6 +235,7 @@
       if (service) {
         const result = sim.callService(state, service);
         showToast(result.msg);
+        updateUi();
         return;
       }
     }
@@ -275,6 +276,23 @@
       const floorName = sim.floorLabel(inc.floor);
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
+      const assigned = state.crew.filter((c) =>
+        (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === inc.id) ||
+        c.follow === inc.id || (c.task === inc.id && sim.canHelp(c, inc)));
+      const progress = def.work > 0 && inc.progress > 0 ? Math.min(100, Math.floor(inc.progress / def.work * 100)) : null;
+      const responder = inc.responder !== null ? state.responders.find((r) => r.id === inc.responder) : null;
+      let status = 'Awaiting response';
+      if (responder) {
+        status = responder.phase === 'arriving' ? 'Responder arriving · ' + Math.ceil(responder.t) + 's' :
+          responder.phase === 'climb' ? 'Responder climbing · floor ' + sim.floorLabel(responder.floor) :
+          responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
+      } else if (assigned.length) {
+        status = 'Assigned: ' + assigned.map((c) => c.name).join(', ');
+        if (progress !== null) status += ' · ' + progress + '% complete';
+        else if (assigned.every((c) => c.state === 'walk' || c.state === 'stairs' || c.state === 'waitLift' || c.state === 'riding')) status += ' · En route';
+      } else if (progress !== null) {
+        status = 'In progress · ' + progress + '% complete';
+      }
       const detail = inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
@@ -283,8 +301,8 @@
       const action = inc.type === 'disruptor' ? 'MANAGER · -50 HP' : inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
       const row = document.createElement('div');
       row.className = 'incident-card';
-      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
-      if (inc.responder !== null && (inc.type === 'roofdamage' || inc.type === 'fire' || inc.type === 'corpse' || inc.type === 'drunk' || inc.type === 'drugvisitor' || inc.type === 'ghost' || (inc.type === 'injury' && inc.stabilized))) {
+      row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small><small class="incident-status">' + escapeHtml(status) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
+      if (inc.responder !== null && responder) {
         row.querySelector('button').textContent = inc.type === 'roofdamage' ? 'BOOKED' : 'ON WAY';
         row.querySelector('button').disabled = true;
       }
