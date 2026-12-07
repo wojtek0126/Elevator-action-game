@@ -2145,6 +2145,7 @@
         inc.progress += work * dt;
         if (inc.progress >= def.work) {
           if (inc.type === 'disruptor' && !tackleDisruptor(s, workers.find((c) => c.role === 'manager'))) return;
+          if (inc.type === 'cat') emit(s, 'animalCaught', null, { animal: 'cat', floor: inc.floor, x: inc.x, face: 1 });
           workers.forEach((c) => awardCrewXp(s, c));
           if (inc.type === 'overheat' && rnd(s) < 0.15) {
             const tech = near.find((c) => c.role === 'technician');
@@ -3263,6 +3264,7 @@
             c.task = 'catch:' + animal.id;
             catchIntent.progress = (catchIntent.progress || 0) + dt;
             if (catchIntent.progress >= T.animalCatchSeconds - 1e-7) {
+              emit(s, 'animalCaught', null, { animal: animal.kind, floor: animal.floor, x: animal.x, face: animal.face });
               s.people.splice(s.people.indexOf(animal), 1);
               const xp = animalCatchXp(animal);
               awardCrewXp(s, c, xp);

@@ -95,6 +95,7 @@
         $('canvas-hint').textContent = 'Incoming roof strike! Watch the roof, then help the injured tenants.';
       }
       if (ev.impact) renderer.view.shake = 1.2;
+      if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
       if (ev.kind === 'super' || ev.kind === 'alarm' || ev.kind === 'horror') {
         if (ev.text) showToast(ev.text);
@@ -759,6 +760,7 @@
       renderer.view.gore = [];
       renderer.view.splats = [];
       renderer.view.gorePop = [];
+      renderer.view.animalCatches = [];
       renderer.view.shake = 0;
       renderer.view.zoom = 3 * (renderer.view.dpr || 1);
       renderer.focusFloor(0);

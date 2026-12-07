@@ -329,6 +329,12 @@
     px(ctx, x + 1, y - 1, 1, 1, '#ffb300');
   }
 
+  function drawCat(ctx, x, y, t) {
+    px(ctx, x - 2, y - 3, 5, 2, '#ff9800');
+    px(ctx, x + 2, y - 5, 2, 2, '#ff9800');
+    px(ctx, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
+  }
+
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
@@ -439,7 +445,7 @@
     dark.height = C.WORLD_H;
     const dctx = dark.getContext('2d');
 
-    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [] };
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [] };
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -504,6 +510,36 @@
 
     function addFloat(ev) {
       view.floats.push({ text: ev.text, color: ev.color || '#fff', x: ev.x, y: feetY(ev.floor) - 14, age: 0 });
+    }
+
+    function addAnimalCatch(ev) {
+      view.animalCatches.push({ animal: ev.animal, x: ev.x, y: feetY(ev.floor), face: ev.face, age: 0 });
+    }
+
+    function drawAnimalCatches(g, dt) {
+      for (let i = view.animalCatches.length - 1; i >= 0; i--) {
+        const effect = view.animalCatches[i];
+        effect.age += dt;
+        if (effect.age >= 0.9) {
+          view.animalCatches.splice(i, 1);
+          continue;
+        }
+        const progress = effect.age / 0.9;
+        const y = effect.y - Math.sin(progress * Math.PI) * 9;
+        g.globalAlpha = Math.min(1, (1 - progress) * 3);
+        if (effect.animal === 'dog') drawDog(g, effect.x, y, effect.age, effect.face);
+        else if (effect.animal === 'chicken') drawChicken(g, effect.x, y, effect.age, effect.face);
+        else if (effect.animal === 'cat') drawCat(g, effect.x, y, effect.age);
+        const radius = 4 + progress * 9;
+        for (let j = 0; j < 5; j++) {
+          const angle = j * Math.PI * 2 / 5 + progress;
+          const x = effect.x + Math.cos(angle) * radius;
+          const sparkY = y - 5 + Math.sin(angle) * radius;
+          px(g, x - 1, sparkY, 3, 1, '#ffe082');
+          px(g, x, sparkY - 1, 1, 3, '#fff8d6');
+        }
+        g.globalAlpha = 1;
+      }
     }
 
     // ---------- cartoon gore: over-the-top, bouncy, comic-book (never realistic) ----------
@@ -726,6 +762,7 @@
         drawCrew(w, c, y, t);
         if (c.state === 'chatting' && KOE.sim.hasChatPartner(s, c)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', c.x - 4, y - 22, '#d8fff0');
       }
+      drawAnimalCatches(w, dt);
       drawGore(w, dt);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
@@ -1058,9 +1095,7 @@
           text(g, '$', x + 3, y - 12, '#ffd700');
           break;
         case 'cat':
-          px(g, x - 2, y - 3, 5, 2, '#ff9800');
-          px(g, x + 2, y - 5, 2, 2, '#ff9800');
-          px(g, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
+          drawCat(g, x, y, t);
           break;
         case 'bum':
           drawHuman(g, x, y, [1, 4, 7], 'm', { shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
@@ -1186,7 +1221,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

@@ -28,12 +28,29 @@ test('manager and janitor catch animals after one second of contact for species-
       worker.goal.intent.progress = 0;
       sim.advance(s, 0.95, { noPeople: true, noIncidents: true });
       assert.ok(s.people.includes(animal));
+      assert.equal(s.events.filter((event) => event.kind === 'animalCaught').length, kind === 'dog' ? 0 : 1);
+      const { floor, x: catchX, face } = animal;
       sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
       assert.ok(!s.people.includes(animal), kind + ' should be caught');
+      assert.deepEqual(s.events.filter((event) => event.kind === 'animalCaught').at(-1),
+        { kind: 'animalCaught', text: null, animal: kind, floor, x: catchX, face });
       assert.equal(worker.xp, before + xp);
       assert.ok(s.events.some((event) => event.text && event.text.includes('earned ' + xp + ' XP')));
     }
   }
+});
+
+test('cat work emits one catch effect at the resolved cat location', () => {
+  const s = sim.createState(719);
+  const c = s.crew.find((person) => person.role === 'janitor');
+  Object.assign(c, { floor: 5, x: 200 });
+  const cat = sim.addIncident(s, 'cat', 5, 200);
+  Object.assign(cat, { home: 200, phase: 0 });
+  cat.progress = globalThis.KOE.config.INCIDENTS.cat.work - 0.05;
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  assert.ok(!s.incidents.includes(cat));
+  assert.deepEqual(s.events.filter((event) => event.kind === 'animalCaught'),
+    [{ kind: 'animalCaught', text: null, animal: 'cat', floor: cat.floor, x: cat.x, face: 1 }]);
 });
 
 test('only the manager and janitor are offered animal catch actions', () => {
