@@ -31,3 +31,14 @@ test('locale switches translate dynamic interface statuses and restore original 
   assert.equal(locale.t('Król Wind'), 'Król Wind');
   assert.throws(() => locale.setLanguage('unsupported'));
 });
+
+test('shared ride controls and love messages translate while preserving crew names', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('BOARD AND STAY'), 'WSIĄDŹ I ZOSTAŃ');
+  assert.equal(locale.t('LEAVE ELEVATOR'), 'WYJDŹ Z WINDY');
+  const text = locale.t('Love in elevator F: Zbyszek and Grażyna found a spark. Full health and stamina; HR has left the chat.');
+  assert.match(text, /Miłość w windzie F/);
+  assert.match(text, /Zbyszek i Grażyna/);
+  assert.match(text, /Pełne zdrowie i energia/);
+  locale.setLanguage('en');
+});

@@ -224,6 +224,8 @@
       timer: 0,
       stops: [],
       riders: [],
+      lovePairs: [],
+      loveT: 0,
       broken: false,
       oos: false,
       summon: null,
@@ -288,6 +290,8 @@
       stairsT: 0,
       liftFloor: null,
       liftTarget: null,
+      preferredLift: 'S',
+      liftId: null,
       away: 0,
       task: null,
       face: 1,
@@ -350,11 +354,14 @@
   function addStop(e, f) {
     if (e.stops.indexOf(f) === -1) e.stops.push(f);
   }
+  function crewHallCall(e, f) {
+    if (Math.abs(e.pos - f) > 0.05 || !['opening', 'open'].includes(e.phase)) addStop(e, f);
+  }
   function model(e) {
     return C.MODELS[e.model];
   }
   function capacity(e) {
-    return e.service ? 4 : model(e).capacity;
+    return T.elevatorCapacity;
   }
   function minPart(e) {
     return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
@@ -1055,11 +1062,14 @@
       if (a.role) {
         if (a.liftTarget === f) {
           e.riders.splice(i, 1);
+          e.lovePairs = e.lovePairs.filter((pair) => !pair.includes(a.id));
           a.floor = f;
           a.x = doorX(e.idx);
           a.state = 'walk';
           a.liftTarget = null;
+          a.liftId = null;
           a.wx = a.goal ? a.goal.x : a.x;
+          if (a.goal && a.goal.floor !== f) routeCrew(s, a);
           moved = true;
         }
       } else if (a.leg === f) {
@@ -1073,35 +1083,36 @@
     }
     if (e.oos || e.possessed) return moved;
     const cap = capacity(e);
-    if (e.service) {
-      for (const c of s.crew) {
-        if (e.riders.length >= cap) break;
-        if (c.state === 'waitLift' && c.liftFloor === f) {
-          c.state = 'riding';
-          e.riders.push(c.id);
-          addStop(e, c.liftTarget);
-          moved = true;
-        }
-      }
-    } else {
-      const maxLoad = s.upgrades.scales ? cap : cap + T.overloadMax;
-      for (const p of s.people) {
-        if (e.riders.length >= maxLoad) break;
-        if (p.state === 'waiting' && !p.frozenBy && p.elev === e.id && p.floor === f) {
-          if (e.riders.length >= cap) {
-            // full! only the impatient, the rude and the important squeeze in anyway
-            if (!(p.patience < 80 || p.kind === 'bigot' || p.kind === 'ceo' || p.kind === 'staff')) continue;
-            if (e.riders.length === cap) {
-              emit(s, 'alarm', '⚖️ Elevator ' + e.id + ' is OVERLOADED! ' + p.name + ' squeezed in. It may get stuck... or worse.');
-              emit(s, 'sfx', null, { sfx: 'overload' });
+    for (const c of s.crew) {
+      if (e.riders.length >= cap) break;
+      if (c.state === 'waitLift' && c.liftFloor === f && c.liftId === e.id) {
+        if ((f === 0 || f === 1) && c.liftTarget === C.FLOORS - 1 && c.goal && c.goal.floor === C.FLOORS - 1) {
+          for (const id of e.riders) {
+            const other = getAgent(s, id);
+            if (other && other.role && other.liftFloor === f && other.liftTarget === c.liftTarget &&
+                other.goal && other.goal.floor === C.FLOORS - 1 &&
+                ['f', 'm'].includes(c.gender) && ['f', 'm'].includes(other.gender) && c.gender !== other.gender) {
+              e.lovePairs.push([other.id, c.id]);
             }
-            emit(s, 'float', 'SQUEEZE!', { floor: f, x: doorX(e.idx), color: '#ff9800' });
           }
+        }
+        c.state = 'riding';
+        e.riders.push(c.id);
+        if (c.liftTarget !== null) addStop(e, c.liftTarget);
+        moved = true;
+        if (s.upgrades.scales && e.riders.length === cap) emit(s, 'sfx', null, { sfx: 'overload' });
+      }
+    }
+    if (!e.service) {
+      for (const p of s.people) {
+        if (e.riders.length >= cap) break;
+        if (p.state === 'waiting' && !p.frozenBy && p.elev === e.id && p.floor === f) {
           p.state = 'riding';
           p.lastModel = e.model;
           p.lastElev = e.id;
           p.patience = Math.min(100, p.patience + 10);
           e.riders.push(p.id);
+          if (s.upgrades.scales && e.riders.length === cap) emit(s, 'sfx', null, { sfx: 'overload' });
           addStop(e, p.leg);
           moved = true;
         }
@@ -1111,6 +1122,7 @@
   }
 
   function updateElevator(s, e, dt) {
+    e.loveT = Math.max(0, e.loveT - dt);
     if (e.falling) {
       e.fallV += 25 * dt;
       e.pos -= e.fallV * dt;
@@ -1196,6 +1208,25 @@
         e.dir = Math.sign(nearest - f);
       }
       e.phase = 'moving';
+      for (const pair of e.lovePairs) {
+        const a = getAgent(s, pair[0]);
+        const b = getAgent(s, pair[1]);
+        if (e.dir <= 0 || !a || !b || !e.riders.includes(a.id) || !e.riders.includes(b.id) ||
+            a.liftTarget !== C.FLOORS - 1 || b.liftTarget !== C.FLOORS - 1 ||
+            !a.goal || !b.goal || a.goal.floor !== C.FLOORS - 1 || b.goal.floor !== C.FLOORS - 1) continue;
+        if (rnd(s) < T.crewLoveChance) {
+          for (const c of [a, b]) {
+            c.hp = crewMax(c);
+            c.stamina = crewMax(c);
+            c.hurt = 0;
+            c.terrified = 0;
+          }
+          e.loveT = T.crewLoveSeconds;
+          emit(s, 'good', 'Love in elevator ' + e.id + ': ' + a.name + ' and ' + b.name +
+            ' found a spark. Full health and stamina; HR has left the chat.');
+        }
+      }
+      e.lovePairs = [];
       return;
     }
     if (e.phase === 'moving') {
@@ -1497,6 +1528,12 @@
     damage.x = strike.x;
     const limit = durabilityCap(s);
     s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
+    for (const e of s.elevators) {
+      if (!e.falling && e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
+        e.parts.cable = Math.max(0, e.parts.cable - T.roofCrewCableDamage);
+        if (e.parts.cable === 0) startFall(s, e);
+      }
+    }
     const event = C.ROOF_EVENTS[strike.kind];
     const candidates = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && p.kind !== 'drunk' && p.kind !== 'drugvisitor' &&
       !p.frozenBy && ['walkIn', 'waiting', 'walkOut', 'riding'].includes(p.state));
@@ -2222,8 +2259,50 @@
   }
 
   // ---------- crew ----------
-  function serviceElevator(s) {
-    return s.elevators.find((e) => e.service);
+  function setCrewElevator(s, crewId, elevatorId) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || !elevById(s, elevatorId)) return { ok: false, msg: 'Select a staff member and elevator.' };
+    if (s.over || s.won || s.dayEnded || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) {
+      return { ok: false, msg: 'That staff member is unavailable.' };
+    }
+    c.preferredLift = elevatorId;
+    if (c.goal && c.goal.intent && c.goal.intent.type === 'board') {
+      c.goal.intent.elev = elevatorId;
+      c.goal.x = doorX(elevById(s, elevatorId).idx);
+    }
+    if (c.goal && ['walk', 'waitLift', 'idle'].includes(c.state)) {
+      c.state = 'idle';
+      c.liftId = null;
+      routeCrew(s, c);
+    }
+    return { ok: true, msg: 'Travel elevator selected. Assign destinations to ride together.' };
+  }
+
+  function occupyCrewElevator(s, crewId, elevatorId) {
+    const c = s.crew.find((person) => person.id === crewId);
+    const e = elevById(s, elevatorId);
+    if (!c || !e) return { ok: false, msg: 'Select a staff member and elevator.' };
+    if (s.over || s.won || s.dayEnded || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping', 'stairs'].includes(c.state)) {
+      return { ok: false, msg: 'That staff member is unavailable.' };
+    }
+    if (c.state === 'riding') {
+      const current = s.elevators.find((lift) => lift.riders.includes(c.id));
+      if (!current || current.broken || current.falling || current.possessed || s.blackout > 0) {
+        return { ok: false, msg: 'Wait until the elevator can stop safely.' };
+      }
+      const floor = current.floors.reduce((best, f) => Math.abs(f - current.pos) < Math.abs(best - current.pos) ? f : best, current.floors[0]);
+      commandCrew(s, c.id, floor, doorX(current.idx));
+      c.liftTarget = floor;
+      addStop(current, floor);
+      return { ok: true, msg: 'Leaving at the nearest served floor.' };
+    }
+    if (!usable(e) || e.held || !serves(e, c.floor)) return { ok: false, msg: 'That elevator cannot board here.' };
+    if (e.riders.length >= capacity(e)) return { ok: false, msg: 'Elevator full: six people maximum.' };
+    releaseCrewService(s, c, c.task);
+    c.patrol = false;
+    c.preferredLift = e.id;
+    commandCrew(s, c.id, c.floor, doorX(e.idx), { type: 'board', elev: e.id });
+    return { ok: true, msg: 'Boarding for shelter. New orders or LEAVE ELEVATOR end the stay.' };
   }
 
   function releaseCrewService(s, c, task) {
@@ -2264,13 +2343,27 @@
       c.state = 'idle';
       return;
     }
+    if (g.intent && g.intent.type === 'board') {
+      const e = elevById(s, g.intent.elev);
+      if (!e) {
+        c.goal = null;
+        c.state = 'idle';
+        emit(s, 'alarm', 'That elevator cannot board here.');
+        return;
+      }
+      c.state = 'walk';
+      c.wx = doorX(e.idx);
+      return;
+    }
     if (c.floor === g.floor) {
       c.state = 'walk';
       c.wx = g.x;
       return;
     }
-    const se = serviceElevator(s);
-    const lift = se && usable(se) && !se.held && Math.abs(g.floor - c.floor) > 1;
+    const se = elevById(s, c.preferredLift);
+    const lift = se && usable(se) && !se.held && serves(se, c.floor) && serves(se, g.floor) &&
+      (Math.abs(g.floor - c.floor) > 1 || c.preferredLift !== 'S');
+    c.liftId = lift ? se.id : null;
     c.state = 'walk';
     c.wx = lift ? doorX(se.idx) : STAIRS_CX;
     c.via = lift ? 'lift' : 'stairs';
@@ -2278,6 +2371,19 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g && g.intent && g.intent.type === 'board') {
+      const e = elevById(s, g.intent.elev);
+      if (e && usable(e) && serves(e, c.floor)) {
+        c.goal = null;
+        c.state = 'waitLift';
+        c.liftId = e.id;
+        c.liftFloor = c.floor;
+        c.liftTarget = null;
+        crewHallCall(e, c.floor);
+        return;
+      }
+      emit(s, 'alarm', 'That elevator cannot board here.');
+    }
     c.goal = null;
     c.state = 'idle';
     if (g && g.intent && g.intent.type === 'patrol') c.patrolTimer = T.patrolPauseSeconds;
@@ -2713,8 +2819,7 @@
         c.socialRemaining = 0;
         c.exhausted = false;
         c.sleepRemaining = 0;
-        const se = serviceElevator(s);
-        if (se.riders.indexOf(c.id) !== -1) se.riders.splice(se.riders.indexOf(c.id), 1);
+        for (const e of s.elevators) e.riders = e.riders.filter((id) => id !== c.id);
         spawnInjury(s, c.floor, c.x, c.name + ' (crew)', c.id);
         continue;
       }
@@ -2783,12 +2888,12 @@
       if (c.state === 'walk') {
         if (walk(c, c.wx, speed, dt)) {
           if (c.goal && c.floor !== c.goal.floor) {
-            const se = serviceElevator(s);
-            if (c.via === 'lift' && usable(se)) {
+            const se = elevById(s, c.liftId);
+            if (c.via === 'lift' && se && usable(se) && serves(se, c.goal.floor)) {
               c.state = 'waitLift';
               c.liftFloor = c.floor;
               c.liftTarget = c.goal.floor;
-              addStop(se, c.floor);
+              crewHallCall(se, c.floor);
             } else if (Math.abs(c.x - STAIRS_CX) < 1) {
               c.state = 'stairs';
               c.stairsT = 0;
@@ -2803,18 +2908,28 @@
           }
         }
       } else if (c.state === 'waitLift') {
-        const se = serviceElevator(s);
-        if (!usable(se)) {
+        const se = elevById(s, c.liftId);
+        if (!se || !usable(se)) {
+          if (!c.goal) {
+            c.state = 'idle';
+            c.liftId = null;
+            emit(s, 'alarm', 'That elevator cannot board here.');
+            continue;
+          }
           c.state = 'walk';
           c.via = 'stairs';
           c.wx = STAIRS_CX;
-        } else addStop(se, c.floor);
+        } else crewHallCall(se, c.floor);
       } else if (c.state === 'riding') {
         // handled by elevator; when dropped off, state becomes 'walk'
-        if (c.goal && c.liftTarget !== null && c.goal.floor !== c.liftTarget) {
-          const se = serviceElevator(s);
-          c.liftTarget = c.goal.floor;
-          addStop(se, c.goal.floor);
+        if (c.goal && c.goal.floor !== c.liftTarget) {
+          const se = s.elevators.find((e) => e.riders.includes(c.id));
+          if (se) {
+            const target = serves(se, c.goal.floor) ? c.goal.floor :
+              se.floors.reduce((best, f) => Math.abs(f - c.goal.floor) < Math.abs(best - c.goal.floor) ? f : best, se.floors[0]);
+            c.liftTarget = target;
+            addStop(se, target);
+          }
         }
       } else if (c.state === 'stairs') {
         if (!c.goal) {
@@ -3282,9 +3397,14 @@
       if (c.seat === undefined) c.seat = null;
       if (c.awaitingOrders === undefined) c.awaitingOrders = false;
       if (c.fleeing === undefined) c.fleeing = false;
+      if (c.preferredLift === undefined) c.preferredLift = 'S';
+      if (c.liftId === undefined) c.liftId = ['riding', 'waitLift'].includes(c.state) || c.via === 'lift' ? 'S' : null;
     });
     if (object(s) && Array.isArray(s.elevators)) s.elevators.forEach((e) => {
       if (object(e) && e.reinforcement === undefined && e.reinforcementDay === undefined) { e.reinforcement = 0; e.reinforcementDay = 0; }
+      if (!object(e)) return;
+      if (e.lovePairs === undefined) e.lovePairs = [];
+      if (e.loveT === undefined) e.loveT = 0;
     });
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
       (e.customName === undefined || typeof e.customName === 'boolean') &&
@@ -3293,11 +3413,16 @@
       Number.isInteger(e.reinforcementDay) && e.reinforcementDay >= 0 && e.reinforcementDay <= s.day &&
       (e.reinforcement > 0 || e.reinforcementDay === 0) &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
+      Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.crewLoveSeconds &&
+      Array.isArray(e.lovePairs) && e.lovePairs.length <= 15 &&
+      e.lovePairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) && pair[0] !== pair[1]) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      C.ELEVATORS.some((e) => e.id === c.preferredLift) &&
+      (c.liftId === null || C.ELEVATORS.some((e) => e.id === c.liftId)) &&
       typeof c.awaitingOrders === 'boolean' && typeof c.fleeing === 'boolean' &&
       typeof c.patrol === 'boolean' && Number.isFinite(c.patrolTimer) && c.patrolTimer >= 0 && c.patrolTimer <= T.patrolPauseSeconds &&
       Number.isFinite(c.socialRemaining) && c.socialRemaining >= 0 && c.socialRemaining <= 8 && validSeat(c.seat) &&
@@ -3422,6 +3547,30 @@
     s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
     s.crew.forEach((c) => { if (c.terrified === undefined) c.terrified = 0; });
     s.events = [];
+    for (const e of s.elevators) {
+      if (e.riders.length <= capacity(e)) continue;
+      const floor = e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]);
+      for (const id of e.riders.splice(capacity(e))) {
+        const a = getAgent(s, id);
+        if (!a) continue;
+        a.floor = floor;
+        a.x = doorX(e.idx);
+        if (a.role) {
+          a.liftId = null;
+          a.liftTarget = null;
+          routeCrew(s, a);
+        } else {
+          if (a.floor === C.STAFF_HIDEOUT_FLOOR) {
+            const floors = e.floors.filter((f) => f !== C.STAFF_HIDEOUT_FLOOR);
+            a.floor = floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, floors[0]);
+          }
+          a.state = 'walkIn';
+          a.elev = null;
+          a.replan = 0;
+        }
+      }
+      emit(s, 'alarm', 'Older save: extra occupants moved to the nearest served floor. Elevators now hold six people.');
+    }
     return s;
   }
 
@@ -3432,7 +3581,7 @@
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, loungeSafe, startFire, hasChatPartner,
     renameElevator,
-    sitCrew,
+    sitCrew, setCrewElevator, occupyCrewElevator,
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,

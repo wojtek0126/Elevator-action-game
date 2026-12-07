@@ -160,6 +160,19 @@
     $('crew-detail').classList.toggle('muted', !c);
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
+    const liftPicker = $('crew-elevator');
+    if (!liftPicker.options.length) state.elevators.forEach((e) => {
+      const option = document.createElement('option');
+      option.value = e.id;
+      option.textContent = e.id;
+      liftPicker.appendChild(option);
+    });
+    liftPicker.value = c ? c.preferredLift : 'S';
+    liftPicker.disabled = unavailable || !!state.over || state.dayEnded || state.won;
+    liftPicker.title = 'Choose the same elevator for crew travelling together. Unserved routes use stairs.';
+    $('occupy-crew').textContent = c && c.state === 'riding' ? 'LEAVE ELEVATOR' : 'BOARD AND STAY';
+    $('occupy-crew').disabled = unavailable || !!state.over || state.dayEnded || state.won || c.state === 'stairs';
+    $('occupy-crew').title = 'Stay aboard for shelter, or assign a destination. Six total occupants; crew are safe from floor hazards inside.';
     $('patrol-crew').textContent = c && c.patrol ? 'STOP PATROL' : 'AUTO-PATROL';
     $('patrol-crew').setAttribute('aria-pressed', String(!!c && c.patrol));
     $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || !state.upgrades.patrol || c.level < 3));
@@ -704,6 +717,16 @@
     });
     $('sit-crew').addEventListener('click', () => {
       const result = sim.sitCrew(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('crew-elevator').addEventListener('change', () => {
+      const result = sim.setCrewElevator(state, selectedCrew, $('crew-elevator').value);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('occupy-crew').addEventListener('click', () => {
+      const result = sim.occupyCrewElevator(state, selectedCrew, $('crew-elevator').value);
       showToast(result.msg);
       updateUi();
     });

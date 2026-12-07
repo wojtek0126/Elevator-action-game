@@ -74,8 +74,8 @@
   const MODELS = {
     rattlebox: { name: 'Rattlebox 1962', price: 0, speed: 1.0, wear: 1.0, breaks: 1.0, joy: 1.0, capacity: 6, color: '#8a6d3b', desc: 'Came with the building. Smells like 1962.' },
     steady: { name: 'SteadyLift S2', price: 1800, speed: 1.15, wear: 0.7, breaks: 0.55, joy: 1.15, capacity: 6, color: '#4a7fb5', desc: 'Boring. Reliable. Boringly reliable.' },
-    titan: { name: 'Titan Pro X', price: 3900, unlock: 10, speed: 1.35, wear: 0.5, breaks: 0.35, joy: 1.3, capacity: 8, color: '#b54a4a', desc: 'Fast, roomy, plays smooth jazz.' },
-    seraphim: { name: 'Seraphim Glass', price: 7800, unlock: 18, speed: 1.5, wear: 0.35, breaks: 0.15, joy: 1.6, capacity: 8, color: '#e6d27a', desc: 'Blessed glass cabin. Ghosts cannot possess it.', blessed: true },
+    titan: { name: 'Titan Pro X', price: 3900, unlock: 10, speed: 1.35, wear: 0.5, breaks: 0.35, joy: 1.3, capacity: 6, color: '#b54a4a', desc: 'Fast, comfortable, plays smooth jazz.' },
+    seraphim: { name: 'Seraphim Glass', price: 7800, unlock: 18, speed: 1.5, wear: 0.35, breaks: 0.15, joy: 1.6, capacity: 6, color: '#e6d27a', desc: 'Blessed glass cabin. Ghosts cannot possess it.', blessed: true },
   };
 
   const ROLES = {
@@ -131,7 +131,7 @@
     blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
     muzak: { name: 'Elevator Muzak', price: 900, icon: '🎵', desc: '+15% joy from every trip.' },
     lube: { name: 'Auto-Lubrication', price: 1950, unlock: 6, icon: '🛢️', desc: 'All elevator parts wear 30% slower.' },
-    scales: { name: 'Overload Sensor', price: 1050, icon: '⚖️', desc: 'Buzzes when a cab is full: nobody can squeeze in and overload it.' },
+    scales: { name: 'Overload Sensor', price: 1050, icon: '⚖️', desc: 'Buzzes when a cab reaches its six-person limit. Nobody can squeeze in.' },
     cooling3: { name: 'Cooling System (floor 3)', price: 1200, unlock: 3, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
     cooling13: { name: 'Cooling System (floor 13)', price: 1200, unlock: 9, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
     staffing: { name: 'Staff Expansion I', price: 2400, unlock: 8, icon: '👥', desc: 'Add one hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
@@ -209,6 +209,10 @@
     elevatorSpeed: 2.5, // floors per second
     doorTime: 0.3,
     dwellTime: 1.0,
+    elevatorCapacity: 6,
+    crewLoveChance: 0.15,
+    crewLoveSeconds: 6,
+    roofCrewCableDamage: 10,
     walkSpeed: 22, // px per second
     stairsSecondsPerFloor: 2.2,
     patienceSeconds: 100,

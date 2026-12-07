@@ -859,7 +859,8 @@
       // cable
       let top = cabTop(e.pos);
       if (e.falling) top = Math.min(top, C.WORLD_H - 22);
-      const shakeX = e.possessed ? Math.round(Math.sin(t * 40) * 1) : 0;
+      const shakeX = e.possessed ? Math.round(Math.sin(t * 40)) : e.loveT > 0 ? Math.round(Math.sin(t * 24) * 2) : 0;
+      if (e.loveT > 0) top += Math.round(Math.sin(t * 18));
       if (!e.falling) px(g, x + 11, C.ROOF_H - 6, 1, Math.max(0, top - C.ROOF_H + 6), '#666');
       // pending hall calls: tiny lit buttons
       e.stops.forEach((f) => {
@@ -934,6 +935,20 @@
       }
       if (e.falling) {
         for (let i = 0; i < 4; i++) px(g, cx + 2 + i * 5, top - 6 - (Math.floor(t * 20) + i) % 6, 1, 4, '#fff');
+      }
+      if (e.loveT > 0 && !e.falling) {
+        for (let i = 0; i < 5; i++) {
+          const age = (t * 0.8 + i / 5) % 1;
+          const hx = cx - 4 + i * 6 + Math.round(Math.sin(t * 3 + i));
+          const hy = top + 12 - Math.round(age * 28);
+          g.globalAlpha = 1 - age;
+          px(g, hx, hy, 2, 2, '#ff1744');
+          px(g, hx + 3, hy, 2, 2, '#ff1744');
+          px(g, hx, hy + 1, 5, 2, '#ff1744');
+          px(g, hx + 1, hy + 3, 3, 1, '#ff1744');
+          px(g, hx + 2, hy + 4, 1, 1, '#ff1744');
+        }
+        g.globalAlpha = 1;
       }
     }
 
