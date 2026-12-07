@@ -33,7 +33,7 @@
     storage: { label: 'Store rooms', color: '#5b5440' },
     servers: { label: 'Server room', color: '#2f4f4f' },
     service: { label: 'Service rooms', color: '#4b4b4b' },
-    staff: { label: 'Staff floor', color: '#405b55' },
+    staff: { label: 'Staff hideout', color: '#405b55' },
   };
 
   function range(a, b) {
@@ -51,6 +51,8 @@
   const RIGHT_DOORS = [300, 326, 352];
   const STAFF_QUARTERS_FLOOR = 0;
   const STAFF_QUARTERS_X = 62;
+  const STAFF_HIDEOUT_FLOOR = 1;
+  const STAFF_HIDEOUT_X = 78;
   const DISPENSER_X = 100;
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
@@ -89,22 +91,24 @@
   // Items sit in the dispensers (limited stock, restocked every shift). A crew member
   // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
-    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Restores 35 stamina and boosts walking and climbing speed for 45 s.' },
+    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Clears fear, restores 35 stamina and boosts walking and climbing speed for 45 s.' },
     food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
-    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 2, desc: 'One use: treat light or medium injuries, or stabilize serious injuries. On hurt crew: +60 HP.' },
+    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 2, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
-    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 1, desc: 'Splash on a ghost, the Shadow or a possessed cab: banished!' },
+    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
   };
 
   // Emergency services on the phone.
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: clears every active ghost and frees frightened tenants.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
+    buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
+    firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350 };
@@ -119,6 +123,8 @@
     scales: { name: 'Overload Sensor', price: 350, icon: '⚖️', desc: 'Buzzes when a cab is full: nobody can squeeze in and overload it.' },
     cooling3: { name: 'Cooling System (floor 3)', price: 400, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
     cooling13: { name: 'Cooling System (floor 13)', price: 400, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
+    refreshments: { name: 'Staff Refreshment Corner', price: 350, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
+    recovery: { name: 'Staff Recovery Cots', price: 600, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
   };
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.
@@ -130,6 +136,7 @@
     // Bigots: grumpy, impatient and they cause far more trouble than happy tenants.
     bigot: { name: 'Bigot', weight: 1.2, unlock: 2, joy: 0.8, rageBelow: 45, icon: '🤬', startMood: 70, patienceMult: 1.4, troubleRate: 1 / 45 },
     drunk: { name: 'Drunk', weight: 0.2, unlock: 2, joy: 0, rageBelow: -1, icon: '🥴', troubleRate: 1 / 30 },
+    drugvisitor: { name: 'Drug-affected visitor', weight: 0.08, unlock: 11, joy: 0, rageBelow: -1, icon: '😵' },
     // Animals wander in, ride the cabs and... leave presents. Clean it up or there is NO joy.
     dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70 },
     chicken: { name: 'Chicken', weight: 0.45, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🐔', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
@@ -155,6 +162,9 @@
     robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
     bum: { shp: 10, name: 'Bum', icon: '🧔', role: null, work: 0, desc: 'A smelly bum hops between the cabs and soils every one he rides (no joy!). Call the police, then let a janitor clean the cabs.' },
     drunk: { shp: 5, name: 'Drunk', icon: '🥴', role: null, work: 0, desc: 'A drunk passenger is wandering the tower. Call the police.' },
+    drugvisitor: { shp: 2, name: 'Drug-affected visitor', icon: '😵', role: null, work: 0, desc: 'Non-aggressive visitor roaming or resting. Call police before an overdose; afterward, send a medic and ambulance.' },
+    roofdamage: { shp: 0, name: 'Damaged building', icon: '🏚️', role: null, work: 0, desc: 'Damage accumulates, raises SHP and fire risk, and limits elevator durability. Book repairs for shift end.' },
+    fire: { shp: 30, name: 'Building fire', icon: '🔥', role: null, work: 0, deadline: 90, desc: 'Call the Fire Brigade. Uncontrolled fire closes the tower.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -205,8 +215,18 @@
     basementShift: 16,
     staffAccidentSeconds: 240,
     ghostStaminaShock: 20,
+    ghostFearSeconds: 10,
+    hideoutStaminaPerHour: 10,
+    hideoutHealthPerHour: 6,
     corpseRotSeconds: 30,
     corpseShpSeconds: 10,
+    roofStrikeShift: 25,
+    roofStrikeSeconds: 1200,
+    roofStrikeFallSeconds: 1.5,
+    roofShpSeconds: 30,
+    roofDurabilityLoss: 10,
+    roofMinDurability: 60,
+    fireSeconds: 1200,
     maxIncidentsBase: 2,
     // Joy multiplier: every `comboStep` utterly happy trips in a row add `comboBonus`, capped at `comboMax`.
     utterlyHappy: 90,
@@ -230,11 +250,27 @@
     rest: { name: 'ETERNAL REST', icon: '🕊️', desc: 'The dead sleep: no horror events for 90 s.' },
   };
 
+  const ROOF_EVENTS = {
+    missile: {
+      name: 'Return-to-sender missile',
+      warning: 'A cartoon missile is falling toward the roof! The address label says: RETURN TO SENDER.',
+      impact: 'BOOM! The roof lost an argument with express delivery.',
+      injuries: ['was bonked by a ceiling tile marked FRAGILE', 'was flattened by an emergency inflatable cactus', 'tried to catch the chandelier with a breakfast tray'],
+    },
+    meteorite: {
+      name: 'Meteorite',
+      warning: 'A meteorite is falling toward the roof! The universe has mistaken the tower for a bowling pin.',
+      impact: 'BOOM! A celestial bowling ball has checked into the penthouse.',
+      injuries: ['was ambushed by a bouncing moon pebble', 'was buried in a very small avalanche of office cushions', 'lost a duel with a flying astronomy textbook'],
+    },
+  };
+
   KOE.config = {
+    ROOF_EVENTS,
     SUPER_EVENTS,
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
-    STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, DISPENSER_X,
+    STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,
     HIRE_PRICE, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };

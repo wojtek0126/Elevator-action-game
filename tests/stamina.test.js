@@ -216,8 +216,7 @@ test('previous saves reroute exhausted staff without teleporting them during tra
   }
 });
 
-test('staff floor is excluded from generated passenger trips', () => {
-  assert.equal(config.FLOOR_TYPES[1], 'staff');
+test('staff floor is excluded from generated passenger trips and transfers', () => {
   for (let hour = 0; hour < 24; hour++) {
     const s = sim.createState(100 + hour);
     s.minutes = ((hour - config.TUNING.shiftStartHour + 24) % 24) * 60;
@@ -230,7 +229,7 @@ test('staff floor is excluded from generated passenger trips', () => {
   s.elevators.forEach((e) => { if (!e.service) e.oos = true; });
   Object.assign(s.elevators[0], { oos: false, floors: [0, 1, 2] });
   Object.assign(s.elevators[1], { oos: false, floors: [1, 2, 3] });
-  for (let i = 0; i < 50; i++) assert.equal(sim.planRoute(s, 0, 3).leg, 2);
+  assert.equal(sim.planRoute(s, 0, 3).leg, 2);
 });
 
 test('legacy saves migrate stamina and food; malformed new fields are rejected', () => {

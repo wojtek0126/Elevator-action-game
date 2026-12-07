@@ -84,7 +84,9 @@ test('a modest 36-shift budget sustains operating costs and buys fleet and build
     s.stats.shpDay = 100;
     s.minutes = config.TUNING.shiftMinutes - 0.01;
     sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
-    const upgrade = upgrades.find((key) => !s.upgrades[key] && s.money >= sim.price(s, config.UPGRADES[key].price));
+    const upgrade = upgrades.find((key) => !s.upgrades[key] &&
+      (!config.UPGRADES[key].unlock || s.day >= config.UPGRADES[key].unlock) &&
+      s.money >= sim.price(s, config.UPGRADES[key].price));
     if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true);
     else {
       const cab = s.elevators.find((e) => !e.service && e.model === 'rattlebox');

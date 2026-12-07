@@ -81,7 +81,7 @@
     else if (key === 'angel') {
       s.elevators.forEach((e) => {
         if (e.falling) return;
-        C.PARTS.forEach((p) => (e.parts[p] = 100));
+        C.PARTS.forEach((p) => (e.parts[p] = durabilityCap(s)));
         e.possessed = false;
       });
       s.incidents
@@ -154,7 +154,7 @@
   }
 
   function staffAccident(s, c) {
-    if (c.state === 'dead' || c.state === 'sleeping' || c.state === 'hospital' || c.state === 'down' || c.state === 'riding' || c.state === 'stairs' || c.exhausted) return false;
+    if (c.state === 'dead' || c.state === 'hidden' || c.state === 'sleeping' || c.state === 'hospital' || c.state === 'down' || c.state === 'riding' || c.state === 'stairs' || c.exhausted) return false;
     const drunk = s.people.some((p) => p.kind === 'drunk' && p.state !== 'riding' && p.floor === c.floor && Math.abs(p.x - c.x) < 35);
     const ordinary = ['tripped over their own heroic entrance', 'lost a wrestling match with a mop bucket', 'walked into a door marked PULL', 'was ambushed by a runaway sandwich'];
     const horrible = ['was slapped by a flying haunted filing cabinet', 'found a cursed banana peel with excellent aim', 'was bitten by a stapler possessed by middle management'];
@@ -247,6 +247,7 @@
       wx: null,
       hp: 100,
       stamina: 100,
+      terrified: 0,
       exhausted: false,
       sleepRemaining: 0,
       item: null,
@@ -287,6 +288,8 @@
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       upgrades: {},
       blackout: 0,
+      roofStrike: null,
+      roofScars: [],
       spawnAcc: 0,
       over: null,
       won: false,
@@ -322,6 +325,10 @@
   }
   function minPart(e) {
     return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
+  }
+
+  function durabilityCap(s) {
+    return Math.max(T.roofMinDurability, 100 - (s.roofScars || []).length * T.roofDurabilityLoss);
   }
   function overload(e) {
     return Math.max(0, e.riders.length - capacity(e));
@@ -427,7 +434,8 @@
   }
 
   function pickKind(s) {
-    const kinds = Object.keys(C.PERSON_KINDS).filter((k) => C.PERSON_KINDS[k].unlock <= s.day);
+    const kinds = Object.keys(C.PERSON_KINDS).filter((k) => C.PERSON_KINDS[k].unlock <= s.day &&
+      (k !== 'drugvisitor' || !s.people.some((p) => p.kind === 'drugvisitor')));
     let total = 0;
     kinds.forEach((k) => (total += C.PERSON_KINDS[k].weight));
     let r = rnd(s) * total;
@@ -467,6 +475,9 @@
     assignRoute(s, p);
     s.people.push(p);
     if (kind === 'drunk') addIncident(s, 'drunk', p.floor, p.x, { person: p.id });
+    if (kind === 'drugvisitor') addIncident(s, 'drugvisitor', p.floor, p.x, {
+      person: p.id, mode: 'roaming', overdoseT: rint(s, 120, 200), shpT: 0, activityT: rint(s, 15, 30), sitT: 0, spotX: null,
+    });
     return p;
   }
 
@@ -484,6 +495,16 @@
     }
     if (p.state !== 'walkIn' && p.state !== 'waiting') p.state = 'walkIn';
     else p.state = Math.abs(p.x - p.tx) < 1 ? 'waiting' : 'walkIn';
+  }
+
+  function wanderPerson(s, p) {
+    p.dest = rint(s, 0, C.FLOORS - 2);
+    if (p.dest >= 1) p.dest++;
+    if (p.dest === p.floor) p.dest = p.floor === 0 ? 2 : 0;
+    p.waited = 0;
+    p.patience = 100;
+    p.state = 'walkIn';
+    assignRoute(s, p);
   }
 
   function walk(a, tx, speed, dt) {
@@ -672,7 +693,7 @@
       return;
     }
     const targets = s.people.filter((q) => {
-      if (q === p || q.kind === 'drunk') return false;
+      if (q === p || q.kind === 'drunk' || q.kind === 'drugvisitor') return false;
       return e ? e.riders.indexOf(q.id) !== -1 :
         q.floor === p.floor && (q.state === 'waiting' || q.state === 'walkIn' || q.state === 'walkOut') && Math.abs(q.x - p.x) < 35;
     });
@@ -691,18 +712,70 @@
     }
   }
 
+  function updateDrugVisitor(s, p, dt) {
+    const inc = s.incidents.find((i) => i.type === 'drugvisitor' && i.person === p.id);
+    if (!inc) return;
+    inc.overdoseT -= dt;
+    inc.shpT += dt;
+    if (inc.shpT >= 15 - 1e-7) {
+      inc.shpT = Math.max(0, inc.shpT - 15);
+      shitHappens(s, 1, p.name + ' needs assistance');
+    }
+    if (p.state === 'riding' || p.state === 'trapped') return;
+    if (inc.overdoseT <= 0 && inc.mode !== 'seeking') {
+      inc.mode = 'seeking';
+      inc.spotX = clamp(roomDoorX(s) + 8, 12, C.WORLD_W - 12);
+      p.state = 'visitorSpot';
+      emit(s, 'alarm', p.name + ' is looking for a quiet corner. Call the police before a medical emergency.', { floor: p.floor, x: p.x });
+    }
+    if (inc.mode === 'seeking') {
+      if (!walk(p, inc.spotX, T.walkSpeed * 0.6, dt)) return;
+      Object.assign(inc, {
+        type: 'injury', floor: p.floor, x: p.x, age: 0, severity: 'serious', timer: C.INCIDENTS.injury.deadline,
+        progress: 0, stabilized: false, responder: null, crewVictim: null, personVictim: p.id, victim: p.name + ' (overdose)',
+      });
+      p.state = 'injured';
+      p.injury = inc.id;
+      shitHappens(s, C.INCIDENTS.injury.shp, 'medical emergency');
+      emit(s, 'alarm', p.name + ' has overdosed. Send a medic to stabilize them, then call an ambulance.', { floor: p.floor, x: p.x });
+      return;
+    }
+    if (inc.mode === 'sitting') {
+      inc.sitT = Math.max(0, inc.sitT - dt);
+      if (inc.sitT === 0) {
+        inc.mode = 'roaming';
+        if (p.floor === p.dest) wanderPerson(s, p);
+        else assignRoute(s, p);
+      }
+      return;
+    }
+    inc.activityT -= dt;
+    if (inc.activityT > 0) return;
+    inc.activityT = rint(s, 25, 45);
+    if (rnd(s) < 0.5) {
+      addIncident(s, 'mess', p.floor, p.x, { kind: 'discarded wrappers and a spilled drink' });
+    } else {
+      inc.mode = 'sitting';
+      inc.sitT = rint(s, 8, 18);
+      p.state = 'sitting';
+      emit(s, 'info', p.name + ' is sitting quietly and needs assistance.', { floor: p.floor, x: p.x });
+    }
+  }
+
   function updatePeople(s, dt) {
     const walkSpeed = T.walkSpeed;
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
-      if (p.frozenBy) continue;
-      if (kd.animal) animalBusiness(s, p, dt);
+      if (p.frozenBy || p.state === 'injured') continue;
+      if (p.kind === 'drugvisitor') updateDrugVisitor(s, p, dt);
+      else if (kd.animal) animalBusiness(s, p, dt);
       else if (p.kind === 'drunk') drunkTrouble(s, p, dt);
       else if (kd.troubleRate && (p.state === 'waiting' || p.state === 'riding')) bigotTrouble(s, p, dt);
     }
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
+      if (p.state === 'injured') continue;
       if (p.frozenBy) {
         if (!s.incidents.some((inc) => inc.id === p.frozenBy && inc.type === 'ghost')) {
           p.frozenBy = null;
@@ -747,7 +820,7 @@
           s.people.splice(i, 1);
           continue;
         }
-        if (p.patience <= 0 && p.kind === 'drunk') p.patience = 60;
+        if (p.patience <= 0 && (p.kind === 'drunk' || p.kind === 'drugvisitor')) p.patience = 60;
         if (p.patience <= 0) {
           gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!', { x: p.x, floor: p.floor });
           return;
@@ -763,14 +836,8 @@
           continue;
         }
         if (walk(p, p.tx, walkSpeed, dt)) {
-          if (p.kind === 'drunk') {
-            p.dest = rint(s, 0, C.FLOORS - 2);
-            if (p.dest >= 1) p.dest++;
-            if (p.dest === p.floor) p.dest = p.floor === 0 ? 2 : 0;
-            p.waited = 0;
-            p.patience = 100;
-            p.state = 'walkIn';
-            assignRoute(s, p);
+          if (p.kind === 'drunk' || p.kind === 'drugvisitor') {
+            wanderPerson(s, p);
           } else {
             deliver(s, p);
             s.people.splice(i, 1);
@@ -1176,7 +1243,25 @@
         c.hp = 70;
       }
     }
-    if (inc.type === 'drunk') {
+    if (inc.type === 'injury' && inc.personVictim !== undefined) {
+      const p = s.people.find((person) => person.id === inc.personVictim);
+      if (p) {
+        if (injurySeverity(inc) === 'serious') {
+          s.people.splice(s.people.indexOf(p), 1);
+        } else {
+          p.injury = null;
+          p.patience = Math.max(p.patience, 60);
+          p.waited = 0;
+          if (p.floor === p.dest) {
+            p.state = 'walkOut';
+            p.tx = roomDoorX(s);
+          } else {
+            assignRoute(s, p);
+          }
+        }
+      }
+    }
+    if (inc.type === 'drunk' || inc.type === 'drugvisitor') {
       const person = s.people.find((p) => p.id === inc.person);
       if (person) {
         s.elevators.forEach((e) => {
@@ -1230,6 +1315,7 @@
 
   function trySpawnIncidents(s, dt) {
     if (s.day === 1 && s.minutes < 45) return;
+    if (s.roofStrike && s.roofStrike.age < T.roofStrikeFallSeconds) return;
     if (s.incidents.length >= maxIncidents(s)) return;
     const r = risk(s) * badLuck(s);
     const night = isNight(s) || isNightmare(s);
@@ -1247,11 +1333,71 @@
       cat: 1 / 350,
       bum: s.day >= 2 && !s.incidents.some((i) => i.type === 'bum') ? (1 / 420) * r : 0,
     };
+    if (s.roofScars && s.roofScars.length && !s.incidents.some((inc) => inc.type === 'fire')) {
+      rates.fire = Math.min(3, s.roofScars.length) / T.fireSeconds;
+    }
     for (const type in rates) {
       if (rnd(s) >= rates[type] * dt) continue;
       spawnRandomIncident(s, type);
       return;
     }
+  }
+
+  function startRoofStrike(s, kind) {
+    if (!Object.prototype.hasOwnProperty.call(C.ROOF_EVENTS, kind) || s.day < T.roofStrikeShift ||
+        s.over || s.won || s.dayEnded || (s.roofStrike && s.roofStrike.day === s.day) ||
+        maxIncidents(s) - s.incidents.length < 3) return false;
+    const x = (rnd(s) < 0.5 ? 80 : 320) + rint(s, -20, 20);
+    s.roofStrike = { kind, x, age: 0, day: s.day };
+    emit(s, 'horror', C.ROOF_EVENTS[kind].warning, { roofStrike: true, floor: C.FLOORS - 1, x });
+    return true;
+  }
+
+  function updateRoofStrike(s, dt, opts) {
+    if (!opts.noIncidents && s.day >= T.roofStrikeShift && s.minutes >= 180 && s.minutes <= 1200 &&
+        s.restT <= 0 && (!s.roofStrike || s.roofStrike.day !== s.day) &&
+        maxIncidents(s) - s.incidents.length >= 3 && rnd(s) < dt / T.roofStrikeSeconds) {
+      startRoofStrike(s, rnd(s) < 0.5 ? 'missile' : 'meteorite');
+    }
+    const strike = s.roofStrike;
+    if (!strike) return;
+    const before = strike.age;
+    strike.age = Math.min(8, strike.age + dt);
+    if (before >= T.roofStrikeFallSeconds || strike.age < T.roofStrikeFallSeconds) return;
+    s.roofScars.push({ kind: strike.kind, x: strike.x });
+    let damage = s.incidents.find((inc) => inc.type === 'roofdamage');
+    if (!damage) damage = addIncident(s, 'roofdamage', C.FLOORS - 1, strike.x);
+    damage.x = strike.x;
+    const limit = durabilityCap(s);
+    s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
+    const event = C.ROOF_EVENTS[strike.kind];
+    const candidates = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && p.kind !== 'drunk' && p.kind !== 'drugvisitor' &&
+      !p.frozenBy && ['walkIn', 'waiting', 'walkOut', 'riding'].includes(p.state));
+    const count = Math.min(rint(s, 1, 3), candidates.length, Math.max(0, maxIncidents(s) - s.incidents.length));
+    let serious = s.incidents.some((inc) => inc.type === 'injury' && injurySeverity(inc) === 'serious');
+    for (let i = 0; i < count; i++) {
+      const p = candidates.splice(rint(s, 0, candidates.length - 1), 1)[0];
+      for (const e of s.elevators) {
+        if (!e.riders.includes(p.id)) continue;
+        p.floor = Math.round(e.pos);
+        p.x = doorX(e.idx) + 14;
+        e.riders = e.riders.filter((id) => id !== p.id);
+      }
+      const roll = rnd(s);
+      const severity = roll < 0.5 ? 'light' : roll < 0.85 || serious ? 'medium' : 'serious';
+      if (severity === 'serious') serious = true;
+      const inc = addIncident(s, 'injury', p.floor, p.x, {
+        severity, personVictim: p.id, victim: p.name + ' (' + pick(s, event.injuries) + ')',
+      });
+      p.state = 'injured';
+      p.injury = inc.id;
+      p.mood = Math.max(0, p.mood - 20);
+    }
+    shitHappens(s, 50 + (s.roofScars.length - 1) * 25, event.name + ' damaged the building');
+    const aftermath = count ? count + ' tenant' + (count === 1 ? ' needs' : 's need') + ' medical help.' : 'No tenants were caught in the blast.';
+    emit(s, 'horror', event.impact + ' ' + aftermath,
+      { impact: true, floor: C.FLOORS - 1, x: strike.x });
+    emit(s, 'sfx', null, { sfx: 'boom' });
   }
 
   function spawnRandomIncident(s, type) {
@@ -1329,6 +1475,15 @@
         }
         continue;
       }
+      if (inc.type === 'roofdamage') {
+        if (Math.floor((inc.age + 1e-7) / T.roofShpSeconds) > Math.floor((inc.age - dt + 1e-7) / T.roofShpSeconds)) {
+          shitHappens(s, 2 * Math.min(4, s.roofScars.length), 'unrepaired building damage');
+        }
+        continue;
+      }
+      if (inc.type === 'fire' && Math.floor(inc.age / 10) > Math.floor((inc.age - dt) / 10)) {
+        shitHappens(s, 5, 'fire is spreading');
+      }
       // moving incidents
       if (inc.type === 'ghost' && inc.basement) {
         inc.moveT -= dt;
@@ -1340,7 +1495,7 @@
             inc.floor = 0;
             inc.x = 49;
           } else {
-            const targets = s.people.filter((p) => p.state !== 'riding' && p.state !== 'trapped' && !p.frozenBy);
+            const targets = s.people.filter((p) => ['walkIn', 'waiting', 'walkOut'].includes(p.state) && !p.frozenBy);
             const target = targets.length ? pick(s, targets) : null;
             inc.floor = target ? target.floor : rint(s, 0, 5);
             inc.x = inc.mode === 'chase' && target ? clamp(target.x - 60, 20, C.WORLD_W - 20) : wingX(s);
@@ -1348,7 +1503,7 @@
           }
         }
         if (!inc.hidden && inc.mode === 'chase' && inc.responder === null) {
-          const target = s.people.find((p) => p.id === inc.target && p.state !== 'riding' && p.state !== 'trapped');
+          const target = s.people.find((p) => p.id === inc.target && ['walkIn', 'waiting', 'walkOut'].includes(p.state));
           if (target && target.floor === inc.floor) walk(inc, target.x, T.walkSpeed * 1.25, dt);
         }
       } else if (inc.type === 'ghost' || inc.type === 'shadow' || inc.type === 'cat') {
@@ -1358,14 +1513,15 @@
       if (inc.type === 'ghost' && !inc.hidden) {
         if (!inc.seenCrew) inc.seenCrew = [];
         s.crew.forEach((c) => {
-          if (c.state === 'dead' || c.state === 'sleeping' || c.state === 'hospital' || c.state === 'down' || c.state === 'riding' || c.state === 'stairs' || c.floor !== inc.floor ||
+          if (c.state === 'dead' || c.state === 'hidden' || c.state === 'sleeping' || c.state === 'hospital' || c.state === 'down' || c.state === 'riding' || c.state === 'stairs' || c.floor !== inc.floor ||
               Math.abs(c.x - inc.x) > 55 || inc.seenCrew.indexOf(c.id) !== -1) return;
           inc.seenCrew.push(c.id);
           c.stamina = Math.max(0, c.stamina - T.ghostStaminaShock);
+          c.terrified = T.ghostFearSeconds;
           emit(s, 'alarm', '👻 ' + c.name + ' saw a ghost: -' + T.ghostStaminaShock + ' stamina!');
         });
         if (inc.basement) s.people.forEach((p) => {
-          if (!p.frozenBy && p.state !== 'riding' && p.state !== 'trapped' && p.floor === inc.floor && Math.abs(p.x - inc.x) < 28 &&
+          if (!p.frozenBy && ['walkIn', 'waiting', 'walkOut'].includes(p.state) && p.floor === inc.floor && Math.abs(p.x - inc.x) < 28 &&
               !C.PERSON_KINDS[p.kind].animal) {
             p.frozenBy = inc.id;
             p.freezeT = 0;
@@ -1405,7 +1561,7 @@
           inc.x = doorX(e.idx);
         }
       }
-      if (inc.type === 'drunk') {
+      if (inc.type === 'drunk' || inc.type === 'drugvisitor') {
         const person = s.people.find((p) => p.id === inc.person);
         if (!person) {
           resolveIncident(s, inc, 'left the building');
@@ -1420,7 +1576,7 @@
 
       if (inc.type === 'shadow') {
         s.crew.forEach((c) => {
-          if (c.state !== 'dead' && c.state !== 'down' && c.state !== 'hospital' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' && c.floor === inc.floor && Math.abs(c.x - inc.x) < 70) {
+          if (c.state !== 'dead' && c.state !== 'hidden' && c.state !== 'down' && c.state !== 'hospital' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' && c.floor === inc.floor && Math.abs(c.x - inc.x) < 70) {
             c.hp -= 7 * dt;
             c.hurt = 0.3;
           }
@@ -1553,7 +1709,7 @@
             break;
           }
           releaseCrewService(s, c, c.task);
-          Object.assign(c, { state: 'dead', hp: 0, goal: null, task: null, follow: null, exhausted: false, sleepRemaining: 0, item: null, buff: 0, floor: inc.floor, x: inc.x });
+          Object.assign(c, { state: 'dead', hp: 0, goal: null, task: null, follow: null, exhausted: false, sleepRemaining: 0, terrified: 0, item: null, buff: 0, floor: inc.floor, x: inc.x });
           s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== c.id); });
           Object.assign(inc, { type: 'corpse', age: 0, timer: null, progress: 0, stabilized: false, responder: null, victim: c.name });
           shitHappens(s, C.INCIDENTS.corpse.shp, c.name + ' died');
@@ -1569,6 +1725,9 @@
         s.people.forEach((p) => (p.mood = Math.max(0, p.mood - 20)));
         emit(s, 'alarm', '🔌 BLACKOUT! Servers on floor ' + floorLabel(inc.floor) + ' fried. All elevators frozen!');
         emit(s, 'sfx', null, { sfx: 'blackout' });
+        break;
+      case 'fire':
+        gameOver(s, 'fire', 'The uncontrolled fire on floor ' + floorLabel(inc.floor) + ' closed the tower. Call the Fire Brigade sooner.', { floor: inc.floor, x: inc.x });
         break;
       case 'intruder':
         emit(s, 'alarm', '🔪 The intruder attacked someone on floor ' + floorLabel(inc.floor) + ' and fled!');
@@ -1634,7 +1793,8 @@
 
   // ---------- responders ----------
   function servicePrice(s, kind) {
-    return price(s, C.SERVICES[kind].price * (s.upgrades.contract ? 0.7 : 1));
+    const base = C.SERVICES[kind].price + (kind === 'buildingrepair' ? Math.max(0, (s.roofScars || []).length - 1) * 150 : 0);
+    return price(s, base * (s.upgrades.contract ? 0.7 : 1));
   }
 
   function callService(s, kind) {
@@ -1667,7 +1827,7 @@
       inc.moveT = 30;
     }
     s.responders.push(r);
-    emit(s, 'info', svc.icon + ' ' + svc.name + ' is on the way to floor ' + floorLabel(inc.floor) + '.');
+    emit(s, 'info', svc.icon + ' ' + svc.name + (kind === 'buildingrepair' ? ' is booked to repair the building at shift end.' : ' is on the way to floor ' + floorLabel(inc.floor) + '.'));
     emit(s, 'sfx', null, { sfx: 'phone' });
     return { ok: true, msg: svc.name + ' called' };
   }
@@ -1691,6 +1851,7 @@
         r.phase = 'leaving';
         r.t = 2;
       }
+      if (r.kind === 'buildingrepair' && inc && r.phase !== 'leaving') continue;
       if (r.phase === 'arriving') {
         r.t -= dt;
         if (r.t <= 0) {
@@ -1711,18 +1872,19 @@
           r.work = 0;
         }
       } else if (r.phase === 'work') {
-        if (inc.floor !== r.floor || (inc.type === 'drunk' && Math.abs(inc.x - r.x) > 18)) {
+        if (inc.floor !== r.floor || ((inc.type === 'drunk' || inc.type === 'drugvisitor') && Math.abs(inc.x - r.x) > 18)) {
           r.phase = 'climb';
           continue;
         }
         r.x = inc.x;
         if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized) continue;
         r.work += dt;
-        const need = inc.type === 'injury' ? 2 : inc.type === 'drunk' ? 0 : 4;
+        const need = inc.type === 'injury' ? 2 : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 0 : 4;
         if (r.work >= need) {
           if (r.kind === 'rescue') evacuate(s, inc);
           else {
-            const how = { ambulance: 'taken to hospital by paramedics', police: 'arrested by the police', exorcist: 'exorcised by Father Exorcist', coroner: 'collected by the coroner' }[r.kind];
+            const how = inc.type === 'drugvisitor' ? 'escorted out by the police' :
+              { ambulance: 'taken to hospital by paramedics', police: 'arrested by the police', exorcist: 'exorcised by Father Exorcist', coroner: 'collected by the coroner' }[r.kind];
             if (r.kind === 'ghostbusters') {
               s.incidents.filter((ghost) => ghost.type === 'ghost').forEach((ghost) => resolveIncident(s, ghost, 'vacuumed up by the Spectral Cleanup Crew'));
             } else resolveIncident(s, inc, how);
@@ -1753,7 +1915,7 @@
   function commandCrew(s, crewId, floor, x, intent) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
-    if (c.state === 'dead' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
     if (!intent || intent.type !== 'incident') c.follow = null;
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     x = clamp(x, 6, C.WORLD_W - 6);
@@ -1800,6 +1962,11 @@
       c.sleepRemaining = T.sleepMinutes;
       emit(s, 'info', '😴 ' + c.name + ' is resting in the lobby staff quarters for four hours.');
     }
+    if (g && g.intent && g.intent.type === 'hide') {
+      c.state = 'hidden';
+      c.follow = null;
+      emit(s, 'info', c.name + ' is hidden in the floor 1 staff quarters until released.');
+    }
     if (g && g.intent && g.intent.type === 'heal') {
       const k = s.crew.find((x) => x.id === g.intent.crew);
       if (k && k.floor === c.floor && Math.abs(k.x - c.x) > 20) commandCrew(s, c.id, k.floor, k.x + 6, g.intent);
@@ -1808,7 +1975,7 @@
 
   // Can this crew member contribute to the incident directly?
   function canHelp(c, inc) {
-    if (c.state === 'dead' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
+    if (c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
     switch (inc.type) {
       case 'trapped':
         return false; // call the rescue team
@@ -1880,8 +2047,10 @@
     if (!c.item) return out;
     const it = C.ITEMS[c.item.type];
     const k = c.item.type;
-    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink coffee (+' + T.coffeeStamina + ' stamina and speed boost)', drink: true, useful: true });
+    if (k === 'coffee') out.push({ icon: it.icon, label: 'Drink coffee (+' + T.coffeeStamina + ' stamina and speed boost' + (c.terrified > 0 ? ', clears fear' : '') + ')', drink: true, useful: true });
     if (k === 'food') out.push({ icon: it.icon, label: 'Eat sandwich (+' + T.foodStamina + ' stamina)', eat: true, useful: true });
+    if (k === 'holywater' && c.terrified > 0) out.push({ icon: it.icon, label: 'Use holy water on yourself to clear fear', calm: true, useful: true });
+    if (k === 'medkit' && c.hp < 100) out.push({ icon: it.icon, label: 'Use first-aid kit on yourself (+60 HP)', selfHeal: true, useful: true });
     (ITEM_TARGETS[k] || []).forEach((type) => {
       s.incidents
         .filter((i) => i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
@@ -1893,7 +2062,7 @@
     });
     if (k === 'medkit') {
       s.crew.forEach((m) => {
-        if (m === c || m.floor !== floor || Math.abs(m.x - x) > 30 || m.hp >= 100 || m.state === 'dead' || m.state === 'hospital' || m.state === 'down') return;
+        if (m === c || m.floor !== floor || Math.abs(m.x - x) > 30 || m.hp >= 100 || m.state === 'dead' || m.state === 'hidden' || m.state === 'hospital' || m.state === 'down') return;
         out.push({ icon: it.icon, label: 'Use ' + it.name + ' on ' + m.name + ' (' + Math.round(m.hp) + ' HP)', floor, x: m.x + 6, intent: { type: 'use', crew: m.id }, useful: true });
       });
     }
@@ -1905,7 +2074,7 @@
     }
     if (k === 'toolbox') {
       s.elevators.forEach((e) => {
-        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || e.broken || e.possessed || minPart(e) >= 99.9) return;
+        if (Math.abs(doorX(e.idx) - x) > 14 || !serves(e, floor) || e.falling || e.broken || e.possessed || minPart(e) >= durabilityCap(s) - 0.1) return;
         out.push({ icon: it.icon, label: 'Maintain elevator ' + e.id + ' with toolbox (empty cab must be stopped here; spare parts cost extra)', floor, x: doorX(e.idx), intent: { type: 'use', elev: e.id }, useful: true });
       });
     }
@@ -1915,11 +2084,19 @@
 
   // Apply the carried item once the crew member reached the target.
   function applyItem(s, c, intent) {
-    if (!c.item || c.state === 'dead' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
+    if (!c.item || c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
     const it = C.ITEMS[c.item.type];
     const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= 24;
     let ok = false;
-    if (intent.inc !== undefined) {
+    if (intent.self) {
+      if (c.item.type !== 'holywater' || !(c.terrified > 0)) {
+        emit(s, 'info', c.name + ' needs both fear and a dose of holy water for this action.');
+        return false;
+      }
+      c.terrified = 0;
+      emit(s, 'good', '💧 ' + c.name + ' used holy water on themselves and is no longer terrified.');
+      ok = true;
+    } else if (intent.inc !== undefined) {
       const inc = s.incidents.find((i) => i.id === intent.inc);
       if (!inc || inc.hidden || !near(inc.floor, inc.x) || (ITEM_TARGETS[c.item.type] || []).indexOf(inc.type) === -1) {
         emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
@@ -1949,8 +2126,9 @@
       }
     } else if (intent.crew !== undefined) {
       const m = s.crew.find((k) => k.id === intent.crew);
-      if (c.item.type === 'medkit' && m && near(m.floor, m.x) && m.state !== 'dead' && m.state !== 'hospital' && m.state !== 'down' && m.hp < 100) {
+      if (c.item.type === 'medkit' && m && near(m.floor, m.x) && m.state !== 'dead' && m.state !== 'hidden' && m.state !== 'hospital' && m.state !== 'down' && m.hp < 100) {
         m.hp = Math.min(100, m.hp + 60);
+        if (m.hp === 100) m.hurt = 0;
         emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
         ok = true;
       }
@@ -1961,13 +2139,14 @@
         e.soiled = null;
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
-      } else if (c.item.type === 'toolbox' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && !e.broken && !e.possessed && e.phase === 'idle' && !e.riders.length && minPart(e) < 99.9) {
-        const cost = C.PARTS.reduce((total, part) => total + Math.max(0, 100 - e.parts[part]), 0) * T.repairCostPerPoint * priceFactor(s);
+      } else if (c.item.type === 'toolbox' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && !e.broken && !e.possessed && e.phase === 'idle' && !e.riders.length && minPart(e) < durabilityCap(s) - 0.1) {
+        const limit = durabilityCap(s);
+        const cost = C.PARTS.reduce((total, part) => total + Math.max(0, limit - e.parts[part]), 0) * T.repairCostPerPoint * priceFactor(s);
         if (s.money < cost) {
           emit(s, 'alarm', '💸 Not enough money for elevator ' + e.id + ' spare parts ($' + cost.toFixed(2) + ').');
         } else {
           s.money -= cost;
-          C.PARTS.forEach((part) => { e.parts[part] = 100; });
+          C.PARTS.forEach((part) => { e.parts[part] = limit; });
           emit(s, 'good', '🔧 ' + c.name + ' maintained elevator ' + e.id + ' with a toolbox.');
           ok = true;
         }
@@ -1983,7 +2162,7 @@
   // Context options for a tap/click at (floor, x) with crew member selected.
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
-    if (!c || c.state === 'dead' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
+    if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x);
     s.incidents
@@ -2007,9 +2186,12 @@
     if (floor === C.STAFF_QUARTERS_FLOOR && Math.abs(C.STAFF_QUARTERS_X - x) < 14) {
       out.push({ icon: '😴', label: 'Rest in staff quarters (4 game hours)', floor, x: C.STAFF_QUARTERS_X, intent: { type: 'sleep' }, useful: true });
     }
+    if (floor === C.STAFF_HIDEOUT_FLOOR && Math.abs(C.STAFF_HIDEOUT_X - x) < 14) {
+      out.push({ icon: '🚪', label: 'Hide in staff quarters until released', floor, x: C.STAFF_HIDEOUT_X, intent: { type: 'hide' }, useful: true });
+    }
     if (c.role === 'medic') {
       s.crew.forEach((k) => {
-        if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= 100 || k.state === 'dead' || k.state === 'hospital' || k.state === 'down') return;
+        if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= 100 || k.state === 'dead' || k.state === 'hidden' || k.state === 'hospital' || k.state === 'down') return;
         out.push({ icon: '💉', label: 'Heal ' + k.name + ' (' + Math.round(k.hp) + ' HP)', floor, x: k.x + 6, intent: { type: 'heal', crew: k.id }, useful: true });
       });
     }
@@ -2045,19 +2227,30 @@
   function performAction(s, crewId, action) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.state === 'dead' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (action.resume) {
+      if (c.state !== 'hidden') return false;
+      c.state = 'idle';
+      emit(s, 'good', c.name + ' has left the staff quarters and is ready for duty.');
+      return true;
+    }
+    if (c.state === 'hidden') return false;
     if (action.phone) {
       const r = callService(s, action.phone);
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
     }
-    if (action.drink) {
+    if (action.drink || (action.calm && c.item && c.item.type === 'coffee' && c.terrified > 0)) {
       if (!c.item || c.item.type !== 'coffee') return false;
+      const wasTerrified = c.terrified > 0;
+      c.terrified = 0;
       c.buff = 45;
       c.stamina = Math.min(100, c.stamina + T.coffeeStamina);
       useItem(c, 'coffee');
-      emit(s, 'good', '☕ ' + c.name + ' downs the coffee: +' + T.coffeeStamina + ' stamina. ZOOM!');
+      emit(s, 'good', '☕ ' + c.name + ' downs the coffee: +' + T.coffeeStamina + ' stamina. ' + (wasTerrified ? 'Fear cleared. ' : '') + 'ZOOM!');
       return true;
     }
+    if (action.calm) return applyItem(s, c, { self: true });
+    if (action.selfHeal) return applyItem(s, c, { crew: c.id });
     if (action.eat) {
       if (!c.item || c.item.type !== 'food') return false;
       c.stamina = Math.min(100, c.stamina + T.foodStamina);
@@ -2074,6 +2267,11 @@
     if (action.intent && action.intent.type === 'sleep') {
       releaseCrewService(s, c, c.task);
       return commandCrew(s, crewId, C.STAFF_QUARTERS_FLOOR, C.STAFF_QUARTERS_X, { type: 'sleep' });
+    }
+    if (action.intent && action.intent.type === 'hide') {
+      releaseCrewService(s, c, c.task);
+      c.follow = null;
+      return commandCrew(s, crewId, C.STAFF_HIDEOUT_FLOOR, C.STAFF_HIDEOUT_X, { type: 'hide' });
     }
     c.follow = null;
     if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
@@ -2095,6 +2293,7 @@
     for (const c of s.crew) {
       const previousTask = c.task;
       c.task = null;
+      if (c.terrified > 0) c.terrified = Math.max(0, c.terrified - dt);
       if (c.hurt > 0) c.hurt -= dt;
       if (c.buff > 0) c.buff -= dt;
       if (c.state === 'hospital') {
@@ -2108,6 +2307,13 @@
         continue;
       }
       if (c.state === 'dead' || c.state === 'down') continue;
+      if (c.state === 'hidden') {
+        const hours = dt * T.gameMinutesPerSecond / 60;
+        if (s.upgrades.refreshments) c.stamina = Math.min(100, c.stamina + T.hideoutStaminaPerHour * hours);
+        if (s.upgrades.recovery) c.hp = Math.min(100, c.hp + T.hideoutHealthPerHour * hours);
+        if (c.hp === 100) c.hurt = 0;
+        continue;
+      }
       if (!opts.noIncidents && !c.exhausted && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' &&
           !(c.goal && c.goal.intent && c.goal.intent.type === 'sleep') && s.minutes >= 45) {
         const drunk = s.people.some((p) => p.kind === 'drunk' && p.state !== 'riding' && p.floor === c.floor && Math.abs(p.x - c.x) < 35);
@@ -2230,7 +2436,7 @@
       if (m.role !== 'medic' || m.state !== 'idle' || m.exhausted) continue;
       for (const k of s.crew) {
         if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= 100) continue;
-        if (k.state === 'dead' || k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
+        if (k.state === 'dead' || k.state === 'hidden' || k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
         k.hp = Math.min(100, k.hp + 15 * dt);
         m.task = 'heal:' + k.id;
       }
@@ -2242,8 +2448,15 @@
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
-        if (minPart(e) >= 99.9 && C.PARTS.every((p) => e.parts[p] >= 99.9)) continue;
-        const pts = T.repairRate * dt;
+        const limit = durabilityCap(s);
+        if (minPart(e) >= limit - 0.1) {
+          if (e.autoReturn === 'maint') {
+            setOutOfService(s, e.idx, false);
+            emit(s, 'good', '🔧 Elevator ' + e.id + ' serviced to the current durability ceiling.');
+          }
+          continue;
+        }
+        const pts = Math.min(T.repairRate * dt, limit - minPart(e));
         const cost = pts * T.repairCostPerPoint * priceFactor(s);
         if (s.money < cost) {
           if (!c.noMoneyWarned) emit(s, 'alarm', '💸 No money for spare parts!');
@@ -2256,9 +2469,9 @@
         C.PARTS.forEach((p) => {
           if (e.parts[p] < e.parts[weakest]) weakest = p;
         });
-        e.parts[weakest] = Math.min(100, e.parts[weakest] + pts);
+        e.parts[weakest] = Math.min(limit, e.parts[weakest] + pts);
         s.money -= cost;
-        if (e.autoReturn && C.PARTS.every((p) => e.parts[p] >= 99.9)) {
+        if (e.autoReturn && C.PARTS.every((p) => e.parts[p] >= limit - 0.1)) {
           e.autoReturn = false;
           setOutOfService(s, e.idx, false);
           emit(s, 'good', '🔧 Elevator ' + e.id + ' fully serviced and back in operation.');
@@ -2356,7 +2569,7 @@
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
     e.model = modelKey;
-    C.PARTS.forEach((p) => (e.parts[p] = 100));
+    C.PARTS.forEach((p) => (e.parts[p] = durabilityCap(s)));
     if (e.broken) {
       const inc = s.incidents.find((i) => i.elev === e.id && (i.type === 'malfunction' || i.type === 'trapped'));
       if (inc) resolveIncident(s, inc, 'fixed by installing a new cabin');
@@ -2371,6 +2584,7 @@
   function buyUpgrade(s, key) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (u.unlock && s.day < u.unlock) return { ok: false, msg: u.name + ' unlocks on shift ' + u.unlock };
     if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
     const cost = price(s, u.price);
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
@@ -2413,6 +2627,12 @@
   }
 
   function endShift(s) {
+    if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase !== 'leaving')) {
+      s.roofScars = [];
+      s.incidents.filter((inc) => inc.type === 'roofdamage').forEach((inc) => resolveIncident(s, inc, 'repaired by the overnight building crew'));
+      s.responders = s.responders.filter((r) => r.kind !== 'buildingrepair');
+      emit(s, 'good', '🏗️ The building is repaired. Elevator durability can reach 100 again; active fires still need the Fire Brigade.');
+    }
     const bonus = Math.min(bonusCap(s.day), Math.max(0, (s.stats.joyDay - (s.stats.shpDay || 0)) / 2));
     s.money += bonus;
     s.stats.moneyDay += bonus;
@@ -2475,6 +2695,7 @@
     coolDown(s, dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     if (!opts.noPeople) spawnPeople(s, dt);
+    updateRoofStrike(s, dt, opts);
     if (!opts.noIncidents) trySpawnIncidents(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
@@ -2533,6 +2754,9 @@
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      (c.state !== 'hidden' || (c.floor === C.STAFF_HIDEOUT_FLOOR && c.x === C.STAFF_HIDEOUT_X &&
+        c.hp > 0 && !c.exhausted && c.sleepRemaining === 0 && c.goal === null && c.task === null)) &&
+      (c.terrified === undefined || (Number.isFinite(c.terrified) && c.terrified >= 0 && c.terrified <= T.ghostFearSeconds)) &&
       (c.state !== 'dead' || (c.hp === 0 && c.goal === null && c.item === null)) &&
       c.stamina >= 0 && c.stamina <= 100 && c.sleepRemaining >= 0 && c.sleepRemaining <= T.sleepMinutes &&
       typeof c.exhausted === 'boolean' &&
@@ -2545,17 +2769,22 @@
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.state !== 'injured' || Number.isInteger(p.injury)) &&
       (p.frozenBy === undefined || p.frozenBy === null || (Number.isInteger(p.frozenBy) && Number.isFinite(p.freezeT) && p.freezeT >= 0)) &&
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
+      (i.personVictim === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) && i.crewVictim === null)) &&
       (i.type !== 'corpse' || (Number.isInteger(i.crewVictim) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
       (i.type !== 'ghost' || ((i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
         (i.basement === undefined || (i.basement === true && s.day >= T.basementShift && typeof i.hidden === 'boolean' &&
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
-      (i.type !== 'drunk' || Number.isFinite(i.person));
+      (i.type !== 'drunk' || Number.isFinite(i.person)) &&
+      (i.type !== 'drugvisitor' || (s.day >= 11 && numbers(i, ['person', 'overdoseT', 'shpT', 'activityT', 'sitT']) &&
+        ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
+        (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && numbers(r, ['id', 'inc', 't', 'work']) &&
       known(C.SERVICES, r.kind) && typeof r.phase === 'string';
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
@@ -2568,6 +2797,23 @@
         !Array.isArray(s.crew) || !s.crew.length || !s.crew.every(validCrew) ||
         !Array.isArray(s.people) || !s.people.every(validPerson) ||
         !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
+        (s.roofStrike !== undefined && s.roofStrike !== null && (!numbers(s.roofStrike, ['x', 'age', 'day']) ||
+          !known(C.ROOF_EVENTS, s.roofStrike.kind) || s.roofStrike.x < 60 || s.roofStrike.x > 340 ||
+          s.roofStrike.age < 0 || s.roofStrike.age > 8 || !Number.isInteger(s.roofStrike.day) ||
+          s.roofStrike.day < T.roofStrikeShift || s.roofStrike.day > s.day)) ||
+        (s.roofScars !== undefined && (!Array.isArray(s.roofScars) || s.roofScars.length > T.lastDay - T.roofStrikeShift + 1 ||
+          (s.roofScars.length > 0 && s.day < T.roofStrikeShift) ||
+          !s.roofScars.every((scar) => object(scar) && known(C.ROOF_EVENTS, scar.kind) &&
+            Number.isFinite(scar.x) && scar.x >= 60 && scar.x <= 340))) ||
+        s.people.some((p) => p.state === 'injured' && !s.incidents.some((inc) => inc.id === p.injury &&
+          inc.type === 'injury' && inc.personVictim === p.id)) ||
+        s.incidents.some((inc) => inc.personVictim !== undefined && !s.people.some((p) =>
+          p.id === inc.personVictim && p.state === 'injured' && p.injury === inc.id)) ||
+        s.people.some((p) => p.kind === 'drugvisitor' && (s.day < 11 || (p.state !== 'injured' &&
+          !s.incidents.some((inc) => inc.type === 'drugvisitor' && inc.person === p.id)))) ||
+        s.incidents.some((inc) => inc.type === 'drugvisitor' && !s.people.some((p) => p.id === inc.person &&
+          p.kind === 'drugvisitor' && (inc.mode === 'sitting' ? p.state === 'sitting' :
+            inc.mode === 'seeking' ? p.state === 'visitorSpot' : ['walkIn', 'waiting', 'walkOut', 'riding', 'trapped'].includes(p.state)))) ||
         s.crew.some((c) => c.state === 'dead' && !s.incidents.some((inc) => inc.type === 'corpse' && inc.crewVictim === c.id)) ||
         s.incidents.some((inc) => inc.type === 'corpse' && !s.crew.some((c) => c.id === inc.crewVictim && c.state === 'dead')) ||
         s.people.some((p) => p.frozenBy && (!['waiting', 'walkIn', 'walkOut'].includes(p.state) ||
@@ -2598,6 +2844,14 @@
       });
       s.version = 3;
     }
+    if (s.roofStrike === undefined) s.roofStrike = null;
+    if (s.roofScars === undefined) s.roofScars = [];
+    if (s.roofScars.length && !s.incidents.some((inc) => inc.type === 'roofdamage')) {
+      addIncident(s, 'roofdamage', C.FLOORS - 1, s.roofScars[s.roofScars.length - 1].x);
+    }
+    const limit = durabilityCap(s);
+    s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
+    s.crew.forEach((c) => { if (c.terrified === undefined) c.terrified = 0; });
     s.events = [];
     return s;
   }
@@ -2609,6 +2863,6 @@
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, priceFactor, price, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
-    HALL_X, STAIRS_CX, badLuck, staffAccident, _rnd: rnd,
+    HALL_X, STAIRS_CX, badLuck, staffAccident, startRoofStrike, durabilityCap, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

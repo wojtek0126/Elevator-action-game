@@ -28,6 +28,96 @@ test('staff accidents damage HP, drunken fights have details, and bad luck is ca
   assert.equal(c.hp, 75);
 });
 
+test('ghost shock leaves a temporary terrified status that pauses and survives saving', () => {
+  const s = sim.createState(2);
+  const c = s.crew[0];
+  Object.assign(c, { floor: 5, x: 320 });
+  visibleGhost(s, 5, 320);
+  advance(s, 0.05);
+  assert.equal(c.terrified, config.TUNING.ghostFearSeconds);
+  advance(s, 5);
+  assert.ok(Math.abs(c.terrified - 5) < 1e-8);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.crew[0].terrified, c.terrified);
+  s.dayEnded = true;
+  advance(s, 10);
+  assert.equal(c.terrified, loaded.crew[0].terrified);
+  s.dayEnded = false;
+  advance(s, 5.1);
+  assert.equal(c.terrified, 0);
+});
+
+test('each staff role can use one carried holy-water dose on themselves to clear fear', () => {
+  for (const role of ['manager', 'janitor', 'medic', 'technician']) {
+    const s = sim.createState(3);
+    const c = s.crew.find((person) => person.role === role);
+    Object.assign(c, { floor: 5, x: 320, item: { type: 'holywater', uses: 1 } });
+    const ghost = visibleGhost(s, 5, 320);
+    advance(s, 0.05);
+    const stamina = c.stamina;
+    const action = sim.crewActions(s, c.id, c.floor, c.x).find((option) => option.calm);
+    assert.ok(action);
+    assert.equal(sim.performAction(s, c.id, action), true);
+    assert.equal(c.terrified, 0);
+    assert.equal(c.stamina, stamina);
+    assert.equal(c.item, null);
+    assert.ok(s.incidents.includes(ghost));
+    assert.ok(!sim.crewActions(s, c.id, c.floor, c.x).some((option) => option.calm));
+    c.item = { type: 'holywater', uses: 1 };
+    assert.equal(sim.performAction(s, c.id, { calm: true }), false);
+    assert.equal(c.item.uses, 1);
+    c.terrified = 5;
+    c.item = null;
+    assert.equal(sim.performAction(s, c.id, { calm: true }), false);
+    assert.equal(c.terrified, 5);
+  }
+});
+
+test('coffee clears staff fear, restores capped stamina and keeps its speed boost through either action', () => {
+  for (const role of ['manager', 'janitor', 'medic', 'technician']) {
+    for (const stamina of [40, 90]) {
+      const s = sim.createState(4);
+      const c = s.crew.find((person) => person.role === role);
+      Object.assign(c, { terrified: 8, stamina, item: { type: 'coffee', uses: 1 } });
+      const action = stamina === 40 ? { calm: true } :
+        sim.crewActions(s, c.id, c.floor, c.x).find((option) => option.drink);
+      assert.equal(sim.performAction(s, c.id, action), true);
+      assert.equal(c.terrified, 0);
+      assert.equal(c.stamina, Math.min(100, stamina + config.TUNING.coffeeStamina));
+      assert.equal(c.buff, 45);
+      assert.equal(c.item, null);
+      assert.equal(sim.performAction(s, c.id, { drink: true }), false);
+    }
+  }
+});
+
+test('all conscious staff can self-heal with a single-use kit, without reviving themselves or clearing fear', () => {
+  for (const role of ['manager', 'janitor', 'medic', 'technician']) {
+    for (const hp of [30, 80]) {
+      const s = sim.createState(5);
+      const c = s.crew.find((person) => person.role === role);
+      Object.assign(c, { hp, hurt: 12, terrified: 5, item: { type: 'medkit', uses: 4 } });
+      const action = sim.crewActions(s, c.id, c.floor, c.x).find((option) => option.selfHeal);
+      assert.ok(action);
+      assert.equal(sim.performAction(s, c.id, action), true);
+      assert.equal(c.hp, Math.min(100, hp + 60));
+      assert.equal(c.terrified, 5);
+      assert.equal(c.item, null);
+      if (c.hp === 100) assert.equal(c.hurt, 0);
+      assert.equal(sim.performAction(s, c.id, { selfHeal: true }), false);
+    }
+    const s = sim.createState(6);
+    const c = s.crew.find((person) => person.role === role);
+    c.item = { type: 'medkit', uses: 1 };
+    assert.equal(sim.performAction(s, c.id, { selfHeal: true }), false);
+    assert.equal(c.item.uses, 1);
+    Object.assign(c, { hp: 0, state: 'down' });
+    assert.equal(sim.performAction(s, c.id, { selfHeal: true }), false);
+    assert.equal(c.hp, 0);
+    assert.equal(c.item.uses, 1);
+  }
+});
+
 test('random staff accidents create treatable crew injuries when HP reaches zero', () => {
   const s = sim.createState(10);
   s.minutes = 60;

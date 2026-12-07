@@ -57,11 +57,14 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .crew-card.selected { border-color: #b5a24f; background: #322f24; }
 .crew-card.resting { border-style: dashed; border-color: #7187a0; background: #252c3c; }
 .crew-card.resting .crew-copy small { color: #b4cef0; }
+.crew-card.hidden-crew { border-style: dashed; border-color: #4c8070; background: #20332f; }
 .crew-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: #121920; font-size: 16px; }
 .crew-copy { flex: 1; min-width: 0; }
 .crew-copy strong, .crew-copy small { display: block; }
 .crew-copy strong { font-size: 11px; }
 .crew-copy small { overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.crew-conditions { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.crew-condition { padding: 2px 4px; border: 1px solid #795144; border-radius: 4px; background: #3b292b; color: #ffd0a0; font: 8px ui-monospace, monospace; text-transform: uppercase; }
 .crew-health { flex: 0 0 55px; color: var(--muted); text-align: right; font: 10px/1.5 ui-monospace, monospace; }
 .crew-health .low-stamina { color: #ffba68; font-weight: bold; }
 .crew-detail { padding: 0 13px 12px; color: #c2cbd1; font-size: 10px; line-height: 1.5; }

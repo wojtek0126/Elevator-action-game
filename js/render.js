@@ -209,7 +209,11 @@
         px(g, 16, y + 3, C.WORLD_W - 16, 2, '#777');
         px(g, 16, y + 8, 80, 1, '#a55');
       }
-      if (type === 'staff') text(g, 'STAFF', 363, y + 3, '#d6f1dc');
+      if (f === C.STAFF_HIDEOUT_FLOOR) {
+        px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#47665c');
+        text(g, 'HIDE', C.STAFF_HIDEOUT_X - 7, y, '#d6f1dc');
+        text(g, 'STAFF', 360, y + 3, '#d6f1dc');
+      }
       if (f === 0) {
         // lobby: reception desk + revolving doors
         px(g, 300, y + 13, 50, 9, '#7a4b2a');
@@ -266,7 +270,7 @@
       px(ctx, x + 3, y - 2, 3, 2, pants);
       return;
     }
-    const legH = 3 + big;
+    const legH = opts.sitting ? 1 : 3 + big;
     const bodyH = 4 + big;
     if (gender === 'f') {
       // dress / skirt + legs
@@ -280,6 +284,7 @@
       if (step) px(ctx, x - 2 - big, y - 1, 1, 1, pants);
       px(ctx, x - 1 - big, y - legH - bodyH, 3 + big * 2, bodyH, shirt);
     }
+    if (opts.sitting) px(ctx, x + 2, y - 1, 3, 1, pants);
     const headY = y - legH - bodyH - 3 - big;
     px(ctx, x - 1 - big, headY, 3 + big * 2, 3 + big, skin);
     px(ctx, x - 1 - big, headY - 1, 3 + big * 2, 1 + (gender === 'f' ? 1 : 0), hair);
@@ -326,8 +331,8 @@
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
-    const moving = p.state === 'walkIn' || p.state === 'walkOut';
-    const o = { walk: moving ? p.x : 0 };
+    const moving = p.state === 'walkIn' || p.state === 'walkOut' || p.state === 'visitorSpot';
+    const o = { walk: moving ? p.x : 0, sitting: p.state === 'sitting' };
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
       o.pants = '#1a1a1a';
@@ -343,11 +348,15 @@
     } else if (p.kind === 'drunk') {
       o.shirt = '#a06b2e';
       o.skin = '#e6a184';
+    } else if (p.kind === 'drugvisitor') {
+      o.shirt = '#76608f';
+      o.pants = '#495365';
     }
     const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
     if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
     if (p.scared > 0) text(ctx, '!', p.x - 1, headY - 8, '#ff5252');
+    if (p.kind === 'drugvisitor') text(ctx, p.state === 'sitting' ? '...' : '?', p.x - 2, headY - 8, '#cfb7e6');
   }
 
   const ROLE_STYLE = {
@@ -617,6 +626,7 @@
         }
       }
 
+      drawRoofDamage(w, s);
       // dispensers (vending machines) + cooldown loading bar
       s.dispensers.forEach((d, i) => {
         const y = feetY(d.floor);
@@ -638,7 +648,7 @@
 
       // people
       for (const p of s.people) {
-        if (p.state === 'riding' || p.state === 'trapped') continue;
+        if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         drawPerson(w, p, feetY(p.floor), t);
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
@@ -646,7 +656,7 @@
       s.responders.forEach((r) => drawResponder(w, s, r, t));
       // crew
       for (const c of s.crew) {
-        if (c.state === 'dead' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
+        if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         drawCrew(w, c, y, t);
@@ -658,6 +668,7 @@
       for (const p of s.people) if (p.state === 'waiting') drawThought(w, s, p, t);
       // crew overlays (hotkeys, hp, items, selection)
       s.crew.forEach((c, i) => drawCrewOverlay(w, s, c, i, t));
+      drawRoofStrike(w, s);
 
       // darkness: night / blackout / nightmare
       const blackout = s.blackout > 0;
@@ -668,7 +679,7 @@
         dctx.fillRect(0, C.ROOF_H - 6, C.WORLD_W, C.WORLD_H);
         dctx.globalCompositeOperation = 'destination-out';
         const lights = [];
-        s.crew.forEach((c) => c.state !== 'dead' && c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
+        s.crew.forEach((c) => c.state !== 'dead' && c.state !== 'hidden' && c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
         if (!blackout) s.elevators.forEach((e) => lights.push([C.SHAFT_X0 + e.idx * C.SHAFT_W + 12, cabTop(e.pos) + 10, 12]));
         s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
         lights.forEach((l) => {
@@ -742,13 +753,60 @@
         ctx.globalAlpha = 1;
       }
       const sel = s.crew.find((c) => c.id === view.selected);
-      if (sel && sel.state !== 'hospital') {
+      if (sel && sel.state !== 'hospital' && sel.state !== 'hidden') {
         const p = worldToScreen(sel.x, feetY(sel.floor) - 26);
         ctx.font = 'bold ' + Math.round(11 * d) + 'px monospace';
         ctx.fillStyle = '#000';
         ctx.fillText(sel.name, p.x * d + d, p.y * d + d);
         ctx.fillStyle = '#ffeb3b';
         ctx.fillText(sel.name, p.x * d, p.y * d);
+      }
+    }
+
+    function drawRoofDamage(g, s) {
+      for (const scar of s.roofScars || []) {
+        const x = scar.x;
+        px(g, x - 7, C.ROOF_H, 14, 3, '#37323b');
+        px(g, x - 4, C.ROOF_H + 1, 8, 3, '#171821');
+        for (let i = 0; i < 5; i++) {
+          px(g, x + (i % 2 ? 2 : 0), C.ROOF_H + 4 + i * 3, 1, 3, '#10151b');
+        }
+        px(g, x - 8, C.ROOF_H + 8, 3, 2, '#a5a0a4');
+        px(g, x + 7, C.ROOF_H + 18, 3, 2, '#a5a0a4');
+      }
+    }
+
+    function drawRoofStrike(g, s) {
+      const strike = s.roofStrike;
+      if (!strike || strike.age >= 8) return;
+      const x = strike.x;
+      const fall = T.roofStrikeFallSeconds;
+      if (strike.age < fall) {
+        const y = Math.round(4 + strike.age / fall * (C.ROOF_H - 4));
+        px(g, x - 2, y - 18, 4, 12, '#e96c24');
+        px(g, x - 1, y - 24, 2, 8, '#ffce62');
+        if (strike.kind === 'missile') {
+          px(g, x - 3, y - 10, 6, 10, '#b8c8d6');
+          px(g, x - 2, y - 3, 4, 4, '#c23b46');
+          px(g, x - 5, y - 11, 10, 3, '#63758a');
+        } else {
+          px(g, x - 5, y - 9, 10, 9, '#6b554c');
+          px(g, x - 3, y - 7, 3, 3, '#d78441');
+          px(g, x + 1, y - 4, 3, 2, '#332e37');
+        }
+        return;
+      }
+      const age = strike.age - fall;
+      if (age < 0.8) {
+        const radius = Math.round(8 + age * 28);
+        px(g, x - radius, C.ROOF_H - radius, radius * 2, radius * 2, '#e96c24');
+        px(g, x - radius / 2, C.ROOF_H - radius / 2, radius, radius, '#ffdb78');
+        text(g, 'BOOM!', x - 14, C.ROOF_H - radius - 8, '#fff3c4');
+      } else {
+        for (let i = 0; i < 3; i++) {
+          const y = C.ROOF_H - Math.round(age * 3) - i * 6;
+          px(g, x - 5 + i * 3, y, 9, 5, '#72717c');
+        }
       }
     }
 
@@ -875,6 +933,13 @@
             }
           } else px(g, x - 5, y - 1, 10, 1, inc.spooky ? '#4caf50' : '#8d6e63');
           break;
+        case 'fire':
+          for (let i = 0; i < 5; i++) {
+            const height = 6 + (Math.floor(t * 8) + i * 3) % 9;
+            px(g, x - 9 + i * 4, y - height, 4, height, '#e96c24');
+            px(g, x - 8 + i * 4, y - Math.max(3, height - 3), 2, Math.max(3, height - 3), '#ffdb78');
+          }
+          break;
         case 'injury':
           px(g, x - 6, y - 1, 12, 1, '#b71c1c');
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
@@ -915,7 +980,7 @@
     }
 
     function drawIncidentTop(g, s, inc, t) {
-      if (inc.hidden) return;
+      if (inc.hidden || inc.type === 'roofdamage') return;
       const def = C.INCIDENTS[inc.type];
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
@@ -957,6 +1022,8 @@
         police: { shirt: '#1a237e', pants: '#0d1442', cap: '#1a237e' },
         exorcist: { shirt: '#111', pants: '#111', tie: '#fff' },
         coroner: { shirt: '#67677c', pants: '#30303b', cap: '#67677c' },
+        firebrigade: { shirt: '#ff6d00', pants: '#3e2723', cap: '#ffd600' },
+        buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
@@ -984,7 +1051,7 @@
     }
 
     function drawCrewOverlay(g, s, c, i, t) {
-      if (c.state === 'dead' || c.state === 'hospital' || c.state === 'riding') return;
+      if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding') return;
       let y = feetY(c.floor);
       if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
       const x = Math.round(c.x);
