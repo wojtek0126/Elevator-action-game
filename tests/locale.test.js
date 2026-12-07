@@ -42,3 +42,12 @@ test('shared ride controls and love messages translate while preserving crew nam
   assert.match(text, /Pełne zdrowie i energia/);
   locale.setLanguage('en');
 });
+
+test('Polish fire controls keep lockdown and server-room instructions clear', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('GET EXTINGUISHER'), 'WEŹ GAŚNICĘ');
+  assert.match(locale.t('USE FOAM · 3 CHARGES'), /3 ŁADUNKI/);
+  assert.match(locale.t('FIRE LOCKDOWN: all elevators frozen. Everyone aboard stays inside until every fire is extinguished.'), /aż zgaśnie każdy pożar/);
+  assert.match(locale.t('No non-server fires to extinguish. Server rooms need foam or firefighters.'), /piany albo strażaków/);
+  locale.setLanguage('en');
+});

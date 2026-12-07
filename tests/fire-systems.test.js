@@ -1,0 +1,269 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config: C } = globalThis.KOE;
+const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
+const fire = (s, floor, x = 320) => sim.addIncident(s, 'fire', floor, x);
+
+test('two burning floors freeze every cabin, doors and riders until all fires are out', () => {
+  const s = sim.createState(110);
+  const manager = s.crew[0];
+  Object.assign(manager, { state: 'riding', liftId: 'S', liftTarget: 29, goal: { floor: 29, x: 340, intent: null } });
+  s.elevators[6].riders.push(manager.id);
+  const tenant = sim.spawnPerson(s, 0, 5, 'regular');
+  tenant.state = 'riding';
+  s.elevators[0].riders.push(tenant.id);
+  for (const e of s.elevators) Object.assign(e, { phase: 'moving', dir: 1, stops: [29], doorT: 0 });
+  fire(s, 5);
+  advance(s, 0.1);
+  assert.equal(s.fireLockdown, false);
+  assert.ok(s.elevators.every((e) => e.pos > 0));
+  const server = fire(s, 3);
+  assert.equal(s.fireLockdown, true);
+  const before = s.elevators.map((e) => ({ pos: e.pos, phase: e.phase, doorT: e.doorT, riders: e.riders.slice() }));
+  advance(s, 0.5);
+  assert.deepEqual(s.elevators.map((e) => ({ pos: e.pos, phase: e.phase, doorT: e.doorT, riders: e.riders.slice() })), before);
+  assert.equal(manager.state, 'riding');
+  assert.equal(tenant.state, 'riding');
+  assert.equal(sim.occupyCrewElevator(s, manager.id, 'S').ok, false);
+  s.upgrades.fireSystems = true;
+  assert.equal(sim.useFireSystems(s).ok, true);
+  assert.ok(s.incidents.includes(server));
+  assert.equal(s.fireLockdown, true);
+  const technician = s.crew[3];
+  Object.assign(technician, { floor: 3, x: 256, item: { type: 'extinguisher', uses: 3 } });
+  assert.equal(sim.applyItem(s, technician, { inc: server.id }), true);
+  assert.equal(s.fireLockdown, false);
+  advance(s, 0.1);
+  assert.ok(s.elevators.some((e, i) => e.pos !== before[i].pos));
+});
+
+test('uncontrolled flames grow at 20-second boundaries and spread to an adjoining floor at 30 seconds', () => {
+  const s = sim.createState(111);
+  const first = fire(s, 5);
+  const radius = sim.fireRadius(first);
+  advance(s, 19.95);
+  assert.equal(first.intensity, 1);
+  advance(s, 0.05);
+  assert.equal(first.intensity, 2);
+  assert.ok(sim.fireRadius(first) > radius);
+  advance(s, 9.95);
+  assert.equal(s.incidents.filter((inc) => inc.type === 'fire').length, 1);
+  advance(s, 0.05);
+  const spread = s.incidents.find((inc) => inc.type === 'fire' && inc !== first);
+  assert.equal(Math.abs(spread.floor - first.floor), 1);
+  assert.equal(spread.source, 'spread');
+  assert.equal(s.fireLockdown, true);
+  advance(s, 10);
+  assert.equal(first.intensity, 3);
+  assert.ok(s.events.some((ev) => ev.text && ev.text.includes('grew to stage 3')));
+});
+
+test('flame exposure damages all staff roles at the stage-scaled rate and leaves cabin riders safe', () => {
+  for (const role of Object.keys(C.ROLES)) {
+    for (const intensity of [1, 3]) {
+      const s = sim.createState(112);
+      const c = s.crew.find((person) => person.role === role);
+      Object.assign(c, { floor: 5, x: 320, hp: 80, hurt: 1 });
+      const burning = fire(s, 5);
+      burning.intensity = intensity;
+      advance(s, 0.5);
+      assert.ok(Math.abs(c.hp - (80 - 8 * intensity * 0.5)) < 1e-6);
+      c.state = 'riding';
+      c.liftId = 'F';
+      const e = s.elevators[5];
+      Object.assign(e, { pos: 5, riders: [c.id] });
+      const hp = c.hp;
+      advance(s, 0.5);
+      assert.equal(c.hp, hp);
+    }
+  }
+});
+
+test('walking across flames injures tenants once, preserves visitor records and can be treated', () => {
+  for (const kind of ['regular', 'drunk', 'drugvisitor']) {
+    const s = sim.createState(113);
+    s.day = 11;
+    const p = sim.spawnPerson(s, 5, 0, kind);
+    Object.assign(p, { floor: 5, x: 260, state: 'walkOut', tx: 340 });
+    const burning = fire(s, 5, 300);
+    burning.intensity = 3;
+    advance(s, 0.2);
+    assert.equal(p.state, 'injured');
+    const injury = s.incidents.find((inc) => inc.personVictim === p.id);
+    assert.equal(injury.severity, 'medium');
+    assert.match(injury.victim, /burned crossing flames/);
+    advance(s, 0.5);
+    assert.equal(s.incidents.filter((inc) => inc.personVictim === p.id).length, 1);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    const medic = s.crew[2];
+    Object.assign(medic, { floor: 5, x: p.x, item: { type: 'medkit', uses: 1 } });
+    assert.equal(sim.applyItem(s, medic, { inc: injury.id }), true);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('all roles pick up free cabinet extinguishers and retain all three foam charges', () => {
+  for (const role of Object.keys(C.ROLES)) {
+    const s = sim.createState(114);
+    const c = s.crew.find((person) => person.role === role);
+    Object.assign(c, { x: 24 });
+    const money = s.money;
+    assert.equal(sim.pickFireExtinguisher(s, c.id, 0).ok, true);
+    advance(s, 0.05);
+    assert.deepEqual(c.item, { type: 'extinguisher', uses: 3 });
+    assert.equal(s.money, money);
+    assert.equal(s.fireExtinguishers[0].stock, 0);
+    const burning = fire(s, 3, 320);
+    Object.assign(burning, { intensity: 3, growT: 19, spreadT: 29 });
+    Object.assign(c, { floor: 3, x: 256 });
+    for (const uses of [2, 1, 0]) {
+      assert.equal(sim.applyItem(s, c, { inc: burning.id }), true);
+      if (uses) {
+        assert.equal(c.item.uses, uses);
+        assert.equal(burning.intensity, uses);
+        assert.equal(burning.growT, 0);
+        assert.equal(burning.spreadT, 0);
+      } else {
+        assert.equal(c.item, null);
+        assert.ok(!s.incidents.includes(burning));
+      }
+    }
+  }
+});
+
+test('cabinet pickup is first-arrival wins, refuses occupied hands and refills next shift', () => {
+  const s = sim.createState(115);
+  const [first, second] = s.crew;
+  first.x = second.x = 24;
+  assert.equal(sim.pickFireExtinguisher(s, first.id, 0).ok, true);
+  assert.equal(sim.pickFireExtinguisher(s, second.id, 0).ok, true);
+  advance(s, 0.05);
+  assert.equal(first.item.type, 'extinguisher');
+  assert.equal(second.item, null);
+  assert.ok(s.events.some((ev) => ev.text === 'That extinguisher cabinet is empty or your hands are full.'));
+  assert.equal(sim.pickFireExtinguisher(s, first.id).ok, false);
+  assert.equal(sim.pickFireExtinguisher(s, second.id, 0).ok, false);
+  sim.nextDay(s);
+  assert.equal(s.fireExtinguishers[0].stock, 1);
+  assert.equal(first.item.uses, 3);
+});
+
+test('foam dispatch approaches from outside the flames, works on server fires and handles failed targets without consuming charges', () => {
+  const s = sim.createState(116);
+  const c = s.crew[1];
+  Object.assign(c, { floor: 3, x: 200, item: { type: 'extinguisher', uses: 3 } });
+  const burning = sim.startFire(s, 'server', 3, 320);
+  assert.equal(sim.fightFire(s, c.id, burning.id).ok, true);
+  assert.ok(Math.abs(c.goal.x - burning.x) > sim.fireRadius(burning));
+  advance(s, 3);
+  assert.ok(!s.incidents.includes(burning));
+  assert.equal(c.item.uses, 2);
+  assert.equal(c.hp, sim.crewMax(c));
+  assert.equal(sim.fightFire(s, c.id).ok, false);
+  assert.equal(c.item.uses, 2);
+  assert.equal(sim.applyItem(s, c, { inc: -1 }), false);
+  assert.equal(c.item.uses, 2);
+});
+
+test('shift-1 Fire Systems clears all non-server fires, preserves server fires and spends only successful activations', () => {
+  const s = sim.createState(117);
+  assert.equal(sim.useFireSystems(s).ok, false);
+  s.money = 2000;
+  assert.equal(sim.buyUpgrade(s, 'fireSystems').ok, true);
+  assert.equal(sim.useFireSystems(s).ok, false);
+  assert.equal(s.sprinklerDay, 0);
+  const server = fire(s, 3);
+  assert.equal(sim.useFireSystems(s).ok, false);
+  fire(s, 0);
+  fire(s, 5);
+  assert.equal(sim.useFireSystems(s).ok, true);
+  assert.deepEqual(s.incidents.filter((inc) => inc.type === 'fire'), [server]);
+  assert.equal(s.sprayT, 6);
+  assert.equal(s.sprinklerDay, 1);
+  fire(s, 10);
+  assert.equal(sim.useFireSystems(s).ok, false);
+  assert.ok(s.incidents.some((inc) => inc.type === 'fire' && inc.floor === 10));
+  sim.nextDay(s);
+  assert.equal(sim.useFireSystems(s).ok, true);
+  assert.equal(s.sprinklerDay, 2);
+  assert.ok(s.incidents.includes(server));
+});
+
+test('firefighters continue from the first fire to other unassigned fires and release lockdown', () => {
+  const s = sim.createState(118);
+  s.money = 5000;
+  const first = fire(s, 3, 80);
+  const second = fire(s, 5, 80);
+  assert.equal(sim.callService(s, 'firebrigade').ok, true);
+  const r = s.responders[0];
+  Object.assign(r, { phase: 'work', floor: first.floor, x: first.x });
+  advance(s, 4.1);
+  assert.ok(!s.incidents.includes(first));
+  assert.equal(r.inc, second.id);
+  assert.equal(second.responder, r.id);
+  advance(s, 10);
+  assert.ok(!s.incidents.includes(second));
+  assert.equal(s.fireLockdown, false);
+});
+
+test('missile and meteorite ignition obey the exact 60% threshold and choose one or two distinct upper floors', () => {
+  const seedFor = (predicate) => {
+    for (let seed = 0; seed < 100000; seed++) {
+      const random = { seed };
+      sim._rnd(random);
+      if (predicate(sim._rnd(random))) return seed;
+    }
+    throw new Error('No deterministic seed found');
+  };
+  const below = seedFor((r) => r >= 0.5999 && r < 0.6);
+  const above = seedFor((r) => r >= 0.6 && r < 0.6001);
+  for (const kind of ['missile', 'meteorite']) {
+    for (const [seed, expected] of [[below, true], [above, false]]) {
+      const s = sim.createState(119);
+      s.day = 25;
+      sim.startRoofStrike(s, kind);
+      s.roofStrike.age = C.TUNING.roofStrikeFallSeconds - 0.01;
+      s.seed = seed;
+      advance(s, 0.05);
+      const fires = s.incidents.filter((inc) => inc.type === 'fire');
+      assert.equal(fires.length > 0, expected);
+      if (expected) {
+        assert.ok(fires.length <= 2);
+        assert.equal(new Set(fires.map((inc) => inc.floor)).size, fires.length);
+        assert.ok(fires.every((inc) => inc.floor >= 26 && inc.source === kind));
+      }
+    }
+  }
+});
+
+test('fire growth, lockdown, cabinets, foam and sprinkler cooldowns survive saves and pause between shifts', () => {
+  const s = sim.createState(120);
+  fire(s, 5);
+  fire(s, 3);
+  s.upgrades.fireSystems = true;
+  s.fireExtinguishers[0].stock = 0;
+  s.crew[0].item = { type: 'extinguisher', uses: 2 };
+  advance(s, 12);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 10);
+  advance(loaded, 10);
+  assert.deepEqual(JSON.parse(sim.serialize(s)), JSON.parse(sim.serialize(loaded)));
+  sim.useFireSystems(s);
+  const saved = sim.deserialize(sim.serialize(s));
+  assert.equal(saved.sprinklerDay, 1);
+  assert.equal(saved.sprayT, 6);
+  assert.equal(saved.fireLockdown, true);
+  saved.dayEnded = true;
+  saved.summary = { day: 1, delivered: 0, joy: 0, money: 0, shp: 0, bonus: 0 };
+  const paused = sim.serialize(saved);
+  advance(saved, 5);
+  assert.equal(sim.serialize(saved), paused);
+  const legacy = sim.createState(121);
+  for (const key of ['fireExtinguishers', 'fireLockdown', 'sprinklerDay', 'sprayT']) delete legacy[key];
+  legacy.dispensers.forEach((d) => { delete d.stock.extinguisher; });
+  assert.equal(sim.deserialize(JSON.stringify(legacy)).fireExtinguishers.length, C.FIRE_EXTINGUISHERS.length);
+  saved.fireExtinguishers[0].stock = 2;
+  assert.throws(() => sim.deserialize(JSON.stringify(saved)), /Invalid/);
+});

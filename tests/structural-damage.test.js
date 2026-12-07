@@ -16,8 +16,10 @@ test('unrepaired hits accumulate through shifts, increase SHP and lower durabili
   for (let i = 0; i < 5; i++) {
     if (i) sim.nextDay(s);
     const shp = s.shp;
+    const firesBefore = s.incidents.filter((inc) => inc.type === 'fire').length;
     strike(s, i % 2 ? 'meteorite' : 'missile');
-    assert.equal(s.shp - shp, 50 + i * 25);
+    const newFires = s.incidents.filter((inc) => inc.type === 'fire').length - firesBefore;
+    assert.equal(s.shp - shp, 50 + i * 25 + newFires * config.INCIDENTS.fire.shp);
     assert.equal(s.roofScars.length, i + 1);
     assert.equal(sim.durabilityCap(s), Math.max(60, 100 - (i + 1) * 10));
     assert.ok(s.elevators.every((e) => config.PARTS.every((p) => e.parts[p] <= sim.durabilityCap(s))));
@@ -25,6 +27,8 @@ test('unrepaired hits accumulate through shifts, increase SHP and lower durabili
   assert.equal(s.roofScars[0].kind, 'missile');
   assert.equal(s.roofScars[1].kind, 'meteorite');
   assert.equal(s.incidents.filter((inc) => inc.type === 'roofdamage').length, 1);
+  s.upgrades.fireSystems = true;
+  sim.useFireSystems(s);
   const shp = s.shp;
   advance(s, 30);
   assert.equal(s.shp - shp, 8);
@@ -89,11 +93,13 @@ test('toolboxes, technicians, new cabins and the Guardian Angel obey the damaged
   assert.ok(s.incidents.some((inc) => inc.type === 'roofdamage'));
 });
 
-test('fires require the Fire Brigade, preserve roof damage and offer phone actions to the manager', () => {
+test('the Fire Brigade extinguishes fires without repairing the roof and offers manager phone actions', () => {
   const s = sim.createState(4);
   s.day = 25;
   s.money = 10000;
   strike(s);
+  s.upgrades.fireSystems = true;
+  sim.useFireSystems(s);
   const fire = sim.addIncident(s, 'fire', 5, 320);
   const shp = s.shp;
   advance(s, 10.1);

@@ -226,6 +226,7 @@
       riders: [],
       lovePairs: [],
       loveT: 0,
+      manualStop: false,
       broken: false,
       oos: false,
       summon: null,
@@ -323,6 +324,10 @@
       incidents: [],
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
+      fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
+      fireLockdown: false,
+      sprinklerDay: 0,
+      sprayT: 0,
       upgrades: {},
       blackout: 0,
       roofStrike: null,
@@ -1052,6 +1057,7 @@
   }
 
   function alightAndBoard(s, e, f) {
+    if (s.fireLockdown) return false;
     let moved = false;
     for (let i = e.riders.length - 1; i >= 0; i--) {
       const a = getAgent(s, e.riders[i]);
@@ -1141,7 +1147,24 @@
       }
     }
     if (e.broken) return;
+    if (s.fireLockdown) return;
     if (s.blackout > 0) return;
+    if (e.manualStop) {
+      if (!e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
+        e.manualStop = false;
+        if (e.phase === 'open' || e.phase === 'opening') e.phase = 'closing';
+      } else {
+        if (e.phase === 'opening') {
+          e.doorT = Math.min(1, e.doorT + dt / T.doorTime);
+          if (e.doorT >= 1) e.phase = 'open';
+        } else if (e.phase === 'closing') {
+          e.doorT = Math.max(0, e.doorT - dt / T.doorTime);
+          if (e.doorT <= 0) e.phase = 'idle';
+        }
+        if (e.phase === 'open') alightAndBoard(s, e, Math.round(e.pos));
+        return;
+      }
+    }
 
     if (e.possessed) {
       e.riders.forEach((id) => {
@@ -1319,6 +1342,12 @@
       inc.severity = inc.severity || 'serious';
       if (inc.severity !== 'serious') inc.timer = null;
     }
+    if (type === 'fire') {
+      inc.intensity = 1;
+      inc.growT = 0;
+      inc.spreadT = 0;
+      inc.foamT = 0;
+    }
     if (type === 'ghost') {
       inc.home = inc.x;
       inc.phase = 0;
@@ -1333,6 +1362,7 @@
     }
     if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
     s.incidents.push(inc);
+    if (type === 'fire') syncFireLockdown(s);
     s.stats.incidentsDay++;
     shitHappens(s, def.shp || 0, def.name);
     let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
@@ -1349,6 +1379,7 @@
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
     s.incidents.splice(i, 1);
+    if (inc.type === 'fire') syncFireLockdown(s);
     s.stats.resolved++;
     if (inc.type === 'ghost') {
       s.people.forEach((p) => {
@@ -1562,6 +1593,14 @@
     emit(s, 'horror', event.impact + ' ' + aftermath,
       { impact: true, floor: C.FLOORS - 1, x: strike.x });
     emit(s, 'sfx', null, { sfx: 'boom' });
+    if (rnd(s) < T.roofFireChance) {
+      const floors = [C.FLOORS - 1, C.FLOORS - 2, C.FLOORS - 3, C.FLOORS - 4];
+      const count = rint(s, 1, 2);
+      for (let i = 0; i < count; i++) {
+        const floor = floors.splice(rint(s, 0, floors.length - 1), 1)[0];
+        startFire(s, strike.kind, floor);
+      }
+    }
   }
 
   function spawnRandomIncident(s, type) {
@@ -1622,13 +1661,170 @@
 
   function startFire(s, source, floor, x) {
     if (!Object.prototype.hasOwnProperty.call(C.FIRE_CAUSES, source) ||
-        (source === 'funny' && s.day < 10) || (source === 'damage' && !s.roofScars.length)) return null;
+        (source === 'funny' && s.day < 10) || (source === 'damage' && !s.roofScars.length) ||
+        (['missile', 'meteorite'].includes(source) && s.day < T.roofStrikeShift)) return null;
     if (floor === undefined) floor = source === 'server' ? pick(s, [3, 13]) : randomFloorWeighted(s, false);
     if (s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor)) return null;
     const cause = pick(s, C.FIRE_CAUSES[source]);
     const inc = addIncident(s, 'fire', floor, x === undefined ? wingX(s) : x, { source, cause });
     emit(s, 'alarm', '🔥 ' + cause + ' Call the Fire Brigade!', { floor, x: inc.x });
     return inc;
+  }
+
+  function syncFireLockdown(s) {
+    const floors = new Set(s.incidents.filter((inc) => inc.type === 'fire').map((inc) => inc.floor));
+    if (!s.fireLockdown && floors.size >= 2) {
+      s.fireLockdown = true;
+      emit(s, 'alarm', 'FIRE LOCKDOWN: all elevators frozen. Everyone aboard stays inside until every fire is extinguished.');
+    } else if (s.fireLockdown && !floors.size) {
+      s.fireLockdown = false;
+      emit(s, 'good', 'All fires are out. Elevator fire lockdown lifted.');
+    }
+  }
+
+  function controlOccupiedElevator(s, idx, action, floor) {
+    const e = s.elevators[idx];
+    if (!e || !e.riders.some((id) => { const a = getAgent(s, id); return a && a.role && a.state === 'riding'; })) {
+      return { ok: false, msg: 'An active staff member must be aboard to control this elevator.' };
+    }
+    if (s.over || s.won || s.dayEnded || s.fireLockdown || s.blackout > 0 || e.broken || e.falling || e.possessed || e.oos) {
+      return { ok: false, msg: 'Elevator controls are unavailable during a fault, blackout or fire lockdown.' };
+    }
+    const atFloor = Math.abs(e.pos - Math.round(e.pos)) < 1e-6;
+    if (action === 'stop') {
+      if (e.manualStop) return { ok: false, msg: 'Emergency stop is already engaged.' };
+      e.manualStop = true;
+      if (e.phase === 'moving') e.phase = 'idle';
+      if (!atFloor) {
+        const crew = e.riders.map((id) => getAgent(s, id)).filter((a) => a && a.role && a.state === 'riding');
+        for (let i = 0; i < crew.length; i++) {
+          for (let j = i + 1; j < crew.length; j++) {
+            const a = crew[i], b = crew[j];
+            if (!['f', 'm'].includes(a.gender) || !['f', 'm'].includes(b.gender) || a.gender === b.gender) continue;
+            if (rnd(s) >= T.emergencyLoveChance) continue;
+            for (const c of [a, b]) {
+              c.hp = crewMax(c);
+              c.stamina = crewMax(c);
+              c.hurt = 0;
+              c.terrified = 0;
+            }
+            e.loveT = T.emergencyLoveSeconds;
+            emit(s, 'good', 'Love between floors in elevator ' + e.id + ': ' + a.name + ' and ' + b.name + ' found a spark. Full health and stamina; the emergency stop found romance.');
+          }
+        }
+      }
+      return { ok: true, msg: 'Emergency stop engaged. Select a floor to resume.' };
+    }
+    if (action === 'floor') {
+      if (!Number.isInteger(floor) || !serves(e, floor)) return { ok: false, msg: 'Choose a floor served by this elevator.' };
+      e.manualStop = false;
+      addStop(e, floor);
+      if (floor !== e.pos) e.dir = Math.sign(floor - e.pos);
+      if (e.doorT > 0) e.phase = 'closing';
+      else if (atFloor && Math.round(e.pos) === floor) e.phase = 'idle';
+      else {
+        e.dir = Math.sign(floor - e.pos);
+        e.phase = 'moving';
+      }
+      return { ok: true, msg: 'Floor selected. Elevator resuming.' };
+    }
+    if (action === 'open' || action === 'close') {
+      if (!atFloor || !serves(e, Math.round(e.pos))) return { ok: false, msg: 'Doors cannot open between served floors.' };
+      if (e.phase === 'moving') return { ok: false, msg: 'Stop the elevator before operating its doors.' };
+      e.manualStop = true;
+      e.phase = action === 'open' ? 'opening' : 'closing';
+      return { ok: true, msg: action === 'open' ? 'Doors opening; select a floor to resume.' : 'Doors closing; select a floor to resume.' };
+    }
+    return { ok: false, msg: 'Unknown elevator control.' };
+  }
+
+  function fireRadius(inc) {
+    return 12 + inc.intensity * 10;
+  }
+
+  function useFireSystems(s) {
+    if (!s.upgrades.fireSystems) return { ok: false, msg: 'Install Fire Systems first.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Sprinklers need an active shift.' };
+    if (s.sprinklerDay === s.day) return { ok: false, msg: 'Ceiling sprinklers already used this shift.' };
+    const fires = s.incidents.filter((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers');
+    if (!fires.length) return { ok: false, msg: 'No non-server fires to extinguish. Server rooms need foam or firefighters.' };
+    s.sprinklerDay = s.day;
+    s.sprayT = T.fireSpraySeconds;
+    for (const fire of fires) resolveIncident(s, fire, 'drenched by the ceiling sprinklers');
+    emit(s, 'good', 'Ceiling sprinklers activated. The tower is having a shower; server rooms politely decline.');
+    return { ok: true, msg: 'Non-server fires extinguished. Sprinklers recharge next shift.' };
+  }
+
+  function pickFireExtinguisher(s, crewId, index) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || s.over || s.won || s.dayEnded || c.exhausted ||
+        ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) return { ok: false, msg: 'That staff member is unavailable.' };
+    if (c.item) return { ok: false, msg: 'Drop or use the carried item before picking up an extinguisher.' };
+    if (index === undefined) {
+      let best = Infinity;
+      s.fireExtinguishers.forEach((cabinet, i) => {
+        const cost = Math.abs(c.floor - cabinet.floor) * C.WORLD_W + Math.abs(c.x - cabinet.x);
+        if (cabinet.stock && cost < best) { best = cost; index = i; }
+      });
+    }
+    const cabinet = s.fireExtinguishers[index];
+    if (!cabinet || !cabinet.stock) return { ok: false, msg: 'That extinguisher cabinet is empty. Cabinets refill next shift.' };
+    releaseCrewService(s, c, c.task);
+    commandCrew(s, c.id, cabinet.floor, cabinet.x, { type: 'extinguisher', index });
+    return { ok: true, msg: 'Heading to a free wall-mounted extinguisher.' };
+  }
+
+  function fireAttackX(c, inc) {
+    const side = c.x < inc.x && inc.x >= 70 || inc.x > C.WORLD_W - 70 ? -1 : 1;
+    return inc.x + side * 64;
+  }
+
+  function fightFire(s, crewId, incidentId) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || !c.item || c.item.type !== 'extinguisher') return { ok: false, msg: 'Pick up a fire extinguisher first.' };
+    if (s.over || s.won || s.dayEnded || c.exhausted ||
+        ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) return { ok: false, msg: 'That staff member is unavailable.' };
+    const fires = s.incidents.filter((inc) => inc.type === 'fire' && (incidentId === undefined || inc.id === incidentId));
+    fires.sort((a, b) => Math.abs(a.floor - c.floor) - Math.abs(b.floor - c.floor) || Math.abs(a.x - c.x) - Math.abs(b.x - c.x));
+    const fire = fires[0];
+    if (!fire) return { ok: false, msg: 'No fire to extinguish.' };
+    releaseCrewService(s, c, c.task);
+    commandCrew(s, c.id, fire.floor, fireAttackX(c, fire), { type: 'use', inc: fire.id });
+    return { ok: true, msg: 'Approaching the fire from foam-spraying distance.' };
+  }
+
+  function burnCrossingAgents(s, dt, before) {
+    const fires = s.incidents.filter((inc) => inc.type === 'fire');
+    if (!fires.length) return;
+    for (const a of s.crew.concat(s.people)) {
+      if (['riding', 'trapped', 'stairs', 'dead', 'hidden', 'hospital', 'down', 'sleeping', 'injured', 'done'].includes(a.state)) continue;
+      const old = before.get(a.id);
+      const x0 = old && old.floor === a.floor && !['riding', 'stairs', 'trapped'].includes(old.state) ? old.x : a.x;
+      const fire = fires.find((inc) => inc.floor === a.floor &&
+        Math.max(x0, a.x) >= inc.x - fireRadius(inc) && Math.min(x0, a.x) <= inc.x + fireRadius(inc));
+      if (!fire) continue;
+      if (a.role) {
+        a.hp = Math.max(0, a.hp - T.fireCrewDamagePerSecond * fire.intensity * dt);
+        a.hurt = 1;
+        if (!a.burned) emit(s, 'alarm', a.name + ' crossed the flames! Move away or use foam.');
+        a.burned = true;
+      } else {
+        const visitor = s.incidents.find((inc) => ['drunk', 'drugvisitor'].includes(inc.type) && inc.person === a.id);
+        if (visitor && visitor.type === 'drugvisitor') {
+          visitor.mode = 'roaming';
+          visitor.sitT = 0;
+        }
+        a.frozenBy = null;
+        a.freezeT = 0;
+        a.scared = 1;
+        const inc = addIncident(s, 'injury', a.floor, a.x, {
+          severity: fire.intensity === 3 ? 'medium' : 'light', personVictim: a.id, victim: a.name + ' (burned crossing flames)',
+        });
+        a.state = 'injured';
+        a.injury = inc.id;
+      }
+    }
+    for (const c of s.crew) if (!fires.some((inc) => inc.floor === c.floor && Math.abs(c.x - inc.x) <= fireRadius(inc))) c.burned = false;
   }
 
   function crewNear(s, inc, radius) {
@@ -1718,7 +1914,7 @@
 
   function useItem(c, type) {
     if (!c.item || c.item.type !== type) return false;
-    if (c.role === 'manager' || type === 'medkit') {
+    if ((c.role === 'manager' && type !== 'extinguisher') || type === 'medkit') {
       c.item = null;
       return true;
     }
@@ -1750,6 +1946,22 @@
       }
       if (inc.type === 'fire' && Math.floor(inc.age / 10) > Math.floor((inc.age - dt) / 10)) {
         shitHappens(s, 5, 'fire is spreading');
+      }
+      if (inc.type === 'fire') {
+        inc.foamT = Math.max(0, (inc.foamT || 0) - dt);
+        inc.growT = Math.min(T.fireGrowSeconds, inc.growT + dt);
+        if (inc.growT >= T.fireGrowSeconds - 1e-7 && inc.intensity < 3) {
+          inc.intensity++;
+          inc.growT = 0;
+          emit(s, 'alarm', 'Fire on floor ' + floorLabel(inc.floor) + ' grew to stage ' + inc.intensity + '. The carpet has joined the rebellion.');
+        }
+        inc.spreadT += dt;
+        if (inc.spreadT >= T.fireSpreadSeconds - 1e-7) {
+          inc.spreadT = 0;
+          const floors = [inc.floor - 1, inc.floor + 1].filter((f) => f >= 0 && f < C.FLOORS &&
+            !s.incidents.some((other) => other.type === 'fire' && other.floor === f));
+          if (floors.length) startFire(s, 'spread', pick(s, floors), inc.x);
+        }
       }
       // moving incidents
       if (inc.type === 'ghost' && inc.basement) {
@@ -2195,14 +2407,19 @@
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
       let inc = s.incidents.find((x) => x.id === r.inc);
-      if (!inc && r.kind === 'ghostbusters' && r.phase !== 'leaving') {
-        inc = s.incidents.find((ghost) => ghost.type === 'ghost');
+      if (!inc && (r.kind === 'ghostbusters' || r.kind === 'firebrigade') && r.phase !== 'leaving') {
+        inc = s.incidents.find((other) => r.kind === 'ghostbusters' ? other.type === 'ghost' : other.type === 'fire' && other.responder === null);
         if (inc) {
           r.inc = inc.id;
-          inc.responder = r.id;
-          inc.hidden = false;
-          inc.mode = 'idle';
-          if (r.phase === 'work') r.phase = 'climb';
+          if (r.kind === 'firebrigade') inc.responder = r.id;
+          if (r.kind === 'ghostbusters') {
+            inc.hidden = false;
+            inc.mode = 'idle';
+          }
+          if (r.phase === 'work') {
+            r.phase = 'climb';
+            r.stairsT = 0;
+          }
         }
       }
       if (inc && C.SERVICES[r.kind].handles.indexOf(inc.type) === -1) inc = null;
@@ -2248,6 +2465,17 @@
               s.incidents.filter((ghost) => ghost.type === 'ghost').forEach((ghost) => resolveIncident(s, ghost, 'vacuumed up by the Spectral Cleanup Crew'));
             } else resolveIncident(s, inc, how);
           }
+          if (r.kind === 'firebrigade') {
+            const next = s.incidents.find((fire) => fire.type === 'fire' && fire.responder === null);
+            if (next) {
+              next.responder = r.id;
+              r.inc = next.id;
+              r.phase = 'climb';
+              r.work = 0;
+              r.stairsT = 0;
+              continue;
+            }
+          }
           r.phase = 'leaving';
           r.t = 2;
         }
@@ -2287,7 +2515,7 @@
     }
     if (c.state === 'riding') {
       const current = s.elevators.find((lift) => lift.riders.includes(c.id));
-      if (!current || current.broken || current.falling || current.possessed || s.blackout > 0) {
+      if (!current || current.broken || current.falling || current.possessed || s.blackout > 0 || s.fireLockdown) {
         return { ok: false, msg: 'Wait until the elevator can stop safely.' };
       }
       const floor = current.floors.reduce((best, f) => Math.abs(f - current.pos) < Math.abs(best - current.pos) ? f : best, current.floors[0]);
@@ -2296,7 +2524,7 @@
       addStop(current, floor);
       return { ok: true, msg: 'Leaving at the nearest served floor.' };
     }
-    if (!usable(e) || e.held || !serves(e, c.floor)) return { ok: false, msg: 'That elevator cannot board here.' };
+    if (!usable(e) || e.held || s.fireLockdown || !serves(e, c.floor)) return { ok: false, msg: 'That elevator cannot board here.' };
     if (e.riders.length >= capacity(e)) return { ok: false, msg: 'Elevator full: six people maximum.' };
     releaseCrewService(s, c, c.task);
     c.patrol = false;
@@ -2361,7 +2589,7 @@
       return;
     }
     const se = elevById(s, c.preferredLift);
-    const lift = se && usable(se) && !se.held && serves(se, c.floor) && serves(se, g.floor) &&
+    const lift = se && usable(se) && !se.held && !s.fireLockdown && serves(se, c.floor) && serves(se, g.floor) &&
       (Math.abs(g.floor - c.floor) > 1 || c.preferredLift !== 'S');
     c.liftId = lift ? se.id : null;
     c.state = 'walk';
@@ -2383,6 +2611,14 @@
         return;
       }
       emit(s, 'alarm', 'That elevator cannot board here.');
+    }
+    if (g && g.intent && g.intent.type === 'extinguisher') {
+      const cabinet = s.fireExtinguishers[g.intent.index];
+      if (cabinet && cabinet.stock && !c.item && cabinet.floor === c.floor && Math.abs(cabinet.x - c.x) <= 24) {
+        cabinet.stock = 0;
+        c.item = { type: 'extinguisher', uses: C.ITEMS.extinguisher.uses };
+        emit(s, 'good', c.name + ' picked up an extinguisher. Three foam charges; zero vending-machine drama.');
+      } else emit(s, 'alarm', 'That extinguisher cabinet is empty or your hands are full.');
     }
     c.goal = null;
     c.state = 'idle';
@@ -2496,6 +2732,7 @@
 
   // Which incidents can a carried item be used on?
   const ITEM_TARGETS = {
+    extinguisher: ['fire'],
     medkit: ['injury'],
     toolbox: ['malfunction', 'overheat'],
     mop: ['mess'],
@@ -2517,7 +2754,7 @@
         .forEach((inc) => {
           if (k === 'medkit' && inc.stabilized) return;
           const def = C.INCIDENTS[inc.type];
-          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
+          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
     });
     if (k === 'medkit') {
@@ -2544,9 +2781,10 @@
 
   // Apply the carried item once the crew member reached the target.
   function applyItem(s, c, intent) {
-    if (!c.item || c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
+    if (!c.item || c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital' ||
+        (c.state === 'riding' && c.item.type === 'extinguisher')) return false;
     const it = C.ITEMS[c.item.type];
-    const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= 24;
+    const near = (fl, x) => c.floor === fl && Math.abs(c.x - x) <= (c.item.type === 'extinguisher' ? 64 : 24);
     let ok = false;
     if (intent.self) {
       if (c.item.type !== 'holywater' || !(c.terrified > 0)) {
@@ -2562,7 +2800,15 @@
         emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
         return false;
       }
-      if (c.item.type === 'medkit') {
+      if (c.item.type === 'extinguisher') {
+        inc.intensity--;
+        inc.growT = 0;
+        inc.spreadT = 0;
+        inc.foamT = 3;
+        if (inc.intensity <= 0) resolveIncident(s, inc, 'foamed out by ' + c.name);
+        else emit(s, 'good', c.name + ' reduced the fire. Another foam charge is needed.');
+        ok = true;
+      } else if (c.item.type === 'medkit') {
         if (inc.stabilized) {
           emit(s, 'info', inc.victim + ' is already stabilized and needs an ambulance.');
           return false;
@@ -2630,6 +2876,12 @@
     if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), 0, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x);
+    s.fireExtinguishers.forEach((cabinet, index) => {
+      if (cabinet.floor === floor && Math.abs(cabinet.x - x) < 14) out.push({
+        icon: '🧯', label: 'Pick up a free fire extinguisher', floor, x: cabinet.x,
+        intent: { type: 'extinguisher', index }, useful: !!cabinet.stock && !c.item,
+      });
+    });
     s.incidents
       .filter((i) => i.floor === floor && Math.abs(i.x - x) < 40)
       .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
@@ -2909,7 +3161,7 @@
         }
       } else if (c.state === 'waitLift') {
         const se = elevById(s, c.liftId);
-        if (!se || !usable(se)) {
+        if (!se || !usable(se) || s.fireLockdown) {
           if (!c.goal) {
             c.state = 'idle';
             c.liftId = null;
@@ -3117,6 +3369,7 @@
     if (incident && s.crew.some((c) => (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === incident.id) || c.follow === incident.id || c.task === incident.id)) {
       return { ok: false, msg: 'A crew member is already responding to this malfunction.' };
     }
+
     const floor = incident ? incident.floor : e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best);
     const x = doorX(e.idx);
     const candidates = s.crew.filter((c) => c.role === 'technician' && c.state === 'idle' && !c.exhausted && !c.goal && !c.task &&
@@ -3128,6 +3381,24 @@
     const intent = incident ? { type: 'incident', id: incident.id } : { type: 'maint', elev: e.id };
     if (!performAction(s, c.id, { floor, x, intent })) return { ok: false, msg: 'Unable to dispatch the technician.' };
     return { ok: true, crew: c.id, msg: c.name + ' dispatched to ' + (incident ? 'repair' : 'maintain') + ' elevator ' + e.id + '.' };
+  }
+
+  function dispatchElevatorJanitor(s, idx) {
+    const e = s.elevators[idx];
+    if (!e || s.over || s.won || s.dayEnded) return { ok: false, msg: 'This elevator cannot be cleaned now.' };
+    if (e.falling || e.broken || e.possessed || s.fireLockdown) return { ok: false, msg: 'Repair the elevator and clear any fire lockdown or haunting before cleaning.' };
+    if (e.autoReturn) return { ok: false, msg: 'This elevator already has a service job.' };
+    if (!(e.dirt > 0) && !e.soiled) return { ok: false, msg: 'This elevator is already clean.' };
+    const floor = e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best);
+    const x = doorX(e.idx);
+    const candidates = s.crew.filter((c) => c.role === 'janitor' && c.state === 'idle' && !c.exhausted && !c.goal && !c.task &&
+      !(c.follow && s.incidents.some((inc) => inc.id === c.follow)));
+    candidates.sort((a, b) => (Math.abs(a.floor - floor) * C.FLOOR_H + Math.abs(a.x - x)) -
+      (Math.abs(b.floor - floor) * C.FLOOR_H + Math.abs(b.x - x)));
+    const c = candidates[0];
+    if (!c) return { ok: false, msg: 'No available janitor. Release or hire one first.' };
+    if (!performAction(s, c.id, { floor, x, intent: { type: 'clean', elev: e.id } })) return { ok: false, msg: 'Unable to dispatch the janitor.' };
+    return { ok: true, crew: c.id, msg: c.name + ' dispatched to clean elevator ' + e.id + '.' };
   }
 
   function setOutOfService(s, idx, oos) {
@@ -3263,7 +3534,7 @@
       s.roofScars = [];
       s.incidents.filter((inc) => inc.type === 'roofdamage').forEach((inc) => resolveIncident(s, inc, 'repaired by the overnight building crew'));
       s.responders = s.responders.filter((r) => r.kind !== 'buildingrepair');
-      emit(s, 'good', '🏗️ The building is repaired. Elevator durability can reach 100 again; active fires still need the Fire Brigade.');
+      emit(s, 'good', '🏗️ The building is repaired. Elevator durability can reach 100 again; active fires still need extinguishing.');
     }
     const bonus = Math.min(bonusCap(s.day), Math.max(0, (s.stats.joyDay - (s.stats.shpDay || 0)) / 2));
     s.money += bonus;
@@ -3298,6 +3569,7 @@
     s.stats.incidentsDay = 0;
     s.stats.shpDay = 0;
     restock(s);
+    s.fireExtinguishers.forEach((cabinet) => { cabinet.stock = 1; });
     // Ordinary ghosts fade at dawn; basement hauntings persist.
     s.incidents = s.incidents.filter((i) => i.type !== 'ghost' || i.basement);
     if (s.day === T.basementShift) emit(s, 'horror', '🚪 The basement is open. Something downstairs has been waiting for visitors...');
@@ -3320,6 +3592,9 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    const before = new Map(s.crew.concat(s.people).map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state }]));
+    s.sprayT = Math.max(0, s.sprayT - dt);
+    syncFireLockdown(s);
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
     for (const c of s.crew) {
       for (const kind of Object.keys(c.abilityCooldowns)) c.abilityCooldowns[kind] = Math.max(0, c.abilityCooldowns[kind] - dt);
@@ -3340,6 +3615,7 @@
     }
     updatePeople(s, dt);
     if (s.over) return;
+    burnCrossingAgents(s, dt, before);
     updateIncidents(s, dt);
     if (s.over) return;
     updateResponders(s, dt);
@@ -3400,11 +3676,28 @@
       if (c.preferredLift === undefined) c.preferredLift = 'S';
       if (c.liftId === undefined) c.liftId = ['riding', 'waitLift'].includes(c.state) || c.via === 'lift' ? 'S' : null;
     });
+    if (object(s)) {
+      if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
+      if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
+      if (s.sprinklerDay === undefined) s.sprinklerDay = 0;
+      if (s.sprayT === undefined) s.sprayT = 0;
+      if (Array.isArray(s.dispensers)) s.dispensers.forEach((d) => {
+        if (object(d) && object(d.stock) && d.stock.extinguisher === undefined) d.stock.extinguisher = 0;
+      });
+      if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
+        if (!object(inc) || inc.type !== 'fire') return;
+        if (inc.intensity === undefined) inc.intensity = 1;
+        if (inc.growT === undefined) inc.growT = 0;
+        if (inc.spreadT === undefined) inc.spreadT = 0;
+        if (inc.foamT === undefined) inc.foamT = 0;
+      });
+    }
     if (object(s) && Array.isArray(s.elevators)) s.elevators.forEach((e) => {
       if (object(e) && e.reinforcement === undefined && e.reinforcementDay === undefined) { e.reinforcement = 0; e.reinforcementDay = 0; }
       if (!object(e)) return;
       if (e.lovePairs === undefined) e.lovePairs = [];
       if (e.loveT === undefined) e.loveT = 0;
+      if (e.manualStop === undefined) e.manualStop = false;
     });
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
       (e.customName === undefined || typeof e.customName === 'boolean') &&
@@ -3413,7 +3706,7 @@
       Number.isInteger(e.reinforcementDay) && e.reinforcementDay >= 0 && e.reinforcementDay <= s.day &&
       (e.reinforcement > 0 || e.reinforcementDay === 0) &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
-      Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.crewLoveSeconds &&
+      Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.emergencyLoveSeconds && typeof e.manualStop === 'boolean' &&
       Array.isArray(e.lovePairs) && e.lovePairs.length <= 15 &&
       e.lovePairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) && pair[0] !== pair[1]) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
@@ -3421,6 +3714,7 @@
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      (c.burned === undefined || typeof c.burned === 'boolean') &&
       C.ELEVATORS.some((e) => e.id === c.preferredLift) &&
       (c.liftId === null || C.ELEVATORS.some((e) => e.id === c.liftId)) &&
       typeof c.awaitingOrders === 'boolean' && typeof c.fleeing === 'boolean' &&
@@ -3463,6 +3757,9 @@
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
+      (i.type !== 'fire' || (Number.isInteger(i.intensity) && i.intensity >= 1 && i.intensity <= 3 &&
+        numbers(i, ['growT', 'spreadT', 'foamT']) && i.growT >= 0 && i.growT <= T.fireGrowSeconds &&
+        i.spreadT >= 0 && i.spreadT < T.fireSpreadSeconds && i.foamT >= 0 && i.foamT <= 3)) &&
       (i.type !== 'disruptor' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'shpT', 'messT']) &&
         i.targetFloor >= 0 && i.targetFloor < C.FLOORS && ['walk', 'stairs'].includes(i.mode) &&
         Array.isArray(i.seen) && i.seen.every(Number.isInteger))) &&
@@ -3483,6 +3780,11 @@
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+        typeof s.fireLockdown !== 'boolean' || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||
+        !Number.isFinite(s.sprayT) || s.sprayT < 0 || s.sprayT > T.fireSpraySeconds ||
+        !Array.isArray(s.fireExtinguishers) || s.fireExtinguishers.length !== C.FIRE_EXTINGUISHERS.length ||
+        !s.fireExtinguishers.every((cabinet, i) => position(cabinet) && cabinet.floor === C.FIRE_EXTINGUISHERS[i].floor &&
+          cabinet.x === C.FIRE_EXTINGUISHERS[i].x && (cabinet.stock === 0 || cabinet.stock === 1)) ||
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
         (s.disruptorAttemptDay !== undefined && (!Number.isInteger(s.disruptorAttemptDay) || s.disruptorAttemptDay < 0 || s.disruptorAttemptDay > s.day)) ||
@@ -3506,8 +3808,8 @@
         s.people.some((p) => p.kind === 'drugvisitor' && (s.day < 11 || (!p.abandoned && p.state !== 'injured' &&
           !s.incidents.some((inc) => inc.type === 'drugvisitor' && inc.person === p.id)))) ||
         s.incidents.some((inc) => inc.type === 'drugvisitor' && !s.people.some((p) => p.id === inc.person &&
-          p.kind === 'drugvisitor' && (inc.mode === 'sitting' ? p.state === 'sitting' :
-            inc.mode === 'seeking' ? p.state === 'visitorSpot' : ['walkIn', 'waiting', 'walkOut', 'riding', 'trapped'].includes(p.state)))) ||
+          p.kind === 'drugvisitor' && (p.state === 'injured' || (inc.mode === 'sitting' ? p.state === 'sitting' :
+            inc.mode === 'seeking' ? p.state === 'visitorSpot' : ['walkIn', 'waiting', 'walkOut', 'riding', 'trapped'].includes(p.state))))) ||
         s.crew.some((c) => c.state === 'dead' && !s.incidents.some((inc) => inc.type === 'corpse' && inc.crewVictim === c.id)) ||
         s.incidents.some((inc) => inc.type === 'corpse' && !s.crew.some((c) => c.id === inc.crewVictim && c.state === 'dead')) ||
         s.people.some((p) => p.frozenBy && (!['waiting', 'walkIn', 'walkOut'].includes(p.state) ||
@@ -3547,6 +3849,7 @@
     s.elevators.forEach((e) => C.PARTS.forEach((part) => { e.parts[part] = Math.min(limit, e.parts[part]); }));
     s.crew.forEach((c) => { if (c.terrified === undefined) c.terrified = 0; });
     s.events = [];
+    syncFireLockdown(s);
     for (const e of s.elevators) {
       if (e.riders.length <= capacity(e)) continue;
       const floor = e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]);
@@ -3577,11 +3880,12 @@
   KOE.sim = {
     createState, step, advance, nextDay, serialize, deserialize,
     commandCrew, crewActions, performAction, canHelp, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
-    reinforceElevator, reinforcementPrice, crewMax, maxCrewPerRole, dispatchElevatorTechnician,
+    reinforceElevator, reinforcementPrice, crewMax, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, loungeSafe, startFire, hasChatPartner,
     renameElevator,
     sitCrew, setCrewElevator, occupyCrewElevator,
+    useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
     planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,

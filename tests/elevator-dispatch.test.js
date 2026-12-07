@@ -76,3 +76,40 @@ test('maintenance summons high-zone elevators only to a floor they serve', () =>
   assert.equal(e.summon, 12);
   assert.equal(s.crew.find((c) => c.id === result.crew).goal.floor, 12);
 });
+
+test('clean dispatch selects the closest idle janitor and restores the requested dirty elevator', () => {
+  const s = sim.createState(20);
+  s.money = 10000;
+  const far = s.crew.find((c) => c.role === 'janitor');
+  const near = sim.hire(s, 'janitor').crew;
+  const e = s.elevators[2];
+  Object.assign(e, { pos: 12, phase: 'idle', dirt: 45, soiled: 'stench' });
+  Object.assign(far, { floor: 9, x: sim.doorX(e.idx) });
+  Object.assign(near, { floor: 12, x: sim.doorX(e.idx) });
+  const result = sim.dispatchElevatorJanitor(s, e.idx);
+  assert.equal(result.crew, near.id);
+  assert.equal(e.oos, true);
+  assert.equal(e.summon, 12);
+  assert.equal(sim.dispatchElevatorJanitor(s, e.idx).ok, false);
+  advance(s, 12);
+  assert.equal(e.dirt, 0);
+  assert.equal(e.soiled, null);
+  assert.equal(e.oos, false);
+  assert.ok(near.xp > 0);
+});
+
+test('clean dispatch rejects clean or unsafe cabs and unavailable janitors', () => {
+  const s = sim.createState(21);
+  const e = s.elevators[0];
+  assert.match(sim.dispatchElevatorJanitor(s, 0).msg, /already clean/);
+  e.dirt = 10;
+  e.broken = true;
+  assert.match(sim.dispatchElevatorJanitor(s, 0).msg, /Repair/);
+  e.broken = false;
+  e.possessed = true;
+  assert.match(sim.dispatchElevatorJanitor(s, 0).msg, /haunting/);
+  e.possessed = false;
+  s.crew.find((c) => c.role === 'janitor').state = 'hidden';
+  assert.match(sim.dispatchElevatorJanitor(s, 0).msg, /No available janitor/);
+  assert.equal(e.oos, false);
+});

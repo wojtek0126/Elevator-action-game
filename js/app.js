@@ -12,6 +12,7 @@
   const renderer = K.render.create(canvas);
   let state = sim.createState();
   let selectedCrew = state.crew[0].id;
+  const crewFloorChoices = {};
   let trackedCrew = null;
   let trackedElevator = null;
   let paused = false;
@@ -103,7 +104,7 @@
     const crew = state.crew.find((person) => person.id === ev.crew);
     const machine = state.dispensers[ev.dispenser];
     if (!crew || !machine) return;
-    const options = Object.keys(C.ITEMS).filter((key) => C.ITEMS[key].roles.includes(crew.role));
+    const options = Object.keys(C.ITEMS).filter((key) => !C.ITEMS[key].cabinet && C.ITEMS[key].roles.includes(crew.role));
     openMenu(12, 12, options.map((key) => ({
       label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — ' + money(sim.price(state, C.ITEMS[key].price)),
       run: () => {
@@ -179,6 +180,12 @@
     $('patrol-crew').title = 'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
     $('sit-crew').textContent = c && c.state === 'seated' ? 'STAND UP' : 'SIT AND RECOVER';
     $('sit-crew').disabled = unavailable;
+    $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
+      !state.fireExtinguishers.some((cabinet) => cabinet.stock);
+    $('pick-extinguisher').title = 'Free red cabinets on floors L, 3, 5, 10, 13, 19, 25 and 29. Three foam charges; cabinets refill each shift.';
+    $('fight-fire').disabled = unavailable || !c.item || c.item.type !== 'extinguisher' || !state.incidents.some((inc) => inc.type === 'fire') ||
+      !!state.over || state.dayEnded || state.won;
+    $('fight-fire').textContent = c && c.item && c.item.type === 'extinguisher' ? 'USE FOAM · ' + c.item.uses + ' CHARGES' : 'USE FOAM';
     $('sit-crew').title = 'Safe chairs on floors L, 5, 10, 19 and 25 restore a net 10 stamina per game hour. New orders make crew stand up.';
     const abilities = $('crew-abilities');
     abilities.innerHTML = '';
@@ -267,7 +274,7 @@
       const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
       const detail = inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
-        inc.type === 'fire' ? ' · ' + (inc.cause || 'Fire spreading') :
+        inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '';
       const action = inc.type === 'disruptor' ? 'MANAGER · -50 HP' : inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
@@ -301,9 +308,10 @@
 
   function updateElevators() {
     const list = $('elevator-list');
+    if (list.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
     list.innerHTML = '';
     state.elevators.forEach((e, index) => {
-      const status = e.falling ? 'FALLING' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
+      const status = e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
       const row = document.createElement('div');
       row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
@@ -340,6 +348,17 @@
         else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
         updateUi();
       });
+      const clean = document.createElement('button');
+      clean.type = 'button';
+      clean.textContent = 'CLEAN';
+      clean.setAttribute('aria-label', 'Dispatch janitor to clean elevator ' + e.id);
+      clean.disabled = !!state.over || state.won || state.dayEnded;
+      clean.addEventListener('click', () => {
+        const result = sim.dispatchElevatorJanitor(state, index);
+        showToast(result.msg);
+        updateUi();
+      });
+      row.querySelector('.fleet-actions').appendChild(clean);
       const rename = document.createElement('button');
       rename.type = 'button';
       rename.textContent = 'RENAME';
@@ -352,6 +371,35 @@
         updateUi();
       });
       row.querySelector('.fleet-actions').appendChild(rename);
+      if (e.riders.some((id) => { const person = sim.getAgent(state, id); return person && person.role && person.state === 'riding'; })) {
+        const controls = document.createElement('div');
+        controls.className = 'crew-controls';
+        const picker = document.createElement('select');
+        picker.setAttribute('aria-label', 'Destination floor for elevator ' + e.id);
+        e.floors.forEach((f) => {
+          const option = document.createElement('option');
+          option.value = String(f);
+          option.textContent = sim.floorLabel(f);
+          picker.appendChild(option);
+        });
+        picker.value = String(e.floors.includes(crewFloorChoices[e.id]) ? crewFloorChoices[e.id] :
+          e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]));
+        picker.addEventListener('change', () => { crewFloorChoices[e.id] = Number(picker.value); });
+        controls.appendChild(picker);
+        for (const [label, action] of [['GO TO FLOOR', 'floor'], ['EMERGENCY STOP', 'stop'], ['OPEN DOORS', 'open'], ['CLOSE DOORS', 'close']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'small-button';
+          button.textContent = label;
+          button.addEventListener('click', () => {
+            const result = sim.controlOccupiedElevator(state, index, action, Number(picker.value));
+            showToast(result.msg);
+            updateUi();
+          });
+          controls.appendChild(button);
+        }
+        row.appendChild(controls);
+      }
       if (e.customName) row.querySelector('.fleet-name').setAttribute('data-no-localize-name', '');
       list.appendChild(row);
     });
@@ -482,6 +530,10 @@
     updateIncidents();
     updateElevators();
     updateShop();
+    $('fire-systems').disabled = !state.upgrades.fireSystems || state.sprinklerDay === state.day || !!state.over || state.won || state.dayEnded ||
+      !state.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers');
+    $('fire-systems').textContent = state.sprinklerDay === state.day ? 'CEILING SPRINKLERS · USED THIS SHIFT' : 'CEILING SPRINKLERS · ONCE/SHIFT';
+    $('fire-systems').title = 'Extinguishes every non-server fire at once. Server rooms need foam or the Fire Brigade.';
     showEndCard();
   }
 
@@ -591,8 +643,6 @@
   function setupControls() {
     $('switch-language').textContent = locale.getLanguage() === 'en' ? 'POLSKI' : 'ENGLISH';
     $('switch-language').addEventListener('click', () => {
-      if (!window.confirm(locale.t('Save before switching languages? OK downloads your current save and switches language. Cancel keeps the current language and game.'))) return;
-      $('save-game').click();
       const next = locale.getLanguage() === 'en' ? 'pl' : 'en';
       locale.setLanguage(next);
       document.documentElement.lang = next;
@@ -727,6 +777,21 @@
     });
     $('occupy-crew').addEventListener('click', () => {
       const result = sim.occupyCrewElevator(state, selectedCrew, $('crew-elevator').value);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('pick-extinguisher').addEventListener('click', () => {
+      const result = sim.pickFireExtinguisher(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('fight-fire').addEventListener('click', () => {
+      const result = sim.fightFire(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('fire-systems').addEventListener('click', () => {
+      const result = sim.useFireSystems(state);
       showToast(result.msg);
       updateUi();
     });

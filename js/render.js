@@ -641,6 +641,34 @@
       }
 
       drawRoofDamage(w, s);
+      s.fireExtinguishers.forEach((cabinet) => {
+        const y = feetY(cabinet.floor);
+        px(w, cabinet.x - 4, y - 17, 8, 16, '#ad3030');
+        px(w, cabinet.x - 3, y - 16, 6, 14, '#38262a');
+        if (cabinet.stock) {
+          px(w, cabinet.x - 2, y - 12, 4, 10, '#ef5350');
+          px(w, cabinet.x - 1, y - 14, 3, 2, '#cfd8dc');
+          px(w, cabinet.x + 2, y - 13, 1, 7, '#111');
+          px(w, cabinet.x - 1, y - 8, 2, 3, '#fff');
+        }
+      });
+      if (s.upgrades.fireSystems) {
+        for (let floor = 0; floor < C.FLOORS; floor++) {
+          if (C.FLOOR_TYPES[floor] === 'servers') continue;
+          const ceiling = floorTop(floor) + 2;
+          for (const x of [48, 88, 308, 350]) {
+            px(w, x - 2, ceiling, 5, 1, '#90a4ae');
+            px(w, x, ceiling + 1, 1, 2, s.sprayT > 0 ? '#81d4fa' : '#b0bec5');
+            if (s.sprayT > 0) {
+              for (let i = 0; i < 7; i++) {
+                const fall = (Math.floor(t * 45) + i * 3) % 20;
+                px(w, x + (i - 3) * Math.floor(fall / 5), ceiling + 3 + fall, 1, 2, i % 2 ? '#81d4fa' : '#e1f5fe');
+              }
+              px(w, x - 12, ceiling + 21, 25, 1, '#4f899d');
+            }
+          }
+        }
+      }
       C.LOUNGES.forEach((spot) => {
         const y = feetY(spot.floor);
         px(w, spot.x - 6, y - 7, 12, 2, '#bd9564');
@@ -936,6 +964,12 @@
       if (e.falling) {
         for (let i = 0; i < 4; i++) px(g, cx + 2 + i * 5, top - 6 - (Math.floor(t * 20) + i) % 6, 1, 4, '#fff');
       }
+      if (s.fireLockdown && !e.falling) {
+        const red = Math.floor(t * 4) % 2 ? '#ff1744' : '#a72d29';
+        px(g, cx, top, 18, 1, red);
+        px(g, cx, top + 19, 18, 1, red);
+        text(g, 'FIRE', cx - 1, top - 7, red);
+      }
       if (e.loveT > 0 && !e.falling) {
         for (let i = 0; i < 5; i++) {
           const age = (t * 0.8 + i / 5) % 1;
@@ -985,13 +1019,25 @@
             }
           } else px(g, x - 5, y - 1, 10, 1, inc.spooky ? '#4caf50' : '#8d6e63');
           break;
-        case 'fire':
-          for (let i = 0; i < 5; i++) {
-            const height = 6 + (Math.floor(t * 8) + i * 3) % 9;
-            px(g, x - 9 + i * 4, y - height, 4, height, '#e96c24');
-            px(g, x - 8 + i * 4, y - Math.max(3, height - 3), 2, Math.max(3, height - 3), '#ffdb78');
+        case 'fire': {
+          const radius = KOE.sim.fireRadius(inc);
+          for (let i = 0; i < Math.ceil(radius / 2); i++) {
+            const height = 5 + inc.intensity * 3 + (Math.floor(t * 10) + i * 3) % 8;
+            px(g, x - radius + i * 4, y - height, 4, height, '#e96c24');
+            px(g, x - radius + 1 + i * 4, y - Math.max(3, height - 4), 2, Math.max(3, height - 4), '#ffdb78');
+          }
+          g.globalAlpha = 0.35;
+          for (let i = 0; i < inc.intensity * 4; i++) {
+            const rise = (Math.floor(t * 12) + i * 5) % 24;
+            px(g, x - radius + (i * 13) % (radius * 2) + Math.round(Math.sin(t + i) * 4), y - 10 - rise, 8, 4, '#55515c');
+          }
+          g.globalAlpha = 1;
+          for (let i = 0; i < inc.intensity * 2; i++) px(g, x - radius + (i * 17) % (radius * 2), y - 10 - (Math.floor(t * 18) + i * 3) % 16, 1, 2, '#ffd600');
+          if (inc.foamT > 0) {
+            for (let i = 0; i < 12; i++) px(g, x - radius + i * radius / 6, y - 2 - (i + Math.floor(t * 8)) % 4, 3, 2, '#f4fbff');
           }
           break;
+        }
         case 'injury':
           px(g, x - 6, y - 1, 12, 1, '#b71c1c');
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
