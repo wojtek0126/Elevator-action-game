@@ -19,6 +19,12 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.match(overdose, /karetkę/);
   assert.match(locale.t('🔥 The photocopier tried to print a barbecue invitation. It supplied the barbecue. Call the Fire Brigade!'), /Wezwij straż pożarną/);
   assert.match(locale.t('🩹 Grażyna stabilized. Waiting for the ambulance...'), /karetkę/);
+  assert.equal(locale.t('Jammed toilet'), 'Zatkana toaleta');
+  assert.equal(locale.t('Unblock the toilet'), 'Udrożnij toaletę');
+  assert.equal(locale.t('Canteen'), 'Stołówka');
+  assert.match(locale.t('Canteen food poisoning at 1000 SHP! The mystery stew has won. Diners need toilets, then the exit.'), /Zatrucie w stołówce przy 1000 PK/);
+  assert.match(locale.t('Canteen inspection at 500 SHP: the mystery stew passed. This time.'), /Kontrola stołówki przy 500 PK/);
+  assert.match(locale.t('Mr. Nowak left poo in elevator S. Send a janitor!'), /kupa w windzie S/);
   assert.match(locale.t('🐕 Burek the dog VOMITED in service elevator S! No joy from that cab until a janitor cleans it.'), /wymioty w windzie serwisowej S/);
   assert.match(locale.t('🐕 Burek the dog wandered into the service elevator.'), /wchodzi do windy serwisowej/);
 });

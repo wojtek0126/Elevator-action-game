@@ -254,6 +254,25 @@
         px(g, 368, y + 12, 8, 10, '#8a6a2f');
         px(g, 366, y + 18, 5, 4, '#a57c3a');
       }
+      if (type === 'canteen') {
+        px(g, 18, y + 3, 83, 18, '#b8c2a0');
+        for (let tile = 18; tile < 101; tile += 8) px(g, tile, y + 12, 1, 8, '#889a7c');
+        px(g, 22, y + 15, 73, 6, '#758b8a');
+        px(g, 22, y + 14, 73, 2, '#d3ddce');
+        [32, 52, 72].forEach((x) => {
+          px(g, x, y + 11, 12, 3, '#343e42');
+          px(g, x + 1, y + 10, 10, 2, '#d5ba66');
+        });
+        text(g, 'CANTEEN', 40, y + 3, '#314831');
+        [303, 337].forEach((x) => {
+          px(g, x, y + 15, 22, 2, '#b18152');
+          px(g, x + 2, y + 17, 2, 5, '#684b35');
+          px(g, x + 18, y + 17, 2, 5, '#684b35');
+          px(g, x + 6, y + 13, 9, 2, '#e3ead7');
+          px(g, x + 8, y + 13, 4, 1, '#71934c');
+          px(g, x - 3, y + 17, 4, 4, '#85493d');
+        });
+      }
       if (type === 'office') {
         px(g, 368, y + 16, 3, 6, '#3b2a1a');
         px(g, 366, y + 12, 7, 5, '#3f8f3f');
@@ -293,6 +312,15 @@
         px(g, C.STAFF_QUARTERS_X - 5, y + 7, 10, 15, '#47665c');
         px(g, C.STAFF_QUARTERS_X + 3, y + 14, 1, 1, '#e0c060');
         text(g, 'REST', C.STAFF_QUARTERS_X - 7, y, '#d6f1dc');
+      }
+      if (C.TOILETS.some((spot) => spot.floor === f)) {
+        const x = C.TOILETS.find((spot) => spot.floor === f).x;
+        px(g, x - 9, y + 1, 19, 21, '#d4dfd6');
+        px(g, x - 7, y + 7, 15, 15, '#405d64');
+        px(g, x - 5, y + 9, 5, 6, '#eef4e9');
+        px(g, x - 4, y + 15, 9, 3, '#eef4e9');
+        px(g, x - 2, y + 18, 5, 3, '#bacbc8');
+        text(g, 'WC', x - 3, y + 2, '#244347');
       }
       // floor number on the stair wall
       const lab = f === 0 ? 'L' : String(f);
@@ -460,9 +488,10 @@
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
-    const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk'].includes(p.state);
+    const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
-      sitting: p.state === 'sitting' || p.state === 'chatting' };
+      sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' };
+    if (p.dining?.sick) o.skin = '#b7c889';
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
       o.pants = '#1a1a1a';
@@ -922,12 +951,36 @@
       // people
       for (const p of s.people) {
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
-        drawPerson(w, p, feetY(p.floor), t);
+        if (p.state === 'dining' && p.dining?.phase === 'using') continue;
+        const pf = p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
+        drawPerson(w, p, feetY(pf), t);
+        if (p.dining?.phase === 'eating') {
+          const bite = Math.floor(t * 3) % 2;
+          px(w, p.x + 3, feetY(p.floor) - 9 - bite * 2, 4, 1, '#e6d4ac');
+          text(w, 'YUM', p.x - 4, feetY(p.floor) - 23, '#e3e7ad');
+        }
+        if (p.dining?.sick) {
+          text(w, 'URK!', p.x - 5, feetY(pf) - 23, '#b9df73');
+          if (!p.dining.vomitNext && p.dining.messT > 4.4) {
+            for (let drop = 0; drop < 4; drop++) {
+              px(w, p.x + (p.face || 1) * (3 + drop), feetY(pf) - 10 + drop * 2 + Math.floor(t * 12) % 2, 2, 2, '#91a34e');
+            }
+          }
+        }
         if (s.lovers && s.lovers.ids.includes(p.id)) {
           drawHeart(w, p.x - 2, feetY(p.floor) - 21 - Math.round(Math.sin(t * 3)), '#ff82ae');
         }
         if (p.state === 'chatting' && KOE.sim.hasChatPartner(s, p)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', p.x - 4, feetY(p.floor) - 22, '#d8fff0');
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
+      }
+      for (const toilet of C.TOILETS) {
+        const occupied = s.people.some((p) => p.state === 'dining' && p.floor === toilet.floor && p.dining?.phase === 'using');
+        if (occupied) {
+          const y = feetY(toilet.floor);
+          px(w, toilet.x - 7, y - 15, 15, 15, '#405d64');
+          px(w, toilet.x + 3, y - 9, 2, 2, '#ffb74d');
+          text(w, '...', toilet.x - 4, y - 22, '#ffcc80');
+        }
       }
       // responders
       s.responders.forEach((r) => drawResponder(w, s, r, t));
@@ -1232,8 +1285,8 @@
           break;
         case 'mess':
           if (inc.foul) {
-            px(g, x - 5, y - 2, 10, 2, '#91a34e');
-            px(g, x - 2, y - 3, 5, 1, '#b7ba65');
+            px(g, x - 5, y - 2, 10, 2, /poo/.test(inc.kind) ? '#795239' : '#91a34e');
+            px(g, x - 2, y - 3, 5, 1, /poo/.test(inc.kind) ? '#a57a4d' : '#b7ba65');
           } else if (inc.animal) {
             if (/pee/.test(inc.kind)) px(g, x - 5, y - 1, 10, 1, '#fdd835');
             else {
@@ -1245,6 +1298,12 @@
               }
             }
           } else px(g, x - 5, y - 1, 10, 1, inc.spooky ? '#4caf50' : '#8d6e63');
+          break;
+        case 'toiletjam':
+          px(g, x - 7, y - 15, 15, 15, '#70443c');
+          for (let stripe = 0; stripe < 3; stripe++) px(g, x - 7 + stripe * 5, y - 10, 3, 3, '#edc752');
+          px(g, x - 9, y - 1, 19, 1, '#8a9e49');
+          text(g, 'JAM', x - 5, y - 22, Math.floor(t * 3) % 2 ? '#ffb74d' : '#ff7777');
           break;
         case 'fire': {
           const radius = KOE.sim.fireRadius(inc);

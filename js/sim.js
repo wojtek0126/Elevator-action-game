@@ -336,6 +336,7 @@
       crew: [],
       incidents: [],
       harassersSpawned: false,
+      poisoningMilestone: 0,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
@@ -578,6 +579,199 @@
     a.face = d > 0 ? 1 : -1;
     a.x += Math.sign(d) * speed * dt;
     return false;
+  }
+
+  function diningTrip(s, p, phase, floor) {
+    p.dining.phase = phase;
+    p.dest = floor;
+    p.patience = 100;
+    p.waited = 0;
+    p.replan = 0;
+    p.seat = null;
+    if (p.floor === floor) {
+      p.state = 'walkOut';
+      p.elev = null;
+      p.leg = null;
+    } else {
+      assignRoute(s, p);
+    }
+  }
+
+  function visitCanteen(s, p) {
+    if (!p || p.dining || !['regular', 'staff', 'claustro'].includes(p.kind) ||
+        !['walkIn', 'waiting', 'walkOut'].includes(p.state) || s.lovers?.ids.includes(p.id)) return false;
+    p.dining = { phase: 'canteen', returnDest: p.dest, toilet: null, cab: null, timer: 0,
+      sick: false, messT: 0, vomitNext: true };
+    diningTrip(s, p, 'canteen', C.CANTEEN.floor);
+    return true;
+  }
+
+  function toiletJammed(s, floor) {
+    return s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === floor);
+  }
+
+  function seekToilet(s, p) {
+    const destination = p.dining.sick ? 0 : p.dining.returnDest;
+    const score = (spot) => Math.abs(spot.floor - p.floor) + Math.abs(spot.floor - destination);
+    const toilet = C.TOILETS.reduce((best, spot) => score(spot) < score(best) ||
+      (score(spot) === score(best) && Math.abs(spot.floor - destination) < Math.abs(best.floor - destination)) ? spot : best);
+    p.dining.toilet = toilet.floor;
+    diningTrip(s, p, 'toilet', toilet.floor);
+  }
+
+  function finishToilet(s, p) {
+    if (p.dining.sick) {
+      diningTrip(s, p, 'leaving', 0);
+    } else {
+      const dest = p.dining.returnDest;
+      p.dining = null;
+      p.dest = dest;
+      p.state = 'walkOut';
+      p.tx = roomDoorX(s);
+      if (p.floor !== dest) assignRoute(s, p);
+    }
+  }
+
+  function visitorAccident(s, p, kind) {
+    const e = s.elevators.find((cab) => cab.riders.includes(p.id));
+    if (e) {
+      if (e.soiled) return;
+      e.soiled = kind;
+      dirty(s, e, 30);
+      shitHappens(s, 5, 'canteen accident in cab ' + e.id);
+      emit(s, 'alarm', p.name + ' left ' + kind + ' in elevator ' + e.id + '. Send a janitor!');
+    } else if (!s.incidents.some((inc) => inc.type === 'mess' && inc.floor === p.floor &&
+        inc.kind === 'canteen ' + kind && Math.abs(inc.x - p.x) < 20)) {
+      addIncident(s, 'mess', p.floor, p.x, { kind: 'canteen ' + kind, foul: true });
+    }
+  }
+
+  function updatePoisoning(s) {
+    const milestone = Math.floor(s.shp / 500);
+    while (s.poisoningMilestone < milestone) {
+      s.poisoningMilestone++;
+      const outbreak = rnd(s) < 0.5;
+      emit(s, outbreak ? 'alarm' : 'info', outbreak ?
+        'Canteen food poisoning at ' + s.poisoningMilestone * 500 + ' SHP! The mystery stew has won. Diners need toilets, then the exit.' :
+        'Canteen inspection at ' + s.poisoningMilestone * 500 + ' SHP: the mystery stew passed. This time.');
+      if (!outbreak) continue;
+      for (const p of s.people) {
+        if (!p.dining || p.dining.sick || p.floor !== C.CANTEEN.floor ||
+            !['canteen', 'eating'].includes(p.dining.phase) || !['walkOut', 'dining'].includes(p.state)) continue;
+        p.dining.sick = true;
+        p.dining.messT = 0;
+        seekToilet(s, p);
+      }
+    }
+  }
+
+  function diningArrival(s, p) {
+    const d = p.dining;
+    if (d.phase === 'canteen') {
+      p.state = 'dining';
+      d.phase = 'eating';
+      d.timer = C.CANTEEN.mealSeconds;
+    } else if (d.phase === 'toilet') {
+      p.state = 'dining';
+      d.phase = 'queue';
+      d.timer = 0;
+    } else if (d.phase === 'cabRide') {
+      finishToilet(s, p);
+    } else if (d.phase === 'leaving') {
+      s.people.splice(s.people.indexOf(p), 1);
+    }
+  }
+
+  function updateDining(s, p, dt) {
+    const d = p.dining;
+    if (!d || p.frozenBy || p.abandoned) return false;
+    if (d.sick) {
+      d.messT -= dt;
+      if (d.messT <= 0) {
+        visitorAccident(s, p, d.vomitNext ? 'vomit' : 'poo');
+        d.vomitNext = !d.vomitNext;
+        d.messT = 5;
+      }
+    }
+    if (p.state === 'stairs') {
+      if (walk(p, STAIRS_CX, T.walkSpeed, dt)) {
+        p.stairsT += dt;
+        if (p.stairsT >= T.stairsSecondsPerFloor) {
+          p.stairsT = 0;
+          p.floor += p.stairsDir;
+          if (p.floor === p.dest) {
+            p.state = 'walkOut';
+          } else p.stairsDir = Math.sign(p.dest - p.floor);
+        }
+      }
+      return true;
+    }
+    if (p.state === 'waiting' && (p.patience < 40 || fireActive(s)) && p.floor !== p.dest) {
+      p.state = 'stairs';
+      p.stairsT = 0;
+      p.stairsDir = Math.sign(p.dest - p.floor);
+      p.elev = null;
+      return true;
+    }
+    if (p.state === 'walkOut' && p.floor === p.dest && ['eating', 'queue', 'using', 'cab'].includes(d.phase)) {
+      p.state = 'dining';
+    }
+    if (p.state !== 'dining') return false;
+    if (d.phase === 'eating') {
+      d.timer = Math.max(0, d.timer - dt);
+      if (d.timer === 0 || fireActive(s)) seekToilet(s, p);
+    } else if (d.phase === 'queue') {
+      if (toiletJammed(s, p.floor)) {
+        d.phase = 'cab';
+        d.timer = 0;
+        d.cab = null;
+        emit(s, 'alarm', p.name + ' found a jammed toilet and is looking for an elevator restroom.');
+      } else if (!s.people.some((other) => other !== p && other.state === 'dining' &&
+          other.dining?.phase === 'using' && other.floor === p.floor)) {
+        d.phase = 'using';
+        d.timer = C.CANTEEN.toiletSeconds;
+      }
+    } else if (d.phase === 'using') {
+      d.timer = Math.max(0, d.timer - dt);
+      if (d.timer === 0) {
+        if (!toiletJammed(s, p.floor) && rnd(s) < C.CANTEEN.jamChance) {
+          addIncident(s, 'toiletjam', p.floor, C.TOILETS.find((spot) => spot.floor === p.floor).x);
+        }
+        finishToilet(s, p);
+      }
+    } else if (d.phase === 'cab') {
+      d.timer += dt;
+      let e = elevById(s, d.cab);
+      if (!e || !usable(e) || e.manualStop || e.riders.length >= capacity(e)) {
+        e = s.elevators.filter((cab) => usable(cab) && !cab.manualStop && serves(cab, p.floor) &&
+          cab.riders.length < capacity(cab) && cab.floors.some((floor) => floor !== p.floor))
+          .sort((a, b) => Math.abs(doorX(a.idx) - p.x) + Math.abs(a.pos - p.floor) * C.FLOOR_H -
+            Math.abs(doorX(b.idx) - p.x) - Math.abs(b.pos - p.floor) * C.FLOOR_H)[0];
+        d.cab = e ? e.id : null;
+      }
+      if (e && !s.fireLockdown && !s.blackout) {
+        addStop(e, p.floor);
+        if (walk(p, doorX(e.idx), T.walkSpeed, dt) && Math.abs(e.pos - p.floor) < 0.01 && e.phase === 'open') {
+          e.riders.push(p.id);
+          p.elev = e.id;
+          p.lastElev = e.id;
+          p.lastModel = e.model;
+          p.leg = e.floors.filter((floor) => floor !== p.floor)
+            .sort((a, b) => Math.abs(a - p.floor) - Math.abs(b - p.floor))[0];
+          p.dest = p.leg;
+          p.state = 'riding';
+          d.phase = 'cabRide';
+          addStop(e, p.leg);
+          visitorAccident(s, p, rnd(s) < 0.5 ? 'pee' : 'poo');
+        }
+      }
+      if (p.state === 'dining' && d.timer >= 25) {
+        emit(s, 'alarm', p.name + ' could not find a free cab. A corridor accident was unavoidable.');
+        visitorAccident(s, p, 'poo');
+        finishToilet(s, p);
+      }
+    }
+    return true;
   }
 
   function deliver(s, p) {
@@ -876,6 +1070,7 @@
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
       if (p.state === 'injured') continue;
+      if (updateDining(s, p, dt)) continue;
       if (p.serviceRide && p.state === 'serviceWalk') {
         if (walk(p, p.tx, T.walkSpeed, dt)) {
           p.state = 'serviceWait';
@@ -984,7 +1179,14 @@
           assignRoute(s, p);
           continue;
         }
+        if (p.dining) p.tx = p.dining.phase === 'canteen' ? C.CANTEEN.x :
+          p.dining.phase === 'toilet' ? C.TOILETS.find((spot) => spot.floor === p.dest).x :
+            p.dining.phase === 'leaving' ? 10 : p.tx;
         if (walk(p, p.tx, walkSpeed, dt)) {
+          if (p.dining) {
+            diningArrival(s, p);
+            continue;
+          }
           if (p.kind === 'drunk' || p.kind === 'drugvisitor') {
             wanderPerson(s, p);
           } else {
@@ -2405,7 +2607,8 @@
         if (!s.incidents.includes(inc)) continue;
       }
       if (inc.type === 'mess' && inc.foul && Math.floor((inc.age + 1e-7) / 10) > Math.floor((inc.age - dt + 1e-7) / 10)) {
-        shitHappens(s, 3, /vomit/.test(inc.kind) ? 'uncleaned vomit' : 'uncleaned vandal poo');
+        shitHappens(s, 3, /vomit/.test(inc.kind) ? 'uncleaned vomit' :
+          inc.kind === 'canteen poo' ? 'uncleaned canteen poo' : 'uncleaned vandal poo');
       }
       if (inc.type === 'corpse') {
         const previousRot = Math.max(0, inc.age - dt - T.corpseRotSeconds);
@@ -2560,7 +2763,7 @@
           work += c.role === 'technician' ? 1 : 0;
         } else if (inc.type === 'injury') {
           work += canHelp(c, inc) ? 1 : 0;
-        } else if (inc.type === 'mess') {
+        } else if (inc.type === 'mess' || inc.type === 'toiletjam') {
           work += c.role === 'janitor' ? 1 : 0;
         } else if (inc.type === 'ghost') {
           if (c.role === 'manager') work += 1;
@@ -3200,6 +3403,7 @@
         return c.role === 'medic' || (c.role === 'janitor' && c.level >= 3 && injurySeverity(inc) === 'light') ||
           (c.level >= 3 && Number.isInteger(inc.crewVictim) && c.id !== inc.crewVictim);
       case 'mess':
+      case 'toiletjam':
         return c.role === 'janitor';
       case 'ghost':
         return c.role === 'manager' && !inc.basement;
@@ -3234,6 +3438,8 @@
         return (injurySeverity(inc) === 'medium' ? 'Revive ' : 'Treat ') + inc.victim;
       case 'mess':
         return 'Clean the ' + (inc.kind || 'mess');
+      case 'toiletjam':
+        return 'Unblock the toilet';
       case 'ghost':
         return 'Calm the ghost';
       case 'cat':
@@ -4306,7 +4512,9 @@
     while (s.spawnAcc >= 1) {
       s.spawnAcc -= 1;
       const t = chooseTrip(s);
-      spawnPerson(s, t.from, t.to);
+      const p = spawnPerson(s, t.from, t.to);
+      if (['regular', 'staff', 'claustro'].includes(p.kind) &&
+          (t.from === C.CANTEEN.floor || t.to === C.CANTEEN.floor || rnd(s) < C.CANTEEN.visitChance)) visitCanteen(s, p);
     }
   }
 
@@ -4328,6 +4536,7 @@
     if (!opts.noPeople) spawnPeople(s, dt);
     updateRoofStrike(s, dt, opts);
     if (!opts.noIncidents) trySpawnIncidents(s, dt);
+    updatePoisoning(s);
     if (!opts.noPeople && !s.lovers && s.loversDay !== s.day && rnd(s) < dt / T.loversSpawnSeconds) spawnLovers(s);
     updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
@@ -4408,6 +4617,7 @@
       if (c.trappedHeartAttackRolled === undefined) c.trappedHeartAttackRolled = false;
     });
     if (object(s)) {
+      if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
       if (s.lovers === undefined) s.lovers = null;
       if (s.loversDay === undefined) s.loversDay = 0;
       if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
@@ -4485,7 +4695,21 @@
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
+    const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
+      Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
+      (d.toilet === null || C.TOILETS.some((spot) => spot.floor === d.toilet)) &&
+      (d.cab === null || C.ELEVATORS.some((cab) => cab.id === d.cab)) &&
+      typeof d.sick === 'boolean' && typeof d.vomitNext === 'boolean' &&
+      Number.isFinite(d.timer) && d.timer >= 0 && d.timer <= 30 &&
+      Number.isFinite(d.messT) && d.messT >= 0 && d.messT <= 5 &&
+      (!['toilet', 'queue', 'using', 'cab', 'cabRide'].includes(d.phase) || d.toilet !== null);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
+        ['regular', 'staff', 'claustro'].includes(p.kind) && !s.lovers?.ids?.includes(p.id))) &&
+      (p.state !== 'dining' || (p.dining && ['eating', 'queue', 'using', 'cab'].includes(p.dining.phase) &&
+        (p.dining.phase === 'eating' ? p.floor === C.CANTEEN.floor : p.floor === p.dining.toilet))) &&
+      (p.state !== 'stairs' || (p.dining && Number.isFinite(p.stairsT) && p.stairsT >= 0 &&
+        p.stairsT < T.stairsSecondsPerFloor && [-1, 1].includes(p.stairsDir))) &&
       (p.serviceRide === undefined || (typeof p.serviceRide === 'boolean' &&
         (!p.serviceRide || (p.kind === 'dog' && ['S'].includes(p.elev) &&
           ['serviceWalk', 'serviceWait', 'riding', 'trapped', 'walkOut', 'injured'].includes(p.state) &&
@@ -4505,6 +4729,7 @@
       (i.guardProgress === undefined || (Number.isFinite(i.guardProgress) && i.guardProgress >= 0 &&
         SECURITY_TARGETS.includes(i.type) && i.guardProgress <= Math.max(4, C.INCIDENTS[i.type].work))) &&
       (i.foul === undefined || (i.type === 'mess' && typeof i.foul === 'boolean')) &&
+      (i.type !== 'toiletjam' || C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
       (!HARASSER_TYPES.includes(i.type) || (s.harassersSpawned && s.shp >= T.harasserShpThreshold &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'harassT']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
@@ -4561,6 +4786,7 @@
         (Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && e.dateT > 0 &&
           (!s.lovers || s.lovers.lift !== e.id || s.lovers.phase !== 'celebrating'))) ||
         typeof s.harassersSpawned !== 'boolean' ||
+        !Number.isInteger(s.poisoningMilestone) || s.poisoningMilestone < 0 || s.poisoningMilestone > Math.floor(s.shp / 500) ||
         typeof s.fireLockdown !== 'boolean' || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||
         !Number.isFinite(s.sprayT) || s.sprayT < 0 || s.sprayT > T.fireSpraySeconds ||
         !Array.isArray(s.fireExtinguishers) || s.fireExtinguishers.length !== C.FIRE_EXTINGUISHERS.length ||
@@ -4702,7 +4928,7 @@
     renameElevator,
     sitCrew, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
-    planRoute, spawnPerson, spawnLovers, addIncident, spawnRandomIncident, breakdown, startFall,
+    planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,

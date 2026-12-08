@@ -343,6 +343,7 @@ test('harassment sometimes causes vomiting, reuses nearby puddles and lets janit
   for (const type of ['blobfish', 'dick']) for (const [seed, vomits] of [[7, true], [2, false]]) {
     const s = sim.createState(832);
     s.shp = 1000;
+    s.poisoningMilestone = 2;
     const x = config.LOUNGES.find((spot) => spot.floor === 5).seats[0];
     const p = sim.spawnPerson(s, 5, 0, 'regular');
     Object.assign(p, { x, state: 'chatting', seat: { floor: 5, x }, socialRemaining: 16, chatted: true });

@@ -19,7 +19,8 @@
     if (f === 0) t = 'lobby';
     else if (f === 1) t = 'staff';
     else if (f === 10 || f === 19) t = 'service';
-    else if (f === 2 || f === 16) t = 'storage';
+    else if (f === 2) t = 'canteen';
+    else if (f === 16) t = 'storage';
     else if (f === 3 || f === 13) t = 'servers';
     else if ((f >= 4 && f <= 9) || (f >= 17 && f <= 18) || (f >= 20 && f <= 22)) t = 'office';
     else t = 'apartment'; // 11,12,14,15,23..29
@@ -34,6 +35,7 @@
     servers: { label: 'Server room', color: '#2f4f4f' },
     service: { label: 'Service rooms', color: '#4b4b4b' },
     staff: { label: 'Staff hideout', color: '#405b55' },
+    canteen: { label: 'Canteen', color: '#63795a' },
   };
 
   function range(a, b) {
@@ -58,6 +60,8 @@
     [{ floor, x: 324, seats: [314, 338] }] : []);
   const REST_CHAIRS = [0, 5, 10, 19, 25].map((floor) => ({ floor, x: 88 }));
   const FIRE_EXTINGUISHERS = [0, 3, 5, 10, 13, 19, 25, 29].map((floor) => ({ floor, x: 24 }));
+  const TOILETS = [0, 4, 17, 22].map((floor) => ({ floor, x: 354 }));
+  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, toiletSeconds: 5, jamChance: 0.15 };
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
   const ELEVATORS = [
@@ -81,7 +85,7 @@
 
   const ROLES = {
     manager: { name: 'Manager', color: '#222244', icon: '👔', speed: 1.0, skills: 'Uses dispenser items once to clean, heal, maintain or repair. Can also catch cats, dogs and chickens, calm ghosts, stall criminals and phone for help.' },
-    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches cats, dogs and chickens.' },
+    janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches cats, dogs and chickens. Unblocks jammed toilets.' },
     medic: { name: 'Medic', color: '#e8e8e8', icon: '⛑️', speed: 1.1, skills: 'Treats light injuries, revives medium injuries, stabilizes serious injuries, and heals nearby crew.' },
     technician: { name: 'Technician', color: '#d9822b', icon: '🔧', speed: 0.95, skills: 'Repairs: broken elevators, worn parts, overheating servers.' },
     security: { name: 'Security Guard', color: '#304968', icon: '🛡️', speed: 0.4, skills: 'A slow, heavyset guard who patrols CCTV sightings and removes troublemakers. Four levels improve speed, stamina and power. Ghosts frighten guards; stamina battles can exhaust them. Craves donuts; vending-machine donuts restore stamina and prevent a speed penalty.' },
@@ -175,6 +179,7 @@
     injury: { shp: 20, name: 'Injured person', icon: '🩹', role: 'medic', work: 5, deadline: 90, desc: 'Light and medium injuries need a medic. Serious injuries need stabilization and an ambulance.' },
     corpse: { shp: 25, name: 'Deceased staff', icon: '⚰️', role: null, work: 0, desc: 'Call the coroner. Uncollected bodies rot, attract flies and generate SHP.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
+    toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
     ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup.', horror: true },
@@ -343,7 +348,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, CANTEEN,
     SUPER_EVENTS,
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
