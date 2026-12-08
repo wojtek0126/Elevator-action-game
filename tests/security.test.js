@@ -338,6 +338,7 @@ test('Blobfish and Dick arrive together exactly at 1,000 cumulative SHP, even at
   for (let i = 0; i < config.TUNING.maxIncidentsBase + 2; i++) sim.addIncident(s, 'mess', 4, 54);
   const existing = s.incidents.length;
   s.shp = 999;
+  s.danielMilestone = 1;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(officeBullies(s).length, 0);
   sim.shitHappens(s, 1, 'milestone');

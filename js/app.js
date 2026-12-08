@@ -248,7 +248,7 @@
   }
 
   const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
-  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'marauder', 'disruptor', 'blobfish', 'dick'];
+  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick'];
   function availableSecurity(inc) {
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
   }
@@ -261,7 +261,8 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
-    if ((def.role === null && !availableSecurity(inc).length) || (inc.type === 'ghost' && inc.basement) ||
+    if ((def.role === null && !availableSecurity(inc).length) ||
+        (inc.type === 'ghost' && (inc.knockoutT > 0 ? !incidentCandidates(inc).length : inc.basement)) ||
         (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) return emergencyFor[inc.type];
     if (['scumbag', 'blobfish', 'dick'].includes(inc.type) && !incidentCandidates(inc).length) return emergencyFor[inc.type];
     return null;
@@ -270,6 +271,7 @@
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
     if (['scumbag', 'blobfish', 'dick'].includes(inc.type)) return availableSecurity(inc).length ? 'SECURITY' : 'POLICE';
     if (inc.type === 'marauder') return 'SECURITY';
+    if (inc.type === 'daniel') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER';
     if (securityFirstTypes.includes(inc.type)) {
       const service = emergencyServiceFor(inc);
       return availableSecurity(inc).length ? 'SECURITY' : service ? C.SERVICES[service].name.toUpperCase() : 'GO';
@@ -278,6 +280,7 @@
     if (inc.type === 'fire') return 'FIRE BRIGADE';
     if (inc.type === 'corpse') return 'CORONER';
     if (inc.type === 'injury') return (inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC';
+    if (inc.type === 'ghost' && inc.knockoutT > 0) return incidentCandidates(inc).length ? 'SWEEP' : 'EXORCIST';
     if (inc.type === 'ghost' && inc.basement) return 'EXORCIST';
     return 'GO';
   }
@@ -356,13 +359,15 @@
       } else if (progress !== null) {
         status = 'In progress · ' + progress + '% complete';
       }
-      const detail = inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
+      const detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
+        inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
         inc.type === 'blobfish' || inc.type === 'dick' ? ' · ' + inc.mode + ' · Harassed: ' + inc.harassed +
           ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
+        inc.type === 'daniel' ? ' · ' + inc.mode + ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.danielVisitSeconds - inc.age)) + 's left' :
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
@@ -639,7 +644,7 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'blobfish', 'dick', 'ghost', 'shadow'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'ghost', 'shadow'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => characters.includes(inc.type) && !inc.hidden).map((inc) => ({

@@ -489,7 +489,7 @@
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
     const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
-      sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' };
+      lying: p.state === 'knockedOut', sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' };
     if (p.dining?.sick) o.skin = '#b7c889';
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
@@ -511,6 +511,10 @@
       o.pants = '#495365';
     }
     const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
+    if (p.state === 'knockedOut') {
+      text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
+      return;
+    }
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
     if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
     if (p.scared > 0) text(ctx, '!', p.x - 1, headY - 8, '#ff5252');
@@ -959,6 +963,16 @@
       // elevators
       s.elevators.forEach((e) => drawElevator(w, s, e, t));
 
+      for (const toilet of C.TOILETS) {
+        const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
+        if (occupied) {
+          const y = feetY(toilet.floor);
+          px(w, toilet.x - 7, y - 15, 15, 15, '#405d64');
+          px(w, toilet.x + 3, y - 9, 2, 2, '#ffb74d');
+          text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
+        }
+      }
+
       // incidents (ground layer)
       s.incidents.forEach((inc) => drawIncidentGround(w, s, inc, t));
 
@@ -986,15 +1000,6 @@
         }
         if (p.state === 'chatting' && KOE.sim.hasChatPartner(s, p)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', p.x - 4, feetY(p.floor) - 22, '#d8fff0');
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
-      }
-      for (const toilet of C.TOILETS) {
-        const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
-        if (occupied) {
-          const y = feetY(toilet.floor);
-          px(w, toilet.x - 7, y - 15, 15, 15, '#405d64');
-          px(w, toilet.x + 3, y - 9, 2, 2, '#ffb74d');
-          text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
-        }
       }
       // responders
       s.responders.forEach((r) => drawResponder(w, s, r, t));
@@ -1274,6 +1279,15 @@
       if (inc.hidden) return;
       let y = feetY(inc.floor);
       let x = inc.x;
+      if (inc.knockoutT > 0) {
+        if (inc.type === 'ghost') {
+          px(g, x - 6, y - 4, 12, 3, '#d6eaff');
+          px(g, x - 3, y - 3, 1, 1, '#283342');
+          px(g, x + 2, y - 3, 1, 1, '#283342');
+        } else drawHuman(g, x, y, [0, 0, 0], 'm', { lying: true, shirt: '#2775bd', pants: '#17191f' });
+        text(g, 'KO', x - 3, y - 14, '#ffca80');
+        return;
+      }
       if (inc.mode === 'stairs') {
         const dir = inc.targetFloor >= inc.floor ? 1 : -1;
         const step = Math.min(1, (inc.stairsT || 0) / T.stairsSecondsPerFloor);
@@ -1400,6 +1414,29 @@
           }
           break;
         }
+        case 'daniel': {
+          const stride = [0, 1, 0, -1][Math.floor(t * 7) % 4];
+          const attack = inc.strikeT > 0;
+          drawHuman(g, x, y - (attack ? 6 : 2), [0, 0, 0], 'm', {
+            time: t, seed: inc.id, skin: '#f0c9a7', hair: '#e5c76b',
+            shirt: '#2775bd', pants: '#17191f', walk: t * 9,
+          });
+          const offset = attack ? 4 : 0;
+          px(g, x - 2, y - 7 - offset, 5, 2, '#17191f');
+          px(g, x - 1 + stride, y - 5 - offset, 1, 3, '#f0c9a7');
+          px(g, x + 1 - stride, y - 5 - offset, 1, 3, '#f0c9a7');
+          px(g, x - 2 + stride, y - 2 - offset, 2, 1, '#f0c9a7');
+          px(g, x + 1 - stride, y - 2 - offset, 2, 1, '#f0c9a7');
+          px(g, x - 2, y - 9 - offset, 1, 3, '#f0c9a7');
+          px(g, x + 2, y - 9 - offset, 1, 3, '#f0c9a7');
+          px(g, x - 1, y - 6 - offset, 3, 1, '#d9b865');
+          if (attack) {
+            px(g, x - 6, y - 7, 4, 1, '#f0c9a7');
+            px(g, x + 3, y - 8, 4, 1, '#f0c9a7');
+            px(g, x + 3, y - 13, 5, 1, '#f0c9a7');
+          }
+          break;
+        }
         case 'injury':
           px(g, x - 6, y - 1, 12, 1, '#b71c1c');
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
@@ -1474,6 +1511,10 @@
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
       if (def.work > 0 && inc.progress > 0 && !harasser) bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
       if (inc.type === 'trapped') bar(g, x - 7, y + 7, 14, 1 - Math.min(1, inc.trappedT / T.trappedFaintAfter), '#ff9800', '#3a1a00');
+      if (inc.type === 'daniel') {
+        text(g, 'DANIEL S.', x + 10 < C.WORLD_W - 45 ? x + 10 : x - 48, y - 1 + bob, '#a9d8ff');
+        bar(g, x - 9, y + 15, 18, inc.stamina / 100, '#ef5350', '#321515');
+      }
       if (inc.type === 'scumbag' || inc.type === 'marauder') {
         if (inc.mode === 'stealing') {
           text(g, KOE.locale.t('THEFT'), x - 10, y - 13 + bob, '#ffd54f');

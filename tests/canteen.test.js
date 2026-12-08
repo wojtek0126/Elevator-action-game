@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim, config } = globalThis.KOE;
+require('../js/render.js');
+const { sim, config, render } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
 function setup(seed = 70) {
@@ -24,6 +25,44 @@ function until(s, predicate, limit = 180) {
   assert.equal(s.over, null);
   assert.ok(predicate(), 'expected the visitor to finish the current activity');
 }
+
+test('passersby remain visible in front of occupied WC doors while visitors inside stay hidden', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    for (const toilet of config.TOILETS) {
+      const s = setup();
+      const occupant = diner(s);
+      Object.assign(occupant, { floor: toilet.floor, x: toilet.x, state: 'dining', kind: 'staff' });
+      Object.assign(occupant.dining, { phase: 'using', toilet: toilet.floor });
+      const passer = sim.spawnPerson(s, toilet.floor, 8, 'staff');
+      Object.assign(passer, { floor: toilet.floor, x: toilet.x, state: 'walkIn' });
+      rectangles.length = 0;
+      renderer.draw(s, 0, 0);
+      const y = render.feetY(toilet.floor);
+      const door = rectangles.findIndex((r) => r.color === '#405d64' && r.x === toilet.x - 7 &&
+        r.y === y - 15 && r.width === 15 && r.height === 15);
+      const passerBody = rectangles.findIndex((r) => r.color === '#1f5fa8' && r.x === toilet.x - 1 &&
+        r.y === y - 7 && r.width === 3 && r.height === 4);
+      assert.ok(door >= 0 && passerBody > door, 'passer is drawn in front on floor ' + toilet.floor);
+      s.people = [occupant];
+      rectangles.length = 0;
+      renderer.draw(s, 0, 0);
+      assert.ok(!rectangles.some((r) => r.color === '#1f5fa8' && r.x === toilet.x - 1 &&
+        r.y === y - 7 && r.width === 3 && r.height === 4), 'occupant remains hidden');
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
 
 test('ordinary visitors eat, use a toilet, then complete their original trip without double rewards', () => {
   const jamChance = config.CANTEEN.jamChance;
