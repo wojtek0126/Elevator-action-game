@@ -1509,11 +1509,12 @@
       g.drawImage(emoji(def.icon, 10), Math.round(x - 5), Math.round(y - 5 + bob));
       // deadline loading bar (drains) and work progress bar (fills)
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
-      if (def.work > 0 && inc.progress > 0 && !harasser) bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
+      if (def.work > 0 && inc.progress > 0 && !harasser && inc.type !== 'daniel') bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
       if (inc.type === 'trapped') bar(g, x - 7, y + 7, 14, 1 - Math.min(1, inc.trappedT / T.trappedFaintAfter), '#ff9800', '#3a1a00');
       if (inc.type === 'daniel') {
         text(g, 'DANIEL S.', x + 10 < C.WORLD_W - 45 ? x + 10 : x - 48, y - 1 + bob, '#a9d8ff');
-        bar(g, x - 9, y + 15, 18, inc.stamina / 100, '#ef5350', '#321515');
+        bar(g, x - 9, y - 17, 18, inc.stamina / 100, '#ef5350', '#321515');
+        if (inc.progress > 0) bar(g, x - 9, y - 13, 18, inc.progress / def.work, '#4caf50', '#0a2a0a');
       }
       if (inc.type === 'scumbag' || inc.type === 'marauder') {
         if (inc.mode === 'stealing') {

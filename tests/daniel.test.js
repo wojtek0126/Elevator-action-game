@@ -521,9 +521,19 @@ test('Daniel is drawn on tiptoes in his blue shirt and black shorts without muta
     const ghost = sim.addIncident(s, 'ghost', 4, 220);
     ghost.knockoutT = 30;
     daniel.strikeT = 0.8;
+    daniel.progress = 50;
+    daniel.stamina = 50;
     const attack = draw(0);
     assert.ok(attack.some((r) => r.color === '#d6eaff' && r.x === 214 && r.y === y - 4 && r.width === 12));
     assert.ok(attack.some((r) => r.color === '#f0c9a7' && r.x === 203 && r.y === y - 13 && r.width === 5));
+    const checkBars = (rows, x, feet) => {
+      assert.ok(rows.some((r) => r.color === '#ef5350' && r.x === x - 9 && r.y === feet - 39 && r.width === 9));
+      assert.ok(rows.some((r) => r.color === '#4caf50' && r.x === x - 9 && r.y === feet - 35 && r.width === 9));
+      assert.ok(!rows.some((r) => r.color === '#4caf50' && r.x === x - 7 && r.y === feet - 11));
+    };
+    checkBars(attack, 200, y);
+    Object.assign(daniel, { mode: 'stairs', targetFloor: 5, stairsT: config.TUNING.stairsSecondsPerFloor / 2 });
+    checkBars(draw(0), 8, y - Math.round(config.FLOOR_H / 2));
   } finally {
     globalThis.document = previous;
   }
