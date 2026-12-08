@@ -633,7 +633,7 @@
 
     function focusCrew(s, c) {
       let floor = c.floor;
-      if (c.state === 'riding') {
+      if (c.state === 'riding' || c.state === 'trapped') {
         const elevator = s.elevators.find((e) => e.riders.includes(c.id));
         if (!elevator) return false;
         floor = elevator.pos;

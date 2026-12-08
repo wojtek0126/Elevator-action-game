@@ -31,6 +31,9 @@ test('locale switches translate dynamic interface statuses and restore original 
   assert.equal(locale.t('FULL SCREEN'), 'PEŁNY EKRAN');
   assert.equal(locale.t('EXIT FULL SCREEN'), 'WYJDŹ Z PEŁNEGO EKRANU');
   assert.equal(locale.t('CLOSE PANEL'), 'ZAMKNIJ PANEL');
+  assert.equal(locale.t('CCTV · Animals and NPCs'), 'Monitoring · Zwierzęta i postacie');
+  assert.equal(locale.t('CCTV target'), 'Cel monitoringu');
+  assert.match(locale.t('CCTV tracking stopped · target no longer available.'), /cel monitoringu/);
   locale.setLanguage('en');
   assert.equal(locale.t(source), source);
   assert.equal(locale.t('Król Wind'), 'Król Wind');

@@ -57,3 +57,23 @@ test('elevator camera follows the shaft and fractional cabin position', () => {
   renderer.focusElevator(e);
   assert.equal(renderer.view.cy, renderer.feetY(11.75) - 8);
 });
+
+test('CCTV camera follows animals and NPCs inside passenger and service elevators, including entrapment', () => {
+  const renderer = camera();
+  for (const kind of ['dog', 'chicken', 'regular']) {
+    const s = sim.createState(4);
+    const person = sim.spawnPerson(s, 10, 0, kind);
+    for (const elevator of [s.elevators[0], s.elevators.find((e) => e.service)]) {
+      elevator.pos = 10.375;
+      elevator.riders = [person.id];
+      for (const state of ['riding', 'trapped']) {
+        Object.assign(person, { state, floor: 10, x: sim.doorX(elevator.idx) });
+        assert.equal(renderer.focusCrew(s, person), true);
+        assert.equal(renderer.view.cy, renderer.feetY(elevator.pos) - 8);
+        assert.equal(renderer.view.cx, person.x);
+      }
+      elevator.riders = [];
+    }
+    assert.equal(renderer.focusCrew(s, person), false);
+  }
+});

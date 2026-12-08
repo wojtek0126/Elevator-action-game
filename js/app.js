@@ -15,6 +15,7 @@
   const crewFloorChoices = {};
   let trackedCrew = null;
   let trackedElevator = null;
+  let trackedCctv = null;
   let paused = false;
   let speed = 1;
   let lastFrame = 0;
@@ -87,6 +88,7 @@
     for (const ev of state.events) {
       addLog(ev);
       if (ev.roofStrike && !state.over) {
+        trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
         updateCrew();
@@ -149,7 +151,8 @@
       const xp = maxLevel ? 'MAX LEVEL · ' + c.xp + ' TOTAL XP' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
       button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
       button.addEventListener('click', () => {
-        if (trackedElevator !== null) {
+        if (trackedElevator !== null || trackedCctv !== null) {
+          trackedCctv = null;
           trackedElevator = null;
           $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
           updateElevators();
@@ -299,7 +302,8 @@
     const action = sim.crewActions(state, c.id, inc.floor, inc.x).find((item) => item.intent && item.intent.type === 'incident' && item.intent.id === inc.id);
     if (action) {
       sim.performAction(state, c.id, action);
-      if (trackedElevator !== null) {
+      if (trackedElevator !== null || trackedCctv !== null) {
+        trackedCctv = null;
         trackedElevator = null;
         $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
       }
@@ -370,6 +374,7 @@
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
       const focus = () => {
+        trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
         updateCrew();
@@ -403,6 +408,7 @@
       track.disabled = !!state.over;
       track.addEventListener('click', () => {
         if (state.over) return;
+        trackedCctv = null;
         if (trackedElevator === e.id) {
           trackedElevator = null;
           $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
@@ -541,6 +547,7 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
+        trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
         selectedCrew = state.crew[0].id;
@@ -561,6 +568,7 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
+        trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
         selectedCrew = state.crew[0].id;
@@ -613,6 +621,7 @@
     updateIncidents();
     updateElevators();
     updateShop();
+    updateCctv();
     $('fire-systems').disabled = !state.upgrades.fireSystems || state.sprinklerDay === state.day || !!state.over || state.won || state.dayEnded ||
       !state.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers');
     $('fire-systems').textContent = state.sprinklerDay === state.day ? 'CEILING SPRINKLERS · USED THIS SHIFT' : 'CEILING SPRINKLERS · ONCE/SHIFT';
@@ -620,6 +629,43 @@
       'Extinguishes every non-server fire at once. Server rooms need foam or the Fire Brigade.' :
       'Disabled: purchase Fire Systems in Improvements to unlock ceiling sprinklers.';
     showEndCard();
+  }
+
+  function cctvTargets() {
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'blobfish', 'dick', 'ghost', 'shadow'];
+    return state.people.map((person) => ({
+      key: 'person:' + person.id, agent: person, name: person.name, person: true,
+    })).concat(state.incidents.filter((inc) => characters.includes(inc.type) && !inc.hidden).map((inc) => ({
+      key: 'incident:' + inc.id, agent: inc, name: C.INCIDENTS[inc.type].name, person: false,
+    })));
+  }
+
+  function focusCctv(target) {
+    if (target.person) return renderer.focusCrew(state, target.agent);
+    renderer.focusFloor(target.agent.floor, target.agent.x);
+    return true;
+  }
+
+  function updateCctv() {
+    const enabled = !!state.upgrades.cctv;
+    $('cctv-controls').hidden = !enabled;
+    const targets = enabled ? cctvTargets() : [];
+    if (trackedCctv && (!targets.some((target) => target.key === trackedCctv) || state.over)) {
+      trackedCctv = null;
+      $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';
+    }
+    const select = $('cctv-target');
+    const selected = trackedCctv || select.value;
+    const options = targets.map((target) => '<option value="' + target.key + '">' +
+      escapeHtml(locale.t(target.name)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
+      ' · #' + target.agent.id + '</option>').join('');
+    const html = options || '<option value="">' + locale.t('No animals or NPCs in view.') + '</option>';
+    if (select.innerHTML !== html) select.innerHTML = html;
+    if (targets.some((target) => target.key === selected)) select.value = selected;
+    select.disabled = !targets.length || !!state.over;
+    $('track-cctv').disabled = select.disabled;
+    $('track-cctv').textContent = trackedCctv ? 'STOP TRACKING' : 'TRACK';
+    $('track-cctv').setAttribute('aria-pressed', String(trackedCctv !== null));
   }
 
   function openMenu(clientX, clientY, options) {
@@ -673,6 +719,7 @@
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && c.floor === floor && Math.abs(c.x - point.x) < 9);
     if (crew) {
+      trackedCctv = null;
       selectedCrew = crew.id;
       renderer.view.selected = crew.id;
       $('canvas-hint').textContent = crew.name + ' selected · click a destination to issue an order.';
@@ -706,7 +753,8 @@
       const dy = event.clientY - dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 5) dragging.moved = true;
       if (dragging.moved) {
-        if (trackedCrew !== null || trackedElevator !== null) {
+        if (trackedCrew !== null || trackedElevator !== null || trackedCctv !== null) {
+          trackedCctv = null;
           trackedCrew = null;
           trackedElevator = null;
           $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
@@ -797,6 +845,7 @@
       }
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
       state = loaded;
+      trackedCctv = null;
       trackedCrew = null;
       trackedElevator = null;
       paused = true;
@@ -829,6 +878,7 @@
     $('zoomIn').addEventListener('click', () => { renderer.view.zoom *= 1.2; renderer.clampView(); });
     $('zoomOut').addEventListener('click', () => { renderer.view.zoom /= 1.2; renderer.clampView(); });
     $('focusLobby').addEventListener('click', () => {
+      trackedCctv = null;
       trackedCrew = null;
       trackedElevator = null;
       updateCrew();
@@ -839,6 +889,7 @@
     $('track-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || state.over) return;
+      trackedCctv = null;
       if (trackedCrew === c.id) {
         trackedCrew = null;
         $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
@@ -852,6 +903,32 @@
       }
       updateCrew();
       updateElevators();
+    });
+    $('cctv-target').addEventListener('change', () => {
+      if (trackedCctv) {
+        trackedCctv = null;
+        $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
+        updateCctv();
+      }
+    });
+    $('track-cctv').addEventListener('click', () => {
+      if (trackedCctv) {
+        trackedCctv = null;
+        $('canvas-hint').textContent = 'Tracking stopped · drag to pan the building.';
+      } else {
+        if (!state.upgrades.cctv || state.over) return;
+        const target = cctvTargets().find((entry) => entry.key === $('cctv-target').value);
+        if (!target || !focusCctv(target)) {
+          showToast('CCTV tracking stopped · target no longer available.');
+          return;
+        }
+        trackedCrew = null;
+        trackedElevator = null;
+        trackedCctv = target.key;
+        $('canvas-hint').textContent = 'Tracking ' + target.name + ' · drag to stop tracking.';
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
+      updateUi();
     });
     $('ghost-cleanup').addEventListener('click', () => {
       const result = sim.callService(state, 'ghostbusters');
@@ -940,7 +1017,8 @@
             const result = sim.hire(state, role);
             showToast(result.msg);
             if (result.crew) {
-              if (trackedElevator !== null) {
+              if (trackedElevator !== null || trackedCctv !== null) {
+                trackedCctv = null;
                 trackedElevator = null;
                 $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
               }
@@ -1122,6 +1200,14 @@
       updateUi();
     }
     collectEvents();
+    if (trackedCctv !== null) {
+      const target = cctvTargets().find((entry) => entry.key === trackedCctv);
+      if (!state.upgrades.cctv || state.over || trackedCrew !== null || trackedElevator !== null || !target || !focusCctv(target)) {
+        trackedCctv = null;
+        $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';
+        updateCctv();
+      }
+    }
     if (trackedCrew !== null) {
       const c = state.crew.find((person) => person.id === trackedCrew);
       if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || state.over) {
