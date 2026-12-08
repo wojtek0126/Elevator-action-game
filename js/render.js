@@ -124,25 +124,23 @@
       const y = UNDER_Y + 6 + ((i * 53) % (C.UNDER_H - 8));
       px(g, x, y, 1, 1, i % 3 ? '#3a2a1c' : '#1c130c');
     }
-    for (let layer = 0; layer < 4; layer++) {
-      for (let rock = 0; rock < 25; rock++) {
-        const rx = rock * 16 + layer % 2 * 8;
-        const ry = UNDER_Y + 5 + layer * 15;
-        px(g, rx, ry, 14, 12, layer % 2 ? '#392b2c' : '#453332');
-        px(g, rx + 1, ry + 1, 10, 1, '#5d4641');
-        px(g, rx + 11, ry + 4, 2, 6, '#2b2229');
-        if ((rock * 7 + layer) % 13 === 0) {
-          px(g, rx + 4, ry + 4, 3, 2, '#5797a3');
-          px(g, rx + 5, ry + 3, 1, 1, '#a4d6c9');
-        }
-      }
+    for (let clump = 0; clump < 95; clump++) {
+      const rx = (clump * 137 + clump * clump * 3) % C.WORLD_W;
+      const ry = UNDER_Y + 5 + (clump * 47 + clump * clump) % (C.UNDER_H - 12);
+      const width = 2 + clump % 5;
+      px(g, rx, ry, width, 1, clump % 3 ? '#493322' : '#1c1713');
+      px(g, rx + 1, ry + 1, Math.max(1, width - 2), 1, '#38291d');
     }
     for (let root = 0; root < 20; root++) {
       const rx = root * 21;
       px(g, rx, UNDER_Y + 2, 1, 5 + root % 7, '#78915c');
       px(g, rx, UNDER_Y + 5, 3, 1, '#526b45');
     }
-    px(g, 0, UNDER_Y, C.WORLD_W, 3, '#555');
+    for (let x = 0; x < C.WORLD_W; x += 3) {
+      const depth = 1 + (x * 7) % 4;
+      px(g, x, UNDER_Y, 3, depth, '#51452d');
+      px(g, x, UNDER_Y + depth, 2, 1, '#716042');
+    }
     for (let i = 0; i < 9; i++) {
       // tombstones
       const x = 14 + i * 42 + ((i * 13) % 11);
