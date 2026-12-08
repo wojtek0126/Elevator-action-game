@@ -166,7 +166,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .hud-drawer .event-log { display: grid; overflow: visible; }
   .hud-drawer .event-log li { min-width: 0; max-width: none; }
   .tower-mode .toast { bottom: 76px; }
-  .tower-mode .context-menu { z-index: 8; }
+  .tower-mode .context-menu { z-index: 8; max-height: min(70dvh, calc(100dvh - 16px)); }
   .tower-mode .end-card { z-index: 4; }
 }
 @media (min-width: 761px) and (max-width: 1100px) {

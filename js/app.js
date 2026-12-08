@@ -651,10 +651,17 @@
       });
       menu.appendChild(button);
     });
-    const bounds = canvas.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(bounds.width - 275, clientX - bounds.left)) + 'px';
-    menu.style.top = Math.max(8, Math.min(bounds.height - 180, clientY - bounds.top)) + 'px';
+    const towerMode = document.body.classList.contains('tower-mode');
+    menu.style.position = towerMode ? 'fixed' : 'absolute';
     menu.hidden = false;
+    if (towerMode) {
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, clientX)) + 'px';
+      menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, clientY)) + 'px';
+    } else {
+      const bounds = canvas.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(bounds.width - 275, clientX - bounds.left)) + 'px';
+      menu.style.top = Math.max(8, Math.min(bounds.height - 180, clientY - bounds.top)) + 'px';
+    }
   }
 
   function handleCanvasClick(event) {
@@ -964,6 +971,8 @@
     const drawer = $('hud-drawer');
     const hud = $('tower-hud');
     const content = $('hud-content');
+    const contextMenu = $('context-menu');
+    const contextMenuHome = contextMenu.parentElement;
     let activeSection = null;
     let fullscreenOwned = false;
     let entering = false;
@@ -997,6 +1006,10 @@
       button.textContent = 'FULL SCREEN';
       button.setAttribute('aria-pressed', 'false');
       $('context-menu').hidden = true;
+      contextMenuHome.appendChild(contextMenu);
+      contextMenu.style.removeProperty('position');
+      contextMenu.style.removeProperty('left');
+      contextMenu.style.removeProperty('top');
       renderer.view.zoom = previousZoom;
       renderer.resize();
       window.scrollTo(0, previousScroll);
@@ -1023,6 +1036,7 @@
       previousZoom = renderer.view.zoom;
       windowedZoom = renderer.view.zoom / canvas.width;
       document.body.classList.add('tower-mode');
+      document.body.appendChild(contextMenu);
       hud.hidden = false;
       button.textContent = 'EXIT FULL SCREEN';
       button.setAttribute('aria-pressed', 'true');
