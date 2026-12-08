@@ -29,7 +29,7 @@
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = sim.formatMoney;
-  const crewAvailability = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hidden' ? 'Hidden in staff floor · awaiting release' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.fleeing ? 'Fleeing to lobby · job cancelled' : c.awaitingOrders ? 'Awaiting new orders in lobby' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'hide' ? 'Going to staff hideout' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
+  const crewAvailability = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hidden' ? 'Hidden in staff floor · awaiting release' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'toilet' ? 'WC break · ' + Math.ceil(c.wcRemaining) + ' s left' : c.state === 'meal' ? 'Canteen meal · ' + Math.ceil(c.mealRemaining) + ' s left' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.fleeing ? 'Fleeing to lobby · job cancelled' : c.awaitingOrders ? 'Awaiting new orders in lobby' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'hide' ? 'Going to staff hideout' : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
   const crewInjury = (c) => state.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id);
   function crewConditions(c) {
     if (c.state === 'dead') return [];
@@ -200,6 +200,13 @@
     $('animal-watch-crew').title = 'Requires CCTV Cameras and Animal Watch. Janitors watch the whole tower; manual orders take priority.';
     $('sit-crew').textContent = c && c.state === 'seated' ? 'STAND UP' : 'SIT AND RECOVER';
     $('sit-crew').disabled = unavailable;
+    $('wc-crew').disabled = unavailable || !!state.over || state.dayEnded || state.won ||
+      c.state === 'toilet' || c.goal?.intent?.type === 'toilet';
+    $('wc-crew').title = 'Visit a free WC for 15 seconds to recover 15 stamina. Three shared spaces per WC.';
+    $('canteen-crew').textContent = c && c.mealDay === state.day ? 'MEAL USED THIS SHIFT' : 'EAT AT CANTEEN';
+    $('canteen-crew').disabled = unavailable || !!state.over || state.dayEnded || state.won ||
+      c.mealDay === state.day || c.state === 'meal' || c.goal?.intent?.type === 'meal';
+    $('canteen-crew').title = 'Sit in the floor 2 canteen for 20 seconds to restore full HP, once per shift.';
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
       !state.fireExtinguishers.some((cabinet) => cabinet.stock);
     $('pick-extinguisher').title = 'Free red cabinets on floors L, 3, 5, 10, 13, 19, 25 and 29. Three foam charges; cabinets refill each shift.';
@@ -716,7 +723,7 @@
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
-    const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding'].includes(c.state) &&
+    const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && c.floor === floor && Math.abs(c.x - point.x) < 9);
     if (crew) {
       trackedCctv = null;
@@ -949,6 +956,16 @@
     });
     $('sit-crew').addEventListener('click', () => {
       const result = sim.sitCrew(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('wc-crew').addEventListener('click', () => {
+      const result = sim.visitToilet(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('canteen-crew').addEventListener('click', () => {
+      const result = sim.visitCrewCanteen(state, selectedCrew);
       showToast(result.msg);
       updateUi();
     });

@@ -317,9 +317,8 @@
         const x = C.TOILETS.find((spot) => spot.floor === f).x;
         px(g, x - 9, y + 1, 19, 21, '#d4dfd6');
         px(g, x - 7, y + 7, 15, 15, '#405d64');
-        px(g, x - 5, y + 9, 5, 6, '#eef4e9');
-        px(g, x - 4, y + 15, 9, 3, '#eef4e9');
-        px(g, x - 2, y + 18, 5, 3, '#bacbc8');
+        px(g, x + 3, y + 13, 2, 2, '#c5d8ca');
+        px(g, x - 4, y + 10, 2, 2, '#91bd87');
         text(g, 'WC', x - 3, y + 2, '#244347');
       }
       // floor number on the stair wall
@@ -528,7 +527,7 @@
   function drawCrew(ctx, c, y, t) {
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
-      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' }, ROLE_STYLE[c.role]);
+      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
     if (c.state === 'down') return y - 4;
@@ -989,22 +988,26 @@
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
       for (const toilet of C.TOILETS) {
-        const occupied = s.people.some((p) => p.state === 'dining' && p.floor === toilet.floor && p.dining?.phase === 'using');
+        const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
         if (occupied) {
           const y = feetY(toilet.floor);
           px(w, toilet.x - 7, y - 15, 15, 15, '#405d64');
           px(w, toilet.x + 3, y - 9, 2, 2, '#ffb74d');
-          text(w, '...', toilet.x - 4, y - 22, '#ffcc80');
+          text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
         }
       }
       // responders
       s.responders.forEach((r) => drawResponder(w, s, r, t));
       // crew
       for (const c of s.crew) {
-        if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping') continue;
+        if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         drawCrew(w, c, y, t);
+        if (c.state === 'meal') {
+          px(w, c.x + 3, y - 9 - Math.floor(t * 3) % 2 * 2, 4, 1, '#e6d4ac');
+          text(w, 'YUM', c.x - 4, y - 23, '#e3e7ad');
+        }
         if (c.state === 'chatting' && KOE.sim.hasChatPartner(s, c)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', c.x - 4, y - 22, '#d8fff0');
       }
       drawAnimalCatches(w, dt);
@@ -1539,7 +1542,7 @@
     }
 
     function drawCrewOverlay(g, s, c, i, t) {
-      if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding') return;
+      if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'toilet') return;
       let y = feetY(c.floor);
       if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
       const x = Math.round(c.x);

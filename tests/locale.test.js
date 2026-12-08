@@ -22,6 +22,11 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.equal(locale.t('Jammed toilet'), 'Zatkana toaleta');
   assert.equal(locale.t('Unblock the toilet'), 'Udrożnij toaletę');
   assert.equal(locale.t('Canteen'), 'Stołówka');
+  assert.match(locale.t('WC break · 12 s left'), /pozostało 12 s/);
+  assert.match(locale.t('Canteen meal · 19 s left'), /pozostało 19 s/);
+  assert.match(locale.t('Janusz finished the WC break: +15 stamina.'), /Janusz.*\+15 energii/);
+  assert.match(locale.t('Janusz finished the canteen meal: full HP. Next meal available next shift.'), /Janusz.*pełne zdrowie/);
+  assert.match(locale.t('Janusz found both WCs full or unavailable and is looking for an elevator restroom.'), /Janusz.*dwa pełne/);
   assert.match(locale.t('Canteen food poisoning at 1000 SHP! The mystery stew has won. Diners need toilets, then the exit.'), /Zatrucie w stołówce przy 1000 PK/);
   assert.match(locale.t('Canteen inspection at 500 SHP: the mystery stew passed. This time.'), /Kontrola stołówki przy 500 PK/);
   assert.match(locale.t('Mr. Nowak left poo in elevator S. Send a janitor!'), /kupa w windzie S/);

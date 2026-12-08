@@ -92,28 +92,232 @@ test('full diners select toilets along their onward route, making all four facil
   }
 });
 
-test('toilets admit one visitor at a time and can jam after use on every configured floor', () => {
+test('toilets admit three visitors for 15 seconds and can jam after use on every configured floor', () => {
   const chance = config.CANTEEN.jamChance;
   config.CANTEEN.jamChance = 1;
   try {
     for (const toilet of config.TOILETS) {
       const s = setup();
-      const a = diner(s);
-      const b = diner(s, 'staff');
-      for (const p of [a, b]) {
+      const visitors = Array.from({ length: 4 }, () => diner(s));
+      for (const p of visitors) {
         Object.assign(p, { floor: toilet.floor, dest: toilet.floor, x: toilet.x });
         Object.assign(p.dining, { phase: 'queue', toilet: toilet.floor });
       }
       advance(s, 0.05);
-      assert.equal(s.people.filter((p) => p.dining?.phase === 'using').length, 1);
-      advance(s, config.CANTEEN.toiletSeconds + 0.1);
+      assert.equal(sim.toiletOccupancy(s, toilet.floor), 3);
+      const diverted = visitors.find((p) => p.dining.phase === 'toilet');
+      const admitted = visitors.filter((p) => p.dining.phase === 'using');
+      assert.deepEqual(diverted.dining.triedToilets, [toilet.floor]);
+      assert.notEqual(diverted.dining.toilet, toilet.floor);
+      advance(s, 14.95);
+      assert.ok(admitted.every((p) => p.dining?.phase === 'using'));
+      advance(s, 0.1);
       assert.equal(s.incidents.filter((inc) => inc.type === 'toiletjam').length, 1);
       assert.ok(s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === toilet.floor));
-      assert.ok(s.people.some((p) => p.dining?.phase === 'cab'));
+      assert.ok(admitted.every((p) => p.dining === null));
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     }
   } finally {
     config.CANTEEN.jamChance = chance;
+  }
+});
+
+test('a visitor tries two distinct full WCs before seeking an elevator, without waiting or overflowing', () => {
+  const s = setup();
+  const occupy = (floor) => {
+    for (let i = 0; i < 3; i++) {
+      const p = diner(s);
+      Object.assign(p, { floor, dest: floor, x: 354 });
+      Object.assign(p.dining, { phase: 'using', toilet: floor, timer: 15, triedToilets: [floor] });
+    }
+  };
+  occupy(4);
+  const p = diner(s);
+  Object.assign(p, { floor: 4, dest: 4, x: 354 });
+  Object.assign(p.dining, { phase: 'queue', toilet: 4 });
+  advance(s, 0.05);
+  assert.equal(p.dining.phase, 'toilet');
+  assert.equal(p.dining.toilet, 0);
+  assert.deepEqual(p.dining.triedToilets, [4]);
+  until(s, () => p.floor === 0);
+  occupy(0);
+  until(s, () => p.dining.phase === 'cab', 10);
+  assert.equal(sim.toiletOccupancy(s, 0), 3);
+  assert.equal(p.dining.phase, 'cab');
+  assert.deepEqual(p.dining.triedToilets, [4, 0]);
+  assert.match(s.events.at(-1).text, /both WCs/);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('all staff roles can complete a 15-second WC break for exactly 15 stamina, capped at their maximum', () => {
+  for (const role of ['manager', 'janitor', 'technician', 'medic', 'security']) {
+    const s = setup();
+    Object.assign(s, { day: 3, money: 10000 });
+    Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+    const c = role === 'security' ? sim.hire(s, role).crew : s.crew.find((person) => person.role === role);
+    Object.assign(c, { state: 'idle', floor: 4, x: 354, stamina: 40, patrol: false });
+    const action = sim.crewActions(s, c.id, 4, 354).find((option) => option.intent?.type === 'toilet');
+    assert.ok(action.useful);
+    assert.equal(sim.performAction(s, c.id, action), true);
+    advance(s, 0.05);
+    assert.equal(c.state, 'toilet');
+    const stamina = c.stamina;
+    advance(s, 14.95);
+    assert.equal(c.state, 'toilet');
+    assert.equal(c.stamina, stamina);
+    advance(s, 0.05);
+    assert.equal(c.state, 'idle');
+    assert.equal(c.stamina, stamina + 15);
+    c.stamina = sim.crewMax(c) - 1;
+    assert.equal(sim.visitToilet(s, c.id, 4).ok, true);
+    advance(s, 0.05);
+    advance(s, 15);
+    assert.equal(c.stamina, sim.crewMax(c));
+  }
+});
+
+test('staff and visitors share three WC spaces and admission is checked again after travel', () => {
+  const s = setup();
+  const c = s.crew[0];
+  const other = s.crew[1];
+  Object.assign(c, { state: 'idle', floor: 4, x: 354 });
+  Object.assign(other, { state: 'idle', floor: 4, x: 354 });
+  sim.visitToilet(s, c.id, 4);
+  advance(s, 0.05);
+  for (let i = 0; i < 3; i++) {
+    const p = diner(s);
+    Object.assign(p, { floor: 4, dest: 4, x: 354 });
+    Object.assign(p.dining, { phase: 'queue', toilet: 4 });
+  }
+  advance(s, 0.05);
+  assert.equal(sim.toiletOccupancy(s, 4), 3);
+  assert.equal(sim.visitToilet(s, other.id, 4).ok, false);
+  assert.equal(s.people.filter((p) => p.dining.phase === 'toilet').length, 1);
+  sim.commandCrew(s, c.id, 4, 330);
+  assert.equal(sim.toiletOccupancy(s, 4), 2);
+  assert.equal(sim.visitToilet(s, other.id, 4).ok, true);
+  const late = diner(s);
+  Object.assign(late, { floor: 4, dest: 4, x: 354 });
+  Object.assign(late.dining, { phase: 'queue', toilet: 4 });
+  // The travelling staff member has not entered yet; the visitor takes the last space.
+  other.x = 320;
+  advance(s, 0.05);
+  until(s, () => other.goal === null, 5);
+  assert.equal(sim.toiletOccupancy(s, 4), 3);
+  assert.equal(other.state, 'idle');
+  assert.equal(other.wcRemaining, 0);
+  assert.ok(s.events.some((event) => /could not enter the WC/.test(event.text)));
+});
+
+test('staff sit for 20 seconds to restore full HP, with one completed meal per worker per shift', () => {
+  const s = setup();
+  const c = s.crew[0];
+  const other = s.crew[1];
+  Object.assign(c, { level: 2, xp: config.TUNING.crewXpThresholds[1] });
+  for (const person of [c, other]) Object.assign(person, { state: 'idle', floor: 2, x: 320, hp: 10, hurt: 100 });
+  const action = sim.crewActions(s, c.id, 2, 320).find((option) => option.intent?.type === 'meal');
+  assert.ok(action.useful);
+  assert.equal(sim.performAction(s, c.id, action), true);
+  advance(s, 0.05);
+  assert.equal(c.state, 'meal');
+  assert.equal(sim.visitCrewCanteen(s, c.id).ok, false);
+  advance(s, 19.95);
+  assert.equal(c.state, 'meal');
+  assert.equal(c.hp, 10);
+  assert.equal(c.mealDay, 0);
+  advance(s, 0.05);
+  assert.equal(c.state, 'idle');
+  assert.equal(c.hp, sim.crewMax(c));
+  assert.equal(c.mealDay, s.day);
+  assert.equal(sim.visitCrewCanteen(s, c.id).ok, false);
+  assert.equal(sim.performAction(s, c.id, action), false);
+  assert.equal(sim.visitCrewCanteen(s, other.id).ok, true);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(sim.visitCrewCanteen(restored, c.id).ok, false);
+  sim.nextDay(restored);
+  assert.equal(sim.visitCrewCanteen(restored, c.id).ok, true);
+});
+
+test('new orders and unsafe facilities interrupt staff breaks without rewarding or consuming a meal', () => {
+  for (const facility of ['toilet', 'meal']) {
+    for (const interruption of ['order', 'fire']) {
+      const s = setup();
+      const c = s.crew[0];
+      Object.assign(c, { state: 'idle', floor: facility === 'toilet' ? 4 : 2,
+        x: facility === 'toilet' ? 354 : 320, stamina: 40, hp: 10, hurt: 100 });
+      assert.equal((facility === 'toilet' ? sim.visitToilet(s, c.id) : sim.visitCrewCanteen(s, c.id)).ok, true);
+      advance(s, 0.05);
+      advance(s, 5);
+      const stamina = c.stamina;
+      if (interruption === 'order') sim.commandCrew(s, c.id, c.floor, 280);
+      else sim.addIncident(s, 'fire', c.floor, 50);
+      advance(s, 0.05);
+      assert.notEqual(c.state, facility);
+      assert.equal(c.wcRemaining, 0);
+      assert.equal(c.mealRemaining, 0);
+      assert.equal(c.mealDay, 0);
+      assert.equal(c.hp, 10);
+      assert.ok(c.stamina <= stamina);
+    }
+  }
+});
+
+test('staff break timers survive saves, pause between shifts, and older saves gain unused breaks', () => {
+  const s = setup();
+  const [wc, meal] = s.crew;
+  Object.assign(wc, { state: 'idle', floor: 4, x: 354, stamina: 40 });
+  Object.assign(meal, { state: 'idle', floor: 2, x: 320, hp: 10, hurt: 100 });
+  sim.visitToilet(s, wc.id);
+  sim.visitCrewCanteen(s, meal.id);
+  advance(s, 0.05);
+  advance(s, 7);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 6);
+  advance(loaded, 6);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  advance(loaded, 7);
+  assert.equal(loaded.crew[0].state, 'idle');
+  assert.equal(loaded.crew[1].hp, sim.crewMax(loaded.crew[1]));
+  s.dayEnded = true;
+  const timers = [wc.wcRemaining, meal.mealRemaining];
+  advance(s, 30);
+  assert.deepEqual([wc.wcRemaining, meal.mealRemaining], timers);
+  const legacy = JSON.parse(sim.serialize(setup()));
+  const p = diner(legacy);
+  delete p.dining.triedToilets;
+  legacy.crew.forEach((c) => { delete c.wcRemaining; delete c.mealRemaining; delete c.mealDay; });
+  const migrated = sim.deserialize(JSON.stringify(legacy));
+  assert.ok(migrated.crew.every((c) => c.wcRemaining === 0 && c.mealRemaining === 0 && c.mealDay === 0));
+  assert.deepEqual(migrated.people[0].dining.triedToilets, []);
+});
+
+test('unavailable staff cannot start breaks and invalid break saves are rejected', () => {
+  const s = setup();
+  const c = s.crew[0];
+  for (const state of ['dead', 'hidden', 'down', 'hospital', 'sleeping']) {
+    c.state = state;
+    assert.equal(sim.visitToilet(s, c.id).ok, false);
+    assert.equal(sim.visitCrewCanteen(s, c.id).ok, false);
+  }
+  Object.assign(c, { state: 'idle', floor: 4, x: 354 });
+  sim.visitToilet(s, c.id);
+  advance(s, 0.05);
+  for (const update of [
+    (save) => { save.crew[0].wcRemaining = 16; },
+    (save) => { save.crew[0].wcRemaining = 0; },
+    (save) => { save.crew[0].floor = 5; },
+    (save) => { save.crew[0].mealDay = save.day + 1; },
+    (save) => { save.crew[0].mealRemaining = -1; },
+    (save) => { save.crew[0].state = 'meal'; save.crew[0].mealRemaining = 20; },
+    (save) => {
+      save.crew.forEach((person) => Object.assign(person, {
+        state: 'toilet', floor: 4, x: 354, wcRemaining: 15,
+      }));
+    },
+  ]) {
+    const save = JSON.parse(sim.serialize(s));
+    update(save);
+    assert.throws(() => sim.deserialize(JSON.stringify(save)), /Invalid/);
   }
 });
 
@@ -150,7 +354,7 @@ test('blocked-toilet visitors enter nearby passenger or service cabs, soil them 
       s.elevators.forEach((e) => Object.assign(e, { oos: e !== cab, stops: [], riders: [] }));
       Object.assign(cab, { pos: 4, phase: 'open', doorT: 1, timer: 10 });
       Object.assign(p, { floor: 4, dest: 4, x: sim.doorX(cab.idx) });
-      Object.assign(p.dining, { phase: 'queue', toilet: 4 });
+      Object.assign(p.dining, { phase: 'queue', toilet: 4, triedToilets: [0] });
       sim.addIncident(s, 'toiletjam', 4, 354);
       advance(s, 0.1);
       assert.ok(cab.riders.includes(p.id));
@@ -270,8 +474,9 @@ test('poisoned visitors still leave after a blocked toilet and unavailable eleva
   const s = setup();
   const p = diner(s);
   sim.addIncident(s, 'toiletjam', 0, 354);
+  sim.addIncident(s, 'toiletjam', 4, 354);
   p.dining.sick = true;
-  Object.assign(p.dining, { phase: 'queue', toilet: 0 });
+  Object.assign(p.dining, { phase: 'queue', toilet: 0, triedToilets: [4] });
   Object.assign(p, { floor: 0, dest: 0, x: 354 });
   s.elevators.forEach((e) => { e.oos = true; });
   advance(s, 0.05);
@@ -311,6 +516,9 @@ test('invalid dining phases, toilet locations, timers and poisoning counters are
     (save) => { save.people[0].dining.toilet = 9; },
     (save) => { save.people[0].dining.timer = -1; },
     (save) => { save.people[0].dining.messT = 'soon'; },
+    (save) => { save.people[0].dining.triedToilets = [4, 4]; },
+    (save) => { save.people[0].dining.triedToilets = [4, 17, 22]; },
+    (save) => { save.people[0].dining.triedToilets = [9]; },
     (save) => { save.people[0].dining.phase = 'using'; save.people[0].dining.toilet = 4; },
     (save) => { save.people[0].kind = 'dog'; },
     (save) => { save.poisoningMilestone = 1; },

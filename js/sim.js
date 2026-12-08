@@ -297,6 +297,9 @@
       terrified: 0,
       exhausted: false,
       sleepRemaining: 0,
+      wcRemaining: 0,
+      mealRemaining: 0,
+      mealDay: 0,
       item: null,
       buff: 0,
       stairsT: 0,
@@ -601,13 +604,57 @@
     if (!p || p.dining || !['regular', 'staff', 'claustro'].includes(p.kind) ||
         !['walkIn', 'waiting', 'walkOut'].includes(p.state) || s.lovers?.ids.includes(p.id)) return false;
     p.dining = { phase: 'canteen', returnDest: p.dest, toilet: null, cab: null, timer: 0,
-      sick: false, messT: 0, vomitNext: true };
+      sick: false, messT: 0, vomitNext: true, triedToilets: [] };
     diningTrip(s, p, 'canteen', C.CANTEEN.floor);
     return true;
   }
 
   function toiletJammed(s, floor) {
     return s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === floor);
+  }
+
+  function toiletOccupancy(s, floor) {
+    return s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
+      s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length;
+  }
+
+  function toiletAvailable(s, floor) {
+    return C.TOILETS.some((spot) => spot.floor === floor) && !toiletJammed(s, floor) &&
+      !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) &&
+      toiletOccupancy(s, floor) < C.WC.capacity;
+  }
+
+  function visitToilet(s, crewId, floor) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || c.hp <= 0 || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state) ||
+        s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select an available staff member for a WC break.' };
+    if (c.state === 'toilet' || c.goal?.intent?.type === 'toilet') {
+      return { ok: false, msg: 'That staff member is already on a WC break.' };
+    }
+    const toilets = C.TOILETS.filter((spot) => (floor === undefined || spot.floor === floor) && toiletAvailable(s, spot.floor))
+      .sort((a, b) => Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x) -
+        Math.abs(c.floor - b.floor) * C.FLOOR_H - Math.abs(c.x - b.x));
+    if (!toilets.length) return { ok: false, msg: 'No free, working WC is available. Try again later.' };
+    const toilet = toilets[0];
+    releaseCrewService(s, c, c.task);
+    commandCrew(s, c.id, toilet.floor, toilet.x, { type: 'toilet' });
+    return { ok: true, msg: c.name + ' is heading to the WC for a 15-second break (+15 stamina).' };
+  }
+
+  function visitCrewCanteen(s, crewId) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || c.hp <= 0 || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state) ||
+        s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select an available staff member for a canteen meal.' };
+    if (c.mealDay === s.day) return { ok: false, msg: 'That staff member has already eaten in the canteen this shift.' };
+    if (c.state === 'meal' || c.goal?.intent?.type === 'meal') {
+      return { ok: false, msg: 'That staff member is already on a canteen break.' };
+    }
+    if (s.incidents.some((inc) => inc.type === 'fire' && inc.floor === C.CANTEEN.floor)) {
+      return { ok: false, msg: 'The canteen is unsafe. Extinguish the fire first.' };
+    }
+    releaseCrewService(s, c, c.task);
+    commandCrew(s, c.id, C.CANTEEN.floor, C.CANTEEN.x, { type: 'meal' });
+    return { ok: true, msg: c.name + ' is heading to the canteen: a 20-second meal restores full HP, once per shift.' };
   }
 
   function seekToilet(s, p) {
@@ -721,15 +768,21 @@
       d.timer = Math.max(0, d.timer - dt);
       if (d.timer === 0 || fireActive(s)) seekToilet(s, p);
     } else if (d.phase === 'queue') {
-      if (toiletJammed(s, p.floor)) {
+      if (!d.triedToilets.includes(p.floor)) d.triedToilets.push(p.floor);
+      if (toiletAvailable(s, p.floor)) {
+        d.phase = 'using';
+        d.timer = C.WC.seconds;
+      } else if (d.triedToilets.length < 2) {
+        const next = C.TOILETS.filter((spot) => !d.triedToilets.includes(spot.floor))
+          .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
+        d.toilet = next.floor;
+        emit(s, 'info', p.name + ' found the WC full or unavailable and is trying another toilet.');
+        diningTrip(s, p, 'toilet', next.floor);
+      } else {
         d.phase = 'cab';
         d.timer = 0;
         d.cab = null;
-        emit(s, 'alarm', p.name + ' found a jammed toilet and is looking for an elevator restroom.');
-      } else if (!s.people.some((other) => other !== p && other.state === 'dining' &&
-          other.dining?.phase === 'using' && other.floor === p.floor)) {
-        d.phase = 'using';
-        d.timer = C.CANTEEN.toiletSeconds;
+        emit(s, 'alarm', p.name + ' found both WCs full or unavailable and is looking for an elevator restroom.');
       }
     } else if (d.phase === 'using') {
       d.timer = Math.max(0, d.timer - dt);
@@ -3251,7 +3304,9 @@
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
-    if (c.state === 'chatting' || c.state === 'seated') c.state = 'idle';
+    if (['chatting', 'seated', 'toilet', 'meal'].includes(c.state)) c.state = 'idle';
+    c.wcRemaining = 0;
+    c.mealRemaining = 0;
     if (!intent || intent.type !== 'flee') {
       c.awaitingOrders = false;
       c.fleeing = false;
@@ -3343,6 +3398,23 @@
     }
     c.goal = null;
     c.state = 'idle';
+    if (g?.intent?.type === 'toilet') {
+      if (C.TOILETS.some((spot) => spot.floor === c.floor && spot.x === c.x) && toiletAvailable(s, c.floor)) {
+        c.state = 'toilet';
+        c.wcRemaining = C.WC.seconds;
+        c.follow = null;
+        c.task = null;
+      } else emit(s, 'alarm', c.name + ' could not enter the WC: full, jammed or unsafe. No stamina gained.');
+    }
+    if (g?.intent?.type === 'meal') {
+      if (c.floor === C.CANTEEN.floor && c.x === C.CANTEEN.x && c.mealDay !== s.day &&
+          !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === C.CANTEEN.floor)) {
+        c.state = 'meal';
+        c.mealRemaining = C.CANTEEN.crewSeconds;
+        c.follow = null;
+        c.task = null;
+      } else emit(s, 'alarm', 'The canteen is unsafe or that staff member already ate this shift.');
+    }
     if (g && g.intent && g.intent.type === 'patrol') c.patrolTimer = T.patrolPauseSeconds;
     if (g && g.intent && g.intent.type === 'flee') c.fleeing = false;
     if (g && g.intent && g.intent.type === 'social') {
@@ -3662,6 +3734,16 @@
     C.REST_CHAIRS.filter((seat) => seat.floor === floor && Math.abs(seat.x - x) < 14).forEach((seat) => {
       out.push({ icon: '🪑', label: 'Sit and slowly recover stamina', floor, x: seat.x, intent: { type: 'sit', seat }, useful: loungeSafe(s, floor) && !seatOccupied(s, seat, c) });
     });
+    C.TOILETS.filter((spot) => spot.floor === floor && Math.abs(spot.x - x) < 14).forEach((spot) => {
+      out.push({ icon: '🚪', label: 'Visit WC (15 seconds, +15 stamina)', floor, x: spot.x,
+        intent: { type: 'toilet' }, useful: toiletAvailable(s, floor) && c.state !== 'toilet' });
+    });
+    if (floor === C.CANTEEN.floor && Math.abs(C.CANTEEN.x - x) < 24) {
+      out.push({ icon: '🍽️', label: 'Eat in canteen (20 seconds, full HP, once per shift)',
+        floor, x: C.CANTEEN.x, intent: { type: 'meal' },
+        useful: c.mealDay !== s.day && c.state !== 'meal' &&
+          !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) });
+    }
     if (floor === C.STAFF_QUARTERS_FLOOR && Math.abs(C.STAFF_QUARTERS_X - x) < 14) {
       out.push({ icon: '😴', label: 'Rest in staff quarters (4 game hours)', floor, x: C.STAFF_QUARTERS_X, intent: { type: 'sleep' }, useful: true });
     }
@@ -3787,6 +3869,16 @@
       releaseCrewService(s, c, c.task);
       return commandCrew(s, crewId, seat.floor, seat.x, action.intent);
     }
+    if (action.intent?.type === 'toilet') {
+      const result = visitToilet(s, crewId, action.floor);
+      emit(s, result.ok ? 'info' : 'alarm', result.msg);
+      return result.ok;
+    }
+    if (action.intent?.type === 'meal') {
+      const result = visitCrewCanteen(s, crewId);
+      emit(s, result.ok ? 'info' : 'alarm', result.msg);
+      return result.ok;
+    }
     c.follow = null;
     if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
       if (c.role !== (action.intent.type === 'maint' ? 'technician' : 'janitor')) {
@@ -3807,6 +3899,8 @@
     for (const c of s.crew) {
       const previousTask = c.task;
       c.task = null;
+      if (c.state !== 'toilet') c.wcRemaining = 0;
+      if (c.state !== 'meal') c.mealRemaining = 0;
       if (c.terrified > 0) c.terrified = Math.max(0, c.terrified - dt);
       if (c.hurt > 0) c.hurt -= dt;
       if (c.buff > 0) c.buff -= dt;
@@ -3861,7 +3955,7 @@
           c.wx = STAIRS_CX;
         }
       }
-      if (!opts.noIncidents && !c.exhausted && c.state !== 'seated' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' &&
+      if (!opts.noIncidents && !c.exhausted && c.state !== 'meal' && c.state !== 'toilet' && c.state !== 'seated' && c.state !== 'sleeping' && c.state !== 'riding' && c.state !== 'stairs' &&
           !(c.goal && c.goal.intent && c.goal.intent.type === 'sleep') && s.minutes >= 45) {
         const drunk = s.people.some((p) => p.kind === 'drunk' && p.state !== 'riding' && p.floor === c.floor && Math.abs(p.x - c.x) < 35);
         if (rnd(s) < dt * badLuck(s) * (drunk ? 3 : 1) / T.staffAccidentSeconds) staffAccident(s, c);
@@ -3869,6 +3963,8 @@
       if (c.hp <= 0) {
         c.hp = 0;
         c.state = 'down';
+        c.wcRemaining = 0;
+        c.mealRemaining = 0;
         c.goal = null;
         c.seat = null;
         c.socialRemaining = 0;
@@ -3888,6 +3984,32 @@
           c.exhausted = false;
           c.state = 'idle';
           emit(s, 'good', '☀ ' + c.name + ' is rested and ready for work.');
+        }
+        continue;
+      }
+      if (c.state === 'toilet' || c.state === 'meal') {
+        const wc = c.state === 'toilet';
+        const timer = wc ? 'wcRemaining' : 'mealRemaining';
+        if ((wc && toiletJammed(s, c.floor)) || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === c.floor)) {
+          c.state = 'idle';
+          c[timer] = 0;
+          emit(s, 'alarm', c.name + (wc ? ' left the WC early. No stamina gained.' : ' left the canteen early. No meal used.'));
+        } else {
+          c[timer] = Math.max(0, c[timer] - dt);
+          if (c[timer] < 1e-7) {
+            c[timer] = 0;
+            c.state = 'idle';
+            if (wc) {
+              c.stamina = Math.min(crewMax(c), c.stamina + C.WC.stamina);
+              emit(s, 'good', c.name + ' finished the WC break: +15 stamina.');
+            } else {
+              c.mealDay = s.day;
+              c.hp = crewMax(c);
+              c.hurt = 0;
+              clearHealingAssignments(s, c);
+              emit(s, 'good', c.name + ' finished the canteen meal: full HP. Next meal available next shift.');
+            }
+          }
         }
         continue;
       }
@@ -4606,6 +4728,9 @@
       if (c.patrol === undefined) c.patrol = false;
       if (c.animalWatch === undefined) c.animalWatch = false;
       if (c.donutT === undefined) c.donutT = 0;
+      if (c.wcRemaining === undefined) c.wcRemaining = 0;
+      if (c.mealRemaining === undefined) c.mealRemaining = 0;
+      if (c.mealDay === undefined) c.mealDay = 0;
       if (typeof c.task === 'string' && c.task.startsWith('catch:') &&
           !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal' && c.task === 'catch:' + c.goal.intent.person)) c.task = null;
       if (c.patrolTimer === undefined) c.patrolTimer = 0;
@@ -4616,6 +4741,11 @@
       if (c.preferredLift === undefined) c.preferredLift = 'S';
       if (c.liftId === undefined) c.liftId = ['riding', 'waitLift'].includes(c.state) || c.via === 'lift' ? 'S' : null;
       if (c.trappedHeartAttackRolled === undefined) c.trappedHeartAttackRolled = false;
+    });
+    if (object(s) && Array.isArray(s.people)) s.people.forEach((p) => {
+      if (object(p) && object(p.dining) && p.dining.triedToilets === undefined) {
+        p.dining.triedToilets = p.dining.phase === 'using' ? [p.dining.toilet] : [];
+      }
     });
     if (object(s)) {
       if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
@@ -4663,6 +4793,13 @@
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      Number.isFinite(c.wcRemaining) && c.wcRemaining >= 0 && c.wcRemaining <= C.WC.seconds &&
+      Number.isFinite(c.mealRemaining) && c.mealRemaining >= 0 && c.mealRemaining <= C.CANTEEN.crewSeconds &&
+      Number.isInteger(c.mealDay) && c.mealDay >= 0 && c.mealDay <= s.day &&
+      (c.state !== 'toilet' || (c.wcRemaining > 0 && c.hp > 0 && !c.exhausted && c.goal === null && c.task === null &&
+        C.TOILETS.some((spot) => spot.floor === c.floor && spot.x === c.x))) &&
+      (c.state !== 'meal' || (c.mealRemaining > 0 && c.mealDay !== s.day && c.hp > 0 && !c.exhausted &&
+        c.goal === null && c.task === null && c.floor === C.CANTEEN.floor && c.x === C.CANTEEN.x)) &&
       Number.isFinite(c.donutT) && c.donutT >= 0 && c.donutT <= T.donutCravingSeconds &&
       typeof c.trappedHeartAttackRolled === 'boolean' &&
       (c.burned === undefined || typeof c.burned === 'boolean') &&
@@ -4698,6 +4835,8 @@
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
       Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
+      Array.isArray(d.triedToilets) && d.triedToilets.length <= 2 && new Set(d.triedToilets).size === d.triedToilets.length &&
+      d.triedToilets.every((floor) => C.TOILETS.some((spot) => spot.floor === floor)) &&
       (d.toilet === null || C.TOILETS.some((spot) => spot.floor === d.toilet)) &&
       (d.cab === null || C.ELEVATORS.some((cab) => cab.id === d.cab)) &&
       typeof d.sick === 'boolean' && typeof d.vomitNext === 'boolean' &&
@@ -4800,6 +4939,7 @@
         !Array.isArray(s.elevators) || s.elevators.length !== C.ELEVATORS.length || !s.elevators.every(validElevator) ||
         !Array.isArray(s.crew) || !s.crew.length || !s.crew.every(validCrew) ||
         !Array.isArray(s.people) || !s.people.every(validPerson) ||
+        C.TOILETS.some((spot) => toiletOccupancy(s, spot.floor) > C.WC.capacity) ||
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
         !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
@@ -4927,7 +5067,7 @@
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, loungeSafe, startFire, hasChatPartner,
     renameElevator,
-    sitCrew, setCrewElevator, occupyCrewElevator,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
     planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,

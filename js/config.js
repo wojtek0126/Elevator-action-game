@@ -61,7 +61,8 @@
   const REST_CHAIRS = [0, 5, 10, 19, 25].map((floor) => ({ floor, x: 88 }));
   const FIRE_EXTINGUISHERS = [0, 3, 5, 10, 13, 19, 25, 29].map((floor) => ({ floor, x: 24 }));
   const TOILETS = [0, 4, 17, 22].map((floor) => ({ floor, x: 354 }));
-  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, toiletSeconds: 5, jamChance: 0.15 };
+  const WC = { capacity: 3, seconds: 15, stamina: 15 };
+  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
   const ELEVATORS = [
@@ -349,7 +350,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, CANTEEN,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN,
     SUPER_EVENTS,
     FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
