@@ -126,6 +126,8 @@
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
     $('shp').textContent = Math.floor(state.shp).toLocaleString();
     $('incident-count').textContent = state.incidents.length;
+    $('hud-incident-count').textContent = state.incidents.length;
+    document.querySelector('[data-hud-section="incidents-section"]').classList.toggle('has-incidents', state.incidents.length > 0);
     $('pause').textContent = paused ? '▶ RESUME' : 'Ⅱ PAUSE';
   }
 
@@ -235,8 +237,8 @@
     $('hire').disabled = state.over || state.won || !Object.keys(C.HIRE_PRICE).some((role) => sim.hireAvailability(state, role).ok);
   }
 
-  const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', scumbag: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
-  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'marauder', 'disruptor'];
+  const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'marauder', 'disruptor', 'blobfish', 'dick'];
   function availableSecurity(inc) {
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
   }
@@ -251,12 +253,12 @@
     const def = C.INCIDENTS[inc.type];
     if ((def.role === null && !availableSecurity(inc).length) || (inc.type === 'ghost' && inc.basement) ||
         (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) return emergencyFor[inc.type];
-    if (inc.type === 'scumbag' && !incidentCandidates(inc).length) return emergencyFor[inc.type];
+    if (['scumbag', 'blobfish', 'dick'].includes(inc.type) && !incidentCandidates(inc).length) return emergencyFor[inc.type];
     return null;
   }
   function incidentActionLabel(inc) {
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
-    if (inc.type === 'scumbag') return availableSecurity(inc).length ? 'SECURITY' : 'POLICE';
+    if (['scumbag', 'blobfish', 'dick'].includes(inc.type)) return availableSecurity(inc).length ? 'SECURITY' : 'POLICE';
     if (inc.type === 'marauder') return 'SECURITY';
     if (securityFirstTypes.includes(inc.type)) {
       const service = emergencyServiceFor(inc);
@@ -348,6 +350,8 @@
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
+        inc.type === 'blobfish' || inc.type === 'dick' ? ' · ' + inc.mode + ' · Harassed: ' + inc.harassed +
+          ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
@@ -725,6 +729,7 @@
   }
 
   function setupControls() {
+    setupTowerMode();
     $('switch-language').textContent = locale.getLanguage() === 'en' ? 'POLSKI' : 'ENGLISH';
     $('switch-language').addEventListener('click', () => {
       const next = locale.getLanguage() === 'en' ? 'pl' : 'en';
@@ -951,6 +956,142 @@
       }
       if (event.key === 'Escape') $('context-menu').hidden = true;
     });
+  }
+
+  function setupTowerMode() {
+    const desktop = window.matchMedia('(min-width: 761px)');
+    const button = $('tower-fullscreen');
+    const drawer = $('hud-drawer');
+    const hud = $('tower-hud');
+    const content = $('hud-content');
+    let activeSection = null;
+    let fullscreenOwned = false;
+    let entering = false;
+    let previousScroll = 0;
+    let previousZoom = 0;
+    let windowedZoom = 0;
+    const sections = new Map(Array.from(hud.querySelectorAll('[data-hud-section]'), (toggle) => {
+      const section = $(toggle.dataset.hudSection);
+      const anchor = document.createComment(section.id);
+      section.before(anchor);
+      return [section.id, { section, anchor, toggle, open: section.open }];
+    }));
+
+    function closeDrawer(returnFocus = false) {
+      if (!activeSection) return;
+      const { section, anchor, toggle, open } = sections.get(activeSection);
+      anchor.after(section);
+      if (section.tagName === 'DETAILS') section.open = open;
+      toggle.setAttribute('aria-expanded', 'false');
+      drawer.hidden = true;
+      activeSection = null;
+      $('context-menu').hidden = true;
+      if (returnFocus) toggle.focus();
+    }
+
+    function leaveTowerMode() {
+      if (!document.body.classList.contains('tower-mode')) return;
+      closeDrawer();
+      document.body.classList.remove('tower-mode');
+      hud.hidden = true;
+      button.textContent = 'FULL SCREEN';
+      button.setAttribute('aria-pressed', 'false');
+      $('context-menu').hidden = true;
+      renderer.view.zoom = previousZoom;
+      renderer.resize();
+      window.scrollTo(0, previousScroll);
+      button.focus({ preventScroll: true });
+    }
+
+    button.addEventListener('click', async () => {
+      if (entering) return;
+      if (document.body.classList.contains('tower-mode')) {
+        if (fullscreenOwned && document.fullscreenElement) {
+          try {
+            await document.exitFullscreen();
+          } catch (error) {
+            console.error('Could not exit fullscreen:', error);
+            showToast('Could not exit full screen. Press Escape to leave browser full screen.');
+          }
+        }
+        leaveTowerMode();
+        return;
+      }
+      if (!desktop.matches) return;
+      entering = true;
+      previousScroll = window.scrollY;
+      previousZoom = renderer.view.zoom;
+      windowedZoom = renderer.view.zoom / canvas.width;
+      document.body.classList.add('tower-mode');
+      hud.hidden = false;
+      button.textContent = 'EXIT FULL SCREEN';
+      button.setAttribute('aria-pressed', 'true');
+      $('context-menu').hidden = true;
+      renderer.resize();
+      renderer.view.zoom = windowedZoom * canvas.width;
+      renderer.clampView();
+      if (!document.fullscreenElement) {
+        if (document.documentElement.requestFullscreen) {
+          try {
+            await document.documentElement.requestFullscreen();
+            fullscreenOwned = true;
+            if (!desktop.matches) {
+              await document.exitFullscreen();
+              leaveTowerMode();
+            }
+          } catch (error) {
+            console.error('Could not enter fullscreen:', error);
+            showToast('Browser full screen is unavailable. Tower mode fills this window instead.');
+          }
+        } else showToast('Browser full screen is unavailable. Tower mode fills this window instead.');
+      }
+      entering = false;
+    });
+    sections.forEach(({ section, toggle }, id) => {
+      toggle.addEventListener('click', () => {
+        if (activeSection === id) {
+          closeDrawer(true);
+          return;
+        }
+        closeDrawer();
+        const entry = sections.get(id);
+        entry.open = section.open;
+        content.appendChild(section);
+        if (section.tagName === 'DETAILS') section.open = true;
+        activeSection = id;
+        drawer.hidden = false;
+        drawer.scrollTop = 0;
+        toggle.setAttribute('aria-expanded', 'true');
+        $('hud-close').focus({ preventScroll: true });
+      });
+    });
+    $('hud-close').addEventListener('click', () => closeDrawer(true));
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && fullscreenOwned) {
+        fullscreenOwned = false;
+        leaveTowerMode();
+      }
+      renderer.resize();
+    });
+    desktop.addEventListener('change', async () => {
+      if (desktop.matches) return;
+      leaveTowerMode();
+      if (fullscreenOwned && document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch (error) {
+          console.error('Could not exit fullscreen after resizing:', error);
+          showToast('Press Escape to leave browser full screen.');
+        }
+      }
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !document.body.classList.contains('tower-mode')) return;
+      if (!$('context-menu').hidden) return;
+      if (activeSection) closeDrawer(true);
+      else if (!document.fullscreenElement) leaveTowerMode();
+    }, true);
+    new ResizeObserver(() => renderer.resize()).observe(canvas.parentElement);
   }
 
   function frame(now) {

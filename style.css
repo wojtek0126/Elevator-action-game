@@ -135,12 +135,52 @@ footer { padding: 14px 0 4px; color: #71808c; text-align: center; font-size: 10p
 .game-over-card p { margin: 0 auto 8px; font-size: 11px; }
 .game-over-card button { padding: 7px 12px; }
 .toast { position: fixed; z-index: 10; right: 18px; bottom: 18px; max-width: min(360px, calc(100vw - 36px)); padding: 10px 13px; border: 1px solid #597365; border-radius: 7px; background: #1d302b; color: #d7eee5; font-size: 12px; box-shadow: 0 6px 20px #0007; }
+.tower-hud[hidden], .hud-drawer[hidden] { display: none; }
+.tower-hud, .hud-drawer { display: none; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+
+@media (min-width: 761px) {
+  body.tower-mode { overflow: hidden; }
+  .tower-mode .game { width: 100%; padding: 0; }
+  .tower-mode .layout { display: block; }
+  .tower-mode .world-panel { position: fixed; inset: 0; border: 0; border-radius: 0; }
+  .tower-mode .canvas-wrap { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
+  .tower-mode .topbar { position: fixed; z-index: 5; top: 12px; left: 12px; margin: 0; pointer-events: none; }
+  .tower-mode .brand, .tower-mode .sidebar, .tower-mode .game > .event-panel, .tower-mode .game > footer,
+  .tower-mode .legend, .tower-mode .world-heading > div:first-child { display: none; }
+  .tower-mode .status-strip { gap: 5px; }
+  .tower-mode .status-strip > div { min-width: 66px; padding: 7px 10px; background: #111b26eb; box-shadow: 0 4px 16px #0005; }
+  .tower-mode .world-heading { position: absolute; z-index: 5; top: 12px; right: 12px; padding: 6px; border: 1px solid #56708080; border-radius: 9px; background: #111b26eb; }
+  .tower-mode .world-footer { position: absolute; z-index: 5; bottom: 12px; left: 12px; min-height: 0; padding: 7px; border: 1px solid #56708080; border-radius: 9px; background: #111b26eb; }
+  .tower-mode .canvas-hint { bottom: 66px; max-width: min(520px, calc(100% - 32px)); }
+  .tower-mode .tower-hud { position: fixed; z-index: 6; left: 12px; top: 87px; display: grid; gap: 7px; width: 138px; padding: 10px; border: 1px solid #56708080; border-radius: 10px; background: #111b26ed; box-shadow: 0 8px 26px #0006; }
+  .hud-title { padding: 2px 0 5px; color: var(--mint); font: 9px ui-monospace, monospace; letter-spacing: .1em; }
+  .tower-hud button { min-height: 36px; text-align: left; }
+  .tower-hud button[aria-expanded="true"] { border-color: var(--mint); color: var(--mint); background: #203b36; }
+  .tower-hud button.has-incidents { border-color: #9c5959; }
+  .tower-hud .count { color: var(--red); }
+  .tower-mode .hud-drawer { display: block; position: fixed; z-index: 6; top: 87px; left: 162px; width: min(390px, calc(100vw - 184px)); max-height: calc(100dvh - 163px); overflow: auto; overscroll-behavior: contain; padding: 9px; border: 1px solid #567080; border-radius: 11px; background: #101923f5; box-shadow: 0 12px 40px #0009; scrollbar-color: #526b79 #15202a; }
+  .tower-mode .tower-hud[hidden], .tower-mode .hud-drawer[hidden] { display: none; }
+  .hud-close { display: block; margin: 0 0 8px auto; color: var(--mint); }
+  .hud-drawer .panel { margin: 0; box-shadow: none; }
+  .hud-drawer .event-log { display: grid; overflow: visible; }
+  .hud-drawer .event-log li { min-width: 0; max-width: none; }
+  .tower-mode .toast { bottom: 76px; }
+  .tower-mode .context-menu { z-index: 8; }
+  .tower-mode .end-card { z-index: 4; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tower-mode .status-strip > div { min-width: 56px; padding: 7px; }
+  .tower-mode .world-heading .icon-button { width: 26px; }
+  .tower-mode .world-heading .small-button { padding: 7px; }
+}
 
 @media (max-width: 970px) {
   .layout { grid-template-columns: minmax(0, 1fr) 300px; }
   .status-strip { gap: 5px; } .status-strip > div { min-width: 62px; padding: 7px; }
 }
 @media (max-width: 760px) {
+  .desktop-only { display: none; }
   .game { padding: 12px; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
   .status-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }

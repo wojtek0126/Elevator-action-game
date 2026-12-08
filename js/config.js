@@ -110,7 +110,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: clears every active ghost and frees frightened tenants.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -189,6 +189,8 @@
     disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. The manager can tackle him for 50 HP, or security can escort him out using stamina. Other staff flee to the lobby and need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
     scumbag: { shp: 12, name: 'Scumbag', icon: '🎒', role: 'security', work: 4, desc: 'From shift 20, a young adult vandal enters offices and steals equipment, costing joy and adding SHP. Leaves foul messes and starts small fires. Send security or call police.' },
     marauder: { shp: 20, name: 'Mammoth Marauder', icon: '👜', role: 'security', work: 100, desc: 'A huge, slow fictional thief. Steals office supplies, reduces joy and adds SHP. Leaves after five simulation minutes. Police cannot remove this visitor: only security can win a stamina battle.' },
+    blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
+    dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -252,6 +254,9 @@
     marauderVisitSeconds: 300,
     donutCravingSeconds: 90,
     donutStamina: 60,
+    harasserShpThreshold: 1000,
+    harasserVisitSeconds: 180,
+    harassmentSeconds: 5,
     seatedStaminaPerHour: 15,
     funnyFireSeconds: 900,
     elevatorReinforcementMax: 4,

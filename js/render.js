@@ -29,6 +29,8 @@
   const canvasText = (str) => (KOE.locale ? KOE.locale.t(str) : String(str)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toUpperCase();
   function text(ctx, str, x, y, color, scale) {
     scale = scale || 1;
+    x = Math.round(x);
+    y = Math.round(y);
     ctx.fillStyle = color;
     str = canvasText(str);
     for (let i = 0; i < str.length; i++) {
@@ -74,6 +76,8 @@
   const SHIRT = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#f39c12', '#16a085', '#d35400', '#7f8c8d'];
 
   function lerpColor(a, b, t) {
+    if (a.length === 4) a = '#' + a.slice(1).replace(/./g, '$&$&');
+    if (b.length === 4) b = '#' + b.slice(1).replace(/./g, '$&$&');
     const pa = parseInt(a.slice(1), 16);
     const pb = parseInt(b.slice(1), 16);
     const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t);
@@ -266,39 +270,75 @@
     const hair = opts.hair || HAIR[look[1] % HAIR.length];
     const shirt = opts.shirt || SHIRT[look[2] % SHIRT.length];
     const pants = opts.pants || '#2c3e50';
-    const step = opts.walk ? Math.floor(opts.walk / 3) % 2 : 0;
+    const moving = !!opts.walk && !opts.sitting;
+    const gait = moving ? Math.floor(opts.walk / 3) % 4 : 0;
+    const stride = [0, 1, 0, -1][gait];
+    const phase = (opts.time || 0) + (opts.seed === undefined ? look[0] + look[1] * 0.3 : opts.seed * 0.37);
+    const blink = opts.time !== undefined && phase % 4.5 > 4.35;
+    const lift = moving ? gait % 2 : !opts.sitting && opts.time !== undefined && Math.sin(phase * 2) > 0.92 ? 1 : 0;
+    const swing = moving ? stride : opts.working ? Math.floor(phase * 5) % 2 : 0;
     const big = opts.big ? 1 : 0;
+    const outline = '#171c28';
+    const shirtShadow = lerpColor(shirt, outline, 0.3);
+    const skinShadow = lerpColor(skin, '#70442f', 0.3);
     if (opts.lying) {
+      px(ctx, x - 6, y - 3, 13, 4, outline);
       px(ctx, x - 5, y - 2, 3, 2, skin);
       px(ctx, x - 2, y - 2, 5, 2, shirt);
       px(ctx, x + 3, y - 2, 3, 2, pants);
+      px(ctx, x - 5, y - 2, 1, 1, hair);
+      px(ctx, x - 4, y - 2, 1, 1, outline);
       return;
     }
     const legH = opts.sitting ? 1 : 3 + big;
     const bodyH = 4 + big;
+    const bodyTop = y - legH - bodyH;
+    const bodyX = x - 1 - big;
+    const bodyW = 3 + big * 2;
+    px(ctx, bodyX - 1, bodyTop - 1, bodyW + 2, bodyH + 2, outline);
     if (gender === 'f') {
-      // dress / skirt + legs
-      px(ctx, x - 1 + step - 0, y - 1, 1, 1, skin);
-      px(ctx, x + 1 - step, y - 1, 1, 1, skin);
+      px(ctx, x - 1 + stride, y - 2, 1, 2, skin);
+      px(ctx, x + 1 - stride, y - 2, 1, 2, skin);
+      px(ctx, x - 3 - big, y - legH - 1, 7 + big * 2, 3, outline);
       px(ctx, x - 2 - big, y - legH, 5 + big * 2, 2, opts.skirt || shirt);
-      px(ctx, x - 1 - big, y - legH - bodyH + 1, 3 + big * 2, bodyH, shirt);
+      px(ctx, x - 1 - big, y - legH, 1, 2, lerpColor(opts.skirt || shirt, '#ffffff', 0.15));
     } else {
-      px(ctx, x - 1 - big + (step ? 0 : -0), y - legH, 1 + big, legH, pants);
-      px(ctx, x + 1, y - legH, 1 + big, legH, pants);
-      if (step) px(ctx, x - 2 - big, y - 1, 1, 1, pants);
-      px(ctx, x - 1 - big, y - legH - bodyH, 3 + big * 2, bodyH, shirt);
+      px(ctx, x - 1 - big + stride, y - legH, 1 + big, legH, pants);
+      px(ctx, x + 1 - stride, y - legH, 1 + big, legH, pants);
     }
+    px(ctx, x - 2 - big + stride, y - 1, 2 + big, 1, outline);
+    px(ctx, x + 1 - stride, y - 1, 2 + big, 1, outline);
+    px(ctx, bodyX, bodyTop, bodyW, bodyH, shirt);
+    px(ctx, bodyX, bodyTop, 1, bodyH - 1, lerpColor(shirt, '#ffffff', 0.2));
+    px(ctx, bodyX + bodyW - 1, bodyTop + 1, 1, bodyH - 1, shirtShadow);
+    px(ctx, bodyX - 1, bodyTop + 1 + swing, 1, bodyH - 1, shirtShadow);
+    px(ctx, bodyX + bodyW, bodyTop + 1 - swing, 1, bodyH - 1, shirtShadow);
+    px(ctx, bodyX - 1, bodyTop + bodyH + swing, 1, 1, skin);
+    px(ctx, bodyX + bodyW, bodyTop + bodyH - swing, 1, 1, skin);
     if (opts.sitting) px(ctx, x + 2, y - 1, 3, 1, pants);
-    const headY = y - legH - bodyH - 3 - big;
-    px(ctx, x - 1 - big, headY, 3 + big * 2, 3 + big, skin);
-    px(ctx, x - 1 - big, headY - 1, 3 + big * 2, 1 + (gender === 'f' ? 1 : 0), hair);
+    const headY = bodyTop - 3 - big - lift;
+    const hairExtra = gender === 'f' ? 1 : 0;
+    px(ctx, bodyX - 1 - hairExtra, headY - 2, bodyW + 2 + hairExtra * 2, 6 + big, outline);
+    px(ctx, bodyX, headY, bodyW, 3 + big, skin);
+    px(ctx, bodyX + bodyW - 1, headY + 1, 1, 2 + big, skinShadow);
+    px(ctx, bodyX, headY - 1, bodyW, 1 + (gender === 'f' ? 1 : 0), hair);
+    px(ctx, bodyX, headY - 1, Math.max(1, bodyW - 2), 1, lerpColor(hair, '#ffffff', 0.2));
     if (gender === 'f') {
-      // long hair
       px(ctx, x - 2 - big, headY, 1, 4 + big, hair);
       px(ctx, x + 2 + big, headY, 1, 4 + big, hair);
     }
-    if (opts.cap) px(ctx, x - 2 - big, headY - 2, 5 + big * 2, 2, opts.cap);
-    if (opts.tie) px(ctx, x, y - legH - bodyH, 1, 3, opts.tie);
+    px(ctx, bodyX, headY + 1, 1, 1, blink ? skinShadow : '#111720');
+    px(ctx, bodyX + bodyW - 1, headY + 1, 1, 1, blink ? skinShadow : '#111720');
+    px(ctx, x, headY + 2 + big, 1, 1, lerpColor(skin, '#5d3440', 0.4));
+    if (opts.cap) {
+      px(ctx, x - 3 - big, headY - 3, 7 + big * 2, 3, outline);
+      px(ctx, x - 2 - big, headY - 2, 5 + big * 2, 2, opts.cap);
+      px(ctx, bodyX, headY - 2, bodyW, 1, lerpColor(opts.cap, '#ffffff', 0.25));
+    }
+    if (opts.tie) {
+      px(ctx, x - 1, bodyTop, 3, 1, '#cfd8dc');
+      px(ctx, x, bodyTop, 1, 3, opts.tie);
+    }
     if (opts.angry) {
       px(ctx, x - 1 - big, headY + 1, 1, 1, '#000');
       px(ctx, x + 1 + big, headY + 1, 1, 1, '#000');
@@ -312,9 +352,14 @@
     y = Math.round(y);
     const f = face || 1;
     const step = Math.floor(t * 8) % 2;
+    px(ctx, x - 4, y - 5, 8, 5, '#33251f');
+    px(ctx, x + f * 3 - (f < 0 ? 2 : 0) - 1, y - 7, 5, 5, '#33251f');
     px(ctx, x - 3, y - 4, 6, 3, '#8d5a2b');
+    px(ctx, x - 2, y - 4, 4, 1, '#b47c49');
     px(ctx, x + f * 3 - (f < 0 ? 2 : 0), y - 6, 3, 3, '#8d5a2b');
-    px(ctx, x + f * 4 - (f < 0 ? 0 : 0), y - 5, 1, 1, '#000');
+    px(ctx, x + f * 2, y - 7, 1, 3, '#5a3a1a');
+    px(ctx, x + f * 4, y - 5, 1, 1, '#151b26');
+    px(ctx, x + f * 6, y - 5, 1, 1, '#000');
     px(ctx, x - 3 + step, y - 1, 1, 1, '#5a3a1a');
     px(ctx, x + 2 - step, y - 1, 1, 1, '#5a3a1a');
     px(ctx, x - f * 4, y - 6 + step, 1, 2, '#8d5a2b');
@@ -324,25 +369,35 @@
     y = Math.round(y);
     const f = face || 1;
     const bob = Math.floor(t * 6) % 2;
+    px(ctx, x - 3, y - 5, 6, 5, '#39414a');
+    px(ctx, x + f * 1 - 1, y - 7 - bob, 4, 4, '#39414a');
     px(ctx, x - 2, y - 4, 4, 3, '#f5f5f5');
+    px(ctx, x - 1, y - 3, 2, 1, '#bfc9d3');
     px(ctx, x + f * 1, y - 6 - bob, 2, 2, '#f5f5f5');
+    px(ctx, x + f * 1, y - 5 - bob, 1, 1, '#151b26');
     px(ctx, x + f * 1, y - 7 - bob, 2, 1, '#e53935');
     px(ctx, x + f * 3 - (f < 0 ? 1 : 0), y - 5 - bob, 1, 1, '#ffb300');
-    px(ctx, x - 1, y - 1, 1, 1, '#ffb300');
-    px(ctx, x + 1, y - 1, 1, 1, '#ffb300');
+    px(ctx, x - 1 + bob, y - 1, 1, 1, '#ffb300');
+    px(ctx, x + 1 - bob, y - 1, 1, 1, '#ffb300');
   }
 
   function drawCat(ctx, x, y, t) {
+    px(ctx, x - 3, y - 4, 7, 4, '#56371d');
+    px(ctx, x + 1, y - 6, 4, 4, '#56371d');
     px(ctx, x - 2, y - 3, 5, 2, '#ff9800');
+    px(ctx, x - 1, y - 3, 3, 1, '#ffc45c');
     px(ctx, x + 2, y - 5, 2, 2, '#ff9800');
+    px(ctx, x + 2, y - 6, 1, 1, '#ff9800');
+    px(ctx, x + 3, y - 4, 1, 1, '#253238');
     px(ctx, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
   }
 
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
-    const moving = p.state === 'walkIn' || p.state === 'walkOut' || p.state === 'visitorSpot' || p.state === 'walkToSeat';
-    const o = { walk: moving ? p.x : 0, sitting: p.state === 'sitting' || p.state === 'chatting' };
+    const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby'].includes(p.state);
+    const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
+      sitting: p.state === 'sitting' || p.state === 'chatting' };
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
       o.pants = '#1a1a1a';
@@ -377,7 +432,9 @@
     security: { shirt: '#203b66', pants: '#172844', cap: '#172844', skirt: '#203b66' },
   };
   function drawCrew(ctx, c, y, t) {
-    const o = Object.assign({ big: true, walk: c.state === 'walk' ? c.x : 0, lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' }, ROLE_STYLE[c.role]);
+    const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
+      walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
+      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
     if (c.state === 'down') return y - 4;
@@ -396,13 +453,17 @@
       px(ctx, x, y - 9, 1, 3, '#e53935');
     }
     if (c.role === 'janitor') {
-      px(ctx, x + f * 3, y - 10, 1, 10, '#8d6e63');
-      px(ctx, x + f * 3 - 1, y - 1, 3, 1, '#bdbdbd');
+      const sweep = c.task ? Math.floor(t * 5 + c.id) % 2 : 0;
+      px(ctx, x + f * (3 + sweep), y - 10, 1, 10, '#8d6e63');
+      px(ctx, x + f * (3 + sweep) - 1, y - 1, 3, 1, '#bdbdbd');
     }
-    if (c.role === 'technician') px(ctx, x + f * 3, y - 6, 2, 1, '#9e9e9e');
+    if (c.role === 'technician') px(ctx, x + f * 3, y - 6 - (c.task ? Math.floor(t * 5 + c.id) % 2 : 0), 2, 1, '#b0bec5');
     if (c.role === 'manager') px(ctx, x - f * 3 - (f > 0 ? 1 : 0), y - 7, 2, 3, '#efebe9');
     if (c.role === 'security') {
+      px(ctx, x - 6, y - 12, 12, 6, '#171c28');
+      px(ctx, x - 7, y - 10, 14, 4, '#171c28');
       px(ctx, x - 5, y - 11, 10, 4, '#203b66');
+      px(ctx, x - 4, y - 11, 1, 3, '#46648c');
       px(ctx, x - 6, y - 9, 12, 2, '#203b66');
       px(ctx, x - 1, y - 8, 2, 2, '#f4d35e');
       px(ctx, x - 5, y - 4, 10, 1, '#9bb7c8');
@@ -1128,6 +1189,7 @@
         case 'scumbag': {
           const sway = Math.round(Math.sin(t * 3 + inc.id) * 1);
           const headY = drawHuman(g, x + sway, y, [2, 7, 5], 'm', {
+            time: t, seed: inc.id,
             big: true, skin: '#c98e6b', shirt: '#6f3547', pants: '#292b3d',
             hair: '#27232b', walk: inc.mode === 'stealing' ? 0 : t * 9,
           });
@@ -1142,9 +1204,29 @@
           }
           break;
         }
+        case 'blobfish':
+        case 'dick': {
+          const woman = inc.type === 'blobfish';
+          const face = inc.face || 1;
+          drawHuman(g, x, y, [0, 0, 0], woman ? 'f' : 'm', {
+            time: t, seed: inc.id,
+            big: true, shirt: woman ? '#263238' : '#1a1a1a', pants: '#1a1a1a', skirt: '#263238',
+            hair: woman ? '#f1d36d' : '#101017', tie: woman ? '#c62828' : '#ffd700',
+            walk: inc.mode === 'harassing' ? 0 : t * 7, angry: inc.mode === 'harassing',
+          });
+          px(g, x - face * 5, y - 8, 3, 5, woman ? '#ece8dc' : '#65452f');
+          if (woman) px(g, x - face * 5, y - 7, 2, 1, '#607d8b');
+          if (inc.mode === 'harassing') {
+            const gesture = Math.floor(t * 5) % 2;
+            px(g, x + face * 3, y - 8 - gesture, 3, 1, '#efc39a');
+            text(g, '!', x + face * 8, y - 17 - gesture, '#ffb74d');
+          }
+          break;
+        }
         case 'marauder': {
           const sway = Math.round(Math.sin(t * 1.2 + inc.id) * 1);
           const headY = drawHuman(g, x + sway, y, [3, 5, 6], 'm', {
+            time: t, seed: inc.id,
             big: true, skin: '#d2a27d', shirt: '#65765c', pants: '#363a35',
             hair: '#594638', walk: inc.mode === 'stealing' ? 0 : t * 2,
           });
@@ -1173,11 +1255,11 @@
           drawShadow(g, x, y, t);
           break;
         case 'intruder':
-          drawHuman(g, x, y, [0, 0, 0], 'm', { shirt: '#111', pants: '#111', skin: '#111', walk: inc.paused ? 0 : t * 20 });
+          drawHuman(g, x, y, [0, 0, 0], 'm', { time: t, seed: inc.id, shirt: '#111', pants: '#111', skin: '#111', walk: inc.paused ? 0 : t * 20 });
           px(g, x - 1, y - 9, 3, 1, '#fff');
           break;
         case 'robber':
-          drawHuman(g, x, y, [0, 0, 0], 'm', { shirt: Math.floor(t * 2) % 2 ? '#111' : '#eee', pants: '#111', cap: '#111' });
+          drawHuman(g, x, y, [0, 0, 0], 'm', { time: t, seed: inc.id, shirt: Math.floor(t * 2) % 2 ? '#111' : '#eee', pants: '#111', cap: '#111' });
           px(g, x + 2, y - 6, 4, 4, '#9e7c4a');
           text(g, '$', x + 3, y - 12, '#ffd700');
           break;
@@ -1185,7 +1267,7 @@
           drawCat(g, x, y, t);
           break;
         case 'bum':
-          drawHuman(g, x, y, [1, 4, 7], 'm', { shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
+          drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
           px(g, x - 1, y - 8, 3, 2, '#9e9e9e');
           if (Math.floor(t * 3) % 2) {
             px(g, x - 4, y - 16, 1, 3, '#9ccc65');
@@ -1194,7 +1276,7 @@
           break;
         case 'disruptor': {
           const sway = Math.round(Math.sin(t * 2));
-          const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
+          const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { time: t, seed: inc.id, big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
           px(g, x - 1 + sway, headY - 1, 3, 1, '#deb18b');
           px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
           px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
@@ -1211,6 +1293,7 @@
     function drawIncidentTop(g, s, inc, t) {
       if (inc.hidden || inc.type === 'roofdamage') return;
       const def = C.INCIDENTS[inc.type];
+      const harasser = inc.type === 'blobfish' || inc.type === 'dick';
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
       if (inc.mode === 'stairs') {
@@ -1233,7 +1316,7 @@
       g.drawImage(emoji(def.icon, 10), Math.round(x - 5), Math.round(y - 5 + bob));
       // deadline loading bar (drains) and work progress bar (fills)
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
-      if (def.work > 0 && inc.progress > 0) bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
+      if (def.work > 0 && inc.progress > 0 && !harasser) bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
       if (inc.type === 'trapped') bar(g, x - 7, y + 7, 14, 1 - Math.min(1, inc.trappedT / T.trappedFaintAfter), '#ff9800', '#3a1a00');
       if (inc.type === 'scumbag' || inc.type === 'marauder') {
         if (inc.mode === 'stealing') {
@@ -1243,6 +1326,13 @@
         if (inc.type === 'marauder' && Number.isFinite(inc.stamina)) {
           bar(g, x - 9, y + 15, 18, Math.max(0, inc.stamina / 100), '#ef5350', '#321515');
         }
+      }
+      if (harasser) {
+        const labelW = Math.max(18, textW(def.name));
+        const labelX = x + labelW + 14 < C.WORLD_W ? x + 12 : Math.max(2, x - labelW - 12);
+        text(g, def.name, labelX, y - 1 + bob, '#ffd180');
+        bar(g, labelX, y + 7, 16, 1 - inc.age / T.harasserVisitSeconds, '#ffb74d', '#382615');
+        if (inc.progress > 0) bar(g, labelX, y + 11, 16, inc.progress / def.work, '#4caf50', '#0a2a0a');
       }
       if (inc.responder !== null) {
         const r = s.responders.find((k) => k.id === inc.responder);
@@ -1271,7 +1361,7 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
-      drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
+      drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
     }
 

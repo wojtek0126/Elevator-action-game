@@ -26,6 +26,9 @@ test('locale switches translate dynamic interface statuses and restore original 
   locale.setLanguage('pl');
   assert.equal(locale.t(source), 'DARMOWA EKIPA RATUNKOWA · Odnowienie: 17s.');
   assert.match(locale.t('SHIFT 10 COMPLETE'), /ZMIANA 10 ZAKOŃCZONA/);
+  assert.equal(locale.t('FULL SCREEN'), 'PEŁNY EKRAN');
+  assert.equal(locale.t('EXIT FULL SCREEN'), 'WYJDŹ Z PEŁNEGO EKRANU');
+  assert.equal(locale.t('CLOSE PANEL'), 'ZAMKNIJ PANEL');
   locale.setLanguage('en');
   assert.equal(locale.t(source), source);
   assert.equal(locale.t('Król Wind'), 'Król Wind');
@@ -83,4 +86,21 @@ test('security donut cravings, item actions and notifications translate', () => 
   assert.equal(locale.t('Security Guard is craving donuts. Movement speed reduced until a donut break.'), 'Ochroniarz ma ochotę na pączki. Ruch zwalnia do przerwy na pączka.');
   assert.equal(locale.t('Donut'), 'Pączek');
   locale.setLanguage('en');
+});
+
+test('office bullies names, harassment effects and visit status translate', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('Blobfish'), 'Ryba glut');
+  assert.equal(locale.t('Dick'), 'Dick');
+  assert.equal(locale.t('harassing · Harassed: 3 · Visit: 175s left'), 'nęka · Przypadki nękania: 3 · Pozostały pobyt: 175 s');
+  assert.equal(locale.t('Blobfish harassed Grażyna: -15 mood.'), 'Ryba glut nęka: Grażyna (-15 nastroju).');
+  assert.equal(locale.t('Dick is harassing Janusz'), 'Dick nęka: Janusz');
+  assert.equal(locale.t('Janusz vomited after being harassed by Blobfish. A janitor is needed.'), 'Janusz wymiotuje po nękaniu (Ryba glut). Potrzebny dozorca.');
+  assert.equal(locale.t('uncleaned vomit'), 'nieposprzątane wymiociny');
+  assert.equal(locale.t('Blobfish left after three minutes.'), 'Ryba glut odchodzi po trzech minutach.');
+  assert.equal(locale.t('Escort out Blobfish (uses stamina)'), 'Wyprowadź: Ryba glut (zużywa energię)');
+  assert.equal(locale.t('Escort out Dick (uses stamina)'), 'Wyprowadź: Dick (zużywa energię)');
+  assert.match(locale.t('Blobfish and Dick arrived at 1,000 total SHP. Three minutes of unsolicited management advice!'), /Ryba glut i Dick.*1000 łącznych PK/);
+  locale.setLanguage('en');
+  assert.equal(locale.t('Blobfish'), 'Blobfish');
 });

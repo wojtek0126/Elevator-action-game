@@ -51,6 +51,7 @@
               <button id="zoomOut" class="icon-button" aria-label="Zoom out">−</button>
               <button id="zoomIn" class="icon-button" aria-label="Zoom in">+</button>
               <button id="focusLobby" class="small-button">LOBBY</button>
+              <button id="tower-fullscreen" class="small-button desktop-only" type="button" aria-pressed="false">FULL SCREEN</button>
             </div>
           </div>
           <div class="canvas-wrap">
@@ -135,6 +136,18 @@
         <ol id="event-log" class="event-log" aria-live="polite"></ol>
       </section>
       <footer>Thirty floors. Seven elevators. One slightly haunted building. Make it to shift 36.</footer>
+      <nav id="tower-hud" class="tower-hud" aria-label="Tower command deck" hidden>
+        <span class="hud-title">COMMAND DECK</span>
+        <button class="small-button" type="button" data-hud-section="crew-section" aria-controls="crew-section" aria-expanded="false">Crew</button>
+        <button class="small-button" type="button" data-hud-section="incidents-section" aria-controls="incidents-section" aria-expanded="false">Incidents <span id="hud-incident-count" class="count">0</span></button>
+        <button class="small-button" type="button" data-hud-section="fleet-section" aria-controls="fleet-section" aria-expanded="false">Elevators</button>
+        <button class="small-button" type="button" data-hud-section="shop-section" aria-controls="shop-section" aria-expanded="false">Improvements</button>
+        <button class="small-button" type="button" data-hud-section="events-section" aria-controls="events-section" aria-expanded="false">Event log</button>
+      </nav>
+      <aside id="hud-drawer" class="hud-drawer" aria-label="Management panel" hidden>
+        <button id="hud-close" class="small-button hud-close" type="button">CLOSE PANEL</button>
+        <div id="hud-content"></div>
+      </aside>
     </main>
 
     <script src="js/config.js"></script>

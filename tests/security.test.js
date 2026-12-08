@@ -297,3 +297,209 @@ test('donut timers pause off duty and old saves gain donut stock without accepti
     assert.throws(() => sim.deserialize(JSON.stringify(legacy)));
   }
 });
+
+const officeBullies = (s) => s.incidents.filter((inc) => ['blobfish', 'dick'].includes(inc.type));
+
+test('Blobfish and Dick arrive together exactly at 1,000 cumulative SHP, even at the incident cap', () => {
+  const s = sim.createState(823);
+  for (let i = 0; i < config.TUNING.maxIncidentsBase + 2; i++) sim.addIncident(s, 'mess', 4, 54);
+  const existing = s.incidents.length;
+  s.shp = 999;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(officeBullies(s).length, 0);
+  sim.shitHappens(s, 1, 'milestone');
+  advance(s, 0.05);
+  assert.equal(officeBullies(s).length, 0, 'noIncidents suppresses new milestone spawns');
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.deepEqual(officeBullies(s).map((inc) => inc.type), ['blobfish', 'dick']);
+  assert.equal(s.incidents.length, existing + 2);
+  assert.equal(s.harassersSpawned, true);
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(officeBullies(s).length, 2);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('both office bullies harass nearby human tenants, reducing mood and patience without injury', () => {
+  const s = sim.createState(824);
+  s.shp = 1000;
+  const p = sim.spawnPerson(s, 5, 0, 'regular');
+  const x = config.LOUNGES.find((spot) => spot.floor === 5).seats[0];
+  Object.assign(p, { x, state: 'chatting', seat: { floor: 5, x }, socialRemaining: 16, chatted: true, mood: 90 });
+  for (const type of ['blobfish', 'dick']) sim.addIncident(s, type, 5, x, { harassT: 4.9 });
+  s.seed = 2;
+  advance(s, 0.05);
+  assert.equal(p.mood, 90);
+  advance(s, 0.05);
+  assert.equal(p.mood, 60);
+  assert.equal(p.patience, 84);
+  assert.equal(s.shp, 1006);
+  assert.equal(p.state, 'chatting');
+  assert.equal(s.incidents.some((inc) => inc.type === 'injury'), false);
+  assert.ok(officeBullies(s).every((inc) => inc.mode === 'harassing' && inc.harassed === 1));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('harassment sometimes causes vomiting, reuses nearby puddles and lets janitors clean them', () => {
+  for (const type of ['blobfish', 'dick']) for (const [seed, vomits] of [[7, true], [2, false]]) {
+    const s = sim.createState(832);
+    s.shp = 1000;
+    const x = config.LOUNGES.find((spot) => spot.floor === 5).seats[0];
+    const p = sim.spawnPerson(s, 5, 0, 'regular');
+    Object.assign(p, { x, state: 'chatting', seat: { floor: 5, x }, socialRemaining: 16, chatted: true });
+    const inc = sim.addIncident(s, type, 5, x, { harassT: 4.95 });
+    s.seed = seed;
+    const restored = sim.deserialize(sim.serialize(s));
+    advance(s, 0.05);
+    advance(restored, 0.05);
+    assert.equal(sim.serialize(restored), sim.serialize(s));
+    const puddle = s.incidents.find((i) => i.type === 'mess' && i.kind === 'vomit');
+    assert.equal(!!puddle, vomits, type + ' seed ' + seed);
+    if (!vomits) continue;
+    assert.equal(puddle.foul, true);
+    assert.equal(puddle.floor, p.floor);
+    assert.equal(puddle.x, p.x);
+    assert.ok(s.events.some((event) => event.text && event.text.includes(p.name + ' vomited')));
+    inc.harassT = 4.95;
+    s.seed = seed;
+    advance(s, 0.05);
+    assert.equal(s.incidents.filter((i) => i.type === 'mess' && i.kind === 'vomit').length, 1);
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    Object.assign(janitor, { floor: p.floor, x: p.x, follow: puddle.id });
+    puddle.progress = config.INCIDENTS.mess.work - 0.01;
+    advance(s, 0.05);
+    assert.ok(!s.incidents.includes(puddle));
+    assert.equal(janitor.task, null);
+    assert.equal(janitor.follow, null);
+    assert.equal(janitor.xp, 10);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('office bullies do not harass pets or tenants protected inside elevators, injured or frozen', () => {
+  for (const condition of ['dog', 'chicken', 'riding', 'trapped', 'injured', 'frozen']) {
+    const s = sim.createState(825);
+    s.shp = 1000;
+    const p = sim.spawnPerson(s, 5, 0, ['dog', 'chicken'].includes(condition) ? condition : 'regular');
+    Object.assign(p, { x: 314, tx: 314 });
+    if (['riding', 'trapped', 'injured'].includes(condition)) p.state = condition;
+    if (condition === 'frozen') {
+      s.day = 16;
+      p.frozenBy = sim.addIncident(s, 'ghost', 5, 314).id;
+    }
+    const inc = sim.addIncident(s, 'blobfish', 5, 314, { harassT: 4.95 });
+    const mood = p.mood;
+    const shp = s.shp;
+    advance(s, 0.05);
+    assert.equal(p.mood, mood, condition);
+    assert.equal(s.shp, shp, condition);
+    assert.equal(inc.harassed, 0, condition);
+    assert.equal(inc.target, null, condition);
+  }
+});
+
+test('office bullies roam between floors and resume their pursuit deterministically after loading', () => {
+  const s = sim.createState(826);
+  s.shp = 1000;
+  const p = sim.spawnPerson(s, 5, 0, 'regular');
+  const x = config.LOUNGES.find((spot) => spot.floor === 5).seats[0];
+  Object.assign(p, { x, state: 'chatting', seat: { floor: 5, x }, socialRemaining: 16, chatted: true });
+  for (const type of ['blobfish', 'dick']) sim.addIncident(s, type, 4, sim.STAIRS_CX, {
+    targetFloor: 5, targetX: sim.STAIRS_CX, mode: 'stairs', stairsT: 1,
+  });
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(s, 5);
+  advance(restored, 5);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  assert.ok(officeBullies(s).every((inc) => inc.floor === 5 && inc.x > sim.STAIRS_CX && inc.target === p.id));
+});
+
+test('three-minute visits expire exactly, clear staff flags and never repeat after saving or shifting', () => {
+  const s = sim.createState(827);
+  s.shp = 1000;
+  sim.advance(s, 0.05, { noPeople: true });
+  const pair = officeBullies(s);
+  const manager = s.crew[0];
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  sim.commandCrew(s, manager.id, 0, 340, { type: 'incident', id: pair[0].id });
+  janitor.follow = pair[1].id;
+  advance(s, 179.95);
+  assert.equal(officeBullies(s).length, 2);
+  advance(s, 0.05);
+  assert.equal(officeBullies(s).length, 0);
+  assert.equal(manager.goal, null);
+  assert.equal(manager.task, null);
+  assert.equal(janitor.follow, null);
+  const restored = sim.deserialize(sim.serialize(s));
+  sim.nextDay(restored);
+  sim.advance(restored, 0.05, { noPeople: true });
+  assert.equal(officeBullies(restored).length, 0);
+});
+
+test('office bully visits pause between shifts and preserve their remaining time across saves', () => {
+  const s = sim.createState(828);
+  s.shp = 1000;
+  sim.advance(s, 0.05, { noPeople: true });
+  s.minutes = config.TUNING.shiftMinutes - 0.3;
+  advance(s, 0.1);
+  assert.equal(s.dayEnded, true);
+  const saved = sim.serialize(s);
+  advance(s, 20);
+  assert.equal(sim.serialize(s), saved);
+  const restored = sim.deserialize(saved);
+  sim.nextDay(s);
+  sim.nextDay(restored);
+  advance(s, 1);
+  advance(restored, 1);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  assert.ok(officeBullies(s).every((inc) => Math.abs(inc.age - 1.1) < 1e-7));
+});
+
+test('security and police can escort either office bully out before the three-minute timeout', () => {
+  for (const type of ['blobfish', 'dick']) {
+    const { s, guard } = setup(829);
+    s.shp = 1000;
+    Object.assign(guard, { floor: 5, x: 314 });
+    const inc = sim.addIncident(s, type, 5, 314);
+    assert.equal(sim.canHelp(guard, inc), true);
+    sim.commandCrew(s, guard.id, 5, 314, { type: 'incident', id: inc.id });
+    guard.follow = inc.id;
+    advance(s, 5.1);
+    assert.ok(!s.incidents.includes(inc), type);
+    assert.equal(guard.xp, 10);
+    assert.equal(guard.goal, null);
+    assert.equal(guard.task, null);
+    assert.equal(guard.follow, null);
+    assert.ok(guard.stamina < 100);
+
+    const world = sim.createState(830);
+    world.money = 1000;
+    world.shp = 1000;
+    const target = sim.addIncident(world, type, 0, sim.STAIRS_CX);
+    assert.equal(sim.callService(world, 'police').ok, true);
+    advance(world, 120);
+    assert.ok(!world.incidents.includes(target), type + ' police escort');
+    assert.ok(target.age < 180);
+  }
+});
+
+test('old saves above the milestone spawn the pair, while malformed new NPC saves are rejected', () => {
+  const s = sim.createState(831);
+  s.shp = 1500;
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.harassersSpawned;
+  const restored = sim.deserialize(JSON.stringify(legacy));
+  sim.advance(restored, 0.05, { noPeople: true });
+  assert.equal(officeBullies(restored).length, 2);
+  const saved = sim.serialize(restored);
+  for (const [key, value] of [['mode', 'teleport'], ['harassT', -1], ['harassT', 5], ['harassed', 0.5],
+    ['stairsT', 3], ['targetFloor', 99], ['target', 'tenant'], ['age', 180]]) {
+    const invalid = JSON.parse(saved);
+    officeBullies(invalid)[0][key] = value;
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)), key);
+  }
+  for (const value of ['yes', false]) {
+    const invalid = JSON.parse(saved);
+    invalid.harassersSpawned = value;
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  }
+});

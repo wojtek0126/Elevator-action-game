@@ -25,7 +25,8 @@
   const fireActive = (s) => s.incidents.some((inc) => inc.type === 'fire');
   const HALL_X = 196;
   const STAIRS_CX = C.STAIRS_X + 8;
-  const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder'];
+  const HARASSER_TYPES = ['blobfish', 'dick'];
+  const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES];
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
   const securityPower = (c) => c.role === 'security' ? T.securityPower[(c.level || 1) - 1] : 0;
   const crewLevelHealthGain = (c) => c.role === 'manager' || c.role === 'security' ? 10 : 5;
@@ -331,6 +332,7 @@
       people: [],
       crew: [],
       incidents: [],
+      harassersSpawned: false,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
@@ -1367,6 +1369,13 @@
         mode: 'roaming', loot: 0, stamina: 100, roomSide: -1, face: 1,
       }, data || {});
     }
+    if (HARASSER_TYPES.includes(type)) {
+      Object.assign(inc, {
+        targetFloor: floor, targetX: 90, stairsT: 0, mode: 'roaming',
+        harassT: 0, harassed: 0, target: null, face: 1,
+      }, data || {});
+      s.harassersSpawned = true;
+    }
     if (type === 'ghost') {
       inc.home = inc.x;
       inc.phase = 0;
@@ -1673,6 +1682,11 @@
 
   function spawnRandomIncident(s, type) {
     const def = C.INCIDENTS[type];
+    if (HARASSER_TYPES.includes(type)) {
+      if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return null;
+      trySpawnHarassers(s);
+      return s.incidents.find((inc) => inc.type === type);
+    }
     if (type === 'scumbag' || type === 'marauder') {
       if (s.day < T.troublemakerShift ||
           s.incidents.filter((inc) => inc.type === type).length >= (type === 'scumbag' ? 2 : 1)) return null;
@@ -1927,6 +1941,78 @@
     return crewNear(s, inc, 18).filter((c) => c.role === 'security' && canHelp(c, inc));
   }
 
+  function trySpawnHarassers(s) {
+    if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return;
+    // The milestone pair can temporarily exceed the ordinary incident limit.
+    addIncident(s, 'blobfish', 0, 30);
+    addIncident(s, 'dick', 0, 54);
+    emit(s, 'alarm', 'Blobfish and Dick arrived at 1,000 total SHP. Three minutes of unsolicited management advice!');
+  }
+
+  function updateHarasser(s, inc, dt) {
+    if (inc.age >= T.harasserVisitSeconds - 1e-7) {
+      resolveIncident(s, inc, 'left after three minutes');
+      return;
+    }
+    if (securityWorkers(s, inc).length) return;
+    const speed = inc.type === 'blobfish' ? 0.9 : 1;
+    if (inc.mode === 'stairs') {
+      inc.stairsT += dt * speed;
+      if (inc.stairsT >= T.stairsSecondsPerFloor) {
+        inc.stairsT = 0;
+        inc.floor += Math.sign(inc.targetFloor - inc.floor);
+      }
+      if (inc.floor === inc.targetFloor) {
+        inc.mode = 'roaming';
+        inc.targetX = wingX(s);
+      }
+      return;
+    }
+    const victims = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && !p.abandoned && !p.frozenBy &&
+      ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat'].includes(p.state));
+    const victim = victims.find((p) => p.id === inc.target) || victims.sort((a, b) =>
+      Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
+      Math.abs(b.floor - inc.floor) * C.FLOOR_H - Math.abs(b.x - inc.x))[0];
+    inc.target = victim ? victim.id : null;
+    if (victim && victim.floor === inc.floor && Math.abs(victim.x - inc.x) <= 22) {
+      inc.mode = 'harassing';
+      inc.harassT += dt;
+      if (inc.harassT >= T.harassmentSeconds - 1e-7) {
+        inc.harassT = 0;
+        inc.harassed++;
+        victim.mood = Math.max(0, victim.mood - 15);
+        victim.patience = Math.max(0, victim.patience - 8);
+        victim.scared = 1;
+        shitHappens(s, 3, C.INCIDENTS[inc.type].name + ' is harassing ' + victim.name);
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' harassed ' + victim.name + ': -15 mood.',
+          { floor: inc.floor, x: inc.x });
+        if (rnd(s) < 0.2) {
+          if (!s.incidents.some((other) => other.type === 'mess' && /vomit/.test(other.kind) &&
+              other.floor === victim.floor && Math.abs(other.x - victim.x) < 24)) {
+            addIncident(s, 'mess', victim.floor, victim.x, { kind: 'vomit', foul: true });
+          }
+          emit(s, 'alarm', victim.name + ' vomited after being harassed by ' + C.INCIDENTS[inc.type].name +
+            '. A janitor is needed.', { floor: victim.floor, x: victim.x });
+        }
+      }
+      return;
+    }
+    inc.mode = 'roaming';
+    inc.harassT = 0;
+    if (victim) {
+      inc.targetFloor = victim.floor;
+      inc.targetX = victim.floor === inc.floor ? victim.x : STAIRS_CX;
+    }
+    if (walk(inc, inc.targetX, T.walkSpeed * speed, dt)) {
+      if (inc.floor !== inc.targetFloor) inc.mode = 'stairs';
+      else if (!victim) {
+        inc.targetFloor = rint(s, 2, C.FLOORS - 1);
+        if (inc.targetFloor === inc.floor) inc.targetFloor = 0;
+        inc.targetX = STAIRS_CX;
+      }
+    }
+  }
+
   function updateTroublemaker(s, inc, dt) {
     if (inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) {
       resolveIncident(s, inc, 'left after five minutes');
@@ -2017,7 +2103,7 @@
       inc.progress = 100 - inc.stamina;
     } else {
       inc.guardProgress = (inc.guardProgress || 0) + power;
-      if (inc.type === 'scumbag') inc.progress = inc.guardProgress;
+      if (inc.type === 'scumbag' || HARASSER_TYPES.includes(inc.type)) inc.progress = inc.guardProgress;
     }
     const complete = marauder ? inc.stamina <= 1e-7 : inc.guardProgress >= Math.max(4, C.INCIDENTS[inc.type].work) - 1e-7;
     if (complete) {
@@ -2142,8 +2228,12 @@
         updateTroublemaker(s, inc, dt);
         if (!s.incidents.includes(inc)) continue;
       }
+      if (HARASSER_TYPES.includes(inc.type)) {
+        updateHarasser(s, inc, dt);
+        if (!s.incidents.includes(inc)) continue;
+      }
       if (inc.type === 'mess' && inc.foul && Math.floor((inc.age + 1e-7) / 10) > Math.floor((inc.age - dt + 1e-7) / 10)) {
-        shitHappens(s, 3, 'uncleaned vandal poo');
+        shitHappens(s, 3, /vomit/.test(inc.kind) ? 'uncleaned vomit' : 'uncleaned vandal poo');
       }
       if (inc.type === 'corpse') {
         const previousRot = Math.max(0, inc.age - dt - T.corpseRotSeconds);
@@ -2686,8 +2776,8 @@
           r.work = 0;
         }
       } else if (r.phase === 'work') {
-        if (inc.floor !== r.floor || (inc.type === 'scumbag' && inc.mode === 'stairs') ||
-            (['drunk', 'drugvisitor', 'scumbag'].includes(inc.type) && Math.abs(inc.x - r.x) > 18)) {
+        if (inc.floor !== r.floor || (['scumbag', ...HARASSER_TYPES].includes(inc.type) && inc.mode === 'stairs') ||
+            (['drunk', 'drugvisitor', 'scumbag', ...HARASSER_TYPES].includes(inc.type) && Math.abs(inc.x - r.x) > 18)) {
           r.phase = 'climb';
           continue;
         }
@@ -2956,6 +3046,7 @@
   function actionLabel(c, inc) {
     const def = C.INCIDENTS[inc.type];
     if (c.role === 'security' && SECURITY_TARGETS.includes(inc.type)) {
+      if (HARASSER_TYPES.includes(inc.type)) return 'Escort out ' + def.name + ' (uses stamina)';
       return inc.type === 'marauder' ? 'Challenge the Mammoth Marauder (stamina battle)' : 'Escort out the ' + def.name.toLowerCase() + ' (uses stamina)';
     }
     switch (inc.type) {
@@ -4078,6 +4169,7 @@
     updateIncidents(s, dt);
     if (s.over) return;
     updateResponders(s, dt);
+    if (!opts.noIncidents) trySpawnHarassers(s);
     updateAnimalWatch(s);
     updatePatrol(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
@@ -4142,6 +4234,8 @@
       if (c.trappedHeartAttackRolled === undefined) c.trappedHeartAttackRolled = false;
     });
     if (object(s)) {
+      if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
+        s.incidents.some((inc) => object(inc) && HARASSER_TYPES.includes(inc.type));
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
       if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
       if (s.sprinklerDay === undefined) s.sprinklerDay = 0;
@@ -4229,6 +4323,13 @@
       (i.guardProgress === undefined || (Number.isFinite(i.guardProgress) && i.guardProgress >= 0 &&
         SECURITY_TARGETS.includes(i.type) && i.guardProgress <= Math.max(4, C.INCIDENTS[i.type].work))) &&
       (i.foul === undefined || (i.type === 'mess' && typeof i.foul === 'boolean')) &&
+      (!HARASSER_TYPES.includes(i.type) || (s.harassersSpawned && s.shp >= T.harasserShpThreshold &&
+        numbers(i, ['targetFloor', 'targetX', 'stairsT', 'harassT']) &&
+        Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
+        i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
+        i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
+        i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
+        (i.target === null || Number.isInteger(i.target)) && i.age >= 0 && i.age < T.harasserVisitSeconds)) &&
       (!['scumbag', 'marauder'].includes(i.type) || (s.day >= T.troublemakerShift &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'shpT', 'theftT', 'messT', 'fireT', 'stamina']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
@@ -4262,6 +4363,7 @@
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+        typeof s.harassersSpawned !== 'boolean' ||
         typeof s.fireLockdown !== 'boolean' || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||
         !Number.isFinite(s.sprayT) || s.sprayT < 0 || s.sprayT > T.fireSpraySeconds ||
         !Array.isArray(s.fireExtinguishers) || s.fireExtinguishers.length !== C.FIRE_EXTINGUISHERS.length ||
