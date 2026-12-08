@@ -84,6 +84,7 @@
     janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches cats, dogs and chickens.' },
     medic: { name: 'Medic', color: '#e8e8e8', icon: '⛑️', speed: 1.1, skills: 'Treats light injuries, revives medium injuries, stabilizes serious injuries, and heals nearby crew.' },
     technician: { name: 'Technician', color: '#d9822b', icon: '🔧', speed: 0.95, skills: 'Repairs: broken elevators, worn parts, overheating servers.' },
+    security: { name: 'Security Guard', color: '#304968', icon: '🛡️', speed: 0.4, skills: 'A slow, heavyset guard who patrols CCTV sightings and removes troublemakers. Four levels improve speed, stamina and power. Ghosts frighten guards; stamina battles can exhaust them. Craves donuts; vending-machine donuts restore stamina and prevent a speed penalty.' },
   };
 
   const CREW_NAMES = ['Zbyszek', 'Grażyna', 'Mietek', 'Halina', 'Janusz', 'Bożena', 'Krzysiek', 'Wiesia', 'Heniek', 'Danuta', 'Rysiek', 'Jadzia'];
@@ -95,20 +96,21 @@
   // Items sit in the dispensers (limited stock, restocked every shift). A crew member
   // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
-    extinguisher: { name: 'Fire Extinguisher', price: 0, icon: '🧯', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 3, stock: 0, cabinet: true, desc: 'Free from red wall cabinets. Three foam charges; each reduces a fire by one stage. Use from a safe distance.' },
-    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Clears fear, restores 35 stamina and boosts walking and climbing speed for 45 s.' },
-    food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
-    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 2, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
+    extinguisher: { name: 'Fire Extinguisher', price: 0, icon: '🧯', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 3, stock: 0, cabinet: true, desc: 'Free from red wall cabinets. Three foam charges; each reduces a fire by one stage. Use from a safe distance.' },
+    coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 3, desc: 'Clears fear, restores 35 stamina and boosts walking and climbing speed for 45 s.' },
+    food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
+    donut: { name: 'Donut', price: 8, icon: '🍩', roles: ['security'], uses: 1, stock: 3, desc: 'For security only: restores 60 stamina and clears donut cravings. A guard who goes 90 active seconds without one moves 20% slower.' },
+    medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 2, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
-    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
+    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
   };
 
   // Emergency services on the phone.
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: clears every active ghost and frees frightened tenants.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -116,7 +118,7 @@
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
   };
 
-  const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350 };
+  const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350, security: 500 };
   const CREW_ABILITIES = {
     rescue: { name: 'FREE RESCUE TEAM', levels: { manager: 4, technician: 4 } },
     ambulance: { name: 'FREE AMBULANCE', levels: { manager: 5, medic: 4 } },
@@ -130,6 +132,7 @@
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
+    securityBooth: { name: 'Security Booth', price: 450, unlock: 3, requires: 'cctv', icon: '🛡️', desc: 'Unlock heavyset security guards from shift 3. Guards patrol CCTV sightings without Auto-Patrol, remove troublemakers and gain four levels of speed and power.' },
     animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs and chickens across the tower and catch them. Manual orders take priority.' },
     contract: { name: 'Hospital Contract', price: 1350, unlock: 4, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
     blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
@@ -183,7 +186,9 @@
     drugvisitor: { shp: 2, name: 'Drug-affected visitor', icon: '😵', role: null, work: 0, desc: 'Non-aggressive visitor roaming or resting. Call police before an overdose; afterward, send a medic and ambulance.' },
     roofdamage: { shp: 0, name: 'Damaged building', icon: '🏚️', role: null, work: 0, desc: 'Damage accumulates, raises SHP and fire risk, and limits elevator durability. Book repairs for shift end.' },
     fire: { shp: 30, name: 'Building fire', icon: '🔥', role: null, work: 0, deadline: 90, desc: 'Flames grow and spread; crossing them burns people. Use foam, sprinklers or the Fire Brigade. Two burning floors lock all elevators until every fire is out. Uncontrolled fire closes the tower.' },
-    disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. Only the manager can tackle him, losing 50 HP. Everyone else flees to the lobby; staff need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
+    disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. The manager can tackle him for 50 HP, or security can escort him out using stamina. Other staff flee to the lobby and need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
+    scumbag: { shp: 12, name: 'Scumbag', icon: '🎒', role: 'security', work: 4, desc: 'From shift 20, a young adult vandal enters offices and steals equipment, costing joy and adding SHP. Leaves foul messes and starts small fires. Send security or call police.' },
+    marauder: { shp: 20, name: 'Mammoth Marauder', icon: '👜', role: 'security', work: 100, desc: 'A huge, slow fictional thief. Steals office supplies, reduces joy and adds SHP. Leaves after five simulation minutes. Police cannot remove this visitor: only security can win a stamina battle.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -240,6 +245,13 @@
     janitorSpeedDuration: 10,
     patrolPauseSeconds: 6,
     animalCatchSeconds: 1,
+    securityPower: [8, 11, 15, 20],
+    securityStaminaPerSecond: 5,
+    marauderStaminaPerSecond: 10,
+    troublemakerShift: 20,
+    marauderVisitSeconds: 300,
+    donutCravingSeconds: 90,
+    donutStamina: 60,
     seatedStaminaPerHour: 15,
     funnyFireSeconds: 900,
     elevatorReinforcementMax: 4,
@@ -314,6 +326,7 @@
     meteorite: ['A glowing space pebble set the carpet alight. The universe refuses to pay the cleaning bill.'],
     server: ['A server rack tried to calculate infinity. The cooling fan resigned and the cables caught fire.'],
     damage: ['Rain found the roof crater, then the wiring. The wiring was not amused.'],
+    arson: ['A vandal set the office wastebasket alight. Send help before the flames spread.'],
     funny: ['Someone microwaved a trophy to warm up their career. The break room is on fire.',
       'The office toaster declared war on a bagel. Firefighters are now the referees.',
       'A motivational candle took "burn with ambition" far too literally.',

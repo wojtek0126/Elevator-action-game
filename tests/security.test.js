@@ -1,0 +1,299 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
+
+function setup(seed = 810) {
+  const s = sim.createState(seed);
+  s.day = 20;
+  s.money = 100000;
+  s.upgrades.cctv = true;
+  s.upgrades.securityBooth = true;
+  const guard = sim.hire(s, 'security').crew;
+  guard.patrol = false;
+  return { s, guard };
+}
+
+test('security hiring requires shift 3, CCTV and a purchased booth without spending on failed requests', () => {
+  const s = sim.createState(810);
+  s.money = 100000;
+  const money = s.money;
+  for (const day of [1, 2, 3]) {
+    s.day = day;
+    assert.equal(sim.hireAvailability(s, 'security').ok, false);
+    assert.equal(sim.hire(s, 'security').ok, false);
+    assert.equal(s.money, money);
+  }
+  assert.equal(sim.buyUpgrade(s, 'securityBooth').ok, false);
+  assert.equal(sim.buyUpgrade(s, 'cctv').ok, true);
+  s.day = 2;
+  assert.equal(sim.buyUpgrade(s, 'securityBooth').ok, false);
+  s.day = 3;
+  assert.equal(sim.buyUpgrade(s, 'securityBooth').ok, true);
+  assert.equal(sim.hireAvailability(s, 'security').ok, true);
+  const before = s.money;
+  const guard = sim.hire(s, 'security').crew;
+  assert.equal(before - s.money, sim.price(s, config.HIRE_PRICE.security));
+  assert.equal(guard.patrol, true);
+  assert.equal(guard.level, 1);
+  assert.equal(sim.crewLevelCap(guard), 4);
+});
+
+test('guards move slowly, gain four levels of speed and power, and save at their level cap', () => {
+  const { s, guard } = setup(811);
+  const manager = s.crew[0];
+  for (const c of [guard, manager]) {
+    Object.assign(c, { floor: 5, x: 30 });
+    sim.commandCrew(s, c.id, 5, 95);
+  }
+  advance(s, 1);
+  const baseDistance = guard.x - 30;
+  assert.ok(baseDistance < (manager.x - 30) / 2);
+  Object.assign(guard, { xp: 130, level: 3, state: 'idle', goal: null, x: 320,
+    item: { type: 'medkit', uses: 1 } });
+  Object.assign(manager, { state: 'idle', goal: null, x: 320, hp: 80, hurt: 1 });
+  assert.equal(sim.applyItem(s, guard, { crew: manager.id }), true);
+  assert.equal(guard.level, 4);
+  assert.equal(sim.securityPower(guard), 20);
+  assert.equal(sim.crewMax(guard), 130);
+  const xp = guard.xp;
+  guard.item = { type: 'medkit', uses: 1 };
+  manager.hp = 80;
+  assert.equal(sim.applyItem(s, guard, { crew: manager.id }), true);
+  assert.equal(guard.xp, xp);
+  guard.x = 30;
+  sim.commandCrew(s, guard.id, 5, 95);
+  advance(s, 1);
+  assert.ok(Math.abs((guard.x - 30) / baseDistance - 1.6) < 1e-8);
+  assert.equal(sim.deserialize(sim.serialize(s)).crew.at(-1).level, 4);
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.crew.at(-1).level = 5;
+  invalid.crew.at(-1).xp = 210;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
+test('CCTV patrol works from guard level 1, avoids duplicate jobs and respects manual orders', () => {
+  const { s, guard } = setup(812);
+  const second = sim.hire(s, 'security').crew;
+  assert.equal(sim.setCrewPatrol(s, guard.id, true).ok, true);
+  const inc = sim.addIncident(s, 'scumbag', 22, 326);
+  advance(s, 0.05);
+  assert.equal(guard.goal.intent.id, inc.id);
+  assert.notEqual(second.goal && second.goal.intent.id, inc.id);
+  sim.commandCrew(s, guard.id, 5, 300);
+  advance(s, 0.05);
+  assert.equal(guard.goal.floor, 5);
+  assert.equal(guard.goal.intent, null);
+});
+
+test('new troublemakers unlock on shift 20, respect population limits and naturally spawn', () => {
+  const s = sim.createState(813);
+  s.day = 19;
+  assert.equal(sim.spawnRandomIncident(s, 'scumbag'), null);
+  assert.equal(sim.spawnRandomIncident(s, 'marauder'), null);
+  s.day = 20;
+  assert.ok(sim.spawnRandomIncident(s, 'scumbag'));
+  assert.ok(sim.spawnRandomIncident(s, 'scumbag'));
+  assert.equal(sim.spawnRandomIncident(s, 'scumbag'), null);
+  assert.ok(sim.spawnRandomIncident(s, 'marauder'));
+  assert.equal(sim.spawnRandomIncident(s, 'marauder'), null);
+  for (const type of ['scumbag', 'marauder']) {
+    let spawned = false;
+    for (let seed = 0; seed < 50000 && !spawned; seed++) {
+      const world = sim.createState(seed);
+      world.day = 20;
+      sim.advance(world, 0.05, { noPeople: true });
+      spawned = world.incidents.some((inc) => inc.type === type);
+    }
+    assert.equal(spawned, true, type + ' must participate in normal incident spawning');
+  }
+});
+
+test('scumbags visibly steal, reduce joy, leave recurring-SHP poo and start stage-one fires', () => {
+  const s = sim.createState(814);
+  s.day = 20;
+  s.joyTotal = 1000;
+  s.stats.joyDay = 500;
+  const inc = sim.addIncident(s, 'scumbag', 4, 54, {
+    targetFloor: 4, targetX: 54, mode: 'stealing', theftT: 2.95, messT: 34.95, fireT: 70,
+  });
+  const before = s.shp;
+  advance(s, 0.1);
+  assert.equal(inc.loot, 1);
+  assert.equal(s.joyTotal, 980);
+  assert.equal(s.stats.joyDay, 480);
+  const poo = s.incidents.find((i) => i.type === 'mess' && i.foul);
+  assert.ok(poo);
+  const fire = s.incidents.find((i) => i.type === 'fire');
+  assert.equal(fire.source, 'arson');
+  assert.equal(fire.intensity, 1);
+  assert.ok(s.shp > before);
+  const shp = s.shp;
+  advance(s, 10);
+  assert.ok(s.shp >= shp + 3);
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { floor: poo.floor, x: poo.x });
+  poo.progress = config.INCIDENTS.mess.work - 0.01;
+  advance(s, 0.05);
+  assert.ok(!s.incidents.includes(poo));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('only guards can battle marauders, police cannot target them, and five minutes ends their visit', () => {
+  const { s, guard } = setup(815);
+  const marauder = sim.addIncident(s, 'marauder', 4, 54, { targetFloor: 4, targetX: 54, age: 299.8 });
+  for (const c of s.crew) assert.equal(sim.canHelp(c, marauder), c === guard);
+  assert.equal(sim.callService(s, 'police').ok, false);
+  sim.commandCrew(s, guard.id, 4, 54, { type: 'incident', id: marauder.id });
+  advance(s, 0.1);
+  assert.ok(s.incidents.includes(marauder));
+  advance(s, 0.1);
+  assert.ok(!s.incidents.includes(marauder));
+  assert.equal(guard.goal, null);
+  assert.equal(guard.task, null);
+  assert.equal(guard.xp, 0);
+});
+
+test('guard stamina battles can fail safely or succeed faster with experience and teamwork', () => {
+  for (const level of [1, 4]) {
+    const { s, guard } = setup(816);
+    Object.assign(guard, { floor: 4, x: 54, level, xp: config.TUNING.crewXpThresholds[level - 1] });
+    guard.hp = sim.crewMax(guard);
+    guard.stamina = sim.crewMax(guard);
+    const inc = sim.addIncident(s, 'marauder', 4, 54, { targetFloor: 4, targetX: 54 });
+    guard.follow = inc.id;
+    const hp = guard.hp;
+    advance(s, level === 1 ? 10.1 : 5.1);
+    assert.equal(guard.hp, hp);
+    if (level === 1) {
+      assert.ok(s.incidents.includes(inc));
+      assert.ok(inc.stamina > 0 && inc.stamina < 100);
+      assert.equal(guard.exhausted, true);
+      assert.equal(guard.goal.intent.type, 'sleep');
+      assert.equal(guard.follow, null);
+      assert.equal(guard.task, null);
+      assert.ok(s.events.some((event) => event.text && event.text.includes('ran out of stamina')));
+    } else {
+      assert.ok(!s.incidents.includes(inc));
+      assert.equal(guard.goal, null);
+      assert.equal(guard.follow, null);
+      assert.ok(guard.stamina > 0);
+    }
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  const { s, guard } = setup(817);
+  const second = sim.hire(s, 'security').crew;
+  Object.assign(guard, { floor: 4, x: 54 });
+  Object.assign(second, { floor: 4, x: 54, patrol: false });
+  const inc = sim.addIncident(s, 'marauder', 4, 54, { targetFloor: 4, targetX: 54 });
+  advance(s, 6.3);
+  assert.ok(!s.incidents.includes(inc));
+  assert.equal(guard.xp, 10);
+  assert.equal(second.xp, 10);
+  assert.ok(guard.stamina > 0 && second.stamina > 0);
+});
+
+test('guards remove ordinary bad guys with stamina instead of the manager HP penalty', () => {
+  for (const type of ['intruder', 'robber', 'bum', 'disruptor', 'scumbag']) {
+    const { s, guard } = setup(818);
+    Object.assign(guard, { floor: 4, x: 54 });
+    const inc = type === 'scumbag' ? sim.addIncident(s, type, 4, 54, { targetFloor: 4, targetX: 54 }) : sim.spawnRandomIncident(s, type);
+    Object.assign(inc, { floor: 4, x: 54 });
+    assert.equal(sim.canHelp(guard, inc), true);
+    guard.follow = inc.id;
+    advance(s, type === 'disruptor' ? 6.1 : 4.1);
+    assert.ok(!s.incidents.includes(inc), type);
+    assert.equal(guard.hp, 100);
+    assert.ok(guard.stamina < 100);
+    assert.equal(guard.xp, 10);
+    assert.equal(guard.follow, null);
+    assert.equal(guard.task, null);
+  }
+});
+
+test('guards fear ghosts and remain subject to trapped-cabin stamina and health loss', () => {
+  const { s, guard } = setup(819);
+  Object.assign(guard, { floor: 5, x: 320 });
+  const ghost = sim.addIncident(s, 'ghost', 5, 320);
+  Object.assign(ghost, { floor: 5, basement: undefined, hidden: false });
+  advance(s, 0.05);
+  assert.ok(guard.terrified > 0);
+  const thug = sim.addIncident(s, 'scumbag', 5, 320);
+  assert.equal(sim.canHelp(guard, thug), false);
+  s.incidents = [];
+  const lift = s.elevators.find((e) => e.service);
+  Object.assign(lift, { pos: 5.5, phase: 'idle', riders: [guard.id] });
+  Object.assign(guard, { state: 'riding', liftId: lift.id, liftTarget: 6, goal: null });
+  sim.breakdown(s, lift, 5.5);
+  const hp = guard.hp;
+  const stamina = guard.stamina;
+  advance(s, 1);
+  assert.ok(guard.hp < hp);
+  assert.ok(guard.stamina < stamina);
+  assert.ok(s.incidents.some((inc) => inc.type === 'trapped'));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('new NPC movement and active stamina battles resume deterministically and reject malformed saves', () => {
+  const { s, guard } = setup(820);
+  Object.assign(guard, { floor: 4, x: 54, level: 2, xp: 30 });
+  sim.addIncident(s, 'marauder', 4, 54, { targetFloor: 4, targetX: 54 });
+  sim.spawnRandomIncident(s, 'scumbag');
+  advance(s, 1);
+  const saved = sim.serialize(s);
+  const restored = sim.deserialize(saved);
+  advance(s, 2);
+  advance(restored, 2);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  for (const [key, value] of [['mode', 'teleport'], ['stamina', -1], ['loot', 1.5], ['targetFloor', 99]]) {
+    const invalid = JSON.parse(saved);
+    invalid.incidents.find((i) => i.type === 'marauder')[key] = value;
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)), key);
+  }
+});
+
+test('security donut cravings slow movement, persist and clear with a guard-only purchased donut', () => {
+  const { s, guard } = setup(821);
+  Object.assign(guard, { floor: 5, x: 30, stamina: 20, donutT: 89.9 });
+  const money = s.money;
+  advance(s, 0.2);
+  assert.equal(guard.donutT, config.TUNING.donutCravingSeconds);
+  assert.equal(s.money, money);
+  assert.equal(s.events.filter((event) => event.text && event.text.includes('is craving donuts')).length, 1);
+  sim.commandCrew(s, guard.id, 5, 95);
+  advance(s, 1);
+  assert.ok(Math.abs(guard.x - 30 - config.TUNING.walkSpeed * 1.2 * 0.4 * 0.8) < 1e-8);
+  assert.equal(sim.deserialize(sim.serialize(s)).crew.at(-1).donutT, 90);
+  Object.assign(guard, { floor: 0, x: config.DISPENSER_X, state: 'idle', goal: null });
+  const manager = s.crew[0];
+  manager.x = config.DISPENSER_X;
+  assert.equal(sim.buyItem(s, manager.id, 0, 'donut').ok, false);
+  assert.equal(s.money, money);
+  assert.equal(sim.buyItem(s, guard.id, 0, 'donut').ok, true);
+  const before = guard.stamina;
+  const eat = sim.crewActions(s, guard.id, 0, guard.x).find((action) => action.eat);
+  assert.ok(eat);
+  assert.equal(sim.performAction(s, guard.id, eat), true);
+  assert.equal(guard.stamina, before + config.TUNING.donutStamina);
+  assert.equal(guard.donutT, 0);
+  assert.equal(guard.item, null);
+});
+
+test('donut timers pause off duty and old saves gain donut stock without accepting invalid craving timers', () => {
+  const { s, guard } = setup(822);
+  Object.assign(guard, { floor: 1, x: config.STAFF_HIDEOUT_X, state: 'hidden', donutT: 80 });
+  advance(s, 3);
+  assert.equal(guard.donutT, 80);
+  const legacy = JSON.parse(sim.serialize(s));
+  legacy.crew.forEach((c) => { delete c.donutT; });
+  legacy.dispensers.forEach((d) => { delete d.stock.donut; });
+  const restored = sim.deserialize(JSON.stringify(legacy));
+  assert.ok(restored.crew.every((c) => c.donutT === 0));
+  assert.ok(restored.dispensers.every((d) => d.stock.donut === config.ITEMS.donut.stock));
+  for (const value of [-1, 91, 'hungry']) {
+    legacy.crew.at(-1).donutT = value;
+    assert.throws(() => sim.deserialize(JSON.stringify(legacy)));
+  }
+});

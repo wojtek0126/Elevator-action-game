@@ -60,3 +60,27 @@ test('Polish fire controls keep lockdown and server-room instructions clear', ()
   assert.match(locale.t('No non-server fires to extinguish. Server rooms need foam or firefighters.'), /piany albo strażaków/);
   locale.setLanguage('en');
 });
+
+test('security expansion names, dispatch actions and battle events translate dynamically', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('Mammoth Marauder'), 'Mamut szabrownik');
+  assert.equal(locale.t('Scumbags'), 'Skumbagi');
+  assert.match(locale.t('Challenge the Mammoth Marauder (stamina battle)'), /Mamutem szabrownikiem.*energ/i);
+  assert.equal(locale.t('Escort out the scumbag (uses stamina)'), 'Wyprowadź: skumbag (zużywa energię)');
+  assert.equal(locale.t('Mammoth Marauder left after five minutes.'), 'Mamut szabrownik odchodzi po pięciu minutach.');
+  assert.equal(locale.t('Security Guard ran out of stamina in a security battle.'), 'Ochroniarz stracił całą energię podczas starcia z ochroną.');
+  assert.equal(locale.t('THEFT · Stamina: 83/100 · Visit: 245s left'), 'KRADZIEŻ · Energia: 83/100 · Pozostały pobyt: 245 s');
+  assert.equal(locale.t('Security requires shift 3, CCTV Cameras and a Security Booth.'), 'Ochrona wymaga zmiany 3, kamer monitoringu i posterunku ochrony.');
+  locale.setLanguage('en');
+});
+
+test('security donut cravings, item actions and notifications translate', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('Craving donuts'), 'Ma ochotę na pączki');
+  assert.equal(locale.t('DONUTS!'), 'PĄCZKI!');
+  assert.equal(locale.t('Eat a donut (+60 stamina; clears cravings)'), 'Zjedz pączka (+60 energii; zaspokaja ochotę)');
+  assert.equal(locale.t('Security Guard eats a donut: +60 stamina. Donut craving cleared.'), 'Ochroniarz zjada pączka: +60 energii. Zachcianka na pączki minęła.');
+  assert.equal(locale.t('Security Guard is craving donuts. Movement speed reduced until a donut break.'), 'Ochroniarz ma ochotę na pączki. Ruch zwalnia do przerwy na pączka.');
+  assert.equal(locale.t('Donut'), 'Pączek');
+  locale.setLanguage('en');
+});

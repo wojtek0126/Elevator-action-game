@@ -36,6 +36,7 @@
     const conditions = [];
     if (injury) conditions.push((injury.severity || 'serious') + ' injury');
     if (c.terrified > 0) conditions.push('Terrified');
+    if (c.role === 'security' && c.donutT >= C.TUNING.donutCravingSeconds) conditions.push('Craving donuts');
     if (c.hurt > 0 && !injury) conditions.push('Hurt');
     if (c.exhausted && c.state !== 'sleeping') conditions.push('Exhausted');
     return conditions;
@@ -138,7 +139,8 @@
       const button = document.createElement('button');
       button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
-      const maxLevel = c.level === C.TUNING.crewXpThresholds.length;
+      const levelCap = sim.crewLevelCap(c);
+      const maxLevel = c.level >= levelCap;
       const previous = C.TUNING.crewXpThresholds[c.level - 1];
       const needed = maxLevel ? 1 : C.TUNING.crewXpThresholds[c.level] - previous;
       const earned = maxLevel ? 1 : c.xp - previous;
@@ -163,7 +165,9 @@
     $('track-crew').textContent = trackedCrew === selectedCrew ? 'STOP TRACKING' : 'TRACK CREW';
     $('track-crew').setAttribute('aria-pressed', String(trackedCrew === selectedCrew));
     $('crew-detail').classList.toggle('muted', !c);
-    $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills + (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
+    $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills +
+      (c.role === 'security' ? ' Battle power: ' + sim.securityPower(c) + '.' : '') +
+      (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
     const liftPicker = $('crew-elevator');
     if (!liftPicker.options.length) state.elevators.forEach((e) => {
@@ -180,8 +184,10 @@
     $('occupy-crew').title = 'Stay aboard for shelter, or assign a destination. Six total occupants; crew are safe from floor hazards inside.';
     $('patrol-crew').textContent = c && c.patrol ? 'STOP PATROL' : 'AUTO-PATROL';
     $('patrol-crew').setAttribute('aria-pressed', String(!!c && c.patrol));
-    $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || !state.upgrades.patrol || c.level < 3));
-    $('patrol-crew').title = 'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
+    const securityPatrol = c && c.role === 'security';
+    $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || (!securityPatrol && (!state.upgrades.patrol || c.level < 3))));
+    $('patrol-crew').title = securityPatrol ? 'Security guards patrol from level 1. Manual orders take priority.' :
+      'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
     $('animal-watch-crew').textContent = c && c.animalWatch ? 'STOP ANIMAL WATCH' : 'ANIMAL WATCH';
     $('animal-watch-crew').setAttribute('aria-pressed', String(!!c && c.animalWatch));
     $('animal-watch-crew').disabled = !c || c.role !== 'janitor' || !!state.over || state.dayEnded || state.won ||
@@ -226,38 +232,63 @@
     $('heal-self').disabled = unavailable;
     $('hide-crew').disabled = unavailable || !!(c.goal && c.goal.intent && c.goal.intent.type === 'hide');
     $('resume-crew').hidden = !c || c.state !== 'hidden';
-    const roleCounts = {};
-    state.crew.forEach((person) => { roleCounts[person.role] = (roleCounts[person.role] || 0) + 1; });
-    const availableRoles = Object.keys(C.HIRE_PRICE).filter((role) => (roleCounts[role] || 0) < sim.maxCrewPerRole(state));
-    $('hire').disabled = !availableRoles.some((role) => state.money >= sim.price(state, C.HIRE_PRICE[role]));
+    $('hire').disabled = state.over || state.won || !Object.keys(C.HIRE_PRICE).some((role) => sim.hireAvailability(state, role).ok);
   }
 
-  const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', scumbag: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'marauder', 'disruptor'];
+  function availableSecurity(inc) {
+    return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
+  }
+  function incidentCandidates(inc) {
+    if (securityFirstTypes.includes(inc.type)) {
+      const guards = availableSecurity(inc);
+      if (guards.length) return guards;
+    }
+    return state.crew.filter((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
+  }
+  function emergencyServiceFor(inc) {
+    const def = C.INCIDENTS[inc.type];
+    if ((def.role === null && !availableSecurity(inc).length) || (inc.type === 'ghost' && inc.basement) ||
+        (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) return emergencyFor[inc.type];
+    if (inc.type === 'scumbag' && !incidentCandidates(inc).length) return emergencyFor[inc.type];
+    return null;
+  }
+  function incidentActionLabel(inc) {
+    if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
+    if (inc.type === 'scumbag') return availableSecurity(inc).length ? 'SECURITY' : 'POLICE';
+    if (inc.type === 'marauder') return 'SECURITY';
+    if (securityFirstTypes.includes(inc.type)) {
+      const service = emergencyServiceFor(inc);
+      return availableSecurity(inc).length ? 'SECURITY' : service ? C.SERVICES[service].name.toUpperCase() : 'GO';
+    }
+    if (inc.type === 'roofdamage') return 'REPAIR CREW';
+    if (inc.type === 'fire') return 'FIRE BRIGADE';
+    if (inc.type === 'corpse') return 'CORONER';
+    if (inc.type === 'injury') return (inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC';
+    if (inc.type === 'ghost' && inc.basement) return 'EXORCIST';
+    return 'GO';
+  }
   function incidentActionDisabled(inc) {
     if (inc.responder !== null) return 'A responder is already assigned to this incident.';
-    const def = C.INCIDENTS[inc.type];
-    const service = def.role === null || (inc.type === 'ghost' && inc.basement) ||
-      (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized) ? emergencyFor[inc.type] : null;
+    const service = emergencyServiceFor(inc);
     if (service) {
       const cost = sim.servicePrice(state, service);
       return state.money < cost ? 'Not enough money to call ' + C.SERVICES[service].name + ' (' + money(cost) + ').' : '';
     }
-    return state.crew.some((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital') ? '' :
+    return incidentCandidates(inc).length ? '' :
       "No available crew member meets this incident's role and level requirements.";
   }
 
   function respondTo(inc) {
-    const role = C.INCIDENTS[inc.type].role;
-    const candidates = state.crew.filter((c) => sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
-    if (role === null || (inc.type === 'ghost' && inc.basement) || (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) {
-      const service = emergencyFor[inc.type];
-      if (service) {
-        const result = sim.callService(state, service);
-        showToast(result.msg);
-        updateUi();
-        return;
-      }
+    const service = emergencyServiceFor(inc);
+    if (service) {
+      const result = sim.callService(state, service);
+      showToast(result.msg);
+      updateUi();
+      return;
     }
+    const candidates = incidentCandidates(inc);
     const c = candidates.sort((a, b) => Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
     if (!c) {
       showToast('No available crew member can handle that incident.');
@@ -316,8 +347,11 @@
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
-        inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '';
-      const action = inc.type === 'disruptor' ? 'MANAGER · -50 HP' : inc.type === 'roofdamage' ? 'REPAIR CREW' : inc.type === 'fire' ? 'FIRE BRIGADE' : inc.type === 'corpse' ? 'CORONER' : inc.type === 'injury' ? ((inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC') : inc.type === 'drunk' || inc.type === 'drugvisitor' ? 'POLICE' : inc.type === 'ghost' && inc.basement ? 'EXORCIST' : 'GO';
+        inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
+        inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
+          (inc.loot ? ' · Loot: ' + inc.loot : '') +
+          (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
+      const action = incidentActionLabel(inc);
       const actionDisabled = incidentActionDisabled(inc);
       const row = document.createElement('div');
       row.className = 'incident-card';
@@ -883,24 +917,28 @@
       updateUi();
     });
     $('hire').addEventListener('click', () => {
-      const roles = Object.keys(C.HIRE_PRICE).filter((role) => state.crew.filter((c) => c.role === role).length < sim.maxCrewPerRole(state));
-      if (!roles.length) { showToast('Every role is fully staffed.'); return; }
-      openMenu($('hire').getBoundingClientRect().left, $('hire').getBoundingClientRect().bottom + 4, roles.map((role) => ({
-        label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — ' + money(sim.price(state, C.HIRE_PRICE[role])),
-        run: () => {
-          const result = sim.hire(state, role);
-          showToast(result.msg);
-          if (result.crew) {
-            if (trackedElevator !== null) {
-              trackedElevator = null;
-              $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+      const roles = Object.keys(C.HIRE_PRICE);
+      openMenu($('hire').getBoundingClientRect().left, $('hire').getBoundingClientRect().bottom + 4, roles.map((role) => {
+        const availability = sim.hireAvailability(state, role);
+        return {
+          label: C.ROLES[role].icon + ' Hire ' + C.ROLES[role].name + ' — ' + money(sim.price(state, C.HIRE_PRICE[role])) +
+            (availability.ok ? '' : ' · ' + availability.msg),
+          useful: availability.ok,
+          run: () => {
+            const result = sim.hire(state, role);
+            showToast(result.msg);
+            if (result.crew) {
+              if (trackedElevator !== null) {
+                trackedElevator = null;
+                $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
+              }
+              selectedCrew = result.crew.id;
+              renderer.view.selected = selectedCrew;
             }
-            selectedCrew = result.crew.id;
-            renderer.view.selected = selectedCrew;
-          }
-          updateUi();
-        },
-      })));
+            updateUi();
+          },
+        };
+      }));
     });
     document.addEventListener('pointerdown', (event) => {
       if (!event.target.closest('.context-menu') && event.target.id !== 'hire') $('context-menu').hidden = true;

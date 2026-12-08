@@ -5,6 +5,15 @@ require('../js/sim.js');
 const { sim, config: C } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 const fire = (s, floor, x = 320) => sim.addIncident(s, 'fire', floor, x);
+function crewForRole(s, role) {
+  if (role !== 'security') return s.crew.find((person) => person.role === role);
+  s.day = 3;
+  s.money = 10000;
+  Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+  const c = sim.hire(s, role).crew;
+  c.patrol = false;
+  return c;
+}
 
 test('two burning floors freeze every cabin, doors and riders until all fires are out', () => {
   const s = sim.createState(110);
@@ -128,7 +137,7 @@ test('flame exposure damages all staff roles at the stage-scaled rate and leaves
   for (const role of Object.keys(C.ROLES)) {
     for (const intensity of [1, 3]) {
       const s = sim.createState(112);
-      const c = s.crew.find((person) => person.role === role);
+      const c = crewForRole(s, role);
       Object.assign(c, { floor: 5, x: 320, hp: 80, hurt: 1 });
       const burning = fire(s, 5);
       burning.intensity = intensity;
@@ -171,7 +180,7 @@ test('walking across flames injures tenants once, preserves visitor records and 
 test('all roles pick up free cabinet extinguishers and retain all three foam charges', () => {
   for (const role of Object.keys(C.ROLES)) {
     const s = sim.createState(114);
-    const c = s.crew.find((person) => person.role === role);
+    const c = crewForRole(s, role);
     Object.assign(c, { x: 24 });
     const money = s.money;
     assert.equal(sim.pickFireExtinguisher(s, c.id, 0).ok, true);

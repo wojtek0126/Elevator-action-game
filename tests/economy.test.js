@@ -92,7 +92,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
 
 test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
-  const upgrades = Object.keys(config.UPGRADES).filter((key) => key !== 'fireSystems');
+  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth'].includes(key));
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
@@ -153,6 +153,7 @@ test('shop unlocks prevent early purchases and allow them on the advertised shif
     if (!item.unlock) continue;
     const s = sim.createState(3);
     s.money = 100000;
+    if (item.requires) s.upgrades[item.requires] = true;
     s.day = item.unlock - 1;
     assert.equal(sim.buyUpgrade(s, key).ok, false);
     s.day = item.unlock;
@@ -177,9 +178,13 @@ test('shop unlocks prevent early purchases and allow them on the advertised shif
 test('each staff expansion unlocks another hire per specialist role and persists', () => {
   const s = sim.createState(5);
   s.money = 100000;
+  s.day = 3;
+  s.upgrades.cctv = true;
+  s.upgrades.securityBooth = true;
   for (const role of Object.keys(config.HIRE_PRICE)) {
-    assert.equal(sim.hire(s, role).ok, true);
-    assert.equal(sim.hire(s, role).ok, true);
+    while (s.crew.filter((c) => c.role === role).length < config.MAX_PER_ROLE) {
+      assert.equal(sim.hire(s, role).ok, true);
+    }
     assert.equal(sim.hire(s, role).ok, false);
   }
   let state = s;
