@@ -669,15 +669,52 @@
     emit(s, 'sfx', null, { sfx: 'rage' });
   }
 
+  function dogServiceTrip(s, dt) {
+    if (s.fireLockdown || s.blackout > 0) return;
+    const dogs = s.people.filter((p) => p.kind === 'dog' && !p.serviceRide && !p.frozenBy &&
+      !p.abandoned && p.state === 'waiting' && p.floor === 0);
+    for (const p of dogs) {
+      if (rnd(s) >= C.PERSON_KINDS.dog.serviceTripRate * dt) continue;
+      const e = s.elevators.find((cab) => cab.service);
+      if (!e || !usable(e) || e.manualStop || e.riders.length >= capacity(e)) continue;
+      const destinations = e.floors.filter((floor) => floor >= 2 && floor !== p.dest);
+      if (!destinations.length) continue;
+      p.serviceRide = true;
+      p.elev = e.id;
+      p.leg = pick(s, destinations);
+      p.dest = p.leg;
+      p.tx = doorX(e.idx);
+      p.state = 'serviceWalk';
+      addStop(e, 0);
+      emit(s, 'info', '🐕 ' + p.name + ' wandered into the service elevator.', { floor: 0, x: p.x });
+    }
+  }
+
+  function boardServiceDogs(s, e, floor) {
+    for (const p of s.people) {
+      if (e.riders.length >= capacity(e)) break;
+      if (p.kind !== 'dog' || !p.serviceRide || p.state !== 'serviceWait' || p.elev !== e.id ||
+          p.floor !== floor || e.floors.indexOf(floor) < 0) continue;
+      p.state = 'riding';
+      p.lastModel = e.model;
+      p.lastElev = e.id;
+      e.riders.push(p.id);
+      addStop(e, p.leg);
+    }
+  }
+
   // Dogs and chickens do their business wherever they are.
   function animalBusiness(s, p, dt) {
     const kd = C.PERSON_KINDS[p.kind];
     if (p.state === 'riding' || p.state === 'trapped') {
       const e = s.elevators.find((x) => x.riders.indexOf(p.id) !== -1);
       if (!e || e.soiled || rnd(s) >= kd.pooRate * dt) return;
-      e.soiled = p.kind === 'dog' && rnd(s) < 0.5 ? 'pee' : 'poo';
+      e.soiled = p.kind === 'dog' ?
+        (e.service ? pick(s, ['pee', 'poo', 'vomit']) : rnd(s) < 0.5 ? 'pee' : 'poo') : 'poo';
       dirty(s, e, 30);
-      emit(s, 'alarm', (p.kind === 'dog' ? '🐕 ' : '🐔 ') + p.name + (e.soiled === 'pee' ? ' PEED' : ' POOPED') + ' in elevator ' + e.id + '! No joy from that cab until a janitor cleans it.');
+      const action = e.soiled === 'pee' ? ' PEED' : e.soiled === 'poo' ? ' POOPED' : ' VOMITED';
+      emit(s, 'alarm', (p.kind === 'dog' ? '🐕 ' : '🐔 ') + p.name + action + ' in ' +
+        (e.service ? 'service ' : '') + 'elevator ' + e.id + '! No joy from that cab until a janitor cleans it.');
       emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
       shitHappens(s, 8, 'animal accident in cab ' + e.id);
       return;
@@ -826,6 +863,7 @@
 
   function updatePeople(s, dt) {
     const walkSpeed = T.walkSpeed;
+    dogServiceTrip(s, dt);
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
@@ -838,6 +876,24 @@
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
       if (p.state === 'injured') continue;
+      if (p.serviceRide && p.state === 'serviceWalk') {
+        if (walk(p, p.tx, T.walkSpeed, dt)) {
+          p.state = 'serviceWait';
+          addStop(elevById(s, p.elev), p.floor);
+        }
+        continue;
+      }
+      if (p.serviceRide && p.state === 'serviceWait') {
+        const e = elevById(s, p.elev);
+        if (!e || !usable(e) || e.manualStop) {
+          p.serviceRide = false;
+          p.elev = null;
+          p.leg = null;
+          p.state = 'waiting';
+          p.replan = 0;
+        }
+        continue;
+      }
       if (p.state === 'fleeLobby') {
         if (p.floor > 0) {
           if (walk(p, STAIRS_CX, walkSpeed * 2, dt)) {
@@ -1239,6 +1295,7 @@
         }
       }
     }
+    if (e.service && usable(e) && !e.manualStop) boardServiceDogs(s, e, f);
     return moved;
   }
 
@@ -4429,6 +4486,10 @@
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.serviceRide === undefined || (typeof p.serviceRide === 'boolean' &&
+        (!p.serviceRide || (p.kind === 'dog' && ['S'].includes(p.elev) &&
+          ['serviceWalk', 'serviceWait', 'riding', 'trapped', 'walkOut', 'injured'].includes(p.state) &&
+          Number.isInteger(p.leg) && p.leg >= 2 && p.leg < C.FLOORS)))) &&
       (p.abandoned === undefined || typeof p.abandoned === 'boolean') &&
       (p.state !== 'fleeLobby' || (p.abandoned === true && Number.isFinite(p.fleeStairs) && p.fleeStairs >= 0 && p.fleeStairs < T.stairsSecondsPerFloor)) &&
       (p.chatted === undefined || typeof p.chatted === 'boolean') &&

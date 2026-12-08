@@ -19,6 +19,8 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.match(overdose, /karetkę/);
   assert.match(locale.t('🔥 The photocopier tried to print a barbecue invitation. It supplied the barbecue. Call the Fire Brigade!'), /Wezwij straż pożarną/);
   assert.match(locale.t('🩹 Grażyna stabilized. Waiting for the ambulance...'), /karetkę/);
+  assert.match(locale.t('🐕 Burek the dog VOMITED in service elevator S! No joy from that cab until a janitor cleans it.'), /wymioty w windzie serwisowej S/);
+  assert.match(locale.t('🐕 Burek the dog wandered into the service elevator.'), /wchodzi do windy serwisowej/);
 });
 
 test('locale switches translate dynamic interface statuses and restore original English messages', () => {

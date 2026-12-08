@@ -460,7 +460,9 @@
     [/^(.*) mistook elevator (\w+) for a restroom! A janitor is needed\.$/, '$1 myli windę $2 z toaletą! Potrzebny dozorca, a potem okulista od oznakowania.'],
     [/^(.*) redecorated elevator (\w+) with vomit! A janitor is needed\.$/, '$1 dekoruje windę $2 wymiocinami. Potrzebny dozorca. Projekt wnętrza odrzucony.'],
     [/^(.*) laid a GOLDEN EGG on floor ([\dL]+)! \+\$50$/, '$1 znosi ZŁOTE JAJO na piętrze $2! +$$50. Księgowość robi wielkie oczy.'],
-    [/^(.*) (PEED|POOPED) in elevator (\w+)! No joy from that cab until a janitor cleans it\.$/, (_, name, kind, id) => `${name}: ${kind === 'PEED' ? 'siusiu' : 'kupa'} w windzie ${id}! Zero radości do sprzątania. Kabina nie jest wybiegiem.`],
+    [/^(.*) (PEED|POOPED|VOMITED) in (service )?elevator (\w+)! No joy from that cab until a janitor cleans it\.$/, (_, name, kind, service, id) =>
+      `${name}: ${kind === 'PEED' ? 'siusiu' : kind === 'POOPED' ? 'kupa' : 'wymioty'} w ${service ? 'windzie serwisowej' : 'windzie'} ${id}! Zero radości do sprzątania. Kabina nie jest wybiegiem.`],
+    [/^(.*) wandered into the service elevator\.$/, '$1 wchodzi do windy serwisowej. Nawet psy wiedzą, że tam jest więcej miejsca.'],
     [/^CABLE SNAPPED! Elevator (\w+) is falling!!!$/, 'LINA PĘKŁA! Winda $1 spada!!! To nie jest kurs ekspresowy.'],
     [/^(.*) activates Mop Dash: \+50% movement speed for 10 seconds!$/, '$1 włącza turbo-mop: +50% prędkości na 10 sekund! Podłoga próbuje nadążyć.'],
     [/^(.*) is on the way to floor ([\dL]+)\.$/, '$1 jedzie na piętro $2. Wreszcie ktoś, kto zna adres.'],

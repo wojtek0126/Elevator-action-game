@@ -159,7 +159,7 @@
     drunk: { name: 'Drunk', weight: 0.2, unlock: 2, joy: 0, rageBelow: -1, icon: '🥴', troubleRate: 1 / 30 },
     drugvisitor: { name: 'Drug-affected visitor', weight: 0.08, unlock: 11, joy: 0, rageBelow: -1, icon: '😵' },
     // Animals wander in, ride the cabs and... leave presents. Clean it up or there is NO joy.
-    dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70 },
+    dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70, serviceTripRate: 1 / 90 },
     chicken: { name: 'Chicken', weight: 0.45, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🐔', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
   };
   const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
