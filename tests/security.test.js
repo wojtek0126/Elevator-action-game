@@ -41,6 +41,39 @@ test('security hiring requires shift 3, CCTV and a purchased booth without spend
   assert.equal(sim.crewLevelCap(guard), 4);
 });
 
+test('security hiring uses an 80/20 gender roll, matching names and deterministic saved RNG', () => {
+  let men = 0;
+  for (let seed = 0; seed < 500; seed++) {
+    const s = sim.createState(seed);
+    Object.assign(s, { day: 3, money: 100000, seed });
+    Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+    const restored = sim.deserialize(sim.serialize(s));
+    const expected = sim._rnd({ seed }) < 0.8 ? 'm' : 'f';
+    const guard = sim.hire(s, 'security').crew;
+    const savedGuard = sim.hire(restored, 'security').crew;
+    assert.equal(guard.gender, expected);
+    assert.equal(sim.genderOf(guard.name), expected);
+    assert.deepEqual(savedGuard, guard);
+    assert.equal(sim.deserialize(sim.serialize(s)).crew.at(-1).gender, expected);
+    if (guard.gender === 'm') men++;
+  }
+  assert.ok(men > 375 && men < 425, 'independent hires should be approximately 80% male');
+});
+
+test('security gender rolls do not alter existing guards or non-security hiring when gendered names run out', () => {
+  const { s, guard } = setup(840);
+  guard.gender = 'f';
+  s.usedNames = config.CREW_NAMES.slice();
+  s.seed = 1;
+  const second = sim.hire(s, 'security').crew;
+  assert.equal(second.gender, 'm');
+  assert.match(second.name, /^Worker #/);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.crew.find((c) => c.id === guard.id).gender, 'f');
+  const janitor = sim.hire(s, 'janitor').crew;
+  assert.equal(janitor.gender, sim.genderOf(janitor.name));
+});
+
 test('guards move slowly, gain four levels of speed and power, and save at their level cap', () => {
   const { s, guard } = setup(811);
   const manager = s.crew[0];

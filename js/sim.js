@@ -4372,10 +4372,11 @@
     if (!available.ok) return available;
     const cost = price(s, C.HIRE_PRICE[role]);
     s.money -= cost;
-    const free = C.CREW_NAMES.filter((n) => s.usedNames.indexOf(n) === -1);
+    const gender = role === 'security' ? (rnd(s) < T.securityMaleChance ? 'm' : 'f') : undefined;
+    const free = C.CREW_NAMES.filter((n) => s.usedNames.indexOf(n) === -1 && (!gender || genderOf(n) === gender));
     const name = free.length ? pick(s, free) : 'Worker #' + s.nextId;
     s.usedNames.push(name);
-    const c = newCrew(s, role, name);
+    const c = newCrew(s, role, name, gender);
     s.crew.push(c);
     return { ok: true, msg: name + ' the ' + C.ROLES[role].name.toLowerCase() + ' joined the crew!', crew: c };
   }

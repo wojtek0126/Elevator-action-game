@@ -554,15 +554,30 @@
     if (c.role === 'technician') px(ctx, x + f * 3, y - 6 - (c.task ? Math.floor(t * 5 + c.id) % 2 : 0), 2, 1, '#b0bec5');
     if (c.role === 'manager') px(ctx, x - f * 3 - (f > 0 ? 1 : 0), y - 7, 2, 3, '#efebe9');
     if (c.role === 'security') {
+      const moving = c.state === 'walk' || c.state === 'stairs';
+      const phase = c.state === 'stairs' ? t * 8 + c.id : c.x / 3;
+      const female = c.gender === 'f';
+      const sway = moving ? Math.round(Math.sin(phase * 1.6) * (female ? 1 : 1.5)) : 0;
+      const sag = moving ? Math.round((1 + Math.sin(phase * 2 - 0.8)) * (female ? 0.5 : 1)) : 0;
+      const bellyX = x + sway;
+      const bellyY = y - 9 + sag;
+      const radius = female ? 4 : 6;
       px(ctx, x - 6, y - 12, 12, 6, '#171c28');
-      px(ctx, x - 7, y - 10, 14, 4, '#171c28');
       px(ctx, x - 5, y - 11, 10, 4, '#203b66');
-      px(ctx, x - 4, y - 11, 1, 3, '#46648c');
-      px(ctx, x - 6, y - 9, 12, 2, '#203b66');
-      px(ctx, x - 1, y - 8, 2, 2, '#f4d35e');
-      px(ctx, x - 5, y - 4, 10, 1, '#9bb7c8');
-      px(ctx, x - 6, y - 3, 3, 2, '#172844');
-      px(ctx, x + 3, y - 3, 3, 2, '#172844');
+      px(ctx, x - f * 3, y - 11, 2, 2, '#f4d35e');
+      const step = moving ? Math.round(Math.sin(phase)) : 0;
+      px(ctx, x - 5 + step, y - 3, 3, 2, '#172844');
+      px(ctx, x + 3 - step, y - 3, 3, 2, '#172844');
+      for (let row = 0; row < 6; row++) {
+        const half = radius + [-2, 0, 1, 1, 0, -2][row];
+        px(ctx, bellyX - half - 1, bellyY + row, half * 2 + 3, 1, '#171c28');
+        px(ctx, bellyX - half, bellyY + row, half * 2 + 1, 1, '#2c4c78');
+        px(ctx, bellyX + half - 1, bellyY + row, 2, 1, '#182e50');
+      }
+      px(ctx, bellyX - radius + 1, bellyY + 1, 2, 3, '#5877a0');
+      px(ctx, bellyX - 1, bellyY + 2, 1, 2, '#b8c5d2');
+      px(ctx, bellyX - radius + 1, bellyY + 6, radius * 2 - 1, 1, '#0f1b30');
+      px(ctx, bellyX - 1, bellyY + 6, 3, 1, '#d6b960');
       if (c.donutT >= T.donutCravingSeconds && Math.floor(t / 24) % 3 === 0 && t % 24 < 1.4) {
         const bubbleX = x - 17;
         const bubbleY = y - 28;

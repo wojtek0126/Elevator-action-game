@@ -257,6 +257,7 @@
     patrolPauseSeconds: 6,
     animalCatchSeconds: 1,
     securityPower: [8, 11, 15, 20],
+    securityMaleChance: 0.8,
     securityStaminaPerSecond: 5,
     marauderStaminaPerSecond: 10,
     troublemakerShift: 20,
