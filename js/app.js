@@ -393,7 +393,7 @@
     if (list.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
     list.innerHTML = '';
     state.elevators.forEach((e, index) => {
-      const status = e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
+      const status = e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.dateT > 0 ? 'LOVE · ' + Math.ceil(e.dateT) + 's' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
       const row = document.createElement('div');
       row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');

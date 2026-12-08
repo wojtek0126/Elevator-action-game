@@ -104,3 +104,12 @@ test('office bullies names, harassment effects and visit status translate', () =
   locale.setLanguage('en');
   assert.equal(locale.t('Blobfish'), 'Blobfish');
 });
+
+test('adult lovers arrival, private elevator and return-to-service messages translate', () => {
+  locale.setLanguage('pl');
+  assert.match(locale.t('An adult couple entered the lobby, looking for an empty elevator.'), /Dorosła para/);
+  assert.equal(locale.t('LOVE · 12s'), 'MIŁOŚĆ · 12s');
+  assert.match(locale.t('Love in elevator A! A private date: +600 joy over 12 seconds, -10% durability.'), /Miłość w windzie A.*600.*12.*10%/);
+  assert.equal(locale.t('The elevator date is over. Elevator A is back in service.'), 'Randka w windzie zakończona. Winda A wraca do pracy.');
+  locale.setLanguage('en');
+});

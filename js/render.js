@@ -70,6 +70,14 @@
   }
   const healthColor = (v) => (v > 0.6 ? '#4caf50' : v > 0.3 ? '#ffc107' : '#f44336');
 
+  function drawHeart(ctx, x, y, color) {
+    px(ctx, x, y, 2, 2, color);
+    px(ctx, x + 3, y, 2, 2, color);
+    px(ctx, x, y + 1, 5, 2, color);
+    px(ctx, x + 1, y + 3, 3, 1, color);
+    px(ctx, x + 2, y + 4, 1, 1, color);
+  }
+
   // ---------- palettes ----------
   const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524'];
   const HAIR = ['#2b1b0e', '#6b3e1e', '#d8b55b', '#a33a2a', '#9a9a9a'];
@@ -115,6 +123,24 @@
       const x = (i * 97) % C.WORLD_W;
       const y = UNDER_Y + 6 + ((i * 53) % (C.UNDER_H - 8));
       px(g, x, y, 1, 1, i % 3 ? '#3a2a1c' : '#1c130c');
+    }
+    for (let layer = 0; layer < 4; layer++) {
+      for (let rock = 0; rock < 25; rock++) {
+        const rx = rock * 16 + layer % 2 * 8;
+        const ry = UNDER_Y + 5 + layer * 15;
+        px(g, rx, ry, 14, 12, layer % 2 ? '#392b2c' : '#453332');
+        px(g, rx + 1, ry + 1, 10, 1, '#5d4641');
+        px(g, rx + 11, ry + 4, 2, 6, '#2b2229');
+        if ((rock * 7 + layer) % 13 === 0) {
+          px(g, rx + 4, ry + 4, 3, 2, '#5797a3');
+          px(g, rx + 5, ry + 3, 1, 1, '#a4d6c9');
+        }
+      }
+    }
+    for (let root = 0; root < 20; root++) {
+      const rx = root * 21;
+      px(g, rx, UNDER_Y + 2, 1, 5 + root % 7, '#78915c');
+      px(g, rx, UNDER_Y + 5, 3, 1, '#526b45');
     }
     px(g, 0, UNDER_Y, C.WORLD_W, 3, '#555');
     for (let i = 0; i < 9; i++) {
@@ -171,6 +197,27 @@
       // hall wall
       px(g, 16, y, C.WORLD_W - 16, FH, info.color);
       px(g, 16, y, C.WORLD_W - 16, 1, lerpColor(info.color, '#000000', 0.35));
+      const mortar = lerpColor(info.color, '#172133', 0.3);
+      for (let row = 0; row < 3; row++) {
+        px(g, 16, y + row * 6 + 2, C.WORLD_W - 16, 1, mortar);
+        for (let bx = 18 + (row % 2) * 9; bx < C.WORLD_W; bx += 18) {
+          px(g, bx, y + row * 6 + 2, 1, 6, mortar);
+          px(g, bx + 2, y + row * 6 + 3, 5, 1, lerpColor(info.color, '#ffffff', 0.07));
+        }
+      }
+      px(g, 16, y + 18, C.WORLD_W - 16, 4, type === 'apartment' ? '#735039' : '#435163');
+      for (let plank = 18; plank < C.WORLD_W; plank += 12) {
+        px(g, plank, y + 19, 9, 1, type === 'apartment' ? '#98704b' : '#657487');
+        px(g, plank + 10, y + 19, 1, 3, '#222e3c');
+      }
+      for (const lampX of [34, 96, 296, 378]) {
+        for (let glow = 3; glow > 0; glow--) {
+          px(g, lampX - glow * 2, y + 2, glow * 4 + 1, 3 + glow * 2,
+            lerpColor(info.color, '#ffe4a3', (4 - glow) * 0.035));
+        }
+        px(g, lampX - 2, y + 2, 5, 1, '#283342');
+        px(g, lampX - 1, y + 3, 3, 1, '#ffe6ad');
+      }
       // wainscot
       px(g, 16, y + 15, C.WORLD_W - 16, 1, lerpColor(info.color, '#ffffff', 0.15));
       // floor slab
@@ -212,6 +259,20 @@
       if (type === 'office') {
         px(g, 368, y + 16, 3, 6, '#3b2a1a');
         px(g, 366, y + 12, 7, 5, '#3f8f3f');
+        px(g, 367, y + 12, 2, 3, '#86bc62');
+        px(g, 29, y + 10, 9, 7, '#302d3f');
+        px(g, 30, y + 11, 7, 5, '#7196ab');
+        px(g, 31, y + 12, 4, 1, '#d4e4b7');
+      }
+      if (type === 'apartment') {
+        px(g, 29, y + 9, 8, 8, '#493a36');
+        px(g, 30, y + 10, 6, 6, '#92b7b2');
+        px(g, 30, y + 14, 6, 2, '#4e795b');
+        px(g, 33, y + 11, 2, 2, '#ffe6ad');
+        px(g, 370, y + 18, 8, 4, '#88583d');
+        px(g, 373, y + 11, 1, 8, '#557b46');
+        px(g, 369, y + 12, 5, 3, '#6d9d50');
+        px(g, 373, y + 9, 4, 3, '#94b45d');
       }
       if (type === 'service') {
         px(g, 16, y + 3, C.WORLD_W - 16, 2, '#777');
@@ -246,6 +307,12 @@
         px(g, x, y, C.SHAFT_W, FH - 2, '#141419');
         px(g, x, y, 1, FH - 2, '#000');
         px(g, x + C.SHAFT_W - 1, y, 1, FH - 2, '#000');
+        px(g, x + 1, y, 1, FH - 2, '#35434f');
+        px(g, x + C.SHAFT_W - 2, y, 1, FH - 2, '#26333e');
+        for (let bolt = 4; bolt < FH - 2; bolt += 10) {
+          px(g, x + 1, y + bolt, 1, 1, '#87949b');
+          px(g, x + C.SHAFT_W - 2, y + bolt, 1, 1, '#657482');
+        }
         if (served) {
           // landing door frame
           px(g, x + 2, y + 1, C.SHAFT_W - 4, 1, def.service ? '#a89a3a' : '#8a8a96');
@@ -395,7 +462,7 @@
   function drawPerson(ctx, p, y, t) {
     if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
     if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
-    const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby'].includes(p.state);
+    const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk'].includes(p.state);
     const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
       sitting: p.state === 'sitting' || p.state === 'chatting' };
     if (p.kind === 'ceo') {
@@ -710,6 +777,20 @@
       // sky strip above the roof
       w.fillStyle = sky;
       w.fillRect(0, 0, C.WORLD_W, C.ROOF_H);
+      for (let band = 0; band < C.ROOF_H; band += 4) {
+        px(w, 0, band, C.WORLD_W, 4, lerpColor(sky, '#b8c5da', band / C.ROOF_H * 0.15));
+      }
+      for (let hill = 0; hill < 18; hill++) {
+        const height = 8 + (hill * 13) % 18;
+        px(w, hill * 24, C.ROOF_H - height, 24, height, lerpColor(sky, '#344c68', 0.38));
+        px(w, hill * 24 + 6, C.ROOF_H - height - 4, 12, 4, lerpColor(sky, '#344c68', 0.38));
+      }
+      for (let cloud = 0; cloud < 4; cloud++) {
+        const cloudX = (cloud * 111 + Math.floor(t * 2)) % (C.WORLD_W + 55) - 40;
+        const cloudY = 4 + cloud % 2 * 8;
+        px(w, cloudX, cloudY + 3, 28, 3, lerpColor(sky, '#ffffff', 0.2));
+        px(w, cloudX + 6, cloudY, 15, 5, lerpColor(sky, '#ffffff', 0.25));
+      }
       if (dk > 0.3) {
         for (let i = 0; i < 40; i++) px(w, (i * 71) % C.WORLD_W, (i * 37) % (C.ROOF_H - 8), 1, 1, 'rgba(255,255,255,' + (dk * (0.4 + ((i + Math.floor(t)) % 3) * 0.2)).toFixed(2) + ')');
         const moonX = 250 + Math.round(Math.sin(hour / 4) * 60);
@@ -722,7 +803,7 @@
       const neon = Math.floor(t * 2) % 7 ? (nightmare ? '#ff1744' : '#ff4fd8') : '#552244';
       text(w, nightmare ? 'KING OF DEATH' : 'KING OF ELEVATORS', 160 - (nightmare ? 0 : 16), C.ROOF_H - 22, neon);
 
-      w.drawImage(staticLayer, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H, 0, C.ROOF_H, C.WORLD_W, C.WORLD_H - C.ROOF_H);
+      w.drawImage(staticLayer, 0, 0);
       if (s.day >= T.basementShift) {
         px(w, 16, UNDER_Y + 4, 86, 22, '#242433');
         px(w, 42, UNDER_Y + 7, 14, 19, '#090912');
@@ -844,6 +925,9 @@
       for (const p of s.people) {
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         drawPerson(w, p, feetY(p.floor), t);
+        if (s.lovers && s.lovers.ids.includes(p.id)) {
+          drawHeart(w, p.x - 2, feetY(p.floor) - 21 - Math.round(Math.sin(t * 3)), '#ff82ae');
+        }
         if (p.state === 'chatting' && KOE.sim.hasChatPartner(s, p)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', p.x - 4, feetY(p.floor) - 22, '#d8fff0');
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
@@ -1019,7 +1103,7 @@
       // cable
       let top = cabTop(e.pos);
       if (e.falling) top = Math.min(top, C.WORLD_H - 22);
-      const shakeX = e.possessed ? Math.round(Math.sin(t * 40)) : e.loveT > 0 ? Math.round(Math.sin(t * 24) * 2) : 0;
+      const shakeX = e.possessed ? Math.round(Math.sin(t * 40)) : e.loveT > 0 || e.dateT > 0 ? Math.round(Math.sin(t * 24) * 2) : 0;
       if (e.loveT > 0) top += Math.round(Math.sin(t * 18));
       if (!e.falling) px(g, x + 11, C.ROOF_H - 6, 1, Math.max(0, top - C.ROOF_H + 6), '#666');
       // pending hall calls: tiny lit buttons
@@ -1104,17 +1188,14 @@
         px(g, cx, top + 19, 18, 1, red);
         text(g, 'FIRE', cx - 1, top - 7, red);
       }
-      if (e.loveT > 0 && !e.falling) {
+      if ((e.loveT > 0 || e.dateT > 0) && !e.falling) {
+        if (e.dateT > 0) text(g, 'LOVE', cx + 1, top - 8, '#ff82ae');
         for (let i = 0; i < 5; i++) {
           const age = (t * 0.8 + i / 5) % 1;
           const hx = cx - 4 + i * 6 + Math.round(Math.sin(t * 3 + i));
           const hy = top + 12 - Math.round(age * 28);
           g.globalAlpha = 1 - age;
-          px(g, hx, hy, 2, 2, '#ff1744');
-          px(g, hx + 3, hy, 2, 2, '#ff1744');
-          px(g, hx, hy + 1, 5, 2, '#ff1744');
-          px(g, hx + 1, hy + 3, 3, 1, '#ff1744');
-          px(g, hx + 2, hy + 4, 1, 1, '#ff1744');
+          drawHeart(g, hx, hy, '#ff1744');
         }
         g.globalAlpha = 1;
       }

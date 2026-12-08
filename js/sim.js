@@ -233,6 +233,7 @@
       riders: [],
       lovePairs: [],
       loveT: 0,
+      dateT: 0,
       manualStop: false,
       broken: false,
       oos: false,
@@ -330,6 +331,8 @@
       stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0, shpDay: 0, bestCombo: 0 },
       elevators: [],
       people: [],
+      lovers: null,
+      loversDay: 0,
       crew: [],
       incidents: [],
       harassersSpawned: false,
@@ -365,7 +368,7 @@
   // ---------- elevator helpers ----------
   const serves = (e, f) => e.floors.indexOf(f) !== -1;
   function usable(e) {
-    return !e.broken && !e.oos && !e.possessed && !e.falling;
+    return !e.broken && !e.oos && !e.possessed && !e.falling && !(e.dateT > 0);
   }
   function addStop(e, f) {
     if (e.stops.indexOf(f) === -1) e.stops.push(f);
@@ -995,6 +998,75 @@
       other.floor === person.floor && Math.abs(other.x - person.x) <= 30);
   }
 
+  function spawnLovers(s) {
+    if (s.over || s.won || s.dayEnded || s.lovers || s.loversDay === s.day || s.people.length > 138) return null;
+    const pair = [
+      spawnPerson(s, 0, 2, 'regular'),
+      spawnPerson(s, 0, 2, 'regular'),
+    ];
+    pair.forEach((p, i) => Object.assign(p, {
+      name: i ? 'Ms. Valentine' : 'Mr. Valentine', gender: i ? 'f' : 'm',
+      state: 'loverWalk', x: 20 + i * 7, elev: null, leg: null, chatted: true,
+    }));
+    s.lovers = { ids: pair.map((p) => p.id), phase: 'seeking', lift: null, destination: null, age: 0 };
+    s.loversDay = s.day;
+    emit(s, 'info', 'An adult couple entered the lobby, looking for an empty elevator.',
+      { floor: 0, x: 24 });
+    return s.lovers;
+  }
+
+  function releaseLovers(s) {
+    const date = s.lovers;
+    if (!date) return;
+    const e = elevById(s, date.lift);
+    if (e) e.dateT = 0;
+    for (const id of date.ids) {
+      const p = s.people.find((person) => person.id === id);
+      if (!p || p.frozenBy || p.abandoned || !['loverWalk', 'loverWait', 'riding'].includes(p.state)) continue;
+      if (p.state === 'riding' && e) {
+        p.leg = p.dest;
+        addStop(e, p.leg);
+      } else {
+        p.state = 'walkIn';
+        assignRoute(s, p);
+      }
+    }
+    s.lovers = null;
+  }
+
+  function updateLovers(s, dt) {
+    const date = s.lovers;
+    if (!date) return;
+    const pair = date.ids.map((id) => s.people.find((p) => p.id === id));
+    const e = elevById(s, date.lift);
+    if (pair.some((p) => !p || p.frozenBy || p.abandoned ||
+        !['loverWalk', 'loverWait', 'riding'].includes(p.state)) ||
+        (date.phase !== 'seeking' && (!e || e.broken || e.falling || e.possessed || e.oos ||
+          e.riders.length !== 2 || !date.ids.every((id) => e.riders.includes(id))))) {
+      emit(s, 'info', 'The couple postponed their elevator date. Safety first.');
+      releaseLovers(s);
+      return;
+    }
+    if (date.phase !== 'seeking') return;
+    date.age += dt;
+    if (date.age >= T.loversWaitSeconds) {
+      emit(s, 'info', 'The couple could not find a private elevator and continued their visit.');
+      releaseLovers(s);
+      return;
+    }
+    if (fireActive(s) || s.blackout > 0) return;
+    const available = (cab) => cab && !cab.service && usable(cab) && !cab.manualStop && !cab.riders.length &&
+      serves(cab, 0) && cab.floors.some((f) => f >= 2);
+    const cab = available(e) ? e : s.elevators.filter(available).sort((a, b) => Math.abs(a.pos) - Math.abs(b.pos))[0];
+    date.lift = cab ? cab.id : null;
+    if (!cab) return;
+    addStop(cab, 0);
+    pair.forEach((p, i) => {
+      p.elev = cab.id;
+      p.state = walk(p, doorX(cab.idx) + (i ? 3 : -3), T.walkSpeed, dt) ? 'loverWait' : 'loverWalk';
+    });
+  }
+
   // ---------- elevators ----------
   function wearMult(s, e) {
     return model(e).wear * (s.upgrades.lube ? 0.7 : 1) * (1 - 0.1 * (e.reinforcement || 0));
@@ -1073,6 +1145,19 @@
 
   function alightAndBoard(s, e, f) {
     if (s.fireLockdown) return false;
+    const date = s.lovers;
+    if (date && date.lift === e.id && date.phase !== 'seeking') {
+      if (date.phase === 'riding' && f === date.destination) {
+        date.phase = 'celebrating';
+        e.dateT = T.loversJamSeconds;
+        e.phase = 'idle';
+        e.doorT = 0;
+        C.PARTS.forEach((part) => { e.parts[part] = Math.max(0, e.parts[part] - 10); });
+        emit(s, 'good', 'Love in elevator ' + e.id + '! A private date: +600 joy over 12 seconds, -10% durability.',
+          { floor: f, x: doorX(e.idx) });
+      }
+      return false;
+    }
     let moved = false;
     for (let i = e.riders.length - 1; i >= 0; i--) {
       const a = getAgent(s, e.riders[i]);
@@ -1125,6 +1210,21 @@
       }
     }
     if (!e.service) {
+      if (date && date.phase === 'seeking' && date.lift === e.id && f === 0 && !e.riders.length &&
+          !fireActive(s) && !e.manualStop && date.ids.every((id) => {
+            const p = getAgent(s, id);
+            return p && p.state === 'loverWait' && p.floor === 0 && Math.abs(p.x - doorX(e.idx)) <= 6;
+          })) {
+        date.destination = pick(s, e.floors.filter((floor) => floor >= 2));
+        date.phase = 'riding';
+        date.ids.forEach((id) => {
+          const p = getAgent(s, id);
+          Object.assign(p, { state: 'riding', dest: date.destination, leg: date.destination, lastModel: e.model, lastElev: e.id });
+          e.riders.push(id);
+        });
+        addStop(e, date.destination);
+        return true;
+      }
       for (const p of s.people) {
         if (e.riders.length >= cap) break;
         if (p.state === 'waiting' && !p.frozenBy && p.elev === e.id && p.floor === f) {
@@ -1164,6 +1264,21 @@
     if (e.broken) return;
     if (s.fireLockdown) return;
     if (s.blackout > 0) return;
+    if (e.dateT > 0) {
+      const spent = Math.min(dt, e.dateT);
+      e.dateT = Math.max(0, e.dateT - dt);
+      const joy = T.loversJoy * spent / T.loversJamSeconds;
+      s.joyTotal += joy;
+      s.stats.joyDay += joy;
+      if (e.dateT < 1e-7) {
+        e.dateT = 0;
+        e.loveT = T.crewLoveSeconds;
+        s.lovers = null;
+        e.phase = 'opening';
+        emit(s, 'good', 'The elevator date is over. Elevator ' + e.id + ' is back in service.');
+      }
+      return;
+    }
     if (e.manualStop) {
       if (!e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
         e.manualStop = false;
@@ -1306,8 +1421,8 @@
         e.doorT = 1;
         e.phase = 'open';
         e.timer = T.dwellTime;
-        alightAndBoard(s, e, Math.round(e.pos));
         e.parts.doors = Math.max(0, e.parts.doors - 0.2 * wearMult(s, e));
+        alightAndBoard(s, e, Math.round(e.pos));
       }
       return;
     }
@@ -4156,6 +4271,8 @@
     if (!opts.noPeople) spawnPeople(s, dt);
     updateRoofStrike(s, dt, opts);
     if (!opts.noIncidents) trySpawnIncidents(s, dt);
+    if (!opts.noPeople && !s.lovers && s.loversDay !== s.day && rnd(s) < dt / T.loversSpawnSeconds) spawnLovers(s);
+    updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
     if (s.over) return;
@@ -4234,6 +4351,8 @@
       if (c.trappedHeartAttackRolled === undefined) c.trappedHeartAttackRolled = false;
     });
     if (object(s)) {
+      if (s.lovers === undefined) s.lovers = null;
+      if (s.loversDay === undefined) s.loversDay = 0;
       if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
         s.incidents.some((inc) => object(inc) && HARASSER_TYPES.includes(inc.type));
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
@@ -4257,9 +4376,11 @@
       if (!object(e)) return;
       if (e.lovePairs === undefined) e.lovePairs = [];
       if (e.loveT === undefined) e.loveT = 0;
+      if (e.dateT === undefined) e.dateT = 0;
       if (e.manualStop === undefined) e.manualStop = false;
     });
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
+      Number.isFinite(e.dateT) && e.dateT >= 0 && e.dateT <= T.loversJamSeconds &&
       (e.customName === undefined || typeof e.customName === 'boolean') &&
       typeof e.name === 'string' && e.name.trim().length > 0 && e.name.length <= 24 && !/[\u0000-\u001f\u007f]/.test(e.name) &&
       Number.isInteger(e.reinforcement) && e.reinforcement >= 0 && e.reinforcement <= T.elevatorReinforcementMax &&
@@ -4363,6 +4484,21 @@
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+        !Number.isInteger(s.loversDay) || s.loversDay < 0 || s.loversDay > s.day ||
+        (s.lovers !== null && (!object(s.lovers) || !Array.isArray(s.lovers.ids) || s.lovers.ids.length !== 2 ||
+          !s.lovers.ids.every(Number.isInteger) || s.lovers.ids[0] === s.lovers.ids[1] ||
+          !['seeking', 'riding', 'celebrating'].includes(s.lovers.phase) ||
+          !Number.isFinite(s.lovers.age) || s.lovers.age < 0 || s.lovers.age >= T.loversWaitSeconds ||
+          s.loversDay === 0 || !Array.isArray(s.people) ||
+          !s.lovers.ids.every((id) => s.people.some((p) => object(p) && p.id === id && p.kind === 'regular')) ||
+          (s.lovers.lift !== null && !C.ELEVATORS.some((e) => e.id === s.lovers.lift && !e.service && e.floors.includes(0))) ||
+          (s.lovers.phase !== 'seeking' && (!Number.isInteger(s.lovers.destination) ||
+            s.lovers.destination < 2 || !Array.isArray(s.elevators) || !s.elevators.some((e) =>
+              object(e) && e.id === s.lovers.lift && Array.isArray(e.floors) && e.floors.includes(s.lovers.destination) &&
+              (s.lovers.phase !== 'celebrating' || (e.dateT > 0 && e.pos === s.lovers.destination)) &&
+              Array.isArray(e.riders) && e.riders.length === 2 && s.lovers.ids.every((id) => e.riders.includes(id))))))) ||
+        (Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && e.dateT > 0 &&
+          (!s.lovers || s.lovers.lift !== e.id || s.lovers.phase !== 'celebrating'))) ||
         typeof s.harassersSpawned !== 'boolean' ||
         typeof s.fireLockdown !== 'boolean' || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||
         !Number.isFinite(s.sprayT) || s.sprayT < 0 || s.sprayT > T.fireSpraySeconds ||
@@ -4376,6 +4512,8 @@
         !Array.isArray(s.elevators) || s.elevators.length !== C.ELEVATORS.length || !s.elevators.every(validElevator) ||
         !Array.isArray(s.crew) || !s.crew.length || !s.crew.every(validCrew) ||
         !Array.isArray(s.people) || !s.people.every(validPerson) ||
+        s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
+          (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
         !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
         (s.roofStrike !== undefined && s.roofStrike !== null && (!numbers(s.roofStrike, ['x', 'age', 'day']) ||
           !known(C.ROOF_EVENTS, s.roofStrike.kind) || s.roofStrike.x < 60 || s.roofStrike.x > 340 ||
@@ -4503,7 +4641,7 @@
     renameElevator,
     sitCrew, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
-    planRoute, spawnPerson, addIncident, spawnRandomIncident, breakdown, startFall,
+    planRoute, spawnPerson, spawnLovers, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
