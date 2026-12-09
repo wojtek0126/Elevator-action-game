@@ -120,7 +120,7 @@ test('advanced kits require an upgrade, are single-use and do not replace ordina
   assert.equal(sim.buyItem(s, worker.id, 0, 'advancedMedkit').ok, false);
   assert.ok(sim.buyUpgrade(s, 'advancedMedkits').ok);
   assert.ok(sim.buyItem(s, worker.id, 0, 'advancedMedkit').ok);
-  assert.equal(dispenser.stock.advancedMedkit, 1);
+  assert.equal(dispenser.stock.advancedMedkit, 0);
   Object.assign(worker, { floor: -2, x: victim.x });
   const ordinary = sim.addIncident(s, 'injury', -2, victim.x, { severity: 'medium', victim: 'Patient' });
   assert.equal(sim.applyItem(s, worker, { inc: ordinary.id }), false);
@@ -164,7 +164,7 @@ test('first aid cannot stabilize a car accident and old dispenser saves migrate 
   assert.ok(loaded.dispensers.every((d) => d.stock.advancedMedkit === config.ITEMS.advancedMedkit.stock));
 });
 
-test('injury deadlines and kit restocks carry over to the next shift', () => {
+test('injury deadlines and depleted kits carry over to the next shift', () => {
   const { s, car } = setup();
   const victim = s.crew[1];
   const inc = hit(s, car, victim);
@@ -174,7 +174,7 @@ test('injury deadlines and kit restocks carry over to the next shift', () => {
   assert.equal(s.dayEnded, true);
   const timer = inc.timer;
   sim.nextDay(s);
-  assert.equal(s.dispensers[0].stock.advancedMedkit, config.ITEMS.advancedMedkit.stock);
+  assert.equal(s.dispensers[0].stock.advancedMedkit, 0);
   assert.equal(inc.timer, timer);
   advance(s, 1);
   assert.ok(inc.timer < timer);

@@ -979,6 +979,16 @@
       }
 
       drawRoofDamage(w, s);
+      if (s.upgrades.engineRoom) {
+        const x = C.ENGINE_PANEL.x;
+        const y = floorTop(C.ENGINE_PANEL.floor);
+        const fault = KOE.sim.engineFaults(s).length > 0;
+        px(w, x - 5, y + 10, 11, 11, '#17292f');
+        px(w, x - 4, y + 11, 9, 8, '#5e7780');
+        px(w, x - 3, y + 12, 3, 3, fault ? (Math.floor(t * 3) % 2 ? '#ff302f' : '#6a1515') : '#29453c');
+        px(w, x + 1, y + 12, 3, 3, s.engineOverrideActive ? '#80ed9b' : '#38594d');
+        px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
+      }
       if (s.upgrades.securityBooth) {
         const y = feetY(0);
         px(w, 260, y - 22, 27, 21, '#17232b');

@@ -256,15 +256,20 @@
     };
   }
 
-  // Fill every dispenser with items (holy water is rare: 50% chance per machine).
+  function refillDispenser(d) {
+    Object.keys(C.ITEMS).forEach((key) => { d.stock[key] = C.ITEMS[key].stock; });
+  }
+
   function restock(s) {
     s.dispensers.forEach((d) => {
       d.stock = {};
-      Object.keys(C.ITEMS).forEach((k) => {
-        const n = C.ITEMS[k].stock;
-        d.stock[k] = k === 'holywater' ? (rnd(s) < 0.5 ? n : 0) : n;
-      });
+      refillDispenser(d);
     });
+  }
+
+  // Keep the historical seeded RNG sequence despite removing random holy-water stock.
+  function advanceLegacyStockRolls(s) {
+    s.dispensers.forEach(() => rnd(s));
   }
 
   // 'f' or 'm' for every human character.
@@ -355,6 +360,7 @@
       sprinklerDay: 0,
       sprayT: 0,
       upgrades: {},
+      engineOverrideActive: false,
       blackout: 0,
       roofStrike: null,
       roofScars: [],
@@ -367,6 +373,7 @@
       events: [],
     };
     C.ELEVATORS.forEach((def, i) => s.elevators.push(newElevator(s, def, i)));
+    advanceLegacyStockRolls(s);
     restock(s);
     const female = opts.managerGender === 'f';
     s.crew.push(newCrew(s, 'manager', female ? 'You (Manager)' : 'You (Manager)', female ? 'f' : 'm'));
@@ -424,7 +431,7 @@
   function legCost(s, e, from, to) {
     const load = e.riders.length + waitingFor(s, e);
     const full = load >= capacity(e) ? 6 : 0;
-    return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed) + e.stops.length * 1.6 + load * 1.1 + full;
+    return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed * engineMultiplier(s)) + e.stops.length * 1.6 + load * 1.1 + full;
   }
 
   function planRoute(s, from, to, responder = false) {
@@ -1402,8 +1409,31 @@
   }
 
   // ---------- elevators ----------
+  function engineMultiplier(s) {
+    return s.engineOverrideActive ? 1.15 : 1;
+  }
+
+  function engineFaults(s) {
+    return s.elevators.filter((e) => e.broken || s.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id));
+  }
+
+  function enginePanelReach(s, c) {
+    return !!(c && c.role === 'technician' && c.hp > 0 && !c.exhausted && ['idle', 'walk'].includes(c.state) &&
+      c.floor === C.ENGINE_PANEL.floor && Math.abs(c.x - C.ENGINE_PANEL.x) <= 16 &&
+      s.upgrades.engineRoom && !s.over && !s.won && !s.dayEnded);
+  }
+
+  function setEngineOverride(s, crewId, enabled) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!enginePanelReach(s, c)) return { ok: false, msg: 'An available technician must be at the unlocked engine panel.' };
+    if (!s.upgrades.engineOverride1) return { ok: false, msg: 'Buy Engine Override Tier 1 first.' };
+    if (typeof enabled !== 'boolean') return { ok: false, msg: 'Choose whether to enable or disable the engine override.' };
+    s.engineOverrideActive = enabled;
+    return { ok: true, msg: enabled ? 'Engine override enabled: +15% speed and normal wear.' : 'Engine override disabled.' };
+  }
+
   function wearMult(s, e) {
-    return model(e).wear * (s.upgrades.lube ? 0.7 : 1) * (1 - 0.1 * (e.reinforcement || 0));
+    return model(e).wear * (s.upgrades.lube ? 0.7 : 1) * (1 - 0.1 * (e.reinforcement || 0)) * engineMultiplier(s);
   }
 
   function onFloorPassed(s, e, f) {
@@ -1674,7 +1704,7 @@
       }
       const dir = Math.sign(e.possTarget - e.pos);
       e.dir = dir;
-      const speed = T.elevatorSpeed * 1.6;
+      const speed = T.elevatorSpeed * 1.6 * engineMultiplier(s);
       const before = e.pos;
       e.pos = clamp(e.pos + dir * speed * dt, 0, C.FLOORS - 1);
       if (Math.floor(before) !== Math.floor(e.pos) || Math.ceil(before) !== Math.ceil(e.pos)) {
@@ -1688,7 +1718,7 @@
       return;
     }
 
-    const speed = T.elevatorSpeed * model(e).speed;
+    const speed = T.elevatorSpeed * model(e).speed * engineMultiplier(s);
     if (e.phase === 'idle') {
       if (e.oos && e.riders.length === 0) {
         e.stops = e.summon !== null ? [e.summon] : [];
@@ -3804,6 +3834,24 @@
     return true;
   }
 
+  function restockDispensers(s, crewId, index) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
+        ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) {
+      return { ok: false, msg: 'Select an available staff member to restock dispensers.' };
+    }
+    if (index !== undefined && (!Number.isInteger(index) || !s.dispensers[index])) {
+      return { ok: false, msg: 'Select a valid dispenser.' };
+    }
+    const targets = index === undefined ? s.dispensers.map((_, i) => i) : [index];
+    releaseCrewService(s, c, c.task);
+    if (!commandCrew(s, crewId, C.STAFF_STORE.floor, C.STAFF_STORE.x,
+      { type: 'restockDispenser', stage: 'collect', targets, current: 0 })) {
+      return { ok: false, msg: 'Unable to send staff for dispenser supplies.' };
+    }
+    return { ok: true, msg: 'Heading to the B1 staff storeroom for dispenser supplies.' };
+  }
+
   function routeCrew(s, c) {
     const g = c.goal;
     if (!g) {
@@ -3914,6 +3962,26 @@
     if (g && g.intent && g.intent.type === 'revive') finishCrewRevive(s, c, g.intent.id);
     if (g && g.intent && g.intent.type === 'dispenser') {
       emit(s, 'vending', null, { crew: c.id, dispenser: g.intent.index });
+    }
+    if (g && g.intent && g.intent.type === 'enginePanel') {
+      if (enginePanelReach(s, c)) emit(s, 'enginePanel', null, { crew: c.id });
+      else emit(s, 'alarm', 'An available technician must be at the unlocked engine panel.');
+    }
+    if (g && g.intent && g.intent.type === 'restockDispenser') {
+      const task = g.intent;
+      if (task.stage === 'deliver') {
+        const d = s.dispensers[task.targets[task.current]];
+        refillDispenser(d);
+        emit(s, 'good', c.name + ' checked and restocked the dispenser on floor ' + floorLabel(d.floor) + '.');
+        task.current++;
+      }
+      if (task.current < task.targets.length) {
+        task.stage = 'deliver';
+        const next = s.dispensers[task.targets[task.current]];
+        commandCrew(s, c.id, next.floor, next.x, task);
+      } else {
+        emit(s, 'good', c.name + ' finished the dispenser restocking route.');
+      }
     }
     if (g && g.intent && g.intent.type === 'incident') c.follow = g.intent.id;
     if (g && g.intent && g.intent.type === 'use') applyItem(s, c, g.intent);
@@ -4226,8 +4294,14 @@
         });
       });
     s.dispensers.forEach((d, i) => {
-      if (d.floor === floor && Math.abs(d.x - x) < 24) out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
+      if (d.floor === floor && Math.abs(d.x - x) < 24) {
+        out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
+        out.push({ icon: '📦', label: 'Check and restock this dispenser', restockDispenser: i, useful: true });
+      }
     });
+    if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
+      out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
+    }
     C.REST_CHAIRS.filter((seat) => seat.floor === floor && Math.abs(seat.x - x) < 14).forEach((seat) => {
       out.push({ icon: '🪑', label: 'Sit and slowly recover stamina', floor, x: seat.x, intent: { type: 'sit', seat }, useful: loungeSafe(s, floor) && !seatOccupied(s, seat, c) });
     });
@@ -4309,6 +4383,11 @@
       const r = callService(s, action.phone);
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
+    }
+    if (action.restockDispenser !== undefined) return restockDispensers(s, crewId, action.restockDispenser).ok;
+    if (action.intent && action.intent.type === 'enginePanel') {
+      if (c.role !== 'technician' || !s.upgrades.engineRoom) return false;
+      return commandCrew(s, crewId, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'enginePanel' });
     }
     if (action.intent && action.intent.type === 'catchAnimal') {
       const animal = s.people.find((p) => p.id === action.intent.person && ['dog', 'chicken'].includes(p.kind));
@@ -5028,7 +5107,7 @@
   function buyUpgrade(s, key) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
-    if (u.requires && !s.upgrades[u.requires]) return { ok: false, msg: 'Buy CCTV Cameras first.' };
+    if (u.requires && !s.upgrades[u.requires]) return { ok: false, msg: u.requires === 'cctv' ? 'Buy CCTV Cameras first.' : 'Buy Engine Modifications first.' };
     if (u.unlock && s.day < u.unlock) return { ok: false, msg: u.name + ' unlocks on shift ' + u.unlock };
     if (u.crewLevel && !s.crew.some((c) => c.level >= u.crewLevel)) return { ok: false, msg: u.name + ' requires a crew member at level ' + u.crewLevel };
     if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
@@ -5052,7 +5131,7 @@
     if (item.requires && !s.upgrades[item.requires]) return { ok: false, msg: 'Buy Advanced Medikit Supply first.' };
     if (!dispenserReach(s, c, index)) return { ok: false, msg: c.name + ' must stand at the dispenser' };
     if (d.cooldown > 0) return { ok: false, msg: 'Dispenser cooling down (' + Math.ceil(d.cooldown) + ' s)' };
-    if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (restocked next shift)' };
+    if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (send staff to restock)' };
     if (c.item) return { ok: false, msg: c.name + ' already carries the ' + C.ITEMS[c.item.type].name + '. Use or drop it first!' };
     if (item.roles.indexOf(c.role) === -1) return { ok: false, msg: 'ACCESS DENIED: ' + C.ROLES[c.role].name + 's cannot take ' + item.name };
     const cost = price(s, item.price);
@@ -5115,7 +5194,7 @@
     s.stats.moneyDay = 0;
     s.stats.incidentsDay = 0;
     s.stats.shpDay = 0;
-    restock(s);
+    advanceLegacyStockRolls(s);
     s.fireExtinguishers.forEach((cabinet) => { cabinet.stock = 1; });
     // Ordinary ghosts fade at dawn; basement hauntings persist.
     s.incidents = s.incidents.filter((i) => {
@@ -5259,6 +5338,7 @@
         stairsT: 0, stairsDir: 0, waitT: 0 });
     });
     if (object(s)) {
+      if (s.engineOverrideActive === undefined) s.engineOverrideActive = false;
       if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
       if (s.danielMilestone === undefined) s.danielMilestone = Math.floor(s.shp / T.danielMilestone);
       if (s.lovers === undefined) s.lovers = null;
@@ -5273,6 +5353,9 @@
         if (object(d) && object(d.stock) && d.stock.extinguisher === undefined) d.stock.extinguisher = 0;
         if (object(d) && object(d.stock) && d.stock.donut === undefined) d.stock.donut = C.ITEMS.donut.stock;
         if (object(d) && object(d.stock) && d.stock.advancedMedkit === undefined) d.stock.advancedMedkit = C.ITEMS.advancedMedkit.stock;
+        if (object(d) && object(d.stock)) Object.keys(C.ITEMS).forEach((key) => {
+          if (Number.isFinite(d.stock[key]) && d.stock[key] >= 0) d.stock[key] = Math.min(d.stock[key], C.ITEMS[key].stock);
+        });
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (object(inc) && inc.type === 'daniel' && inc.seenSpecial === undefined) inc.seenSpecial = [];
@@ -5351,6 +5434,16 @@
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
+      (!c.goal || !c.goal.intent || c.goal.intent.type !== 'restockDispenser' ||
+        (Array.isArray(c.goal.intent.targets) && c.goal.intent.targets.length > 0 &&
+          c.goal.intent.targets.length <= C.DISPENSER_FLOORS.length &&
+          c.goal.intent.targets.every((i) => Number.isInteger(i) && i >= 0 && i < C.DISPENSER_FLOORS.length) &&
+          new Set(c.goal.intent.targets).size === c.goal.intent.targets.length &&
+          Number.isInteger(c.goal.intent.current) && c.goal.intent.current >= 0 &&
+          c.goal.intent.current < c.goal.intent.targets.length &&
+          (c.goal.intent.stage === 'collect' ? c.goal.intent.current === 0 && c.goal.floor === C.STAFF_STORE.floor && c.goal.x === C.STAFF_STORE.x :
+            c.goal.intent.stage === 'deliver' && c.goal.floor === C.DISPENSER_FLOORS[c.goal.intent.targets[c.goal.intent.current]] &&
+            c.goal.x === C.DISPENSER_X))) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
       Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
@@ -5479,8 +5572,10 @@
           (inc.id === a.id || inc.person === a.id))) &&
       (a.state === 'escorted' || a.state === 'riding'));
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
-      Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) => Number.isFinite(d.stock[key]));
+      Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) =>
+        Number.isInteger(d.stock[key]) && d.stock[key] >= 0 && d.stock[key] <= C.ITEMS[key].stock);
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+        typeof s.engineOverrideActive !== 'boolean' || (s.engineOverrideActive && (!s.upgrades || !s.upgrades.engineRoom || !s.upgrades.engineOverride1)) ||
         !Number.isInteger(s.loversDay) || s.loversDay < 0 || s.loversDay > s.day ||
         (s.lovers !== null && (!object(s.lovers) || !Array.isArray(s.lovers.ids) || s.lovers.ids.length !== 2 ||
           !s.lovers.ids.every(Number.isInteger) || s.lovers.ids[0] === s.lovers.ids[1] ||
@@ -5644,6 +5739,7 @@
     renameElevator,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
+    engineFaults, enginePanelReach, setEngineOverride, restockDispensers,
     planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
