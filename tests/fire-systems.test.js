@@ -43,6 +43,7 @@ test('two burning floors freeze every cabin, doors and riders until all fires ar
   const technician = s.crew[3];
   Object.assign(technician, { floor: 3, x: 256, item: { type: 'extinguisher', uses: 3 } });
   assert.equal(sim.applyItem(s, technician, { inc: server.id }), true);
+  advance(s, 3);
   assert.equal(s.fireLockdown, false);
   advance(s, 0.1);
   assert.ok(s.elevators.some((e, i) => e.pos !== before[i].pos));
@@ -133,7 +134,7 @@ test('uncontrolled flames grow at 20-second boundaries and spread to an adjoinin
   assert.ok(s.events.some((ev) => ev.text && ev.text.includes('grew to stage 3')));
 });
 
-test('flame exposure damages all staff roles at the stage-scaled rate and leaves cabin riders safe', () => {
+test('flame exposure damages all staff roles at 1 HP per second regardless of stage and leaves cabin riders safe', () => {
   for (const role of Object.keys(C.ROLES)) {
     for (const intensity of [1, 3]) {
       const s = sim.createState(112);
@@ -142,7 +143,8 @@ test('flame exposure damages all staff roles at the stage-scaled rate and leaves
       const burning = fire(s, 5);
       burning.intensity = intensity;
       advance(s, 0.5);
-      assert.ok(Math.abs(c.hp - (80 - 8 * intensity * 0.5)) < 1e-6);
+      assert.ok(Math.abs(c.hp - 79.5) < 1e-6);
+      assert.equal(c.burned, true);
       c.state = 'riding';
       c.liftId = 'F';
       const e = s.elevators[5];
@@ -154,30 +156,27 @@ test('flame exposure damages all staff roles at the stage-scaled rate and leaves
   }
 });
 
-test('walking across flames injures tenants once, preserves visitor records and can be treated', () => {
+test('NPCs avoid flames without burn injuries and resume walking after the fire is out', () => {
   for (const kind of ['regular', 'drunk', 'drugvisitor']) {
     const s = sim.createState(113);
     s.day = 11;
     const p = sim.spawnPerson(s, 5, 0, kind);
-    Object.assign(p, { floor: 5, x: 260, state: 'walkOut', tx: 340 });
+    Object.assign(p, { floor: 5, dest: 5, x: 240, state: 'walkOut', tx: 340 });
     const burning = fire(s, 5, 300);
     burning.intensity = 3;
-    advance(s, 0.2);
-    assert.equal(p.state, 'injured');
-    const injury = s.incidents.find((inc) => inc.personVictim === p.id);
-    assert.equal(injury.severity, 'medium');
-    assert.match(injury.victim, /burned crossing flames/);
+    advance(s, 2);
+    assert.ok(p.x < burning.x - sim.fireRadius(burning));
+    assert.notEqual(p.state, 'injured');
+    assert.ok(!s.incidents.some((inc) => inc.personVictim === p.id));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    s.incidents = s.incidents.filter((inc) => inc !== burning);
+    const x = p.x;
     advance(s, 0.5);
-    assert.equal(s.incidents.filter((inc) => inc.personVictim === p.id).length, 1);
-    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
-    const medic = s.crew[2];
-    Object.assign(medic, { floor: 5, x: p.x, item: { type: 'medkit', uses: 1 } });
-    assert.equal(sim.applyItem(s, medic, { inc: injury.id }), true);
-    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    if (kind === 'regular') assert.ok(p.x > x);
   }
 });
 
-test('all roles pick up free cabinet extinguishers and retain all three foam charges', () => {
+test('all roles get five fire-unit charges consumed only after three seconds of spraying', () => {
   for (const role of Object.keys(C.ROLES)) {
     const s = sim.createState(114);
     const c = crewForRole(s, role);
@@ -185,23 +184,128 @@ test('all roles pick up free cabinet extinguishers and retain all three foam cha
     const money = s.money;
     assert.equal(sim.pickFireExtinguisher(s, c.id, 0).ok, true);
     advance(s, 0.05);
-    assert.deepEqual(c.item, { type: 'extinguisher', uses: 3 });
+    assert.deepEqual(c.item, { type: 'extinguisher', uses: 5 });
     assert.equal(s.money, money);
     assert.equal(s.fireExtinguishers[0].stock, 0);
-    const burning = fire(s, 3, 320);
-    Object.assign(burning, { intensity: 3, growT: 19, spreadT: 29 });
     Object.assign(c, { floor: 3, x: 256 });
-    for (const uses of [2, 1, 0]) {
+    for (const uses of [4, 3, 2, 1, 0]) {
+      const burning = fire(s, 3, 320);
       assert.equal(sim.applyItem(s, c, { inc: burning.id }), true);
+      advance(s, 2.95);
+      assert.ok(s.incidents.includes(burning));
+      assert.equal(c.item.uses, uses + 1);
+      assert.ok(c.goal.intent.progress > 2.9);
+      advance(s, 0.05);
+      assert.ok(!s.incidents.includes(burning));
       if (uses) {
         assert.equal(c.item.uses, uses);
-        assert.equal(burning.intensity, uses);
-        assert.equal(burning.growT, 0);
-        assert.equal(burning.spreadT, 0);
       } else {
         assert.equal(c.item, null);
-        assert.ok(!s.incidents.includes(burning));
       }
+    }
+  }
+});
+
+test('spraying resumes from saved progress, reduces one fire stage, and cancelled work spends no charge', () => {
+  const s = sim.createState(121);
+  const c = s.crew[0];
+  const burning = fire(s, 3, 320);
+  burning.intensity = 3;
+  Object.assign(c, { floor: 3, x: 256, item: { type: 'extinguisher', uses: 5 } });
+  assert.equal(sim.applyItem(s, c, { inc: burning.id }), true);
+  advance(s, 1.5);
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(restored, 1.5);
+  assert.equal(restored.incidents.find((inc) => inc.id === burning.id).intensity, 2);
+  assert.equal(restored.crew[0].item.uses, 4);
+  assert.equal(restored.crew[0].goal, null);
+  sim.commandCrew(s, c.id, 3, 200);
+  advance(s, 2);
+  assert.equal(c.item.uses, 5);
+  assert.equal(burning.intensity, 3);
+  Object.assign(c, { state: 'idle', goal: null, x: 256 });
+  sim.applyItem(s, c, { inc: burning.id });
+  s.incidents = s.incidents.filter((inc) => inc !== burning);
+  advance(s, 3);
+  assert.equal(c.item.uses, 5);
+  assert.equal(c.goal, null);
+});
+
+test('staff obey orders to an inner fire and lose 1 HP per second while spraying inside adjacent flames', () => {
+  const s = sim.createState(122);
+  const c = s.crew[1];
+  const edge = fire(s, 5, 230);
+  const inner = fire(s, 5, 270);
+  Object.assign(c, { floor: 5, x: 180, item: { type: 'extinguisher', uses: 5 } });
+  assert.equal(sim.fightFire(s, c.id, inner.id).ok, true);
+  assert.ok(c.goal.x > edge.x && c.goal.x < inner.x - sim.fireRadius(inner));
+  for (let t = 0; t < 10 && c.goal?.intent?.progress === undefined; t += 0.05) advance(s, 0.05);
+  assert.equal(c.goal.intent.progress, 0);
+  assert.ok(Math.abs(c.x - edge.x) < sim.fireRadius(edge));
+  const hp = c.hp;
+  advance(s, 1);
+  assert.ok(Math.abs(hp - c.hp - 1) < 1e-8);
+  assert.equal(c.burned, true);
+  advance(s, 2);
+  assert.ok(!s.incidents.includes(inner));
+  assert.ok(s.incidents.includes(edge));
+  assert.equal(c.item.uses, 4);
+});
+
+test('NPCs develop serious burns exactly after five continuous seconds and exposure survives saves', () => {
+  const s = sim.createState(123);
+  const p = sim.spawnPerson(s, 5, 0, 'regular');
+  Object.assign(p, { x: 300, state: 'knockedOut', knockoutT: 10, knockoutState: 'walkOut' });
+  fire(s, 5, 300);
+  advance(s, 4.95);
+  assert.equal(p.state, 'knockedOut');
+  assert.equal(p.burned, true);
+  assert.ok(!s.incidents.some((inc) => inc.personVictim === p.id));
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(restored, 0.05);
+  const victim = restored.people.find((person) => person.id === p.id);
+  const injury = restored.incidents.find((inc) => inc.personVictim === p.id);
+  assert.equal(victim.state, 'injured');
+  assert.equal(injury.severity, 'serious');
+  assert.match(injury.victim, /serious burns/);
+  advance(restored, 1);
+  assert.equal(restored.incidents.filter((inc) => inc.personVictim === p.id).length, 1);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(restored)));
+});
+
+test('NPCs retreat from new flames and clear their flames and exposure once safe', () => {
+  const s = sim.createState(124);
+  const p = sim.spawnPerson(s, 5, 0, 'regular');
+  Object.assign(p, { x: 300, state: 'waiting' });
+  fire(s, 5, 300);
+  advance(s, 0.5);
+  assert.ok(p.x < 300);
+  assert.equal(p.burned, true);
+  assert.ok(p.fireExposure > 0);
+  advance(s, 1.5);
+  assert.equal(p.burned, false);
+  assert.equal(p.fireExposure, 0);
+  assert.notEqual(p.state, 'injured');
+});
+
+test('every external service avoids a flame barrier except the Fire Brigade', () => {
+  for (const kind of Object.keys(C.SERVICES)) {
+    const s = sim.createState(125);
+    s.money = 10000;
+    const type = C.SERVICES[kind].handles[0];
+    const barrier = fire(s, 5, 250);
+    if (kind !== 'firebrigade') sim.addIncident(s, type, 5, 320, {
+      elev: 'A', severity: 'serious', stabilized: true, victim: 'Patient',
+    });
+    const result = sim.callService(s, kind);
+    assert.equal(result.ok, true, kind + ': ' + result.msg);
+    const r = s.responders[0];
+    Object.assign(r, { phase: 'travel', floor: 5, x: 180, state: 'idle', goal: null });
+    advance(s, 3);
+    if (kind === 'firebrigade') assert.ok(r.x > barrier.x - sim.fireRadius(barrier));
+    else {
+      assert.ok(r.x < barrier.x - sim.fireRadius(barrier), kind);
+      assert.equal(r.work, 0, kind);
     }
   }
 });
@@ -221,7 +325,7 @@ test('cabinet pickup is first-arrival wins, refuses occupied hands and refills n
   assert.equal(sim.pickFireExtinguisher(s, second.id, 0).ok, false);
   sim.nextDay(s);
   assert.equal(s.fireExtinguishers[0].stock, 1);
-  assert.equal(first.item.uses, 3);
+  assert.equal(first.item.uses, 5);
 });
 
 test('foam dispatch approaches from outside the flames, works on server fires and handles failed targets without consuming charges', () => {
@@ -231,6 +335,8 @@ test('foam dispatch approaches from outside the flames, works on server fires an
   const burning = sim.startFire(s, 'server', 3, 320);
   assert.equal(sim.fightFire(s, c.id, burning.id).ok, true);
   assert.ok(Math.abs(c.goal.x - burning.x) > sim.fireRadius(burning));
+  for (let t = 0; t < 10 && c.goal?.intent?.progress === undefined; t += 0.05) advance(s, 0.05);
+  assert.equal(c.goal.intent.progress, 0);
   advance(s, 3);
   assert.ok(!s.incidents.includes(burning));
   assert.equal(c.item.uses, 2);

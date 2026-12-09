@@ -618,7 +618,40 @@
     assignRoute(s, p);
   }
 
-  function walk(a, tx, speed, dt) {
+  function walk(a, tx, speed, dt, s) {
+    if (s && a.kind !== 'firebrigade') {
+      const fires = s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === a.floor);
+      const inside = fires.find((inc) => Math.abs(a.x - inc.x) <= fireRadius(inc));
+      if (inside) {
+        let left = inside.x - fireRadius(inside);
+        let right = inside.x + fireRadius(inside);
+        let expanded;
+        do {
+          expanded = false;
+          for (const fire of fires) {
+            const lo = fire.x - fireRadius(fire);
+            const hi = fire.x + fireRadius(fire);
+            if (lo <= right && hi >= left && (lo < left || hi > right)) {
+              left = Math.min(left, lo);
+              right = Math.max(right, hi);
+              expanded = true;
+            }
+          }
+        } while (expanded);
+        const exit = left >= 2 && (right > C.WORLD_W - 2 || a.x - left <= right - a.x) ?
+          left - 2 : Math.min(C.WORLD_W, right + 2);
+        walk(a, exit, speed, dt);
+        return false;
+      }
+      const next = a.x + Math.sign(tx - a.x) * Math.min(Math.abs(tx - a.x), speed * dt);
+      const blocked = fires.filter((inc) => Math.max(a.x, next) >= inc.x - fireRadius(inc) &&
+        Math.min(a.x, next) <= inc.x + fireRadius(inc));
+      if (blocked.length) {
+        a.x = next > a.x ? Math.min(...blocked.map((inc) => inc.x - fireRadius(inc))) - 1 :
+          Math.max(...blocked.map((inc) => inc.x + fireRadius(inc))) + 1;
+        return false;
+      }
+    }
     const d = tx - a.x;
     if (Math.abs(d) <= speed * dt) {
       a.x = tx;
@@ -786,7 +819,7 @@
       }
     }
     if (p.state === 'stairs') {
-      if (walk(p, STAIRS_CX, T.walkSpeed, dt)) {
+      if (walk(p, STAIRS_CX, T.walkSpeed, dt, s)) {
         p.stairsT += dt;
         if (p.stairsT >= T.stairsSecondsPerFloor) {
           p.stairsT = 0;
@@ -849,7 +882,7 @@
       }
       if (e && !s.fireLockdown && !s.blackout) {
         addStop(e, p.floor);
-        if (walk(p, doorX(e.idx), T.walkSpeed, dt) && Math.abs(e.pos - p.floor) < 0.01 && e.phase === 'open') {
+        if (walk(p, doorX(e.idx), T.walkSpeed, dt, s) && Math.abs(e.pos - p.floor) < 0.01 && e.phase === 'open') {
           e.riders.push(p.id);
           p.elev = e.id;
           p.lastElev = e.id;
@@ -1120,7 +1153,7 @@
       emit(s, 'alarm', p.name + ' is looking for a quiet corner. Call the police before a medical emergency.', { floor: p.floor, x: p.x });
     }
     if (inc.mode === 'seeking') {
-      if (!walk(p, inc.spotX, T.walkSpeed * 0.6, dt)) return;
+      if (!walk(p, inc.spotX, T.walkSpeed * 0.6, dt, s)) return;
       Object.assign(inc, {
         type: 'injury', floor: p.floor, x: p.x, age: 0, severity: 'serious', timer: C.INCIDENTS.injury.deadline,
         progress: 0, stabilized: false, responder: null, crewVictim: null, personVictim: p.id, victim: p.name + ' (overdose)',
@@ -1179,9 +1212,14 @@
         }
         continue;
       }
+      if (!['riding', 'trapped', 'stairs'].includes(p.state) &&
+          s.incidents.some((inc) => inc.type === 'fire' && inc.floor === p.floor && Math.abs(p.x - inc.x) <= fireRadius(inc))) {
+        walk(p, p.x, walkSpeed, dt, s);
+        continue;
+      }
       if (updateDining(s, p, dt)) continue;
       if (p.serviceRide && p.state === 'serviceWalk') {
-        if (walk(p, p.tx, T.walkSpeed, dt)) {
+        if (walk(p, p.tx, T.walkSpeed, dt, s)) {
           p.state = 'serviceWait';
           addStop(elevById(s, p.elev), p.floor);
         }
@@ -1200,14 +1238,14 @@
       }
       if (p.state === 'fleeLobby') {
         if (p.floor > 0) {
-          if (walk(p, STAIRS_CX, walkSpeed * 2, dt)) {
+          if (walk(p, STAIRS_CX, walkSpeed * 2, dt, s)) {
             p.fleeStairs = (p.fleeStairs || 0) + dt * 2;
             if (p.fleeStairs >= T.stairsSecondsPerFloor) {
               p.fleeStairs = 0;
               p.floor--;
             }
           }
-        } else if (walk(p, 10, walkSpeed * 2, dt)) s.people.splice(i, 1);
+        } else if (walk(p, 10, walkSpeed * 2, dt, s)) s.people.splice(i, 1);
         continue;
       }
       if (p.frozenBy) {
@@ -1231,7 +1269,7 @@
           p.seat = null;
           p.socialRemaining = 0;
         } else if (p.state === 'walkToSeat') {
-          if (walk(p, p.seat.x, walkSpeed, dt)) p.state = 'chatting';
+          if (walk(p, p.seat.x, walkSpeed, dt, s)) p.state = 'chatting';
         } else {
           p.socialRemaining = Math.max(0, p.socialRemaining - dt);
           if (hasChatPartner(s, p)) p.mood = Math.min(100, p.mood + dt);
@@ -1244,7 +1282,7 @@
         continue;
       }
       if (p.state === 'walkIn') {
-        if (walk(p, p.tx, walkSpeed, dt)) {
+        if (walk(p, p.tx, walkSpeed, dt, s)) {
           p.state = 'waiting';
           const e = p.elev ? elevById(s, p.elev) : null;
           if (e) addStop(e, p.floor);
@@ -1291,7 +1329,7 @@
         if (p.dining) p.tx = p.dining.phase === 'canteen' ? C.CANTEEN.x :
           p.dining.phase === 'toilet' ? C.TOILETS.find((spot) => spot.floor === p.dest).x :
             p.dining.phase === 'leaving' ? 10 : p.tx;
-        if (walk(p, p.tx, walkSpeed, dt)) {
+        if (walk(p, p.tx, walkSpeed, dt, s)) {
           if (p.dining) {
             diningArrival(s, p);
             continue;
@@ -1430,7 +1468,7 @@
     addStop(cab, 0);
     pair.forEach((p, i) => {
       p.elev = cab.id;
-      p.state = walk(p, doorX(cab.idx) + (i ? 3 : -3), T.walkSpeed, dt) ? 'loverWait' : 'loverWalk';
+      p.state = walk(p, doorX(cab.idx) + (i ? 3 : -3), T.walkSpeed, dt, s) ? 'loverWait' : 'loverWalk';
     });
   }
 
@@ -2447,8 +2485,9 @@
   }
 
   function fireAttackX(c, inc) {
-    const side = c.x < inc.x && inc.x >= 70 || inc.x > C.WORLD_W - 70 ? -1 : 1;
-    return inc.x + side * 64;
+    const distance = fireRadius(inc) + 4;
+    const side = c.x < inc.x && inc.x >= distance || inc.x > C.WORLD_W - distance ? -1 : 1;
+    return inc.x + side * distance;
   }
 
   function fightFire(s, crewId, incidentId) {
@@ -2467,20 +2506,28 @@
 
   function burnCrossingAgents(s, dt, before) {
     const fires = s.incidents.filter((inc) => inc.type === 'fire');
-    if (!fires.length) return;
     for (const a of s.crew.concat(s.people)) {
-      if (a.escortedBy || ['riding', 'trapped', 'stairs', 'dead', 'hidden', 'hospital', 'down', 'sleeping', 'injured', 'done'].includes(a.state)) continue;
+      const protectedState = a.escortedBy || ['riding', 'trapped', 'stairs', 'dead', 'hidden', 'hospital', 'sleeping', 'done'].includes(a.state);
       const old = before.get(a.id);
       const x0 = old && old.floor === a.floor && !['riding', 'stairs', 'trapped'].includes(old.state) ? old.x : a.x;
-      const fire = fires.find((inc) => inc.floor === a.floor &&
+      const fire = !protectedState && fires.find((inc) => inc.floor === a.floor &&
         Math.max(x0, a.x) >= inc.x - fireRadius(inc) && Math.min(x0, a.x) <= inc.x + fireRadius(inc));
-      if (!fire) continue;
+      if (!fire) {
+        a.burned = false;
+        if (!a.role) a.fireExposure = 0;
+        continue;
+      }
       if (a.role) {
-        a.hp = Math.max(0, a.hp - T.fireCrewDamagePerSecond * fire.intensity * dt);
+        if (a.state === 'down') continue;
+        a.hp = Math.max(0, a.hp - T.fireCrewDamagePerSecond * dt);
         a.hurt = 1;
         if (!a.burned) emit(s, 'alarm', a.name + ' crossed the flames! Move away or use foam.');
         a.burned = true;
       } else {
+        a.burned = true;
+        if (a.state === 'injured') continue;
+        a.fireExposure = Math.min(5, (a.fireExposure || 0) + dt);
+        if (a.fireExposure < 5 - 1e-7) continue;
         delete a.knockoutT;
         delete a.knockoutState;
         const visitor = s.incidents.find((inc) => ['drunk', 'drugvisitor'].includes(inc.type) && inc.person === a.id);
@@ -2492,19 +2539,19 @@
         a.freezeT = 0;
         a.scared = 1;
         const inc = addIncident(s, 'injury', a.floor, a.x, {
-          severity: fire.intensity === 3 ? 'medium' : 'light', personVictim: a.id, victim: a.name + ' (burned crossing flames)',
+          severity: 'serious', personVictim: a.id, victim: a.name + ' (serious burns)',
         });
         a.state = 'injured';
         a.injury = inc.id;
       }
     }
-    for (const c of s.crew) if (!fires.some((inc) => inc.floor === c.floor && Math.abs(c.x - inc.x) <= fireRadius(inc))) c.burned = false;
   }
 
   function crewNear(s, inc, radius) {
     if (inc.escortedBy || inc.detained) return [];
     return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && !c.awaitingOrders &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
+      !(c.goal?.intent?.type === 'use' && c.item?.type === 'extinguisher') &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'restockDispenser') &&
       c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
   }
@@ -2638,7 +2685,7 @@
       commandCrew(s, c.id, C.STAFF_HIDEOUT_FLOOR, C.STAFF_HIDEOUT_X, { type: 'hide' });
       emit(s, 'alarm', c.name + ' lost half their stamina to Daniel S. and fled to the staff hideout.');
     }
-    if (walk(inc, inc.targetX, T.walkSpeed * 0.8, dt)) {
+    if (walk(inc, inc.targetX, T.walkSpeed * 0.8, dt, s)) {
       if (inc.floor !== inc.targetFloor) inc.mode = 'stairs';
       else {
         inc.targetFloor = clamp(inc.floor + pick(s, [-3, -2, -1, 1, 2, 3]), 0, C.FLOORS - 1);
@@ -2710,7 +2757,7 @@
       inc.targetFloor = victim.floor;
       inc.targetX = victim.floor === inc.floor ? victim.x : STAIRS_CX;
     }
-    if (walk(inc, inc.targetX, T.walkSpeed * speed, dt)) {
+    if (walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) {
       if (inc.floor !== inc.targetFloor) inc.mode = 'stairs';
       else if (!victim) {
         inc.targetFloor = rint(s, 2, C.FLOORS - 1);
@@ -2772,7 +2819,7 @@
         inc.roomSide = rnd(s) < 0.5 ? -1 : 1;
         inc.targetX = pick(s, inc.roomSide < 0 ? C.LEFT_DOORS : C.RIGHT_DOORS);
       }
-    } else if (walk(inc, inc.targetX, T.walkSpeed * speed, dt)) {
+    } else if (walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) {
       if (inc.floor !== inc.targetFloor) {
         inc.mode = 'stairs';
       } else if (C.FLOOR_TYPES[inc.floor] === 'office') {
@@ -2841,7 +2888,7 @@
         inc.mode = 'walk';
         inc.targetX = wingX(s);
       }
-    } else if (!contested && walk(inc, inc.targetX, T.walkSpeed * 0.35, dt)) {
+    } else if (!contested && walk(inc, inc.targetX, T.walkSpeed * 0.35, dt, s)) {
       if (inc.floor !== inc.targetFloor) inc.mode = 'stairs';
       else {
         inc.targetFloor = clamp(inc.floor + pick(s, [-2, -1, 1, 2]), 0, C.FLOORS - 1);
@@ -3032,11 +3079,12 @@
         }
         if (!inc.hidden && inc.mode === 'chase' && inc.responder === null) {
           const target = s.people.find((p) => p.id === inc.target && ['walkIn', 'waiting', 'walkOut'].includes(p.state));
-          if (target && target.floor === inc.floor) walk(inc, target.x, T.walkSpeed * 1.25, dt);
+          if (target && target.floor === inc.floor) walk(inc, target.x, T.walkSpeed * 1.25, dt, s);
         }
       } else if (inc.type === 'ghost' || inc.type === 'shadow' || inc.type === 'cat') {
         inc.phase += dt * (inc.type === 'cat' ? 0.9 : 0.5);
-        inc.x = clamp(inc.home + Math.sin(inc.phase) * 40, 20, C.WORLD_W - 20);
+        const targetX = clamp(inc.home + Math.sin(inc.phase) * 40, 20, C.WORLD_W - 20);
+        walk(inc, targetX, Math.abs(targetX - inc.x) / dt, dt, s);
       }
       if (inc.type === 'ghost' && !inc.hidden) {
         if (!inc.seenCrew) inc.seenCrew = [];
@@ -3396,7 +3444,10 @@
     const price = caller ? 0 : servicePrice(s, kind);
     if (!caller && s.money < price) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(price) + ')' };
     s.money -= price;
-    if (caller) caller.abilityCooldowns[kind] = T.crewAbilityCooldown;
+    if (caller) {
+      caller.stamina -= T.crewAbilityStamina[C.CREW_ABILITIES[kind].levels[caller.role]];
+      caller.abilityCooldowns[kind] = T.crewAbilityCooldown;
+    }
     const inc = needs[0];
     const size = kind === 'ghostbusters' ? spectralTeamSize(s) : 1;
     const team = size > 1 ? s.nextId : null;
@@ -3449,6 +3500,8 @@
     if (kind === 'revive' && c.goal && c.goal.intent && c.goal.intent.type === 'revive') {
       return { ok: false, msg: 'Already heading to revive a colleague.' };
     }
+    const cost = T.crewAbilityStamina[level];
+    if (c.stamina < cost) return { ok: false, msg: 'Not enough stamina: requires ' + cost + ' STA.' };
     return { ok: true, msg: 'Ready' };
   }
 
@@ -3463,6 +3516,7 @@
     if (!status.ok) return status;
     if (kind === 'rescue' || kind === 'ambulance') return callService(s, kind, crewId);
     if (kind === 'speed') {
+      c.stamina -= T.crewAbilityStamina[C.CREW_ABILITIES.speed.levels[c.role]];
       c.speedBurst = T.janitorSpeedDuration;
       c.abilityCooldowns.speed = T.crewAbilityCooldown;
       emit(s, 'good', c.name + ' activates Mop Dash: +50% movement speed for 10 seconds!');
@@ -3471,6 +3525,7 @@
     if (kind === 'exorcism') {
       const ghosts = s.incidents.filter((inc) => inc.type === 'ghost');
       if (!ghosts.length) return { ok: false, msg: 'No ghosts to exorcise right now.' };
+      c.stamina -= T.crewAbilityStamina[C.CREW_ABILITIES.exorcism.levels[c.role]];
       c.exorcismDay = s.day;
       ghosts.forEach((inc) => resolveIncident(s, inc, 'banished by ' + c.name + "'s exorcism"));
       awardCrewXp(s, c);
@@ -3495,6 +3550,7 @@
       return;
     }
     c.abilityCooldowns.revive = T.crewAbilityCooldown;
+    c.stamina -= T.crewAbilityStamina[C.CREW_ABILITIES.revive.levels[c.role]];
     awardCrewXp(s, c);
     if (injurySeverity(inc) === 'serious') {
       inc.stabilized = true;
@@ -3596,7 +3652,7 @@
       return false;
     }
     if (r.floor === floor) r.wx = x;
-    if (!walk(r, r.wx, T.walkSpeed * 1.2 * (r.scared ? 2 : 1), dt)) return false;
+    if (!walk(r, r.wx, T.walkSpeed * 1.2 * (r.scared ? 2 : 1), dt, s)) return false;
     if (r.floor === floor) {
       r.state = 'idle';
       return true;
@@ -3618,6 +3674,8 @@
   function responderCanReach(s, r, inc) {
     if (r.floor !== inc.floor || ['riding', 'stairs', 'waitLift'].includes(r.state) ||
         Math.abs(r.x - inc.x) > 18 || (inc.mode === 'stairs' && inc.stairsT > 0.1)) return false;
+    if (r.kind !== 'firebrigade' && s.incidents.some((fire) => fire.type === 'fire' && fire.floor === r.floor &&
+        Math.max(r.x, inc.x) >= fire.x - fireRadius(fire) && Math.min(r.x, inc.x) <= fire.x + fireRadius(fire))) return false;
     const person = s.people.find((p) => p.id === inc.person);
     return !person || !['riding', 'trapped', 'stairs'].includes(person.state);
   }
@@ -3670,6 +3728,12 @@
       if (r.phase === 'departing') {
         r.t = Math.max(0, r.t - dt);
         if (r.t === 0) s.responders.splice(i, 1);
+        continue;
+      }
+      if (r.kind !== 'firebrigade' && !['riding', 'stairs', 'arriving'].includes(r.state) && r.phase !== 'arriving' &&
+          s.incidents.some((fire) => fire.type === 'fire' && fire.floor === r.floor && Math.abs(r.x - fire.x) <= fireRadius(fire))) {
+        walk(r, r.x, T.walkSpeed * 1.2, dt, s);
+        r.work = 0;
         continue;
       }
       if (r.team && r.phase === 'arriving') {
@@ -3775,7 +3839,7 @@
         spectralAttackers(s, r, inc).forEach((fighter) => { fighter.work = 0; });
         continue;
       }
-      walk(r, inc.x, T.walkSpeed * 1.2, dt);
+      walk(r, inc.x, T.walkSpeed * 1.2, dt, s);
       if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized && !inc.carAccident) continue;
       r.work += dt;
       if (r.kind === 'buildingrepair') {
@@ -4063,7 +4127,7 @@
       if (cabinet && cabinet.stock && !c.item && cabinet.floor === c.floor && Math.abs(cabinet.x - c.x) <= 24) {
         cabinet.stock = 0;
         c.item = { type: 'extinguisher', uses: C.ITEMS.extinguisher.uses };
-        emit(s, 'good', c.name + ' picked up an extinguisher. Three foam charges; zero vending-machine drama.');
+        emit(s, 'good', c.name + ' picked up an extinguisher. Five foam charges; zero vending-machine drama.');
       } else emit(s, 'alarm', 'That extinguisher cabinet is empty or your hands are full.');
     }
     c.goal = null;
@@ -4340,6 +4404,16 @@
         return false;
       }
       if (c.item.type === 'extinguisher') {
+        const spraying = c.goal?.intent;
+        if (spraying?.type !== 'use' || spraying.inc !== inc.id || spraying.progress === undefined) {
+          releaseCrewService(s, c, c.task);
+          c.task = null;
+          c.follow = null;
+          c.goal = { floor: c.floor, x: c.x, intent: { type: 'use', inc: inc.id, progress: 0 } };
+          c.state = 'idle';
+          return true;
+        }
+        if (spraying.progress < C.EXTINGUISH_SECONDS - 1e-7) return true;
         inc.intensity--;
         inc.growT = 0;
         inc.spreadT = 0;
@@ -4826,6 +4900,20 @@
           c.seat = null;
           c.socialRemaining = 0;
           c.patrolTimer = T.patrolPauseSeconds;
+        }
+      }
+      const spraying = c.goal?.intent;
+      if (spraying?.type === 'use' && spraying.progress !== undefined && c.item?.type === 'extinguisher') {
+        const target = s.incidents.find((inc) => inc.id === spraying.inc && inc.type === 'fire');
+        if (!target || c.state !== 'idle' || c.floor !== target.floor || Math.abs(c.x - target.x) > 64) {
+          emit(s, 'info', c.name + ' stopped spraying: the fire is gone or out of reach.');
+          clearCrewGoal(c);
+        } else {
+          spraying.progress += dt;
+          if (spraying.progress >= C.EXTINGUISH_SECONDS - 1e-7) {
+            applyItem(s, c, spraying);
+            clearCrewGoal(c);
+          }
         }
       }
       const restocking = c.goal && c.goal.intent && c.goal.intent.type === 'restockDispenser' &&
@@ -5701,6 +5789,10 @@
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
+      (!(c.goal?.intent?.type === 'use' && c.goal.intent.progress !== undefined) ||
+        (c.item?.type === 'extinguisher' && c.state === 'idle' && c.floor === c.goal.floor &&
+          c.x === c.goal.x && Number.isFinite(c.goal.intent.progress) && c.goal.intent.progress >= 0 &&
+          c.goal.intent.progress < C.EXTINGUISH_SECONDS)) &&
       validRestock(c) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
@@ -5714,6 +5806,8 @@
       Number.isFinite(d.messT) && d.messT >= 0 && d.messT <= 5 &&
       (!['toilet', 'queue', 'using', 'cab', 'cabRide'].includes(d.phase) || d.toilet !== null);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.burned === undefined || typeof p.burned === 'boolean') &&
+      (p.fireExposure === undefined || (Number.isFinite(p.fireExposure) && p.fireExposure >= 0 && p.fireExposure <= 5)) &&
       (p.state !== 'escorted' || p.escortedBy !== undefined) &&
       (p.state !== 'knockedOut' || (Number.isFinite(p.knockoutT) && p.knockoutT > 0 && p.knockoutT <= T.danielKnockoutSeconds &&
         ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.knockoutState) &&

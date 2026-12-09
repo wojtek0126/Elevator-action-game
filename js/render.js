@@ -354,7 +354,12 @@
         });
       }
       if (f === C.STAFF_HIDEOUT_FLOOR) {
-        px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#47665c');
+        px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#1d1d1d');
+        px(g, C.STAFF_HIDEOUT_X - 4, y + 7, 8, 15, '#47665c');
+        px(g, C.STAFF_HIDEOUT_X - 4, y + 7, 8, 1, lerpColor('#47665c', '#ffffff', 0.18));
+        px(g, C.STAFF_HIDEOUT_X - 4, y + 8, 1, 13, lerpColor('#47665c', '#ffffff', 0.12));
+        px(g, C.STAFF_HIDEOUT_X + 3, y + 8, 1, 14, lerpColor('#47665c', '#000000', 0.25));
+        px(g, C.STAFF_HIDEOUT_X + 2, y + 14, 1, 1, '#e0c060');
         text(g, 'HIDE', C.STAFF_HIDEOUT_X - 7, y, '#d6f1dc');
         text(g, 'STAFF', 360, y + 3, '#d6f1dc');
       }
@@ -374,7 +379,11 @@
       if (C.TOILETS.some((spot) => spot.floor === f)) {
         const x = C.TOILETS.find((spot) => spot.floor === f).x;
         px(g, x - 9, y + 1, 19, 21, '#d4dfd6');
+        px(g, x - 8, y + 6, 17, 16, '#1d1d1d');
         px(g, x - 7, y + 7, 15, 15, '#405d64');
+        px(g, x - 7, y + 7, 15, 1, lerpColor('#405d64', '#ffffff', 0.18));
+        px(g, x - 7, y + 8, 1, 13, lerpColor('#405d64', '#ffffff', 0.12));
+        px(g, x + 7, y + 8, 1, 14, lerpColor('#405d64', '#000000', 0.25));
         px(g, x + 3, y + 13, 2, 2, '#c5d8ca');
         px(g, x - 4, y + 10, 2, 2, '#91bd87');
         text(g, 'WC', x - 3, y + 2, '#244347');
@@ -542,9 +551,21 @@
     px(ctx, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
   }
 
+  function drawBurningPerson(ctx, x, y, t) {
+    for (let i = 0; i < 3; i++) {
+      const height = 3 + Math.floor((Math.sin(t * 15 + i * 2) + 1) * 2);
+      px(ctx, x - 4 + i * 3, y - 4 - height, 3, height, '#ff6d00');
+      px(ctx, x - 3 + i * 3, y - 3 - height, 1, height - 1, '#ffe45c');
+    }
+  }
+
   function drawPerson(ctx, p, y, t) {
-    if (p.kind === 'dog') return drawDog(ctx, p.x, y, t, p.face);
-    if (p.kind === 'chicken') return drawChicken(ctx, p.x, y, t, p.face);
+    if (p.kind === 'dog' || p.kind === 'chicken') {
+      if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face);
+      else drawChicken(ctx, p.x, y, t, p.face);
+      if (p.burned) drawBurningPerson(ctx, p.x, y, t);
+      return;
+    }
     const moving = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
       lying: p.state === 'knockedOut', sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' };
@@ -569,6 +590,7 @@
       o.pants = '#495365';
     }
     const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
+    if (p.burned) drawBurningPerson(ctx, p.x, y, t);
     if (p.state === 'knockedOut') {
       text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
       return;
@@ -592,6 +614,7 @@
       lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
+    if (c.burned) drawBurningPerson(ctx, c.x, y, t);
     if (c.state === 'down') return y - 4;
     const x = Math.round(c.x);
     const f = c.face || 1;
@@ -1831,6 +1854,9 @@
       const restocking = c.goal?.intent;
       if (restocking?.type === 'restockDispenser' && restocking.stage === 'working') {
         bar(g, x - 8, y - 32, 16, restocking.progress / C.RESTOCK_SECONDS, '#50c8df');
+      }
+      if (restocking?.type === 'use' && restocking.progress !== undefined && c.item?.type === 'extinguisher') {
+        bar(g, x - 8, y - 32, 16, restocking.progress / C.EXTINGUISH_SECONDS, '#50c8df');
       }
       if (c.item) g.drawImage(emoji(C.ITEMS[c.item.type].icon, 7), x + 3, y - 17);
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');

@@ -205,3 +205,51 @@ test('abilities reject unavailable crew and preserve timers between shifts and i
     assert.throws(() => sim.deserialize(JSON.stringify(bad)));
   }
 });
+
+test('abilities charge by unlock tier only on success and reject insufficient stamina', () => {
+  for (const [role, kind, level, cost] of [
+    ['manager', 'rescue', 4, 10], ['technician', 'rescue', 4, 10],
+    ['medic', 'ambulance', 4, 10], ['manager', 'ambulance', 5, 20],
+    ['janitor', 'speed', 4, 10], ['manager', 'exorcism', 6, 30],
+  ]) {
+    const s = sim.createState(38);
+    const c = levelUp(s.crew.find((person) => person.role === role), 6);
+    if (kind === 'rescue') sim.addIncident(s, 'trapped', 9, 340, { elev: 'A' });
+    if (kind === 'ambulance') sim.addIncident(s, 'injury', 9, 340, { severity: 'serious' });
+    if (kind === 'exorcism') sim.addIncident(s, 'ghost', 9, 340);
+    c.stamina = cost - 1;
+    const money = s.money;
+    assert.equal(config.CREW_ABILITIES[kind].levels[role], level);
+    assert.match(sim.useCrewAbility(s, c.id, kind).msg, /Not enough stamina/);
+    assert.equal(c.stamina, cost - 1);
+    assert.equal(s.money, money);
+    assert.equal(c.abilityCooldowns[kind] || 0, 0);
+    c.stamina = cost;
+    assert.equal(sim.useCrewAbility(s, c.id, kind).ok, true);
+    assert.equal(c.stamina, 0);
+    assert.equal(sim.useCrewAbility(s, c.id, kind).ok, false);
+    assert.equal(c.stamina, 0);
+  }
+});
+
+test('failed calls and exorcisms do not spend stamina; Rapid Revive charges on successful arrival', () => {
+  const s = sim.createState(39);
+  const m = levelUp(s.crew[0], 6);
+  const stamina = m.stamina;
+  assert.equal(sim.useCrewAbility(s, m.id, 'rescue').ok, false);
+  assert.equal(sim.useCrewAbility(s, m.id, 'ambulance').ok, false);
+  assert.equal(sim.useCrewAbility(s, m.id, 'exorcism').ok, false);
+  assert.equal(m.stamina, stamina);
+  const victim = s.crew[1];
+  Object.assign(m, { floor: 9, x: 200 });
+  Object.assign(victim, { floor: 9, x: 340, state: 'down', hp: 0 });
+  sim.addIncident(s, 'injury', 9, 340, { severity: 'medium', victim: victim.name, crewVictim: victim.id });
+  assert.equal(sim.useCrewAbility(s, m.id, 'revive').ok, true);
+  assert.equal(m.stamina, stamina);
+  const control = sim.deserialize(sim.serialize(s));
+  sim.commandCrew(control, m.id, 9, 340);
+  advance(s, 5);
+  advance(control, 5);
+  assert.equal(victim.state, 'idle');
+  assert.ok(Math.abs(control.crew[0].stamina - m.stamina - 20) < 1e-8);
+});

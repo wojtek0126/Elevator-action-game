@@ -61,6 +61,7 @@
   const ENGINE_PANEL = { floor: -1, x: 76 };
   const STAFF_STORE = { floor: -1, x: 320 };
   const RESTOCK_SECONDS = 5;
+  const EXTINGUISH_SECONDS = 3;
   const DISPENSER_X = 100;
   const LOUNGES = FLOOR_TYPES.flatMap((type, floor) => type === 'office' || type === 'apartment' ?
     [{ floor, x: 324, seats: [314, 338] }] : []);
@@ -107,7 +108,7 @@
   // Items sit in the dispensers (limited stock, replenished by crew). A crew member
   // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
-    extinguisher: { name: 'Fire Extinguisher', price: 0, icon: '🧯', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 3, stock: 0, cabinet: true, desc: 'Free from red wall cabinets. Three foam charges; each reduces a fire by one stage. Use from a safe distance.' },
+    extinguisher: { name: 'Fire Extinguisher', price: 0, icon: '🧯', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 5, stock: 0, cabinet: true, desc: 'Free from red wall cabinets. Five fire-unit charges; each takes 3 seconds and reduces a fire by one stage. Use from a safe distance.' },
     coffee: { name: 'Black Coffee', price: 10, icon: '☕', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Clears fear, restores 35 stamina and boosts walking and climbing speed for 45 s.' },
     food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Eat it to restore 60 stamina.' },
     donut: { name: 'Donut', price: 8, icon: '🍩', roles: ['security'], uses: 1, stock: 1, desc: 'For security only: restores 60 stamina and clears donut cravings. A guard who goes 90 active seconds without one moves 20% slower.' },
@@ -265,7 +266,7 @@
     roofCrewCableDamage: 10,
     fireGrowSeconds: 20,
     fireSpreadSeconds: 30,
-    fireCrewDamagePerSecond: 8,
+    fireCrewDamagePerSecond: 1,
     fireSpraySeconds: 6,
     roofFireChance: 0.6,
     walkSpeed: 22, // px per second
@@ -281,6 +282,7 @@
     crewXpThresholds: [0, 30, 75, 135, 210, 300],
     crewXpPerJob: 10,
     crewAbilityCooldown: 30,
+    crewAbilityStamina: { 4: 10, 5: 20, 6: 30 },
     janitorSpeedDuration: 10,
     patrolPauseSeconds: 6,
     animalCatchSeconds: 1,
@@ -385,7 +387,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, STAFF_STORE, RESTOCK_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,

@@ -184,9 +184,11 @@
       const xp = maxLevel ? 'MAX LEVEL · ' + c.xp + ' TOTAL XP' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
       const task = c.goal?.intent;
       const restocking = task?.type === 'restockDispenser' && task.stage === 'working';
-      const restockLabel = locale.t('Restocking progress') + ' · ' + (restocking ? Math.floor(task.progress / C.RESTOCK_SECONDS * 100) : 0) + '%';
+      const spraying = task?.type === 'use' && task.progress !== undefined && c.item?.type === 'extinguisher';
+      const workSeconds = spraying ? C.EXTINGUISH_SECONDS : C.RESTOCK_SECONDS;
+      const restockLabel = locale.t(spraying ? 'Extinguishing progress' : 'Restocking progress') + ' · ' + (restocking || spraying ? Math.floor(task.progress / workSeconds * 100) : 0) + '%';
       button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' +
-        (restocking ? '<span class="restock-label">' + escapeHtml(restockLabel) + '</span><progress class="restock-progress" value="' + task.progress + '" max="' + C.RESTOCK_SECONDS + '" aria-label="' + escapeHtml(restockLabel) + '"></progress>' : '') +
+        (restocking || spraying ? '<span class="restock-label">' + escapeHtml(restockLabel) + '</span><progress class="restock-progress" value="' + task.progress + '" max="' + workSeconds + '" aria-label="' + escapeHtml(restockLabel) + '"></progress>' : '') +
         (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
       button.addEventListener('click', () => {
         if (trackedElevator !== null || trackedCctv !== null) {
@@ -252,7 +254,7 @@
     $('restock-extinguishers').title = 'A free janitor or manager collects supplies from B1, then checks every extinguisher cabinet.';
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
       !state.fireExtinguishers.some((cabinet) => cabinet.stock);
-    $('pick-extinguisher').title = 'Free red cabinets on floors L, 3, 5, 10, 13, 19, 25 and 29. Three foam charges; cabinets refill each shift.';
+    $('pick-extinguisher').title = 'Free red cabinets on floors L, 3, 5, 10, 13, 19, 25 and 29. Five foam charges; 3 seconds per fire unit; cabinets refill each shift.';
     $('fight-fire').disabled = unavailable || !c.item || c.item.type !== 'extinguisher' || !state.incidents.some((inc) => inc.type === 'fire') ||
       !!state.over || state.dayEnded || state.won;
     $('fight-fire').textContent = c && c.item && c.item.type === 'extinguisher' ? 'USE FOAM · ' + c.item.uses + ' CHARGES' : 'USE FOAM';
@@ -277,7 +279,8 @@
       button.type = 'button';
       button.className = 'small-button';
       const ready = kind === 'exorcism' ? 'ONCE/SHIFT' : kind === 'speed' && c.speedBurst > 0 ? Math.ceil(c.speedBurst) + 's ACTIVE' : '30s COOLDOWN';
-      button.textContent = def.name + ' · ' + (status.ok ? ready : status.msg);
+      const staminaCost = C.TUNING.crewAbilityStamina[def.levels[c.role]];
+      button.textContent = def.name + ' · ' + staminaCost + ' STA · ' + (status.ok ? ready : status.msg);
       button.title = kind === 'revive' ? 'Travel to the nearest injured colleague and immediately treat or stabilize them. Serious injuries still need an ambulance.' :
         kind === 'speed' ? '+50% walking and climbing speed for 10 seconds.' :
         kind === 'exorcism' ? 'Clear all ordinary and basement ghosts once per shift.' : 'Call the usual responders for free; normal arrival time and treatment rules apply.';
