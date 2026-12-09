@@ -438,9 +438,14 @@ test('spectral fighters visibly carry traps and fire a ray while sharing one veh
     Object.assign(other, { phase: 'travel', floor: 3, x: 200 });
     const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
     renderer.draw(s, 0, 0);
-    assert.equal(rectangles.filter((r) => r.color === '#d9cfb4' && r.width === 30 && r.height === 8).length, 1);
+    assert.equal(rectangles.filter((r) => r.color === '#d9cfb4' && r.width === 30 && r.height === 7).length, 1);
     assert.ok(rectangles.filter((r) => r.color === '#d7bd75' && r.width === 7 && r.height === 8).length >= 2);
     assert.ok(strokes.includes('#f5bcff'));
+    const sparks = rectangles.filter((r) => r.color === '#fff8ff');
+    assert.ok(sparks.length >= 6, 'spectral combat shows sparks around the ghost');
+    rectangles.length = 0;
+    renderer.draw(s, 0.2, 0);
+    assert.notDeepEqual(rectangles.filter((r) => r.color === '#fff8ff'), sparks, 'sparks animate over time');
     assert.ok(scales.some(([x, y]) => x === 0.625 && y === 0.625));
   } finally {
     globalThis.document = previous;
@@ -560,5 +565,28 @@ test('ghost names, odds and spectral defeat messages translate to Polish', () =>
     assert.match(message, /Wezwij.*ponownie/);
   } finally {
     locale.setLanguage('en');
+  }
+});
+
+test('spectral responders travel in a detailed van rather than the standard car', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const { s, cleaner } = encounter(1);
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const x = sim.responderCarX(cleaner), y = render.feetY(config.MIN_FLOOR);
+    renderer.draw(s, 0, 0);
+    assert.ok(rectangles.some((r) => r.color === '#d9cfb4' && r.x === x - 12 && r.y === y - 16 && r.width === 24 && r.height === 6));
+    assert.ok(rectangles.some((r) => r.color === '#9ca7a9' && r.x === x - 10 && r.y === y - 3));
+    assert.ok(rectangles.some((r) => r.color === '#b7484b' && r.x === x + 5 && r.y === y - 7));
+  } finally {
+    globalThis.document = previous;
   }
 });

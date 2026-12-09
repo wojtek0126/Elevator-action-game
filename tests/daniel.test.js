@@ -121,7 +121,7 @@ test('special visitor encounters use a single 30% roll and knocked-out visitors 
       assert.equal(daniel.strikeT, 0.8);
       const restored = sim.deserialize(sim.serialize(s));
       const recovered = restored.people.find((person) => person.id === p.id);
-      advance(restored, 14.95);
+      advance(restored, 29.95);
       assert.equal(recovered.state, 'knockedOut');
       advance(restored, 0.05);
       assert.equal(recovered.state, 'waiting');
@@ -159,7 +159,7 @@ test('all human special incident characters can be knocked out, pause, recover a
       const loaded = sim.deserialize(sim.serialize(s));
       const restored = loaded.incidents.find((i) => i.id === special.id);
       const x = restored.x;
-      advance(loaded, 10);
+      advance(loaded, 25);
       assert.ok(restored.knockoutT > 0, type);
       assert.equal(restored.x, x, type);
       advance(loaded, 5);
@@ -249,7 +249,7 @@ test('special drug visitors and the lovers retain valid journeys after knockouts
       advance(s, 0.05);
       assert.equal(p.state, 'knockedOut', kind);
       const loaded = sim.deserialize(sim.serialize(s));
-      advance(loaded, 15);
+      advance(loaded, config.TUNING.danielKnockoutSeconds);
       assert.notEqual(loaded.people.find((person) => person.id === p.id).state, 'knockedOut');
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)), kind);
     }
@@ -409,6 +409,19 @@ test('ghosts recover after 30 seconds, clear unfinished sweeps and resume normal
   assert.equal(janitor.task, null);
   assert.equal(sim.canHelp(janitor, ghost), false);
   assert.ok(s.incidents.includes(daniel));
+});
+
+test('only knocked-out ghosts of tier 1 or 2 can be swept by a janitor', () => {
+  for (const tier of [1, 2, 3, 4]) {
+    const s = setup();
+    const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier, knockoutT: 30 });
+    const janitor = s.crew[1];
+    Object.assign(janitor, { state: 'idle', floor: 4, x: 200, follow: ghost.id });
+    assert.equal(sim.canHelp(janitor, ghost), tier <= 2);
+    advance(s, 10);
+    assert.equal(s.incidents.includes(ghost), tier >= 3);
+    if (tier >= 3) assert.equal(ghost.progress, 0);
+  }
 });
 
 test('Daniel finishes his strike animation even while in a stamina battle', () => {
@@ -646,10 +659,10 @@ test('knockout victims fall over and show an impact before settling down', () =>
       if (kind === 'person') {
         const p = sim.spawnPerson(s, 4, 8, 'ceo');
         Object.assign(p, { floor: 4, x: 230, state: 'knockedOut', knockoutState: 'waiting' });
-        setAge = (age) => { p.knockoutT = 15 - age; };
+        setAge = (age) => { p.knockoutT = config.TUNING.danielKnockoutSeconds - age; };
       } else if (kind === 'ghost' || kind === 'special') {
         const inc = sim.addIncident(s, kind === 'ghost' ? 'ghost' : 'marauder', 4, 230);
-        setAge = (age) => { inc.knockoutT = (kind === 'ghost' ? 30 : 15) - age; };
+        setAge = (age) => { inc.knockoutT = (kind === 'ghost' ? config.TUNING.danielGhostKnockoutSeconds : config.TUNING.danielKnockoutSeconds) - age; };
       } else {
         const crew = kind === 'crew' ? s.crew[0] : null;
         if (crew) Object.assign(crew, { floor: 4, x: 230, state: 'down', hp: 0 });

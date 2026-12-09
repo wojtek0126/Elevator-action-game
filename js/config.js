@@ -70,6 +70,15 @@
   const TOILETS = [0, 4, 17, 22].map((floor) => ({ floor, x: 354 }));
   const WC = { capacity: 3, seconds: 15, stamina: 15 };
   const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
+  const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
+  const FURNITURE = FLOOR_TYPES.flatMap((type, floor) => {
+    const festive = CHRISTMAS_FLOORS.includes(floor);
+    const items = ['office', 'apartment', 'canteen'].includes(type) ?
+      [{ floor, x: 43, kind: 'chair' }] : [];
+    if (festive) items.push({ floor, x: 368, kind: 'tree' }, { floor, x: 376, kind: 'present' });
+    else if (items.length) items.push({ floor, x: 370, kind: 'chair' });
+    return items;
+  });
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
   const ELEVATORS = [
@@ -208,7 +217,7 @@
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
-    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup. A ghost knocked out by Daniel S. can be swept away by a janitor.', horror: true },
+    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup. A janitor can sweep away a knocked-out tier 1 or 2 ghost.', horror: true },
     shadow: { shp: 30, name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
     possessed: { shp: 30, name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
     robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
@@ -296,7 +305,7 @@
     danielVisitSeconds: 180,
     danielInjuryChance: 0.2,
     danielSpecialChance: 0.3,
-    danielKnockoutSeconds: 15,
+    danielKnockoutSeconds: 30,
     danielGhostFleeChance: 0.5,
     danielGhostKnockoutSeconds: 30,
     danielStaminaPerSecond: 6,
@@ -306,6 +315,10 @@
     harasserVisitSeconds: 180,
     harassmentSeconds: 5,
     vomitAnimationSeconds: 0.8,
+    furnitureThrowSeconds: 12,
+    furnitureFlightSeconds: 2,
+    furnitureHitChance: 0.3,
+    furnitureHitDamage: 20,
     harasserSpreadSeconds: 20,
     harasserTogetherDistance: 60,
     seatedStaminaPerHour: 15,
@@ -395,7 +408,7 @@
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
