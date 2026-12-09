@@ -4,6 +4,21 @@
   let language = 'en';
   const pl = {
     'The King of Elevators': 'Król Wind',
+    'Advanced Medikit Supply': 'Zapas zaawansowanych apteczek',
+    'Advanced Medikit': 'Zaawansowana apteczka',
+    'Unlock single-use Advanced Medikits in dispensers for reviving staff hit by car park vehicles.': 'Odblokuj jednorazowe zaawansowane apteczki w automatach do ratowania pracowników potrąconych na parkingu.',
+    'One use: revive a staff member hit by a car in the car park.': 'Jednorazowo: ocuć pracownika potrąconego przez samochód na parkingu.',
+    'Buy Advanced Medikit Supply first.': 'Najpierw kup zapas zaawansowanych apteczek.',
+    'Car park accident · Pre-dead': 'Wypadek na parkingu · Stan krytyczny',
+    'Pre-dead · needs revival': 'Stan krytyczny · wymaga reanimacji',
+    'Pre-dead': 'Stan krytyczny',
+    'medic / ambulance / Advanced Medikit': 'medyk / karetka / zaawansowana apteczka',
+    'was hit by a car in the car park. Revive within 90 seconds.': 'został potrącony na parkingu. Reanimuj w ciągu 90 sekund.',
+    'A car park accident needs a medic, ambulance or Advanced Medikit.': 'Po wypadku na parkingu potrzebny jest medyk, karetka albo zaawansowana apteczka.',
+    'The Advanced Medikit is for car park accident victims.': 'Zaawansowana apteczka służy ofiarom wypadków na parkingu.',
+    'revived by the medic': 'reanimowany przez medyka',
+    'revived by paramedics': 'reanimowany przez ratowników',
+    'revived with an Advanced Medikit by': 'reanimowany zaawansowaną apteczką przez',
     'BUILDING MANAGEMENT SIM': 'SYMULATOR ZARZĄDZANIA BUDYNKIEM',
     'LOVE': 'MIŁOŚĆ', 'loverWalk': 'szuka wolnej windy', 'loverWait': 'czeka na prywatną windę',
     'Mr. Valentine': 'Pan Walenty', 'Ms. Valentine': 'Pani Walentyna',
@@ -444,7 +459,7 @@
     'Carrying': 'Niesie', 'Hire': 'Zatrudnij',
     'EW! 0 joy': 'FUJ! 0 RADOŚCI', 'SQUEEZE!': 'WCISK!', 'HA!': 'HA!',
     'HIDE': 'KRYJ', 'STAFF': 'EKIPA', 'REST': 'ODPOCZ.',
-    'ENGINE ROOM': 'MASZYNOWNIA', 'CAR PARK': 'PARKING',
+    'ENGINE ROOM': 'MASZYNOWNIA', 'CAR PARK': 'PARKING', 'STAFF STORE': 'MAGAZYN EKIPY',
   };
   const rules = [
     [/^Awaiting response$/, 'W oczekiwaniu na pomoc'],

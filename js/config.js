@@ -109,6 +109,7 @@
     food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 3, desc: 'Eat it to restore 60 stamina.' },
     donut: { name: 'Donut', price: 8, icon: '🍩', roles: ['security'], uses: 1, stock: 3, desc: 'For security only: restores 60 stamina and clears donut cravings. A guard who goes 90 active seconds without one moves 20% slower.' },
     medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 2, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
+    advancedMedkit: { name: 'Advanced Medikit', price: 75, icon: '🚑', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 2, requires: 'advancedMedkits', desc: 'One use: revive a staff member hit by a car in the car park.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 2, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 2, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
@@ -144,6 +145,7 @@
   const MAX_PER_ROLE = 3;
 
   const UPGRADES = {
+    advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers for reviving staff hit by car park vehicles.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },

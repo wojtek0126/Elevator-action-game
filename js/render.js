@@ -297,14 +297,55 @@
       }
       if (type === 'engine') {
         px(g, 18, y + 3, 83, 18, '#303c43');
-        px(g, 24, y + 7, 68, 13, '#72838a');
-        px(g, 28, y + 10, 58, 2, '#c2c7bd');
         text(g, 'ENGINE ROOM', 29, y + 2, '#e5e9d8');
+        px(g, 20, y + 8, 77, 2, '#b99b63');
+        px(g, 25, y + 9, 2, 5, '#b99b63');
+        px(g, 86, y + 9, 2, 6, '#b99b63');
+        px(g, 21, y + 12, 21, 9, '#344c54');
+        px(g, 23, y + 13, 17, 7, '#78959a');
+        px(g, 25, y + 14, 12, 1, '#c0d0c9');
+        px(g, 28, y + 16, 8, 3, '#46626a');
+        px(g, 42, y + 15, 5, 3, '#b8c2b5');
+        px(g, 47, y + 11, 21, 10, '#394b52');
+        px(g, 49, y + 12, 17, 8, '#71878a');
+        px(g, 54, y + 13, 7, 6, '#26383f');
+        px(g, 55, y + 14, 5, 4, '#a8bbaf');
+        px(g, 57, y + 14, 1, 4, '#455f65');
+        px(g, 70, y + 11, 11, 10, '#435960');
+        px(g, 72, y + 12, 7, 4, '#26383f');
+        px(g, 73, y + 13, 2, 2, '#82d29c');
+        px(g, 77, y + 13, 2, 2, '#e9b465');
+        px(g, 82, y + 15, 14, 6, '#697a74');
+        px(g, 84, y + 16, 10, 1, '#c3cabc');
+        px(g, 286, y + 2, 96, 19, '#30373a');
+        px(g, 287, y + 2, 1, 19, '#89908a');
+        text(g, 'STAFF STORE', 311, y + 2, '#e4dfc8');
+        px(g, 291, y + 8, 10, 13, '#66736b');
+        px(g, 293, y + 9, 6, 11, '#39483f');
+        px(g, 298, y + 14, 1, 1, '#d6c58d');
+        px(g, 306, y + 8, 31, 13, '#1e2828');
+        px(g, 307, y + 10, 29, 1, '#a8a894');
+        px(g, 307, y + 16, 29, 1, '#a8a894');
+        px(g, 310, y + 8, 6, 2, '#c4b279');
+        px(g, 320, y + 8, 6, 2, '#8eab9a');
+        px(g, 310, y + 12, 5, 4, '#a48c60');
+        px(g, 319, y + 12, 6, 4, '#778b78');
+        px(g, 328, y + 12, 5, 4, '#bbc0ac');
+        px(g, 345, y + 9, 11, 11, '#6d7f72');
+        px(g, 347, y + 10, 7, 7, '#a7b3a0');
+        px(g, 348, y + 17, 5, 2, '#a7b3a0');
+        px(g, 350, y + 19, 1, 1, '#a7b3a0');
+        px(g, 361, y + 14, 14, 7, '#8a7049');
+        px(g, 362, y + 15, 12, 1, '#c1a06d');
+        px(g, 367, y + 15, 1, 5, '#5e5038');
       }
       if (type === 'carpark') {
         px(g, 18, y + 4, 83, 17, '#2b343a');
         px(g, 20, y + 19, 80, 1, '#e7dc93');
         text(g, 'CAR PARK', 38, y + 3, '#d4dedf');
+        px(g, 286, y + 4, 96, 17, '#2b343a');
+        px(g, 288, y + 19, 92, 1, '#e7dc93');
+        text(g, 'CAR PARK', 313, y + 3, '#d4dedf');
       }
       if (f === C.STAFF_HIDEOUT_FLOOR) {
         px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#47665c');
@@ -1016,9 +1057,7 @@
 
       s.responders.forEach((r) => {
         if (r.phase === 'arriving' && r.t > 4) return;
-        const parkingX = [32, 68, 308, 346][r.id % 4];
-        const progress = r.phase === 'arriving' ? r.t / 4 : r.phase === 'departing' ? 1 - r.t / 2 : 0;
-        const x = parkingX + Math.round((C.WORLD_W + 16 - parkingX) * progress);
+        const x = KOE.sim.responderCarX(r);
         const y = feetY(C.MIN_FLOOR);
         const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
           r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :

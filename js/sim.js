@@ -26,6 +26,11 @@
   const HALL_X = 196;
   const STAIRS_CX = C.STAIRS_X + 8;
   const responderVehicleX = (r) => [32, 68, 308, 346][r.id % 4];
+  const responderCarX = (r) => {
+    const parkingX = responderVehicleX(r);
+    const progress = r.phase === 'arriving' ? Math.min(1, r.t / 4) : r.phase === 'departing' ? 1 - r.t / 2 : 0;
+    return parkingX + Math.round((C.WORLD_W + 16 - parkingX) * progress);
+  };
   const HARASSER_TYPES = ['blobfish', 'dick'];
   const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES];
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES];
@@ -1992,8 +1997,9 @@
     if (inc.type === 'injury' && inc.crewVictim !== null) {
       const c = s.crew.find((x) => x.id === inc.crewVictim);
       if (c) {
-        c.state = injurySeverity(inc) === 'serious' ? 'hospital' : 'idle';
-        c.away = injurySeverity(inc) === 'serious' ? 45 : 0;
+        const hospital = injurySeverity(inc) === 'serious' && !inc.carAccident;
+        c.state = hospital ? 'hospital' : 'idle';
+        c.away = hospital ? 45 : 0;
         c.hp = 70;
       }
     }
@@ -3084,7 +3090,10 @@
           inc.progress += work * dt;
           if (inc.progress >= def.work) {
             workers.forEach((c) => awardCrewXp(s, c));
-            if (injurySeverity(inc) === 'serious') {
+            if (inc.carAccident) {
+              resolveIncident(s, inc, 'revived by the medic');
+              continue;
+            } else if (injurySeverity(inc) === 'serious') {
               inc.stabilized = true;
               clearIncidentAssignments(s, inc);
               emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
@@ -3194,6 +3203,7 @@
           c.socialRemaining = 0;
           s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== c.id); });
           Object.assign(inc, { type: 'corpse', age: 0, timer: null, progress: 0, stabilized: false, responder: null, victim: c.name });
+          delete inc.carAccident;
           shitHappens(s, C.INCIDENTS.corpse.shp, c.name + ' died');
           emit(s, 'alarm', '⚰️ ' + c.name + ' died. Call the coroner.', { floor: inc.floor, x: inc.x });
           if (c.role === 'manager') gameOver(s, 'death', 'The manager died on floor ' + floorLabel(inc.floor) + '. Without you, the tower has no ruler.', { x: inc.x, floor: inc.floor });
@@ -3370,7 +3380,7 @@
   }
 
   function revivableCrew(s, c, inc) {
-    return inc.type === 'injury' && !inc.stabilized && inc.crewVictim !== c.id &&
+    return inc.type === 'injury' && !inc.carAccident && !inc.stabilized && inc.crewVictim !== c.id &&
       s.crew.some((victim) => victim.id === inc.crewVictim && !['dead', 'hidden', 'hospital', 'sleeping'].includes(victim.state));
   }
 
@@ -3634,7 +3644,7 @@
         }
       }
       walk(r, inc.x, T.walkSpeed * 1.2, dt);
-      if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized) continue;
+      if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized && !inc.carAccident) continue;
       r.work += dt;
       if (r.kind === 'buildingrepair') {
         r.work = Math.min(4, r.work);
@@ -3644,6 +3654,11 @@
       if (r.work < need - 1e-7) continue;
       if (r.kind === 'police') {
         capturePoliceTarget(s, r, inc);
+        continue;
+      }
+      if (r.kind === 'ambulance' && inc.carAccident) {
+        resolveIncident(s, inc, 'revived by paramedics');
+        Object.assign(r, { phase: 'leaving', state: 'idle', goal: null, work: 0 });
         continue;
       }
       if (r.kind === 'ambulance' || r.kind === 'coroner') {
@@ -3667,6 +3682,41 @@
       }[r.kind]);
       r.work = 0;
       r.phase = ['firebrigade', 'ghostbusters'].includes(r.kind) ? 'travel' : 'leaving';
+    }
+  }
+
+  function carParkCollisions(s, before, vehicles) {
+    const inaccessible = ['dead', 'hidden', 'down', 'hospital', 'riding', 'stairs'];
+    for (const previous of vehicles) {
+      const r = previous.responder;
+      const phase = previous.phase;
+      if (phase !== 'arriving' && phase !== 'departing') continue;
+      if (phase === 'arriving' && (previous.t > 4 && r.t > 4 || !['arriving', 'travel'].includes(r.phase))) continue;
+      const start = responderCarX(previous);
+      const end = responderCarX({ id: r.id, phase, t: r.t });
+      for (const c of s.crew) {
+        const old = before.get(c.id);
+        if (!old || old.floor !== C.MIN_FLOOR || c.floor !== C.MIN_FLOOR || c.hp <= 0 ||
+            inaccessible.includes(old.state) || inaccessible.includes(c.state) ||
+            (r.vehicleHitsPhase === phase && r.vehicleHits.includes(c.id))) continue;
+        const a = start - old.x;
+        const b = end - c.x;
+        if (Math.min(a, b) > 15 || Math.max(a, b) < -15) continue;
+        if (r.vehicleHitsPhase !== phase) {
+          r.vehicleHitsPhase = phase;
+          r.vehicleHits = [];
+        }
+        r.vehicleHits.push(c.id);
+        releaseCrewService(s, c, c.task);
+        clearHealingAssignments(s, c);
+        Object.assign(c, { state: 'down', hp: 0, goal: null, task: null, follow: null, seat: null,
+          exhausted: false, sleepRemaining: 0, socialRemaining: 0, wcRemaining: 0, mealRemaining: 0,
+          liftId: null, liftFloor: null, liftTarget: null });
+        addIncident(s, 'injury', c.floor, c.x, {
+          victim: c.name, crewVictim: c.id, severity: 'serious', carAccident: true,
+        });
+        emit(s, 'alarm', '🚑 ' + c.name + ' was hit by a car in the car park. Revive within 90 seconds.', { floor: c.floor, x: c.x });
+      }
     }
   }
 
@@ -3902,6 +3952,7 @@
       case 'overheat':
         return c.role === 'technician';
       case 'injury':
+        if (inc.carAccident) return c.role === 'medic';
         return c.role === 'medic' || (c.role === 'janitor' && c.level >= 3 && injurySeverity(inc) === 'light') ||
           (c.level >= 3 && Number.isInteger(inc.crewVictim) && c.id !== inc.crewVictim);
       case 'mess':
@@ -3938,7 +3989,7 @@
       case 'overheat':
         return 'Fix overheating servers';
       case 'injury':
-        return (injurySeverity(inc) === 'medium' ? 'Revive ' : 'Treat ') + inc.victim;
+        return (inc.carAccident || injurySeverity(inc) === 'medium' ? 'Revive ' : 'Treat ') + inc.victim;
       case 'mess':
         return 'Clean the ' + (inc.kind || 'mess');
       case 'toiletjam':
@@ -3957,6 +4008,7 @@
 
   function needsText(inc) {
     if (inc.type === 'ghost' && inc.knockoutT > 0) return 'janitor';
+    if (inc.type === 'injury' && inc.carAccident) return 'medic / ambulance / Advanced Medikit';
     if (inc.type === 'injury') return injurySeverity(inc) === 'serious' ? 'medic / ambulance' : 'medic';
     const svc = Object.keys(C.SERVICES).filter((k) => C.SERVICES[k].handles.indexOf(inc.type) !== -1).map((k) => C.SERVICES[k].name.toLowerCase());
     const def = C.INCIDENTS[inc.type];
@@ -3969,6 +4021,7 @@
   const ITEM_TARGETS = {
     extinguisher: ['fire'],
     medkit: ['injury'],
+    advancedMedkit: ['injury'],
     toolbox: ['malfunction', 'overheat'],
     mop: ['mess'],
     holywater: ['ghost', 'shadow', 'possessed'],
@@ -3988,7 +4041,8 @@
       s.incidents
         .filter((i) => !i.escortedBy && !i.detained && i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
         .forEach((inc) => {
-          if (k === 'medkit' && inc.stabilized) return;
+          if (k === 'medkit' && (inc.stabilized || inc.carAccident)) return;
+          if (k === 'advancedMedkit' && !inc.carAccident) return;
           const def = C.INCIDENTS[inc.type];
           out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
@@ -4045,6 +4099,10 @@
         else emit(s, 'good', c.name + ' reduced the fire. Another foam charge is needed.');
         ok = true;
       } else if (c.item.type === 'medkit') {
+        if (inc.carAccident) {
+          emit(s, 'info', 'A car park accident needs a medic, ambulance or Advanced Medikit.');
+          return false;
+        }
         if (inc.stabilized) {
           emit(s, 'info', inc.victim + ' is already stabilized and needs an ambulance.');
           return false;
@@ -4057,6 +4115,13 @@
         } else {
           resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived with a First Aid Kit by ' + c.name : 'treated with a First Aid Kit by ' + c.name);
         }
+        ok = true;
+      } else if (c.item.type === 'advancedMedkit') {
+        if (!inc.carAccident) {
+          emit(s, 'info', 'The Advanced Medikit is for car park accident victims.');
+          return false;
+        }
+        resolveIncident(s, inc, 'revived with an Advanced Medikit by ' + c.name);
         ok = true;
       } else if (inc.type === 'possessed') {
         const e = elevById(s, inc.elev);
@@ -4984,6 +5049,7 @@
     const d = s.dispensers[index];
     const item = C.ITEMS[itemKey];
     if (!c || !d || !item) return { ok: false, msg: 'Invalid' };
+    if (item.requires && !s.upgrades[item.requires]) return { ok: false, msg: 'Buy Advanced Medikit Supply first.' };
     if (!dispenserReach(s, c, index)) return { ok: false, msg: c.name + ' must stand at the dispenser' };
     if (d.cooldown > 0) return { ok: false, msg: 'Dispenser cooling down (' + Math.ceil(d.cooldown) + ' s)' };
     if (!d.stock || !(d.stock[itemKey] > 0)) return { ok: false, msg: 'SOLD OUT: ' + item.name + ' (restocked next shift)' };
@@ -5110,7 +5176,9 @@
     burnCrossingAgents(s, dt, before);
     updateIncidents(s, dt);
     if (s.over) return;
+    const vehicles = s.responders.map((r) => ({ responder: r, id: r.id, phase: r.phase, t: r.t }));
     updateResponders(s, dt);
+    carParkCollisions(s, before, vehicles);
     if (!opts.noIncidents) trySpawnHarassers(s);
     updateAnimalWatch(s);
     updatePatrol(s, dt);
@@ -5204,6 +5272,7 @@
       if (Array.isArray(s.dispensers)) s.dispensers.forEach((d) => {
         if (object(d) && object(d.stock) && d.stock.extinguisher === undefined) d.stock.extinguisher = 0;
         if (object(d) && object(d.stock) && d.stock.donut === undefined) d.stock.donut = C.ITEMS.donut.stock;
+        if (object(d) && object(d.stock) && d.stock.advancedMedkit === undefined) d.stock.advancedMedkit = C.ITEMS.advancedMedkit.stock;
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (object(inc) && inc.type === 'daniel' && inc.seenSpecial === undefined) inc.seenSpecial = [];
@@ -5367,6 +5436,8 @@
       (i.type !== 'fire' || i.source === undefined || (known(C.FIRE_CAUSES, i.source) && typeof i.cause === 'string' &&
         (i.source !== 'funny' || s.day >= 10))) &&
       (i.personVictim === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) && i.crewVictim === null)) &&
+      (i.carAccident === undefined || (i.carAccident === true && i.type === 'injury' && i.floor === C.MIN_FLOOR &&
+        i.severity === 'serious' && Number.isInteger(i.crewVictim) && !i.stabilized && Number.isFinite(i.timer))) &&
       (i.type !== 'corpse' || (Number.isInteger(i.crewVictim) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
       (i.type !== 'ghost' || (Number.isInteger(i.tier) && i.tier >= 1 && i.tier <= 4 &&
@@ -5378,6 +5449,8 @@
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && numbers(r, ['id', 'inc', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
+      (r.vehicleHits === undefined || (Array.isArray(r.vehicleHits) && r.vehicleHits.every(Number.isInteger) &&
+        ['arriving', 'departing'].includes(r.vehicleHitsPhase))) &&
       known(C.SERVICES, r.kind) && ['arriving', 'travel', 'work', 'escort', 'leaving', 'box', 'departing'].includes(r.phase) &&
       (r.phase !== 'departing' || (r.floor === C.MIN_FLOOR && r.t > 0 && r.t <= 2 && r.state === 'idle')) &&
       (r.phase === 'box' ? r.kind === 'ghostbusters' && Number.isInteger(r.boxTier) && r.boxTier >= 1 && r.boxTier <= 4 :
@@ -5574,7 +5647,7 @@
     planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
-    doorX, shaftX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
+    doorX, shaftX, responderCarX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, badLuck, staffAccident, startRoofStrike, durabilityCap, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

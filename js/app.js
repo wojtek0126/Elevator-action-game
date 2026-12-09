@@ -35,7 +35,7 @@
     if (c.state === 'dead') return [];
     const injury = crewInjury(c);
     const conditions = [];
-    if (injury) conditions.push((injury.severity || 'serious') + ' injury');
+    if (injury) conditions.push(injury.carAccident ? 'Pre-dead' : (injury.severity || 'serious') + ' injury');
     if (c.terrified > 0) conditions.push('Terrified');
     if (c.role === 'security' && c.donutT >= C.TUNING.donutCravingSeconds) conditions.push('Craving donuts');
     if (c.hurt > 0 && !injury) conditions.push('Hurt');
@@ -48,6 +48,7 @@
     if (trapped && c.state === 'riding') return 'Trapped in elevator ' + trapped.id + (c.hp <= 0 ? ' · unconscious' : '');
     const injury = crewInjury(c);
     if (injury) {
+      if (injury.carAccident) return 'Pre-dead · needs revival';
       const severity = injury.severity || 'serious';
       const need = severity === 'serious' ? (injury.stabilized ? 'awaiting ambulance' : 'needs stabilization') :
         severity === 'medium' ? 'needs revival' : 'needs first aid';
@@ -111,7 +112,8 @@
     const crew = state.crew.find((person) => person.id === ev.crew);
     const machine = state.dispensers[ev.dispenser];
     if (!crew || !machine) return;
-    const options = Object.keys(C.ITEMS).filter((key) => !C.ITEMS[key].cabinet && C.ITEMS[key].roles.includes(crew.role));
+    const options = Object.keys(C.ITEMS).filter((key) => !C.ITEMS[key].cabinet && C.ITEMS[key].roles.includes(crew.role) &&
+      (!C.ITEMS[key].requires || state.upgrades[C.ITEMS[key].requires]));
     openMenu(12, 12, options.map((key) => ({
       label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — ' + money(sim.price(state, C.ITEMS[key].price)),
       run: () => {
@@ -263,7 +265,8 @@
     const def = C.INCIDENTS[inc.type];
     if ((def.role === null && !availableSecurity(inc).length) ||
         (inc.type === 'ghost' && (inc.knockoutT > 0 ? !incidentCandidates(inc).length : inc.basement)) ||
-        (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' && inc.stabilized)) return emergencyFor[inc.type];
+        (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' &&
+          (inc.stabilized || (inc.carAccident && !incidentCandidates(inc).length)))) return emergencyFor[inc.type];
     if (['scumbag', 'blobfish', 'dick'].includes(inc.type) && !incidentCandidates(inc).length) return emergencyFor[inc.type];
     return null;
   }
@@ -279,7 +282,7 @@
     if (inc.type === 'roofdamage') return 'REPAIR CREW';
     if (inc.type === 'fire') return 'FIRE BRIGADE';
     if (inc.type === 'corpse') return 'CORONER';
-    if (inc.type === 'injury') return (inc.severity || 'serious') === 'serious' && inc.stabilized ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC';
+    if (inc.type === 'injury') return emergencyServiceFor(inc) === 'ambulance' ? 'AMBULANCE' : Number.isInteger(inc.crewVictim) ? 'HELP CREW' : 'MEDIC';
     if (inc.type === 'ghost' && inc.knockoutT > 0) return incidentCandidates(inc).length ? 'SWEEP' : 'EXORCIST';
     if (inc.type === 'ghost' && inc.basement) return 'EXORCIST';
     return 'GO';
@@ -341,7 +344,7 @@
       const def = C.INCIDENTS[inc.type];
       const floorName = sim.floorLabel(inc.floor);
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
-      const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' :
+      const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
         inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : def.name;
       const assigned = state.crew.filter((c) =>
         (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === inc.id) ||
@@ -362,7 +365,7 @@
         status = 'In progress · ' + progress + '% complete';
       }
       let detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
-        inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
+        inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') + (inc.carAccident ? ' · medic / ambulance / Advanced Medikit' : '') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
