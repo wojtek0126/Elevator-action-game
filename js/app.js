@@ -667,15 +667,18 @@
       $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';
     }
     const select = $('cctv-target');
-    const selected = trackedCctv || select.value;
-    const options = targets.map((target) => '<option value="' + target.key + '">' +
-      escapeHtml(locale.t(target.name)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
-      ' · #' + target.agent.id + '</option>').join('');
-    const html = options || '<option value="">' + locale.t('No animals or NPCs in view.') + '</option>';
-    if (select.innerHTML !== html) select.innerHTML = html;
-    if (targets.some((target) => target.key === selected)) select.value = selected;
-    select.disabled = !targets.length || !!state.over;
-    $('track-cctv').disabled = select.disabled;
+    // Native mobile pickers must keep their options unchanged until focus leaves.
+    if (document.activeElement !== select) {
+      const selected = trackedCctv || select.value;
+      const options = targets.map((target) => '<option value="' + target.key + '">' +
+        escapeHtml(locale.t(target.name)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
+        ' · #' + target.agent.id + '</option>').join('');
+      const html = options || '<option value="">' + locale.t('No animals or NPCs in view.') + '</option>';
+      if (select.innerHTML !== html) select.innerHTML = html;
+      if (targets.some((target) => target.key === selected)) select.value = selected;
+      select.disabled = !targets.length || !!state.over;
+    }
+    $('track-cctv').disabled = !targets.length || !!state.over;
     $('track-cctv').textContent = trackedCctv ? 'STOP TRACKING' : 'TRACK';
     $('track-cctv').setAttribute('aria-pressed', String(trackedCctv !== null));
   }
@@ -709,17 +712,11 @@
       });
       menu.appendChild(button);
     });
-    const towerMode = document.body.classList.contains('tower-mode');
-    menu.style.position = towerMode ? 'fixed' : 'absolute';
+    document.body.appendChild(menu);
+    menu.style.position = 'fixed';
     menu.hidden = false;
-    if (towerMode) {
-      menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, clientX)) + 'px';
-      menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, clientY)) + 'px';
-    } else {
-      const bounds = canvas.getBoundingClientRect();
-      menu.style.left = Math.max(8, Math.min(bounds.width - 275, clientX - bounds.left)) + 'px';
-      menu.style.top = Math.max(8, Math.min(bounds.height - 180, clientY - bounds.top)) + 'px';
-    }
+    menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, clientX)) + 'px';
+    menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, clientY)) + 'px';
   }
 
   function handleCanvasClick(event) {
@@ -916,6 +913,7 @@
       updateCrew();
       updateElevators();
     });
+    $('cctv-target').addEventListener('blur', updateCctv);
     $('cctv-target').addEventListener('change', () => {
       if (trackedCctv) {
         trackedCctv = null;
