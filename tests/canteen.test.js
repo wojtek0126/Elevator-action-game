@@ -64,6 +64,42 @@ test('passersby remain visible in front of occupied WC doors while visitors insi
   }
 });
 
+test('REST and WC doors retain their details when the WC is occupied', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup();
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    const y = render.floorTop(toilet.floor);
+    const findLast = (color, x, top) => rectangles.findLastIndex((r) => r.color === color && r.x === x && r.y === top);
+    const draw = () => {
+      rectangles.length = 0;
+      const before = sim.serialize(s);
+      renderer.draw(s, 0, 0);
+      assert.equal(sim.serialize(s), before);
+    };
+    draw();
+    assert.ok(findLast('#90b9a2', config.STAFF_QUARTERS_X - 2, render.floorTop(0) + 10) >= 0);
+    assert.ok(findLast('#2b464e', toilet.x - 5, y + 9) > findLast('#405d64', toilet.x - 7, y + 7));
+    assert.ok(findLast('#91bd87', toilet.x - 4, y + 10) >= 0);
+    Object.assign(s.crew[0], { state: 'toilet', floor: toilet.floor, x: toilet.x });
+    draw();
+    assert.ok(findLast('#2b464e', toilet.x - 5, y + 9) > findLast('#405d64', toilet.x - 7, y + 7));
+    assert.ok(findLast('#1e3940', toilet.x - 3, y + 17) > findLast('#405d64', toilet.x - 7, y + 7));
+    assert.ok(findLast('#e46c58', toilet.x - 4, y + 10) > findLast('#405d64', toilet.x - 7, y + 7));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('ordinary visitors eat, use a toilet, then complete their original trip without double rewards', () => {
   const jamChance = config.CANTEEN.jamChance;
   config.CANTEEN.jamChance = 0;

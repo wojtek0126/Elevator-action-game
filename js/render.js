@@ -61,6 +61,21 @@
     ctx.fillRect(Math.round(x), Math.round(y), w, h);
   }
 
+  function drawWcDoor(ctx, x, y, occupied) {
+    px(ctx, x - 8, y + 6, 17, 16, '#1d1d1d');
+    px(ctx, x - 7, y + 7, 15, 15, '#405d64');
+    px(ctx, x - 7, y + 7, 15, 1, lerpColor('#405d64', '#ffffff', 0.18));
+    px(ctx, x - 7, y + 8, 1, 13, lerpColor('#405d64', '#ffffff', 0.12));
+    px(ctx, x + 7, y + 8, 1, 14, lerpColor('#405d64', '#000000', 0.25));
+    px(ctx, x - 5, y + 9, 10, 1, '#2b464e');
+    px(ctx, x - 5, y + 10, 1, 9, '#2b464e');
+    px(ctx, x + 5, y + 10, 1, 9, '#58777a');
+    px(ctx, x - 3, y + 17, 6, 1, '#1e3940');
+    px(ctx, x - 3, y + 19, 6, 1, '#1e3940');
+    px(ctx, x + 3, y + 13, 2, 2, occupied ? '#ffb74d' : '#c5d8ca');
+    px(ctx, x - 4, y + 10, 2, 2, occupied ? '#e46c58' : '#91bd87');
+  }
+
   // A loading bar: v in 0..1.
   function bar(ctx, x, y, w, v, fg, bg) {
     v = Math.max(0, Math.min(1, v));
@@ -373,19 +388,20 @@
         px(g, C.WORLD_W - 8, y + 4, 1, 18, '#6aa');
         px(g, C.STAFF_QUARTERS_X - 6, y + 6, 12, 16, '#1d1d1d');
         px(g, C.STAFF_QUARTERS_X - 5, y + 7, 10, 15, '#47665c');
+        px(g, C.STAFF_QUARTERS_X - 5, y + 7, 10, 1, lerpColor('#47665c', '#ffffff', 0.18));
+        px(g, C.STAFF_QUARTERS_X - 5, y + 8, 1, 13, lerpColor('#47665c', '#ffffff', 0.12));
+        px(g, C.STAFF_QUARTERS_X + 4, y + 8, 1, 14, lerpColor('#47665c', '#000000', 0.25));
+        px(g, C.STAFF_QUARTERS_X - 3, y + 9, 6, 5, '#29483f');
+        px(g, C.STAFF_QUARTERS_X - 2, y + 10, 4, 3, '#90b9a2');
+        px(g, C.STAFF_QUARTERS_X - 3, y + 17, 6, 1, '#29483f');
+        px(g, C.STAFF_QUARTERS_X - 3, y + 19, 6, 1, '#618779');
         px(g, C.STAFF_QUARTERS_X + 3, y + 14, 1, 1, '#e0c060');
         text(g, 'REST', C.STAFF_QUARTERS_X - 7, y, '#d6f1dc');
       }
       if (C.TOILETS.some((spot) => spot.floor === f)) {
         const x = C.TOILETS.find((spot) => spot.floor === f).x;
         px(g, x - 9, y + 1, 19, 21, '#d4dfd6');
-        px(g, x - 8, y + 6, 17, 16, '#1d1d1d');
-        px(g, x - 7, y + 7, 15, 15, '#405d64');
-        px(g, x - 7, y + 7, 15, 1, lerpColor('#405d64', '#ffffff', 0.18));
-        px(g, x - 7, y + 8, 1, 13, lerpColor('#405d64', '#ffffff', 0.12));
-        px(g, x + 7, y + 8, 1, 14, lerpColor('#405d64', '#000000', 0.25));
-        px(g, x + 3, y + 13, 2, 2, '#c5d8ca');
-        px(g, x - 4, y + 10, 2, 2, '#91bd87');
+        drawWcDoor(g, x, y, false);
         text(g, 'WC', x - 3, y + 2, '#244347');
       }
       // floor number on the stair wall
@@ -1143,11 +1159,10 @@
             void rx;
           }
           const hot = s.incidents.some((i) => i.type === 'overheat' && i.floor === f);
-          for (let k = 0; k < 3; k++) {
-            const x = 286 + k * 30;
+          [284, 305, 359].forEach((x, k) => {
             px(w, x, y + 6, 8, 16, '#1c2626');
             for (let r = 0; r < 4; r++) px(w, x + 2 + ((r + Math.floor(t * 4) + k) % 3), y + 8 + r * 3, 1, 1, hot ? '#ff3d00' : (r + k) % 2 ? '#00e676' : '#29b6f6');
-          }
+          });
           if (s.upgrades['cooling' + f]) {
             px(w, 372, y + 4, 10, 8, '#b3e5fc');
             px(w, 373, y + 5, 8, 6, '#4fc3f7');
@@ -1268,8 +1283,7 @@
         const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
         if (occupied) {
           const y = feetY(toilet.floor);
-          px(w, toilet.x - 7, y - 15, 15, 15, '#405d64');
-          px(w, toilet.x + 3, y - 9, 2, 2, '#ffb74d');
+          drawWcDoor(w, toilet.x, floorTop(toilet.floor), true);
           text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
         }
       }
