@@ -1978,7 +1978,7 @@
     }
   }
 
-  function resolveIncident(s, inc, how) {
+  function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
     s.incidents.splice(i, 1);
@@ -2027,7 +2027,7 @@
     if (inc.type === 'injury' && inc.crewVictim !== null) {
       const c = s.crew.find((x) => x.id === inc.crewVictim);
       if (c) {
-        const hospital = injurySeverity(inc) === 'serious' && !inc.carAccident;
+        const hospital = injurySeverity(inc) === 'serious' && !inc.carAccident && !reviveInPlace;
         c.state = hospital ? 'hospital' : 'idle';
         c.away = hospital ? 45 : 0;
         c.hp = 70;
@@ -2471,6 +2471,7 @@
     if (inc.escortedBy || inc.detained) return [];
     return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && !c.awaitingOrders &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
+      !(c.goal && c.goal.intent && c.goal.intent.type === 'restockDispenser') &&
       c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
   }
 
@@ -3834,22 +3835,53 @@
     return true;
   }
 
-  function restockDispensers(s, crewId, index) {
-    const c = s.crew.find((person) => person.id === crewId);
-    if (!c || s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
-        ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) {
-      return { ok: false, msg: 'Select an available staff member to restock dispensers.' };
+  function restockTargets(s, kind) {
+    return kind === 'dispenser' ? s.dispensers : s.fireExtinguishers;
+  }
+
+  function needsRestock(target, kind) {
+    return kind === 'dispenser' ? Object.keys(C.ITEMS).some((key) => target.stock[key] < C.ITEMS[key].stock) : target.stock === 0;
+  }
+
+  function dispatchRestock(s, kind, index) {
+    if (!['dispenser', 'extinguisher'].includes(kind)) return { ok: false, msg: 'Select a valid restocking job.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Restocking requires an active shift.' };
+    const locations = restockTargets(s, kind);
+    if (index !== undefined && (!Number.isInteger(index) || !locations[index])) return { ok: false, msg: 'Select a valid restocking location.' };
+    const targets = index === undefined ? locations.map((_, i) => i) : [index];
+    if (!targets.some((i) => needsRestock(locations[i], kind))) {
+      return { ok: false, msg: index === undefined ? 'All selected supplies are already full.' : 'This location is already fully stocked.' };
     }
-    if (index !== undefined && (!Number.isInteger(index) || !s.dispensers[index])) {
-      return { ok: false, msg: 'Select a valid dispenser.' };
+    const available = s.crew.filter((c) => ['janitor', 'manager'].includes(c.role) && c.hp > 0 && c.stamina > 0 &&
+      !c.exhausted && !c.fleeing && c.state === 'idle' && !c.goal && !c.task &&
+      !(c.follow && s.incidents.some((inc) => inc.id === c.follow)));
+    available.sort((a, b) => (a.role === b.role ? 0 : a.role === 'janitor' ? -1 : 1) ||
+      (Math.abs(a.floor - C.STAFF_STORE.floor) * C.FLOOR_H + Math.abs(a.x - C.STAFF_STORE.x)) -
+      (Math.abs(b.floor - C.STAFF_STORE.floor) * C.FLOOR_H + Math.abs(b.x - C.STAFF_STORE.x)));
+    const c = available[0];
+    if (!c) return { ok: false, msg: 'No free janitor or manager is available to restock.' };
+    if (!commandCrew(s, c.id, C.STAFF_STORE.floor, C.STAFF_STORE.x,
+      { type: 'restockDispenser', kind, stage: 'collect', targets, current: 0, progress: 0 })) {
+      return { ok: false, msg: 'Unable to send staff for restocking supplies.' };
     }
-    const targets = index === undefined ? s.dispensers.map((_, i) => i) : [index];
-    releaseCrewService(s, c, c.task);
-    if (!commandCrew(s, crewId, C.STAFF_STORE.floor, C.STAFF_STORE.x,
-      { type: 'restockDispenser', stage: 'collect', targets, current: 0 })) {
-      return { ok: false, msg: 'Unable to send staff for dispenser supplies.' };
+    return { ok: true, crew: c.id, msg: c.name + ' is collecting restocking supplies from the B1 staff storeroom.' };
+  }
+
+  function restockDispensers(s, _crewId, index) {
+    return dispatchRestock(s, 'dispenser', index);
+  }
+
+  function nextRestockTarget(s, c, task) {
+    if (task.current >= task.targets.length) {
+      c.goal = null;
+      c.state = 'idle';
+      emit(s, 'good', c.name + ' finished the restocking route.');
+      return;
     }
-    return { ok: true, msg: 'Heading to the B1 staff storeroom for dispenser supplies.' };
+    task.stage = 'deliver';
+    task.progress = 0;
+    const next = restockTargets(s, task.kind)[task.targets[task.current]];
+    commandCrew(s, c.id, next.floor, next.x, task);
   }
 
   function routeCrew(s, c) {
@@ -3969,18 +4001,15 @@
     }
     if (g && g.intent && g.intent.type === 'restockDispenser') {
       const task = g.intent;
-      if (task.stage === 'deliver') {
-        const d = s.dispensers[task.targets[task.current]];
-        refillDispenser(d);
-        emit(s, 'good', c.name + ' checked and restocked the dispenser on floor ' + floorLabel(d.floor) + '.');
-        task.current++;
-      }
-      if (task.current < task.targets.length) {
-        task.stage = 'deliver';
-        const next = s.dispensers[task.targets[task.current]];
-        commandCrew(s, c.id, next.floor, next.x, task);
+      if (task.stage === 'collect') {
+        nextRestockTarget(s, c, task);
+      } else if (needsRestock(restockTargets(s, task.kind)[task.targets[task.current]], task.kind)) {
+        task.stage = 'working';
+        task.progress = 0;
+        c.goal = g;
       } else {
-        emit(s, 'good', c.name + ' finished the dispenser restocking route.');
+        task.current++;
+        nextRestockTarget(s, c, task);
       }
     }
     if (g && g.intent && g.intent.type === 'incident') c.follow = g.intent.id;
@@ -4095,6 +4124,11 @@
     holywater: ['ghost', 'shadow', 'possessed'],
   };
 
+  function advancedMedkitTarget(s, inc) {
+    return inc.type === 'injury' && s.crew.some((victim) =>
+      victim.id === inc.crewVictim && victim.state === 'down' && victim.hp <= 0);
+  }
+
   function itemActions(s, c, floor, x) {
     const out = [];
     if (!c.item) return out;
@@ -4110,7 +4144,7 @@
         .filter((i) => !i.escortedBy && !i.detained && i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
         .forEach((inc) => {
           if (k === 'medkit' && (inc.stabilized || inc.carAccident)) return;
-          if (k === 'advancedMedkit' && !inc.carAccident) return;
+          if (k === 'advancedMedkit' && !advancedMedkitTarget(s, inc)) return;
           const def = C.INCIDENTS[inc.type];
           out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
@@ -4185,11 +4219,11 @@
         }
         ok = true;
       } else if (c.item.type === 'advancedMedkit') {
-        if (!inc.carAccident) {
-          emit(s, 'info', 'The Advanced Medikit is for car park accident victims.');
+        if (!advancedMedkitTarget(s, inc)) {
+          emit(s, 'info', 'The Advanced Medikit is for knocked-down staff.');
           return false;
         }
-        resolveIncident(s, inc, 'revived with an Advanced Medikit by ' + c.name);
+        resolveIncident(s, inc, 'revived with an Advanced Medikit by ' + c.name, true);
         ok = true;
       } else if (inc.type === 'possessed') {
         const e = elevById(s, inc.elev);
@@ -4245,12 +4279,27 @@
     return ok;
   }
 
+  function restockActions(s, floor, x) {
+    const out = [];
+    s.dispensers.forEach((d, index) => {
+      if (d.floor === floor && Math.abs(d.x - x) < 24) out.push({
+        icon: '📦', label: 'Check and restock this dispenser', restockKind: 'dispenser', restockIndex: index, useful: true,
+      });
+    });
+    s.fireExtinguishers.forEach((cabinet, index) => {
+      if (cabinet.floor === floor && Math.abs(cabinet.x - x) < 14) out.push({
+        icon: '📦', label: 'Restock this extinguisher cabinet', restockKind: 'extinguisher', restockIndex: index, useful: true,
+      });
+    });
+    return out;
+  }
+
   // Context options for a tap/click at (floor, x) with crew member selected.
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), C.MIN_FLOOR, C.FLOORS - 1);
-    const out = itemActions(s, c, floor, x);
+    const out = itemActions(s, c, floor, x).concat(restockActions(s, floor, x));
     if (c.role === 'manager' || c.role === 'janitor') {
       s.people.filter((p) => ['dog', 'chicken'].includes(p.kind) && p.floor === floor && Math.abs(p.x - x) < 28)
         .forEach((animal) => out.unshift({
@@ -4296,7 +4345,6 @@
     s.dispensers.forEach((d, i) => {
       if (d.floor === floor && Math.abs(d.x - x) < 24) {
         out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
-        out.push({ icon: '📦', label: 'Check and restock this dispenser', restockDispenser: i, useful: true });
       }
     });
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
@@ -4365,6 +4413,8 @@
   }
 
   function performAction(s, crewId, action) {
+    if (action.restockKind !== undefined) return dispatchRestock(s, action.restockKind, action.restockIndex).ok;
+    if (action.restockDispenser !== undefined) return dispatchRestock(s, 'dispenser', action.restockDispenser).ok;
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
     if (action.resume) {
@@ -4384,7 +4434,6 @@
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
     }
-    if (action.restockDispenser !== undefined) return restockDispensers(s, crewId, action.restockDispenser).ok;
     if (action.intent && action.intent.type === 'enginePanel') {
       if (c.role !== 'technician' || !s.upgrades.engineRoom) return false;
       return commandCrew(s, crewId, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'enginePanel' });
@@ -4621,6 +4670,22 @@
           c.patrolTimer = T.patrolPauseSeconds;
         }
       }
+      const restocking = c.goal && c.goal.intent && c.goal.intent.type === 'restockDispenser' &&
+        c.goal.intent.stage === 'working' ? c.goal.intent : null;
+      if (restocking) {
+        const target = restockTargets(s, restocking.kind)[restocking.targets[restocking.current]];
+        if (needsRestock(target, restocking.kind)) restocking.progress += dt;
+        if (!needsRestock(target, restocking.kind) || restocking.progress >= C.RESTOCK_SECONDS - 1e-7) {
+          if (needsRestock(target, restocking.kind)) {
+            if (restocking.kind === 'dispenser') refillDispenser(target);
+            else target.stock = 1;
+            emit(s, 'good', c.name + (restocking.kind === 'dispenser' ?
+              ' checked and restocked the dispenser on floor ' : ' restocked the extinguisher cabinet on floor ') + floorLabel(target.floor) + '.');
+          }
+          restocking.current++;
+          nextRestockTarget(s, c, restocking);
+        }
+      }
       // chase moving incidents (ghosts, cats, possessed cabs)
       const tgt = c.goal && c.goal.intent && c.goal.intent.type === 'incident' ? c.goal.intent.id : c.follow;
       if (tgt) {
@@ -4829,7 +4894,8 @@
     }
     // Janitors scrub stopped cabs they stand next to.
     for (const c of s.crew) {
-      if (c.role !== 'janitor' || c.state !== 'idle' || c.exhausted || c.task || c.awaitingOrders) continue;
+      if (c.role !== 'janitor' || c.state !== 'idle' || c.exhausted || c.task || c.awaitingOrders ||
+          c.goal?.intent?.type === 'restockDispenser') continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
@@ -5324,6 +5390,10 @@
       if (c.preferredLift === undefined) c.preferredLift = 'S';
       if (c.liftId === undefined) c.liftId = ['riding', 'waitLift'].includes(c.state) || c.via === 'lift' ? 'S' : null;
       if (c.trappedHeartAttackRolled === undefined) c.trappedHeartAttackRolled = false;
+      if (object(c.goal) && object(c.goal.intent) && c.goal.intent.type === 'restockDispenser') {
+        if (c.goal.intent.kind === undefined) c.goal.intent.kind = 'dispenser';
+        if (c.goal.intent.progress === undefined) c.goal.intent.progress = 0;
+      }
     });
     if (object(s) && Array.isArray(s.people)) s.people.forEach((p) => {
       if (object(p) && object(p.dining) && p.dining.triedToilets === undefined) {
@@ -5394,6 +5464,24 @@
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
+    const validRestock = (c) => {
+      if (!c.goal || !c.goal.intent || c.goal.intent.type !== 'restockDispenser') return true;
+      const task = c.goal.intent;
+      if (!['dispenser', 'extinguisher'].includes(task.kind)) return false;
+      const locations = task.kind === 'dispenser' ?
+        C.DISPENSER_FLOORS.map((floor) => ({ floor, x: C.DISPENSER_X })) : C.FIRE_EXTINGUISHERS;
+      if (!Array.isArray(task.targets) || !task.targets.length || task.targets.length > locations.length ||
+          !task.targets.every((i) => Number.isInteger(i) && i >= 0 && i < locations.length) ||
+          new Set(task.targets).size !== task.targets.length || !Number.isInteger(task.current) ||
+          task.current < 0 || task.current >= task.targets.length ||
+          !Number.isFinite(task.progress) || task.progress < 0 || task.progress >= C.RESTOCK_SECONDS) return false;
+      if (task.stage === 'collect') return task.current === 0 && task.progress === 0 &&
+        c.goal.floor === C.STAFF_STORE.floor && c.goal.x === C.STAFF_STORE.x;
+      const target = locations[task.targets[task.current]];
+      if (c.goal.floor !== target.floor || c.goal.x !== target.x) return false;
+      if (task.stage === 'deliver') return task.progress === 0;
+      return task.stage === 'working' && c.state === 'idle' && c.floor === target.floor && c.x === target.x;
+    };
     const validCrew = (c) => position(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       Number.isFinite(c.wcRemaining) && c.wcRemaining >= 0 && c.wcRemaining <= C.WC.seconds &&
       Number.isFinite(c.mealRemaining) && c.mealRemaining >= 0 && c.mealRemaining <= C.CANTEEN.crewSeconds &&
@@ -5434,16 +5522,7 @@
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
-      (!c.goal || !c.goal.intent || c.goal.intent.type !== 'restockDispenser' ||
-        (Array.isArray(c.goal.intent.targets) && c.goal.intent.targets.length > 0 &&
-          c.goal.intent.targets.length <= C.DISPENSER_FLOORS.length &&
-          c.goal.intent.targets.every((i) => Number.isInteger(i) && i >= 0 && i < C.DISPENSER_FLOORS.length) &&
-          new Set(c.goal.intent.targets).size === c.goal.intent.targets.length &&
-          Number.isInteger(c.goal.intent.current) && c.goal.intent.current >= 0 &&
-          c.goal.intent.current < c.goal.intent.targets.length &&
-          (c.goal.intent.stage === 'collect' ? c.goal.intent.current === 0 && c.goal.floor === C.STAFF_STORE.floor && c.goal.x === C.STAFF_STORE.x :
-            c.goal.intent.stage === 'deliver' && c.goal.floor === C.DISPENSER_FLOORS[c.goal.intent.targets[c.goal.intent.current]] &&
-            c.goal.x === C.DISPENSER_X))) &&
+      validRestock(c) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
       Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
@@ -5739,7 +5818,7 @@
     renameElevator,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator,
-    engineFaults, enginePanelReach, setEngineOverride, restockDispensers,
+    engineFaults, enginePanelReach, setEngineOverride, restockDispensers, dispatchRestock, restockActions,
     planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,

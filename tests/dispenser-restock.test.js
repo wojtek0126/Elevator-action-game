@@ -38,7 +38,7 @@ test('single dispenser restocking collects supplies from B1 and fills only that 
   first.stock.medkit = 0;
   second.stock.coffee = 0;
   worker.item = { type: 'coffee', uses: 1 };
-  const action = sim.crewActions(s, worker.id, first.floor, first.x).find((a) => a.restockDispenser === 0);
+  const action = sim.crewActions(s, worker.id, first.floor, first.x).find((a) => a.restockKind === 'dispenser' && a.restockIndex === 0);
   assert.ok(action);
   const money = s.money;
   assert.equal(sim.performAction(s, worker.id, action), true);
@@ -127,6 +127,7 @@ test('restocking journeys pause across shifts and resume with the same destinati
 test('unavailable staff and invalid dispenser orders are rejected', () => {
   const { s, worker } = setup();
   assert.equal(sim.restockDispensers(s, worker.id, 100).ok, false);
+  s.dispensers[0].stock.coffee = 0;
   worker.state = 'down';
   worker.hp = 0;
   assert.equal(sim.restockDispensers(s, worker.id).ok, false);
@@ -138,4 +139,135 @@ test('restocking UI labels translate into Polish', () => {
   assert.equal(locale.t('RESTOCK ALL DISPENSERS'), 'UZUPEŁNIJ WSZYSTKIE AUTOMATY');
   assert.match(locale.t('Janusz checked and restocked the dispenser on floor 5.'), /Janusz.*uzupełnia automat.*5/);
   locale.setLanguage('en');
+});
+
+test('a free janitor is preferred to the manager and busy workers are not interrupted', () => {
+  const { s, worker: manager } = setup();
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { state: 'idle', floor: 3, x: 100 });
+  s.dispensers[0].stock.coffee = 0;
+  const result = sim.dispatchRestock(s, 'dispenser', 0);
+  assert.equal(result.crew, janitor.id);
+  assert.equal(manager.goal, null);
+  assert.equal(sim.dispatchRestock(s, 'dispenser', 0).crew, manager.id);
+  assert.equal(sim.dispatchRestock(s, 'dispenser', 0).ok, false);
+  assert.equal(janitor.goal.intent.type, 'restockDispenser');
+});
+
+test('restocking takes five simulation seconds and survives a save while working', () => {
+  const { s, worker } = setup();
+  const d = s.dispensers[0];
+  d.stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  for (let t = 0; t < 100 && worker.goal.intent.stage !== 'working'; t += 0.05) advance(s, 0.05);
+  assert.equal(worker.goal.intent.stage, 'working');
+  advance(s, 2);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 2.9);
+  advance(loaded, 2.9);
+  assert.equal(d.stock.coffee, 0);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  advance(s, 0.1);
+  advance(loaded, 0.1);
+  assert.equal(d.stock.coffee, 1);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('fully stocked dispensers reject orders and full stops are skipped on routes', () => {
+  const { s, worker } = setup();
+  assert.equal(sim.dispatchRestock(s, 'dispenser', 0).ok, false);
+  assert.equal(sim.dispatchRestock(s, 'dispenser').ok, false);
+  assert.equal(worker.goal, null);
+  s.dispensers[1].stock.food = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser').ok);
+  until(s, () => worker.goal?.intent?.current === 1);
+  assert.equal(worker.goal.intent.stage, 'deliver');
+  assert.equal(s.dispensers[0].stock.coffee, 1);
+  until(s, () => !worker.goal);
+  assert.equal(s.dispensers[1].stock.food, 1);
+});
+
+test('a machine filled during the job is skipped rather than restocked again', () => {
+  const { s, worker } = setup();
+  s.dispensers[0].stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  for (let t = 0; t < 100 && worker.goal.intent.stage !== 'working'; t += 0.05) advance(s, 0.05);
+  advance(s, 1);
+  s.dispensers[0].stock.coffee = 1;
+  advance(s, 0.05);
+  assert.equal(worker.goal, null);
+  assert.ok(!s.events.some((event) => event.text && event.text.includes('checked and restocked')));
+});
+
+test('work pauses between shifts and can be interrupted without filling the machine', () => {
+  const { s, worker } = setup();
+  const d = s.dispensers[0];
+  d.stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  for (let t = 0; t < 100 && worker.goal.intent.stage !== 'working'; t += 0.05) advance(s, 0.05);
+  advance(s, 1);
+  s.minutes = config.TUNING.shiftMinutes - 0.001;
+  advance(s, 0.05);
+  const progress = worker.goal.intent.progress;
+  advance(s, 20);
+  assert.equal(worker.goal.intent.progress, progress);
+  sim.nextDay(s);
+  advance(s, 1);
+  assert.ok(worker.goal.intent.progress > progress);
+  assert.ok(sim.commandCrew(s, worker.id, worker.floor, worker.x, null));
+  advance(s, 5);
+  assert.equal(d.stock.coffee, 0);
+});
+
+test('exhaustion cancels a restocking job before the stock is filled', () => {
+  const { s, worker } = setup();
+  const d = s.dispensers[0];
+  d.stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  for (let t = 0; t < 100 && worker.goal.intent.stage !== 'working'; t += 0.05) advance(s, 0.05);
+  advance(s, 1);
+  worker.stamina = 0.00001;
+  advance(s, 0.05);
+  assert.equal(worker.exhausted, true);
+  assert.equal(worker.goal.intent.type, 'sleep');
+  assert.equal(d.stock.coffee, 0);
+});
+
+test('extinguisher cabinets can be restocked individually or through a timed full route', () => {
+  const { s, worker } = setup();
+  const [first, second] = s.fireExtinguishers;
+  assert.equal(sim.dispatchRestock(s, 'extinguisher', 0).ok, false);
+  first.stock = 0;
+  second.stock = 0;
+  const action = sim.restockActions(s, first.floor, first.x).find((a) => a.restockKind === 'extinguisher');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  until(s, () => worker.goal?.intent?.stage === 'working');
+  assert.equal(first.stock, 0);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 5);
+  advance(loaded, 5);
+  assert.equal(first.stock, 1);
+  assert.equal(second.stock, 0);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(sim.dispatchRestock(s, 'extinguisher').ok);
+  until(s, () => !worker.goal);
+  assert.equal(second.stock, 1);
+});
+
+test('old in-progress restocking routes gain defaults and malformed work timers are rejected', () => {
+  const { s, worker } = setup();
+  s.dispensers[0].stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  const old = JSON.parse(sim.serialize(s));
+  const intent = old.crew.find((c) => c.id === worker.id).goal.intent;
+  delete intent.kind;
+  delete intent.progress;
+  const loaded = sim.deserialize(JSON.stringify(old));
+  assert.equal(loaded.crew.find((c) => c.id === worker.id).goal.intent.kind, 'dispenser');
+  until(loaded, () => !loaded.crew.find((c) => c.id === worker.id).goal);
+  assert.equal(loaded.dispensers[0].stock.coffee, 1);
+  intent.kind = 'dispenser';
+  intent.progress = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(old)));
 });

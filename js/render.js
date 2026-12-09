@@ -346,6 +346,12 @@
         px(g, 286, y + 4, 96, 17, '#2b343a');
         px(g, 288, y + 19, 92, 1, '#e7dc93');
         text(g, 'CAR PARK', 313, y + 3, '#d4dedf');
+        [27, 303].forEach((x) => {
+          px(g, x, y + 9, 58, 9, '#14191b');
+          px(g, x + 1, y + 10, 56, 7, '#ffd34e');
+          text(g, '!', x + 3, y + 11, '#202020');
+          text(g, 'WATCH CARS', x + 9, y + 11, '#202020');
+        });
       }
       if (f === C.STAFF_HIDEOUT_FLOOR) {
         px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#47665c');
@@ -725,6 +731,7 @@
     world.height = C.WORLD_H;
     const w = world.getContext('2d');
     let staticLayer = null;
+    let staticLanguage = null;
     const dark = document.createElement('canvas');
     dark.width = C.WORLD_W;
     dark.height = C.WORLD_H;
@@ -903,7 +910,11 @@
     }
 
     function draw(s, t, dt) {
-      if (!staticLayer) staticLayer = buildStatic();
+      const language = KOE.locale ? KOE.locale.getLanguage() : null;
+      if (!staticLayer || staticLanguage !== language) {
+        staticLayer = buildStatic();
+        staticLanguage = language;
+      }
       const hour = (T.shiftStartHour + s.minutes / 60) % 24;
       const nightmare = KOE.sim.isNightmare(s);
       const dk = Math.max(darkness(hour), nightmare ? 0.55 : 0);

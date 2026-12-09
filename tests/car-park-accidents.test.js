@@ -149,6 +149,41 @@ test('a carried advanced kit can be used through the crew action menu', () => {
   assert.equal(worker.item, null);
 });
 
+test('advanced kits revive downed staff with non-car injuries, even when serious or stabilized', () => {
+  for (const [severity, stabilized] of [['medium', false], ['serious', false], ['serious', true]]) {
+    const s = sim.createState(2702);
+    const worker = s.crew.find((c) => c.role === 'technician');
+    const victim = s.crew.find((c) => c.role === 'janitor');
+    Object.assign(worker, { state: 'idle', floor: 9, x: 340, item: { type: 'advancedMedkit', uses: 1 } });
+    Object.assign(victim, { state: 'down', floor: 9, x: 340, hp: 0 });
+    const inc = sim.addIncident(s, 'injury', 9, 340, { severity, stabilized, victim: victim.name, crewVictim: victim.id });
+    const action = sim.crewActions(s, worker.id, 9, 340).find((a) => a.intent?.type === 'use' && a.intent.inc === inc.id);
+    assert.ok(action);
+    assert.equal(sim.performAction(s, worker.id, action), true);
+    advance(s, 0.1);
+    assert.equal(victim.state, 'idle');
+    assert.ok(victim.hp >= 70 && victim.hp < 71);
+    assert.equal(worker.item, null);
+    assert.ok(!s.incidents.includes(inc));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('advanced kits cannot be spent on tenants or staff who are no longer down', () => {
+  const s = sim.createState(2703);
+  const worker = s.crew.find((c) => c.role === 'technician');
+  const victim = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(worker, { state: 'idle', floor: 9, x: 340, item: { type: 'advancedMedkit', uses: 1 } });
+  Object.assign(victim, { state: 'idle', floor: 9, x: 340, hp: 50 });
+  const staffInjury = sim.addIncident(s, 'injury', 9, 340, { severity: 'medium', victim: victim.name, crewVictim: victim.id });
+  const tenantInjury = sim.addIncident(s, 'injury', 9, 340, { severity: 'medium', victim: 'Tenant' });
+  for (const inc of [staffInjury, tenantInjury]) {
+    assert.ok(!sim.crewActions(s, worker.id, 9, 340).some((a) => a.intent?.type === 'use' && a.intent.inc === inc.id));
+    assert.equal(sim.applyItem(s, worker, { inc: inc.id }), false);
+    assert.equal(worker.item.type, 'advancedMedkit');
+  }
+});
+
 test('first aid cannot stabilize a car accident and old dispenser saves migrate deterministically', () => {
   const { s, car } = setup();
   const victim = s.crew[1];
@@ -185,6 +220,9 @@ test('injury deadlines and depleted kits carry over to the next shift', () => {
 test('car accident and advanced kit labels translate to Polish', () => {
   locale.setLanguage('pl');
   assert.equal(locale.t('Advanced Medikit'), 'Zaawansowana apteczka');
+  assert.notEqual(locale.t(config.UPGRADES.advancedMedkits.desc), config.UPGRADES.advancedMedkits.desc);
+  assert.notEqual(locale.t(config.ITEMS.advancedMedkit.desc), config.ITEMS.advancedMedkit.desc);
+  assert.equal(locale.t('WATCH CARS'), 'UWAGA AUTA');
   assert.match(locale.t('Janusz was hit by a car in the car park. Revive within 90 seconds.'), /Janusz.*parkingu.*90 sekund/);
   assert.match(locale.t('Pre-dead · needs revival'), /Stan krytyczny.*reanimacji/);
   locale.setLanguage('en');

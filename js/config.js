@@ -60,6 +60,7 @@
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
   const STAFF_STORE = { floor: -1, x: 320 };
+  const RESTOCK_SECONDS = 5;
   const DISPENSER_X = 100;
   const LOUNGES = FLOOR_TYPES.flatMap((type, floor) => type === 'office' || type === 'apartment' ?
     [{ floor, x: 324, seats: [314, 338] }] : []);
@@ -111,7 +112,7 @@
     food: { name: 'Staff Sandwich', price: 15, icon: '🥪', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Eat it to restore 60 stamina.' },
     donut: { name: 'Donut', price: 8, icon: '🍩', roles: ['security'], uses: 1, stock: 1, desc: 'For security only: restores 60 stamina and clears donut cravings. A guard who goes 90 active seconds without one moves 20% slower.' },
     medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
-    advancedMedkit: { name: 'Advanced Medikit', price: 75, icon: '🚑', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, requires: 'advancedMedkits', desc: 'One use: revive a staff member hit by a car in the car park.' },
+    advancedMedkit: { name: 'Advanced Medikit', price: 75, icon: '🚑', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, requires: 'advancedMedkits', desc: 'One use: revive a knocked-down staff member, including serious injuries.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 1, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 1, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
@@ -149,7 +150,7 @@
   const UPGRADES = {
     engineRoom: { name: 'Engine Modifications', price: 6000, icon: '⚙️', desc: 'Unlock the engine-room panel on B1. Technicians can inspect stuck elevators and trapped occupants.' },
     engineOverride1: { name: 'Engine Override Tier 1', price: 4500, requires: 'engineRoom', icon: '🚀', desc: 'Unlock a technician-operated override: elevators move 15% faster and normal wear per operation increases by 15%.' },
-    advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers for reviving staff hit by car park vehicles.' },
+    advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers to revive knocked-down staff, whatever the cause.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
@@ -377,7 +378,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, STAFF_STORE,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, STAFF_STORE, RESTOCK_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
