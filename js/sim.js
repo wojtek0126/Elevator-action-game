@@ -1853,6 +1853,7 @@
       s.harassersSpawned = true;
     }
     if (type === 'ghost') {
+      inc.tier = data && data.tier !== undefined ? data.tier : rint(s, 1, 4);
       inc.home = inc.x;
       inc.phase = 0;
       inc.seenCrew = [];
@@ -3445,7 +3446,7 @@
     r.goal = { floor, x };
     if (r.state === 'riding') return false;
     if (r.state === 'stairs') {
-      r.stairsT += dt;
+      r.stairsT += dt * (r.scared ? 2 : 1);
       if (r.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
         r.floor += r.stairsDir;
         r.stairsT = 0;
@@ -3464,7 +3465,7 @@
       return false;
     }
     if (r.floor === floor) r.wx = x;
-    if (!walk(r, r.wx, T.walkSpeed * 1.2, dt)) return false;
+    if (!walk(r, r.wx, T.walkSpeed * 1.2 * (r.scared ? 2 : 1), dt)) return false;
     if (r.floor === floor) {
       r.state = 'idle';
       return true;
@@ -3553,6 +3554,17 @@
       r.phase = 'work';
       r.state = 'idle';
       r.goal = null;
+      if (r.kind === 'ghostbusters' && r.ghostFight !== inc.id) {
+        r.ghostFight = inc.id;
+        const ghost = C.GHOST_TIERS[inc.tier];
+        if (ghost.cleanupChance < 1 && rnd(s) >= ghost.cleanupChance) {
+          inc.responder = null;
+          Object.assign(r, { phase: 'leaving', scared: true, work: 0 });
+          emit(s, 'alarm', 'The Spectral Cleanup Crew lost to ' + ghost.name + ' (tier ' + inc.tier +
+            ') and fled in terror. Call them again.');
+          continue;
+        }
+      }
       walk(r, inc.x, T.walkSpeed * 1.2, dt);
       if (inc.type === 'injury' && injurySeverity(inc) === 'serious' && !inc.stabilized) continue;
       r.work += dt;
@@ -5110,6 +5122,7 @@
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (object(inc) && inc.type === 'daniel' && inc.seenSpecial === undefined) inc.seenSpecial = [];
+        if (object(inc) && inc.type === 'ghost' && inc.tier === undefined) inc.tier = 1;
         if (!object(inc) || inc.type !== 'fire') return;
         if (inc.intensity === undefined) inc.intensity = 1;
         if (inc.growT === undefined) inc.growT = 0;
@@ -5263,7 +5276,8 @@
       (i.personVictim === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) && i.crewVictim === null)) &&
       (i.type !== 'corpse' || (Number.isInteger(i.crewVictim) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
-      (i.type !== 'ghost' || ((i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
+      (i.type !== 'ghost' || (Number.isInteger(i.tier) && i.tier >= 1 && i.tier <= 4 &&
+        (i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
         (i.basement === undefined || (i.basement === true && s.day >= T.basementShift && typeof i.hidden === 'boolean' &&
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
       (i.type !== 'drunk' || Number.isFinite(i.person)) &&
@@ -5272,6 +5286,9 @@
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && numbers(r, ['id', 'inc', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
       known(C.SERVICES, r.kind) && ['arriving', 'travel', 'work', 'escort', 'leaving'].includes(r.phase) &&
+      (r.scared === undefined || (typeof r.scared === 'boolean' && r.kind === 'ghostbusters' &&
+        (!r.scared || r.phase === 'leaving'))) &&
+      (r.ghostFight === undefined || (r.kind === 'ghostbusters' && Number.isInteger(r.ghostFight) && r.ghostFight > 0)) &&
       ['idle', 'walk', 'waitLift', 'riding', 'stairs'].includes(r.state) &&
       r.t >= 0 && r.work >= 0 && r.work <= 4 + 1e-7 && r.waitT >= 0 && r.waitT <= T.responderLiftWaitSeconds + 1e-7 &&
       Number.isInteger(r.floor) && r.floor >= 0 && r.stairsT >= 0 && r.stairsT < T.stairsSecondsPerFloor &&

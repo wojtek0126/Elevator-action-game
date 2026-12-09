@@ -341,7 +341,8 @@
       const def = C.INCIDENTS[inc.type];
       const floorName = sim.floorLabel(inc.floor);
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
-      const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' : def.name;
+      const name = inc.type === 'injury' ? (inc.severity || 'serious') + ' injury' :
+        inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : def.name;
       const assigned = state.crew.filter((c) =>
         (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === inc.id) ||
         c.follow === inc.id || (c.task === inc.id && sim.canHelp(c, inc)));
@@ -360,7 +361,7 @@
       } else if (progress !== null) {
         status = 'In progress · ' + progress + '% complete';
       }
-      const detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
+      let detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
         inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
@@ -372,6 +373,8 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
+      if (inc.type === 'ghost') detail = ' · Ghost tier ' + inc.tier + ' · Cleanup success: ' +
+        Math.round(C.GHOST_TIERS[inc.tier].cleanupChance * 100) + '%' + detail;
       const action = incidentActionLabel(inc);
       const actionDisabled = incidentActionDisabled(inc);
       const row = document.createElement('div');
@@ -649,7 +652,7 @@
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => characters.includes(inc.type) && !inc.hidden).map((inc) => ({
-      key: 'incident:' + inc.id, agent: inc, name: C.INCIDENTS[inc.type].name, person: false,
+      key: 'incident:' + inc.id, agent: inc, name: inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : C.INCIDENTS[inc.type].name, person: false,
     })));
   }
 

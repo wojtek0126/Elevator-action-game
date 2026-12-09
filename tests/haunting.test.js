@@ -6,7 +6,7 @@ const { sim, config } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 
 function visibleGhost(s, floor, x) {
-  const ghost = sim.addIncident(s, 'ghost', floor, x);
+  const ghost = sim.addIncident(s, 'ghost', floor, x, { tier: 1 });
   Object.assign(ghost, { floor, x, hidden: false, mode: 'idle', moveT: 100 });
   return ghost;
 }

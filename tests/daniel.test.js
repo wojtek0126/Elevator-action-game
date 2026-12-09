@@ -524,7 +524,9 @@ test('Daniel is drawn on tiptoes in his blue shirt and black shorts without muta
     daniel.progress = 50;
     daniel.stamina = 50;
     const attack = draw(0);
-    assert.ok(attack.some((r) => r.color === '#d6eaff' && r.x === 214 && r.y === y - 4 && r.width === 12));
+    const ghostStyle = config.GHOST_TIERS[ghost.tier];
+    assert.ok(attack.some((r) => r.color === ghostStyle.color && r.x === 220 - Math.floor(ghostStyle.width / 2) &&
+      r.y === y - 4 && r.width === ghostStyle.width));
     assert.ok(attack.some((r) => r.color === '#f0c9a7' && r.x === 203 && r.y === y - 13 && r.width === 5));
     const checkBars = (rows, x, feet) => {
       assert.ok(rows.some((r) => r.color === '#ef5350' && r.x === x - 9 && r.y === feet - 39 && r.width === 9));

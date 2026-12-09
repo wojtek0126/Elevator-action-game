@@ -117,10 +117,17 @@
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
     police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
-    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: visits each active ghost, clearing hauntings and freeing frightened tenants.' },
+    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Visits ghosts one by one. Success by tier: 100%, 75%, 50%, 30%. A defeated team flees; call again.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
+  };
+
+  const GHOST_TIERS = {
+    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 1 },
+    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.75 },
+    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.5 },
+    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3 },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350, security: 500 };
@@ -367,6 +374,6 @@
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,
-    HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
+    HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -41,6 +41,7 @@ test('external services walk from the lobby, queue, ride and leave through the l
       type === 'trapped' ? { elev: s.elevators[0].id } : {};
     if (type === 'corpse') Object.assign(s.crew[1], { floor, x: 300, state: 'dead', hp: 0 });
     if (type === 'trapped') Object.assign(s.elevators[0], { broken: true, pos: floor });
+    if (type === 'ghost') data.tier = 1;
     const inc = sim.addIncident(s, type, floor, 300, data);
     if (type === 'roofdamage') {
       s.roofScars = [{ kind: 'missile', x: 300 }];

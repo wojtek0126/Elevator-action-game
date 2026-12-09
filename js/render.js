@@ -601,17 +601,56 @@
     return headY;
   }
 
-  function drawGhost(ctx, x, y, t, alpha) {
+  function drawGhost(ctx, x, y, t, alpha, tier = 1) {
+    const ghost = C.GHOST_TIERS[tier];
     ctx.globalAlpha = alpha;
     const bob = Math.round(Math.sin(t * 3) * 2);
     x = Math.round(x);
-    const top = y - 16 + bob;
-    px(ctx, x - 3, top, 7, 1, '#f5f5ff');
-    px(ctx, x - 4, top + 1, 9, 10, '#f5f5ff');
-    for (let i = 0; i < 4; i++) px(ctx, x - 4 + i * 2 + (Math.floor(t * 4) % 2), top + 11, 1, 2, '#f5f5ff');
-    px(ctx, x - 2, top + 3, 1, 2, '#000');
-    px(ctx, x + 1, top + 3, 1, 2, '#000');
-    px(ctx, x - 1, top + 6, 2, 2, '#000');
+    const top = Math.round(y - ghost.height - 3 + bob);
+    const half = Math.floor(ghost.width / 2);
+    if (tier === 1) {
+      px(ctx, x - 1, top, 3, 1, ghost.color);
+      px(ctx, x - half, top + 1, ghost.width, ghost.height - 4, ghost.color);
+      px(ctx, x - 2, top + ghost.height - 3, 5, 2, ghost.shade);
+      px(ctx, x, top + ghost.height - 1, 2, 2, ghost.color);
+      px(ctx, x - 2, top + 3, 1, 2, '#203446');
+      px(ctx, x + 1, top + 3, 1, 2, '#203446');
+      px(ctx, x, top + 6, 1, 2, '#203446');
+    } else {
+      const shoulder = tier === 3 ? 3 : 1;
+      px(ctx, x - half + shoulder, top, ghost.width - shoulder * 2, 2, ghost.color);
+      px(ctx, x - half, top + 2, ghost.width, ghost.height - 4, ghost.color);
+      px(ctx, x + half - 1, top + 3, 2, ghost.height - 6, ghost.shade);
+      for (let i = 0; i < ghost.width; i += 3) {
+        px(ctx, x - half + i, top + ghost.height - 2, 2, 2 + (Math.floor(t * 4 + i) % 2), ghost.color);
+      }
+      if (tier === 2) {
+        px(ctx, x - 3, top + 4, 2, 1, ghost.shade);
+        px(ctx, x + 1, top + 4, 2, 1, ghost.shade);
+        px(ctx, x - 2, top + 5, 1, 3, '#203446');
+        px(ctx, x + 2, top + 5, 1, 3, '#203446');
+        px(ctx, x - 1, top + 10, 3, 1, '#203446');
+        px(ctx, x - 2, top + 11, 1, 1, '#203446');
+        px(ctx, x + 2, top + 11, 1, 1, '#203446');
+      } else {
+        px(ctx, x - half - 3, top + 6, 3, tier === 4 ? 6 : 3, ghost.shade);
+        px(ctx, x + half + 1, top + 6, 3, tier === 4 ? 6 : 3, ghost.shade);
+        px(ctx, x - 4, top + 5, 2, 2, '#341b46');
+        px(ctx, x + 3, top + 5, 2, 2, '#341b46');
+        px(ctx, x - 4, top + 9, 9, tier === 4 ? 5 : 3, '#341b46');
+        px(ctx, x - 3, top + 9, 7, 1, '#fff5db');
+        if (tier === 4) {
+          for (let i = -1; i <= 1; i++) px(ctx, x + i * 5 - 1, top - 3, 3, 3, '#ffd166');
+          px(ctx, x - 6, top - 1, 13, 2, '#ffd166');
+          px(ctx, x - 5, top + 3, 3, 1, '#68273e');
+          px(ctx, x + 3, top + 3, 3, 1, '#68273e');
+          px(ctx, x - 2, top + 4, 2, 1, '#68273e');
+          px(ctx, x + 1, top + 4, 2, 1, '#68273e');
+          px(ctx, x - 3, top + 10, 1, 2, '#fff5db');
+          px(ctx, x + 3, top + 10, 1, 2, '#fff5db');
+        } else px(ctx, x - 2, top + 12, 5, 1, ghost.shade);
+      }
+    }
     ctx.globalAlpha = 1;
   }
   function drawShadow(ctx, x, y, t) {
@@ -853,7 +892,8 @@
         px(w, 16, UNDER_Y + 4, 86, 22, '#242433');
         px(w, 42, UNDER_Y + 7, 14, 19, '#090912');
         text(w, 'BASEMENT', 62, UNDER_Y + 9, '#b9a1df');
-        if (s.incidents.some((inc) => inc.type === 'ghost' && inc.hidden)) drawGhost(w, 49, UNDER_Y + 25, t, 0.6);
+        const hiddenGhost = s.incidents.find((inc) => inc.type === 'ghost' && inc.hidden);
+        if (hiddenGhost) drawGhost(w, 49, UNDER_Y + 25, t, 0.6, hiddenGhost.tier);
       }
 
       // windows to the outside (show sky on every floor)
@@ -1285,8 +1325,9 @@
       if (escort && escort.state === 'stairs') y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       if (inc.knockoutT > 0) {
         if (inc.type === 'ghost') {
-          px(g, x - 6, y - 4, 12, 3, '#d6eaff');
-          px(g, x - 3, y - 3, 1, 1, '#283342');
+          const ghost = C.GHOST_TIERS[inc.tier];
+          px(g, x - Math.floor(ghost.width / 2), y - 4, ghost.width, 3, ghost.color);
+          px(g, x - 2, y - 3, 1, 1, '#283342');
           px(g, x + 2, y - 3, 1, 1, '#283342');
         } else drawHuman(g, x, y, [0, 0, 0], 'm', { lying: true, shirt: '#2775bd', pants: '#17191f' });
         text(g, 'KO', x - 3, y - 14, '#ffca80');
@@ -1446,7 +1487,7 @@
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
           break;
         case 'ghost':
-          drawGhost(g, x, y, t, 0.75);
+          drawGhost(g, x, y, t, 0.75, inc.tier);
           break;
         case 'shadow':
           drawShadow(g, x, y, t);
@@ -1493,6 +1534,7 @@
       const harasser = inc.type === 'blobfish' || inc.type === 'dick';
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
+      if (inc.type === 'ghost') y = feetY(inc.floor) - C.GHOST_TIERS[inc.tier].height - 15;
       if (inc.mode === 'stairs') {
         const dir = inc.targetFloor >= inc.floor ? 1 : -1;
         y -= Math.round(Math.min(1, (inc.stairsT || 0) / T.stairsSecondsPerFloor) * FH * dir);
@@ -1511,6 +1553,7 @@
       const pulse = inc.timer !== null && inc.timer < 20 && Math.floor(t * 6) % 2;
       if (pulse) px(g, x - 6, y - 6 + bob, 12, 12, '#ff1744');
       g.drawImage(emoji(def.icon, 10), Math.round(x - 5), Math.round(y - 5 + bob));
+      if (inc.type === 'ghost') text(g, 'T' + inc.tier, x + 7, y - 2, C.GHOST_TIERS[inc.tier].color);
       // deadline loading bar (drains) and work progress bar (fills)
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
       if (def.work > 0 && inc.progress > 0 && !harasser && inc.type !== 'daniel') bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
@@ -1572,6 +1615,7 @@
         px(g, r.x + 3, y - 7, 7, 1, '#b0bec5');
         text(g, 'L', r.x - 1, y - 25, '#90caf9');
       }
+      if (r.scared) text(g, '!!', r.x - 3, y - 25, '#ffca80');
     }
 
     function drawThought(g, s, p, t) {
