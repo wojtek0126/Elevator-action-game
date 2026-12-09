@@ -57,6 +57,7 @@ test('dogs can leave pee, poo or vomit in a service cab, which a janitor can cle
       s.seed = seed;
       advance(s, 0.05);
       if (!['pee', 'poo', 'vomit'].includes(lift.soiled)) continue;
+      assert.equal(dog.vomitT, lift.soiled === 'vomit' ? config.TUNING.vomitAnimationSeconds : undefined);
       found.add(lift.soiled);
       assert.ok(lift.dirt >= 30);
       assert.match(s.events.find((event) => event.kind === 'alarm').text, /service elevator S/);

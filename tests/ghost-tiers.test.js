@@ -539,7 +539,7 @@ test('ghosts have distinct silhouettes, palettes and faces, and knocked-out ghos
       const body = rectangles.filter((r) => r.color === style.color && r.x > 180 && r.x < 220);
       assert.ok(body.some((r) => r.width === style.width));
       silhouettes.push(body.map(({ x, y, width, height }) => [x, y, width, height]));
-      ghost.knockoutT = 30;
+      ghost.knockoutT = 29;
       rectangles.length = 0;
       renderer.draw(s, 0, 0);
       assert.ok(rectangles.some((r) => r.color === style.color && r.width === style.width && r.height === 3));

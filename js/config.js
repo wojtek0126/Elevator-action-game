@@ -305,6 +305,7 @@
     harasserShpThreshold: 1000,
     harasserVisitSeconds: 180,
     harassmentSeconds: 5,
+    vomitAnimationSeconds: 0.8,
     harasserSpreadSeconds: 20,
     harasserTogetherDistance: 60,
     seatedStaminaPerHour: 15,

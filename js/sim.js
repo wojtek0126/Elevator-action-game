@@ -769,6 +769,7 @@
         inc.kind === 'canteen ' + kind && Math.abs(inc.x - p.x) < 20)) {
       addIncident(s, 'mess', p.floor, p.x, { kind: 'canteen ' + kind, foul: true });
     }
+    if (kind === 'vomit') p.vomitT = T.vomitAnimationSeconds;
   }
 
   function updatePoisoning(s) {
@@ -1036,6 +1037,7 @@
       if (!e || e.soiled || rnd(s) >= kd.pooRate * dt) return;
       e.soiled = p.kind === 'dog' ?
         (e.service ? pick(s, ['pee', 'poo', 'vomit']) : rnd(s) < 0.5 ? 'pee' : 'poo') : 'poo';
+      if (e.soiled === 'vomit') p.vomitT = T.vomitAnimationSeconds;
       dirty(s, e, 30);
       const action = e.soiled === 'pee' ? ' PEED' : e.soiled === 'poo' ? ' POOPED' : ' VOMITED';
       emit(s, 'alarm', (p.kind === 'dog' ? '🐕 ' : '🐔 ') + p.name + action + ' in ' +
@@ -1107,10 +1109,12 @@
     if (roll < 0.45) {
       if (e) {
         e.soiled = rnd(s) < 0.5 ? 'pee' : 'vomit';
+        if (e.soiled === 'vomit') p.vomitT = T.vomitAnimationSeconds;
         dirty(s, e, 30);
         shitHappens(s, 8, p.name + ' soiled cab ' + e.id);
         emit(s, 'alarm', '🥴 ' + p.name + (e.soiled === 'pee' ? ' mistook elevator ' + e.id + ' for a restroom!' : ' redecorated elevator ' + e.id + ' with vomit!') + ' A janitor is needed.');
       } else {
+        p.vomitT = T.vomitAnimationSeconds;
         addIncident(s, 'mess', p.floor, p.x, { kind: 'drunken vomit', foul: true });
         emit(s, 'alarm', '🥴 ' + p.name + ' left an unpleasant surprise on floor ' + floorLabel(p.floor) + '.');
       }
@@ -1192,6 +1196,10 @@
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
+      if (p.vomitT > 0) {
+        p.vomitT = Math.max(0, p.vomitT - dt);
+        if (p.vomitT < 1e-7) delete p.vomitT;
+      }
       if (p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.state === 'injured' || p.state === 'knockedOut' || p.abandoned) continue;
       if (p.kind === 'drugvisitor') updateDrugVisitor(s, p, dt);
       else if (kd.animal) animalBusiness(s, p, dt);
@@ -2617,6 +2625,7 @@
       ghost.knockoutT = T.danielGhostKnockoutSeconds;
       ghost.progress = 0;
       inc.strikeT = 0.8;
+      inc.strikeFace = Math.sign(ghost.x - inc.x) || inc.face || 1;
       clearIncidentAssignments(s, ghost);
       s.people.forEach((p) => {
         if (p.frozenBy === ghost.id) {
@@ -2636,6 +2645,8 @@
           p.floor !== inc.floor || Math.abs(p.x - inc.x) > 14 || inc.seenPeople.includes(p.id)) continue;
       inc.seenPeople.push(p.id);
       if (rnd(s) >= (special ? T.danielSpecialChance : T.danielInjuryChance)) continue;
+      inc.strikeT = 0.8;
+      inc.strikeFace = Math.sign(p.x - inc.x) || inc.face || 1;
       if (special) {
         if (s.lovers?.ids.includes(p.id)) releaseLovers(s);
         if (['chatting', 'walkToSeat'].includes(p.state)) {
@@ -2669,6 +2680,8 @@
       inc.seenSpecial.push(other.id);
       if (rnd(s) >= T.danielSpecialChance) continue;
       other.knockoutT = T.danielKnockoutSeconds;
+      inc.strikeT = 0.8;
+      inc.strikeFace = Math.sign(other.x - inc.x) || inc.face || 1;
       clearIncidentAssignments(s, other);
       emit(s, 'alarm', 'Daniel S. knocked out ' + C.INCIDENTS[other.type].name + ' in a clash. They will recover shortly.');
     }
@@ -2764,6 +2777,7 @@
         emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' harassed ' + victim.name + ': -15 mood.',
           { floor: inc.floor, x: inc.x });
         if (rnd(s) < 0.2) {
+          victim.vomitT = T.vomitAnimationSeconds;
           if (!s.incidents.some((other) => other.type === 'mess' && /vomit/.test(other.kind) &&
               other.floor === victim.floor && Math.abs(other.x - victim.x) < 24)) {
             addIncident(s, 'mess', victim.floor, victim.x, { kind: 'vomit', foul: true });
@@ -5833,6 +5847,7 @@
       Number.isFinite(d.messT) && d.messT >= 0 && d.messT <= 5 &&
       (!['toilet', 'queue', 'using', 'cab', 'cabRide'].includes(d.phase) || d.toilet !== null);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.vomitT === undefined || (Number.isFinite(p.vomitT) && p.vomitT > 0 && p.vomitT <= T.vomitAnimationSeconds)) &&
       (p.burned === undefined || typeof p.burned === 'boolean') &&
       (p.fireExposure === undefined || (Number.isFinite(p.fireExposure) && p.fireExposure >= 0 && p.fireExposure <= 5)) &&
       (p.state !== 'escorted' || p.escortedBy !== undefined) &&
@@ -5875,6 +5890,7 @@
       (i.type !== 'toiletjam' || C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
       (i.type !== 'daniel' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'stamina']) &&
         (i.strikeT === undefined || (Number.isFinite(i.strikeT) && i.strikeT >= 0 && i.strikeT <= 0.8)) &&
+        (i.strikeFace === undefined || i.strikeFace === -1 || i.strikeFace === 1) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'stairs'].includes(i.mode) &&
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor && i.stamina >= 0 && i.stamina <= 100 &&

@@ -9,10 +9,11 @@ const { sim, render } = globalThis.KOE;
 function withGuardSprite(run) {
   const previous = globalThis.document;
   const rectangles = [];
+  let color = '#2c4c78';
   function context() {
     return new Proxy({
       fillRect(x, y, width, height) {
-        if (this.fillStyle === '#2c4c78') rectangles.push({ x, y, width, height });
+        if (this.fillStyle === color) rectangles.push({ x, y, width, height });
       },
       createRadialGradient: () => ({ addColorStop() {} }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
@@ -26,7 +27,8 @@ function withGuardSprite(run) {
     const guard = sim.hire(s, 'security').crew;
     s.crew = [guard];
     Object.assign(guard, { floor: 10, x: 180, state: 'idle', task: null, patrol: false });
-    const draw = (time) => {
+    const draw = (time, selectedColor = '#2c4c78') => {
+      color = selectedColor;
       rectangles.length = 0;
       const before = sim.serialize(s);
       renderer.draw(s, time, 0);
@@ -49,6 +51,32 @@ test('both guard sprites have rounded bellies, with a visibly smaller female sil
     assert.ok(Math.max(...male.map((row) => row.width)) > Math.max(...female.map((row) => row.width)));
     assert.ok(male[0].width < male[2].width && female[0].width < female[2].width,
       'bellies should have a rounded outline rather than a rectangular torso');
+  });
+});
+
+test('female guard chest bounces while walking or using stairs, but not while stationary', () => {
+  withGuardSprite((guard, draw) => {
+    const chest = (time) => draw(time, '#7594bb');
+    guard.gender = 'f';
+    for (const state of ['idle', 'seated']) {
+      guard.state = state;
+      assert.equal(chest(0).length, 2);
+      assert.deepEqual(chest(0), chest(1.7), state);
+    }
+    guard.state = 'walk';
+    const shapes = new Set();
+    for (let step = 0; step < 20; step++) {
+      guard.x = 180 + step;
+      shapes.add(JSON.stringify(chest(0).map((rect) => ({ ...rect, x: rect.x - guard.x }))));
+    }
+    assert.equal(shapes.size, 2);
+    guard.state = 'stairs';
+    assert.notDeepEqual(chest(0), chest(0.3));
+    guard.gender = 'm';
+    assert.deepEqual(chest(0), []);
+    guard.gender = 'f';
+    guard.state = 'down';
+    assert.deepEqual(chest(0), []);
   });
 });
 

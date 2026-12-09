@@ -71,6 +71,7 @@ test('ordinary visitor encounters roll 20% once on contact and create treatable 
     assert.deepEqual(inc.seenPeople, [p.id]);
     if (expected) {
       successes++;
+      assert.equal(inc.strikeT, 0.8);
       const injury = s.incidents.find((i) => i.id === p.injury);
       assert.equal(injury.personVictim, p.id);
       severities.add(injury.severity);
@@ -117,6 +118,7 @@ test('special visitor encounters use a single 30% roll and knocked-out visitors 
     assert.equal(p.state === 'knockedOut', expected, 'seed ' + seed);
     assert.deepEqual(daniel.seenPeople, [p.id]);
     if (expected) {
+      assert.equal(daniel.strikeT, 0.8);
       const restored = sim.deserialize(sim.serialize(s));
       const recovered = restored.people.find((person) => person.id === p.id);
       advance(restored, 14.95);
@@ -150,6 +152,7 @@ test('all human special incident characters can be knocked out, pause, recover a
       Object.assign(manager, { state: 'idle', floor: 10, x: 100, follow: special.id, task: special.id });
       advance(s, 0.05);
       assert.ok(special.knockoutT > 0, type);
+      assert.equal(daniel.strikeT, 0.8, type);
       assert.deepEqual(daniel.seenSpecial, [special.id]);
       assert.equal(manager.follow, null, type);
       assert.equal(manager.task, null, type);
@@ -167,6 +170,28 @@ test('all human special incident characters can be knocked out, pause, recover a
     }
   } finally {
     config.TUNING.danielSpecialChance = chance;
+  }
+});
+
+test('Daniel strikes toward a knockout victim even when roaming the other way', () => {
+  const chance = config.TUNING.danielInjuryChance;
+  config.TUNING.danielInjuryChance = 1;
+  try {
+    for (const direction of [-1, 1]) {
+      const s = setup();
+      const p = visitor(s);
+      p.x = 200 + direction * 10;
+      const daniel = sim.addIncident(s, 'daniel', 4, 200, { targetX: 200 - direction * 100 });
+      advance(s, 0.05);
+      assert.equal(p.state, 'injured');
+      assert.equal(daniel.strikeT, 0.8);
+      assert.equal(daniel.strikeFace, direction);
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+      advance(s, 0.9);
+      assert.equal(daniel.strikeT, 0);
+    }
+  } finally {
+    config.TUNING.danielInjuryChance = chance;
   }
 });
 
@@ -522,7 +547,7 @@ test('Daniel is drawn on tiptoes with outlined shorts and visible hems without m
     assert.equal(toes(first).length, 2);
     assert.notDeepEqual(toes(first), toes(second));
     const ghost = sim.addIncident(s, 'ghost', 4, 220);
-    ghost.knockoutT = 30;
+    ghost.knockoutT = 29;
     daniel.strikeT = 0.8;
     daniel.progress = 50;
     daniel.stamina = 50;
@@ -540,6 +565,112 @@ test('Daniel is drawn on tiptoes with outlined shorts and visible hems without m
     checkBars(attack, 200, y);
     Object.assign(daniel, { mode: 'stairs', targetFloor: 5, stairsT: config.TUNING.stairsSecondsPerFloor / 2 });
     checkBars(draw(0), 8, y - Math.round(config.FLOOR_H / 2));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('knocked-out people, ghosts and injured people show animated white stars until recovery', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    for (const kind of ['person', 'ghost', 'special', 'injury', 'crew', 'crew-injury']) {
+      const s = setup();
+      const x = 230, floor = 4, y = render.feetY(floor);
+      let recover;
+      if (kind === 'person') {
+        const p = sim.spawnPerson(s, floor, 8, 'ceo');
+        Object.assign(p, { floor, x, state: 'knockedOut', knockoutT: 15, knockoutState: 'waiting' });
+        recover = () => { p.state = 'waiting'; };
+      } else if (kind === 'ghost' || kind === 'special') {
+        const inc = sim.addIncident(s, kind === 'ghost' ? 'ghost' : 'marauder', floor, x);
+        inc.knockoutT = 15;
+        recover = () => { delete inc.knockoutT; };
+      } else if (kind === 'injury') {
+        const inc = sim.addIncident(s, 'injury', floor, x);
+        recover = () => { s.incidents = s.incidents.filter((other) => other !== inc); };
+      } else {
+        const crew = s.crew[0];
+        Object.assign(crew, { floor, x, state: 'down', hp: 0 });
+        if (kind === 'crew-injury') sim.addIncident(s, 'injury', floor, x, { crewVictim: crew.id });
+        recover = () => {
+          crew.state = 'idle';
+          s.incidents = s.incidents.filter((inc) => inc.crewVictim !== crew.id);
+        };
+      }
+      const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+      const draw = (t) => {
+        rectangles.length = 0;
+        const before = sim.serialize(s);
+        renderer.draw(s, t, 0);
+        assert.equal(sim.serialize(s), before);
+        return rectangles.filter((r) => r.color === '#ffffff' && r.width === 3 && r.height === 1 &&
+          r.x >= x - 10 && r.x <= x + 7 && r.y >= y - 11 && r.y <= y - 8);
+      };
+      const first = draw(0);
+      assert.equal(first.length, 2, kind);
+      assert.notDeepEqual(draw(0.2), first, kind + ' should animate');
+      recover();
+      assert.equal(draw(0).length, 0, kind + ' after recovery');
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('knockout victims fall over and show an impact before settling down', () => {
+  const previous = globalThis.document;
+  const rotations = [], rectangles = [];
+  function context() {
+    let translated = false;
+    return new Proxy({
+      save() {}, restore() { translated = false; },
+      translate(x, y) { translated = x === 230 && y === render.feetY(4); },
+      rotate(angle) { if (translated) rotations.push(angle); },
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    for (const kind of ['person', 'ghost', 'special', 'injury', 'crew']) {
+      const s = setup();
+      let setAge;
+      if (kind === 'person') {
+        const p = sim.spawnPerson(s, 4, 8, 'ceo');
+        Object.assign(p, { floor: 4, x: 230, state: 'knockedOut', knockoutState: 'waiting' });
+        setAge = (age) => { p.knockoutT = 15 - age; };
+      } else if (kind === 'ghost' || kind === 'special') {
+        const inc = sim.addIncident(s, kind === 'ghost' ? 'ghost' : 'marauder', 4, 230);
+        setAge = (age) => { inc.knockoutT = (kind === 'ghost' ? 30 : 15) - age; };
+      } else {
+        const crew = kind === 'crew' ? s.crew[0] : null;
+        if (crew) Object.assign(crew, { floor: 4, x: 230, state: 'down', hp: 0 });
+        const inc = sim.addIncident(s, 'injury', 4, 230, crew ? { crewVictim: crew.id } : {});
+        setAge = (age) => { inc.age = age; };
+      }
+      const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+      const draw = (age) => {
+        setAge(age);
+        rotations.length = rectangles.length = 0;
+        const before = sim.serialize(s);
+        renderer.draw(s, 0, 0);
+        assert.equal(sim.serialize(s), before);
+        return { rotations: rotations.slice(), impact: rectangles.some((r) => r.color === '#fff3a0' && r.x >= 215 && r.x <= 242) };
+      };
+      assert.equal(draw(0).rotations.length, 1, kind);
+      assert.ok(Math.abs(draw(0.3).rotations[0] + Math.PI / 4) < 1e-10, kind);
+      assert.equal(draw(0.5).impact, true, kind);
+      assert.equal(draw(0.9).rotations.length, 0, kind);
+      assert.equal(draw(0.9).impact, false, kind);
+    }
   } finally {
     globalThis.document = previous;
   }

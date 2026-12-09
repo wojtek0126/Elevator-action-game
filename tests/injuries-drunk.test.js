@@ -177,7 +177,11 @@ test('drunks can vomit, shove and scuffle with an animal', () => {
       Object.assign(dog, { state: 'waiting', x: 325, replan: 10 });
       s.seed = seed;
       advance(s, 0.05);
-      if (expected === 'vomit') assert.ok(s.incidents.some((i) => i.type === 'mess' && i.foul));
+      if (expected === 'vomit') {
+        assert.ok(s.incidents.some((i) => i.type === 'mess' && i.foul));
+        assert.equal(drunk.vomitT, config.TUNING.vomitAnimationSeconds);
+        assert.equal(sim.deserialize(sim.serialize(s)).people.find((p) => p.id === drunk.id).vomitT, drunk.vomitT);
+      } else assert.equal(drunk.vomitT, undefined);
       if (expected === 'push') assert.ok(dog.mood < 100);
       if (expected === 'fight') {
         assert.ok(!s.people.includes(dog));
@@ -202,6 +206,7 @@ test('drunks can pee or vomit in a cabin and janitors can clean it', () => {
       s.seed = seed;
       advance(s, 0.05);
       assert.equal(cab.soiled, mess);
+      assert.equal(drunk.vomitT, mess === 'vomit' ? config.TUNING.vomitAnimationSeconds : undefined);
       const janitor = s.crew.find((c) => c.role === 'janitor');
       Object.assign(janitor, { floor: 5, x: sim.doorX(cab.idx), item: { type: 'mop', uses: 1 } });
       assert.equal(sim.applyItem(s, janitor, { elev: cab.id }), true);

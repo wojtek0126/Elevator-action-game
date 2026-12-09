@@ -559,6 +559,44 @@
     }
   }
 
+  function drawKnockoutStars(ctx, x, y, t) {
+    const phase = Math.floor(t * 5) % 4;
+    for (const [dx, dy] of [[-8 + phase, -9 - phase % 2], [7 - phase, -10 + phase % 2]]) {
+      px(ctx, x + dx - 2, y + dy - 1, 5, 3, '#171c28');
+      px(ctx, x + dx - 1, y + dy, 3, 1, '#ffffff');
+      px(ctx, x + dx, y + dy - 1, 1, 3, '#ffffff');
+    }
+  }
+
+  const KNOCKOUT_FALL_SECONDS = 0.6;
+  function drawFalling(ctx, x, y, age, drawUpright, drawLying) {
+    if (!Number.isFinite(age) || age >= KNOCKOUT_FALL_SECONDS) {
+      drawLying();
+      return;
+    }
+    const progress = Math.max(0, age) / KNOCKOUT_FALL_SECONDS;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-Math.PI / 2 * progress);
+    drawUpright();
+    ctx.restore();
+  }
+
+  function drawKnockoutImpact(ctx, x, y, age) {
+    if (!Number.isFinite(age) || age < 0.4 || age >= 0.8) return;
+    const spread = Math.floor((age - 0.4) * 10);
+    px(ctx, x - 10 - spread, y - 4, 3, 1, '#fff3a0');
+    px(ctx, x + 8 + spread, y - 4, 3, 1, '#fff3a0');
+    px(ctx, x - 2, y - 7 - spread, 1, 2, '#fff3a0');
+  }
+
+  function drawVomit(ctx, x, y, face, t) {
+    const phase = Math.floor(t * 12) % 2;
+    for (let drop = 0; drop < 4; drop++) {
+      px(ctx, x + face * (3 + drop), y - 10 + drop * 2 + phase, 2, 2, '#91a34e');
+    }
+  }
+
   function drawPerson(ctx, p, y, t, harasser) {
     if (p.kind === 'dog' || p.kind === 'chicken') {
       if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face);
@@ -590,6 +628,18 @@
       o.pants = '#495365';
     }
     const flinch = harasser ? Math.round(Math.sin(t * 20 + p.id)) : 0;
+    if (p.state === 'knockedOut') {
+      const age = T.danielKnockoutSeconds - p.knockoutT;
+      const look = p.look || [0, 0, 0];
+      drawFalling(ctx, p.x, y, age,
+        () => drawHuman(ctx, 0, 0, look, p.gender, { ...o, lying: false, sitting: false }),
+        () => drawHuman(ctx, p.x, y, look, p.gender, o));
+      text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
+      drawKnockoutImpact(ctx, p.x, y, age);
+      drawKnockoutStars(ctx, p.x, y, t);
+      if (p.burned) drawBurningPerson(ctx, p.x, y, t);
+      return;
+    }
     const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
     if (harasser) {
       const recoil = Math.floor(t * 6) % 2;
@@ -599,10 +649,6 @@
       text(ctx, '?!', p.x - 3, headY - 9 - recoil, '#ffca80');
     }
     if (p.burned) drawBurningPerson(ctx, p.x, y, t);
-    if (p.state === 'knockedOut') {
-      text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
-      return;
-    }
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
     if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
     if (p.scared > 0) text(ctx, '!', p.x - 1, headY - 8, '#ff5252');
@@ -653,14 +699,21 @@
     }
   }
 
-  function drawCrew(ctx, c, y, t) {
+  function drawCrew(ctx, c, y, t, knockoutAge) {
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
       lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
+    if (c.state === 'down') {
+      drawFalling(ctx, c.x, y, knockoutAge,
+        () => drawHuman(ctx, 0, 0, look, c.gender, { ...o, lying: false, sitting: false }),
+        () => drawHuman(ctx, c.x, y, look, c.gender, o));
+      if (c.burned) drawBurningPerson(ctx, c.x, y, t);
+      drawKnockoutImpact(ctx, c.x, y, knockoutAge);
+      return y - 4;
+    }
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
     if (c.burned) drawBurningPerson(ctx, c.x, y, t);
-    if (c.state === 'down') return y - 4;
     const x = Math.round(c.x);
     const f = c.face || 1;
     if (c.speedBurst > 0) {
@@ -712,6 +765,14 @@
       px(ctx, bellyX - 1, bellyY + 2, 1, 2, '#b8c5d2');
       px(ctx, bellyX - radius + 1, bellyY + 6, radius * 2 - 1, 1, '#0f1b30');
       px(ctx, bellyX - 1, bellyY + 6, 3, 1, '#d6b960');
+      if (female) {
+        const bounce = moving && Math.sin(phase * 2) > 0 ? 1 : 0;
+        const chestY = y - 7 + bounce;
+        for (const offset of [-4, 1]) {
+          px(ctx, x + offset, chestY + 1, 3, 1, '#1c3455');
+          px(ctx, x + offset, chestY, 3, 1, '#7594bb');
+        }
+      }
       drawGuardFace(ctx, x, headY, f, look, female, c.id);
       if (c.donutT >= T.donutCravingSeconds) {
         const bubbleX = x - 23;
@@ -1234,11 +1295,10 @@
         }
         if (p.dining?.sick) {
           text(w, 'URK!', p.x - 5, feetY(pf) - 23, '#b9df73');
-          if (!p.dining.vomitNext && p.dining.messT > 4.4) {
-            for (let drop = 0; drop < 4; drop++) {
-              px(w, p.x + (p.face || 1) * (3 + drop), feetY(pf) - 10 + drop * 2 + Math.floor(t * 12) % 2, 2, 2, '#91a34e');
-            }
-          }
+        }
+        if (p.state !== 'knockedOut' && (p.vomitT > 0 ||
+            (p.dining?.sick && !p.dining.vomitNext && p.dining.messT > 4.4))) {
+          drawVomit(w, p.x, feetY(pf), p.face || 1, t);
         }
         if (s.lovers && s.lovers.ids.includes(p.id)) {
           drawHeart(w, p.x - 2, feetY(p.floor) - 21 - Math.round(Math.sin(t * 3)), '#ff82ae');
@@ -1253,7 +1313,10 @@
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
-        drawCrew(w, c, y, t);
+        const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
+          !inc.hidden && inc.floor === c.floor && inc.x === c.x);
+        drawCrew(w, c, y, t, injury ? injury.age : undefined);
+        if (c.state === 'down' && !injury) drawKnockoutStars(w, c.x, y, t);
         if (c.state === 'meal') {
           px(w, c.x + 3, y - 9 - Math.floor(t * 3) % 2 * 2, 4, 1, '#e6d4ac');
           text(w, 'YUM', c.x - 4, y - 23, '#e3e7ad');
@@ -1464,6 +1527,9 @@
         else if (a && a.kind === 'bigot') col = '#e57373';
         px(g, hx, hy, 2, 2, col);
         px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+        if (a && (a.vomitT > 0 || (a.dining?.sick && !a.dining.vomitNext && a.dining.messT > 4.4))) {
+          px(g, Math.min(cx + 15, hx + 2), hy + 2 + Math.floor(t * 12) % 2, 1, 2, '#91a34e');
+        }
         if (a && a.kind === 'ghostbusters') {
           px(g, hx + 1, hy + 5, 2, 2, a.phase === 'box' ? C.GHOST_TIERS[a.boxTier].color : '#d7bd75');
         }
@@ -1540,13 +1606,22 @@
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
       if (escort && escort.state === 'stairs') y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       if (inc.knockoutT > 0) {
+        const age = (inc.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) - inc.knockoutT;
         if (inc.type === 'ghost') {
           const ghost = C.GHOST_TIERS[inc.tier];
-          px(g, x - Math.floor(ghost.width / 2), y - 4, ghost.width, 3, ghost.color);
-          px(g, x - 2, y - 3, 1, 1, '#283342');
-          px(g, x + 2, y - 3, 1, 1, '#283342');
-        } else drawHuman(g, x, y, [0, 0, 0], 'm', { lying: true, shirt: '#2775bd', pants: '#17191f' });
+          drawFalling(g, x, y, age, () => drawGhost(g, 0, 0, t, 1, inc.tier), () => {
+            px(g, x - Math.floor(ghost.width / 2), y - 4, ghost.width, 3, ghost.color);
+            px(g, x - 2, y - 3, 1, 1, '#283342');
+            px(g, x + 2, y - 3, 1, 1, '#283342');
+          });
+        } else {
+          const opts = { shirt: '#2775bd', pants: '#17191f' };
+          drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm', opts),
+            () => drawHuman(g, x, y, [0, 0, 0], 'm', { ...opts, lying: true }));
+        }
         text(g, 'KO', x - 3, y - 14, '#ffca80');
+        drawKnockoutImpact(g, x, y, age);
+        drawKnockoutStars(g, x, y, t);
         return;
       }
       if (inc.mode === 'stairs' && !escort) {
@@ -1690,6 +1765,7 @@
         case 'daniel': {
           const stride = [0, 1, 0, -1][Math.floor(t * 7) % 4];
           const attack = inc.strikeT > 0;
+          const strikeFace = inc.strikeFace || inc.face || 1;
           drawHuman(g, x, y - (attack ? 6 : 2), [0, 0, 0], 'm', {
             time: t, seed: inc.id, skin: '#f0c9a7', hair: '#e5c76b',
             shirt: '#2775bd', pants: '#17191f', walk: t * 9,
@@ -1710,13 +1786,19 @@
           if (attack) {
             px(g, x - 6, y - 7, 4, 1, '#f0c9a7');
             px(g, x + 3, y - 8, 4, 1, '#f0c9a7');
-            px(g, x + 3, y - 13, 5, 1, '#f0c9a7');
+            px(g, x + (strikeFace < 0 ? -7 : 3), y - 13, 5, 1, '#f0c9a7');
+            px(g, x + (strikeFace < 0 ? -10 : 6), y - 8, 4, 1, '#f0c9a7');
           }
           break;
         }
         case 'injury':
           px(g, x - 6, y - 1, 12, 1, '#b71c1c');
-          drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
+          if (!s.crew.some((c) => c.id === inc.crewVictim && c.state === 'down' && c.floor === inc.floor && c.x === x)) {
+            drawFalling(g, x, y, inc.age, () => drawHuman(g, 0, 0, [1, 1, 2], 'm', {}),
+              () => drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true }));
+            drawKnockoutImpact(g, x, y, inc.age);
+          }
+          drawKnockoutStars(g, x, y, t);
           break;
         case 'ghost': {
           const fighter = s.responders.find((r) => r.kind === 'ghostbusters' && r.phase === 'work' &&

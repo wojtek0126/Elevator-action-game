@@ -449,6 +449,7 @@ test('harassment sometimes causes vomiting, reuses nearby puddles and lets janit
     assert.equal(sim.serialize(restored), sim.serialize(s));
     const puddle = s.incidents.find((i) => i.type === 'mess' && i.kind === 'vomit');
     assert.equal(!!puddle, vomits, type + ' seed ' + seed);
+    assert.equal(p.vomitT, vomits ? config.TUNING.vomitAnimationSeconds : undefined);
     if (!vomits) continue;
     assert.equal(puddle.foul, true);
     assert.equal(puddle.floor, p.floor);

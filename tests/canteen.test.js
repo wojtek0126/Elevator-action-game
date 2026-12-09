@@ -497,6 +497,74 @@ test('poisoned diners visit toilets and leave the building while leaving both ki
   }
 });
 
+test('vomiting is animated on the floor and in elevators, and stops when the timer expires', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup();
+    const p = diner(s);
+    p.dining.sick = true;
+    Object.assign(p.dining, { phase: 'toilet', toilet: 0, messT: 0 });
+    Object.assign(p, { floor: 4, x: 230, state: 'waiting' });
+    advance(s, 0.05);
+    assert.equal(p.vomitT, config.TUNING.vomitAnimationSeconds);
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const drops = (t) => {
+      rectangles.length = 0;
+      const before = sim.serialize(s);
+      renderer.draw(s, t, 0);
+      assert.equal(sim.serialize(s), before);
+      return rectangles.filter((r) => r.color === '#91a34e');
+    };
+    const y = render.feetY(p.floor);
+    const floorDrops = (t) => drops(t).filter((r) => r.x >= p.x + 3 && r.x <= p.x + 6 &&
+      r.y >= y - 10 && r.y <= y - 3 && r.width === 2);
+    p.face = 1;
+    assert.equal(floorDrops(0).length, 4);
+    assert.notDeepEqual(floorDrops(0), floorDrops(0.1));
+    const cab = s.elevators[0];
+    Object.assign(cab, { pos: 4, riders: [p.id] });
+    p.state = 'riding';
+    const cabDrops = (t) => drops(t).filter((r) => r.width === 1 && r.height === 2 &&
+      r.x >= sim.doorX(cab.idx) - 8 && r.x <= sim.doorX(cab.idx) + 8);
+    assert.equal(cabDrops(0).length, 1);
+    assert.notDeepEqual(cabDrops(0), cabDrops(0.1));
+    p.dining = null;
+    advance(s, 0.8);
+    assert.equal(p.vomitT, undefined);
+    assert.equal(cabDrops(0).length, 0);
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('vomiting animation timers survive saves and reject invalid values', () => {
+  const s = setup();
+  const p = sim.spawnPerson(s, 4, 8, 'regular');
+  Object.assign(p, { floor: 4, x: 230, state: 'waiting', replan: 10, vomitT: 0.5 });
+  let loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.people.find((person) => person.id === p.id).vomitT, 0.5);
+  advance(loaded, 0.3);
+  assert.ok(loaded.people.find((person) => person.id === p.id).vomitT > 0);
+  advance(loaded, 0.2);
+  assert.equal(loaded.people.find((person) => person.id === p.id).vomitT, undefined);
+  for (const invalid of [-1, 0, 0.9, '0.5']) {
+    const data = JSON.parse(sim.serialize(s));
+    data.people.find((person) => person.id === p.id).vomitT = invalid;
+    assert.throws(() => sim.deserialize(JSON.stringify(data)));
+  }
+  delete p.vomitT;
+  loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.people.find((person) => person.id === p.id).vomitT, undefined);
+});
+
 test('canteen journeys use stairs rather than ending the game when every passenger lift is unavailable', () => {
   const s = setup();
   const p = diner(s);
