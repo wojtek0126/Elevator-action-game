@@ -124,10 +124,10 @@
   };
 
   const GHOST_TIERS = {
-    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 1 },
-    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.75 },
-    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.5 },
-    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3 },
+    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 1, minShift: 1, minShp: 0 },
+    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.75, minShift: 4, minShp: 0 },
+    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.5, minShift: 8, minShp: 2000 },
+    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3, minShift: 12, minShp: 2000 },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350, security: 500 };

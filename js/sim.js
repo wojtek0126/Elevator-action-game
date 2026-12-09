@@ -1853,7 +1853,11 @@
       s.harassersSpawned = true;
     }
     if (type === 'ghost') {
-      inc.tier = data && data.tier !== undefined ? data.tier : rint(s, 1, 4);
+      const tiers = Object.keys(C.GHOST_TIERS).map(Number).filter((tier) => {
+        const ghost = C.GHOST_TIERS[tier];
+        return s.day >= ghost.minShift && s.shp >= ghost.minShp;
+      });
+      inc.tier = data && data.tier !== undefined ? data.tier : pick(s, tiers);
       inc.home = inc.x;
       inc.phase = 0;
       inc.seenCrew = [];

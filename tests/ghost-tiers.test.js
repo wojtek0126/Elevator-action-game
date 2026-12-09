@@ -24,6 +24,8 @@ test('new ghosts spawn across all four tiers, while old ghosts migrate without c
   const tiers = new Set();
   for (let seed = 0; seed < 100; seed++) {
     const s = sim.createState(seed);
+    s.day = 12;
+    s.shp = 2000;
     const ghost = sim.addIncident(s, 'ghost', 4, 200);
     tiers.add(ghost.tier);
     const saved = sim.serialize(s);
@@ -40,6 +42,29 @@ test('new ghosts spawn across all four tiers, while old ghosts migrate without c
     }
   }
   assert.deepEqual([...tiers].sort(), [1, 2, 3, 4]);
+});
+
+test('natural ghost tiers require their shift and cumulative SHP thresholds', () => {
+  for (const [day, shp, allowed] of [
+    [1, 0, [1]], [3, 3000, [1]],
+    [4, 0, [1, 2]], [7, 3000, [1, 2]],
+    [8, 1999, [1, 2]], [8, 2000, [1, 2, 3]],
+    [11, 3000, [1, 2, 3]], [12, 1999, [1, 2]],
+    [12, 2000, [1, 2, 3, 4]], [16, 2000, [1, 2, 3, 4]],
+  ]) {
+    const seen = new Set();
+    for (let seed = 0; seed < 100; seed++) {
+      const s = sim.createState(seed);
+      s.day = day;
+      s.shp = shp;
+      s.stats.shpDay = 0;
+      const ghost = sim.addIncident(s, 'ghost', 4, 200);
+      seen.add(ghost.tier);
+      assert.ok(allowed.includes(ghost.tier), 'shift ' + day + ', SHP ' + shp + ', tier ' + ghost.tier);
+      if (day === 16) assert.equal(ghost.basement, true);
+    }
+    assert.deepEqual([...seen].sort(), allowed, 'all eligible tiers can appear');
+  }
 });
 
 test('cleaners use exact 100%, 75%, 50% and 30% seeded contact outcomes without per-frame rerolls', () => {
