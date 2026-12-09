@@ -117,7 +117,7 @@
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
     police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
-    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: clears every active ghost and frees frightened tenants.' },
+    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Premium service: visits each active ghost, clearing hauntings and freeing frightened tenants.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
@@ -212,6 +212,8 @@
   const HORROR_MESS_KINDS = ['ectoplasm', 'GET OUT written in blood', 'grave soil'];
 
   const TUNING = {
+    responderLiftWaitSeconds: 12,
+    policeCatchSeconds: 3,
     gameMinutesPerSecond: 3, // 24h shift = 480 s at 1x
     shiftStartHour: 6,
     shiftMinutes: 1440,

@@ -980,7 +980,9 @@
       for (const p of s.people) {
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         if (p.state === 'dining' && p.dining?.phase === 'using') continue;
-        const pf = p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
+        const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
+        const pf = escort && escort.state === 'stairs' ? escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir :
+          p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
         drawPerson(w, p, feetY(pf), t);
         if (p.dining?.phase === 'eating') {
           const bite = Math.floor(t * 3) % 2;
@@ -1276,9 +1278,11 @@
     }
 
     function drawIncidentGround(g, s, inc, t) {
-      if (inc.hidden) return;
+      if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       let y = feetY(inc.floor);
       let x = inc.x;
+      const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
+      if (escort && escort.state === 'stairs') y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       if (inc.knockoutT > 0) {
         if (inc.type === 'ghost') {
           px(g, x - 6, y - 4, 12, 3, '#d6eaff');
@@ -1288,7 +1292,7 @@
         text(g, 'KO', x - 3, y - 14, '#ffca80');
         return;
       }
-      if (inc.mode === 'stairs') {
+      if (inc.mode === 'stairs' && !escort) {
         const dir = inc.targetFloor >= inc.floor ? 1 : -1;
         const step = Math.min(1, (inc.stairsT || 0) / T.stairsSecondsPerFloor);
         y -= Math.round(step * FH * dir);
@@ -1484,7 +1488,7 @@
     }
 
     function drawIncidentTop(g, s, inc, t) {
-      if (inc.hidden || inc.type === 'roofdamage') return;
+      if (inc.hidden || inc.escortedBy || inc.type === 'roofdamage') return;
       const def = C.INCIDENTS[inc.type];
       const harasser = inc.type === 'blobfish' || inc.type === 'dick';
       let x = inc.x;
@@ -1540,6 +1544,7 @@
 
     function drawResponder(g, s, r, t) {
       const svc = C.SERVICES[r.kind];
+      if (r.state === 'riding') return;
       if (r.phase === 'arriving') {
         // vehicle rolling up to the lobby entrance
         const y = feetY(0);
@@ -1548,7 +1553,7 @@
         g.drawImage(emoji(svc.icon, 12), Math.round(x - 6), y - 12);
         return;
       }
-      const y = feetY(r.floor);
+      const y = feetY(r.state === 'stairs' ? r.floor + r.stairsT / T.stairsSecondsPerFloor * r.stairsDir : r.floor);
       const style = {
         rescue: { shirt: '#d84315', pants: '#3e2723', cap: '#ffd600' },
         ambulance: { shirt: '#fafafa', pants: '#c62828', cap: '#fafafa' },
@@ -1559,8 +1564,14 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
-      drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id, walk: r.phase === 'climb' ? r.x + t * 20 : 0 }, style));
+      drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
+        walk: r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
+      if (r.kind === 'police' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / T.policeCatchSeconds, '#4caf50', '#0a2a0a');
+      if (r.phase === 'escort') {
+        px(g, r.x + 3, y - 7, 7, 1, '#b0bec5');
+        text(g, 'L', r.x - 1, y - 25, '#90caf9');
+      }
     }
 
     function drawThought(g, s, p, t) {

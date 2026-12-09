@@ -135,7 +135,7 @@ test('random accidents include an amusing cause and a valid severity', () => {
   assert.ok(['light', 'medium', 'serious'].includes(inc.severity));
 });
 
-test('police remove a drunk from a cabin and its rider list', () => {
+test('police wait for a trapped drunk to be evacuated before catching and escorting them', () => {
   const s = sim.createState(6);
   const drunk = sim.spawnPerson(s, 5, 0, 'drunk');
   const cab = s.elevators[0];
@@ -146,6 +146,13 @@ test('police remove a drunk from a cabin and its rider list', () => {
   assert.equal(sim.callService(s, 'police').ok, true);
   Object.assign(s.responders[0], { phase: 'work', floor: 5, x: drunk.x });
   advance(s, 4.1);
+  assert.ok(s.people.includes(drunk));
+  assert.ok(cab.riders.includes(drunk.id));
+  cab.riders = [];
+  Object.assign(drunk, { state: 'sitting', floor: 5, x: sim.doorX(cab.idx) });
+  advance(s, 3.05);
+  assert.equal(s.responders[0].phase, 'escort');
+  for (let t = 0; t < 90 && s.people.includes(drunk); t++) advance(s, 1);
   assert.ok(!s.people.includes(drunk));
   assert.ok(!cab.riders.includes(drunk.id));
   assert.ok(!s.incidents.includes(incident));

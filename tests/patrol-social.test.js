@@ -98,7 +98,8 @@ test('server overheat ignites a fire and funny sources unlock at shift 10 with n
   assert.equal(sim.callService(s, 'firebrigade').ok, true);
   const responder = s.responders[0];
   const firstTarget = responder.inc;
-  Object.assign(responder, { phase: 'work', floor: responder.inc === fire.id ? 5 : 3 });
+  const target = s.incidents.find((inc) => inc.id === firstTarget);
+  Object.assign(responder, { phase: 'work', floor: target.floor, x: target.x });
   advance(s, 4.1);
   assert.ok(!s.incidents.some((inc) => inc.id === firstTarget));
   assert.notEqual(responder.inc, firstTarget);

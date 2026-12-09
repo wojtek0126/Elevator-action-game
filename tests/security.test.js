@@ -511,7 +511,7 @@ test('security and police can escort either office bully out before the three-mi
     world.shp = 1000;
     const target = sim.addIncident(world, type, 0, sim.STAIRS_CX);
     assert.equal(sim.callService(world, 'police').ok, true);
-    advance(world, 120);
+    advance(world, 175);
     assert.ok(!world.incidents.includes(target), type + ' police escort');
     assert.ok(target.age < 180);
   }

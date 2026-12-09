@@ -68,7 +68,7 @@ test('visitors generate small recurring SHP without attacking, and can leave lit
   assert.equal(p.kind, 'drugvisitor');
 });
 
-test('police follow and remove a visitor, including from an elevator, before overdose', () => {
+test('police wait for a visitor to alight, catch them and escort them out before overdose', () => {
   const { s, p, inc } = visitor();
   const e = s.elevators[0];
   Object.assign(e, { pos: 5, riders: [p.id] });
@@ -79,6 +79,13 @@ test('police follow and remove a visitor, including from an elevator, before ove
   assert.equal(s.money, money - sim.servicePrice(s, 'police'));
   Object.assign(s.responders[0], { phase: 'work', floor: p.floor, x: p.x });
   advance(s, 0.05);
+  assert.ok(s.people.includes(p), 'officers cannot reach through elevator walls');
+  e.riders = [];
+  Object.assign(p, { state: 'sitting', floor: 5, x: sim.doorX(e.idx) });
+  advance(s, 3.05);
+  assert.equal(s.responders[0].phase, 'escort');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let t = 0; t < 90 && s.people.includes(p); t++) advance(s, 1);
   assert.ok(!s.people.includes(p));
   assert.ok(!s.incidents.includes(inc));
   assert.ok(!e.riders.includes(p.id));

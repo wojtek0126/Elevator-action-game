@@ -276,7 +276,7 @@ test('firefighters continue from the first fire to other unassigned fires and re
   assert.ok(!s.incidents.includes(first));
   assert.equal(r.inc, second.id);
   assert.equal(second.responder, r.id);
-  advance(s, 10);
+  for (let t = 0; t < 40 && s.incidents.includes(second); t++) advance(s, 1);
   assert.ok(!s.incidents.includes(second));
   assert.equal(s.fireLockdown, false);
 });

@@ -220,6 +220,9 @@ test('premium spectral cleanup clears multiple ghosts for the displayed price', 
   assert.equal(s.money, 0);
   Object.assign(s.responders[0], { phase: 'work', floor: first.floor, x: first.x, work: 0 });
   advance(s, 4.1);
+  assert.ok(!s.incidents.includes(first));
+  assert.ok(s.incidents.some((inc) => inc.type === 'ghost'), 'other floors are not cleared remotely');
+  for (let t = 0; t < 90 && s.incidents.some((inc) => inc.type === 'ghost'); t++) advance(s, 1);
   assert.ok(!s.incidents.some((inc) => inc.type === 'ghost'));
   assert.equal(p.frozenBy, null);
 });

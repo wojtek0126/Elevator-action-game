@@ -350,7 +350,8 @@
       let status = 'Awaiting response';
       if (responder) {
         status = responder.phase === 'arriving' ? 'Responder arriving · ' + Math.ceil(responder.t) + 's' :
-          responder.phase === 'climb' ? 'Responder climbing · floor ' + sim.floorLabel(responder.floor) :
+          responder.phase === 'escort' ? 'Police escort · floor ' + sim.floorLabel(responder.floor) :
+          responder.phase === 'travel' ? 'Responder travelling · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
       } else if (assigned.length) {
         status = 'Assigned: ' + assigned.map((c) => c.name).join(', ');
