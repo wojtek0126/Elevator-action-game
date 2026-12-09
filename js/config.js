@@ -305,6 +305,8 @@
     harasserShpThreshold: 1000,
     harasserVisitSeconds: 180,
     harassmentSeconds: 5,
+    harasserSpreadSeconds: 20,
+    harasserTogetherDistance: 60,
     seatedStaminaPerHour: 15,
     funnyFireSeconds: 900,
     elevatorReinforcementMax: 4,

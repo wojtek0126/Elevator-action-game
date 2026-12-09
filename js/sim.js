@@ -1963,7 +1963,7 @@
     if (HARASSER_TYPES.includes(type)) {
       Object.assign(inc, {
         targetFloor: floor, targetX: 90, stairsT: 0, mode: 'roaming',
-        harassT: 0, harassed: 0, target: null, face: 1,
+        harassT: 0, harassed: 0, target: null, face: 1, togetherT: 0, spread: false,
       }, data || {});
       s.harassersSpawned = true;
     }
@@ -2708,8 +2708,23 @@
       resolveIncident(s, inc, 'left after three minutes');
       return;
     }
-    if (securityWorkers(s, inc).length) return;
+    if (securityWorkers(s, inc).length) {
+      inc.mode = 'roaming';
+      inc.harassT = 0;
+      return;
+    }
     const speed = inc.type === 'blobfish' ? 0.9 : 1;
+    const partner = s.incidents.find((other) => other !== inc && HARASSER_TYPES.includes(other.type));
+    if (partner && !inc.spread && partner.floor === inc.floor &&
+        Math.abs(partner.x - inc.x) <= T.harasserTogetherDistance) {
+      inc.togetherT = (inc.togetherT || 0) + dt;
+      if (inc.togetherT >= T.harasserSpreadSeconds - 1e-7) {
+        inc.spread = partner.spread = true;
+        inc.togetherT = partner.togetherT = T.harasserSpreadSeconds;
+        emit(s, 'alarm', 'Blobfish and Dick split up to harass different floors.', { floor: inc.floor, x: inc.x });
+      }
+    }
+    const avoidFloors = inc.spread && partner ? [partner.floor, partner.targetFloor] : [];
     if (inc.mode === 'stairs') {
       inc.stairsT += dt * speed;
       if (inc.stairsT >= T.stairsSecondsPerFloor) {
@@ -2722,13 +2737,21 @@
       }
       return;
     }
-    const victims = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && !p.abandoned && !p.frozenBy &&
+    let victims = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && !p.abandoned && !p.frozenBy &&
       ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat'].includes(p.state));
+    const apart = victims.filter((p) => !avoidFloors.includes(p.floor));
+    if (apart.length) victims = apart;
     const victim = victims.find((p) => p.id === inc.target) || victims.sort((a, b) =>
       Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
       Math.abs(b.floor - inc.floor) * C.FLOOR_H - Math.abs(b.x - inc.x))[0];
+    const previousTarget = inc.target;
     inc.target = victim ? victim.id : null;
     if (victim && victim.floor === inc.floor && Math.abs(victim.x - inc.x) <= 22) {
+      if (inc.mode !== 'harassing' || previousTarget !== victim.id) {
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' started harassing ' + victim.name + '.',
+          { floor: inc.floor, x: inc.x });
+      }
+      inc.face = Math.sign(victim.x - inc.x) || inc.face || 1;
       inc.mode = 'harassing';
       inc.harassT += dt;
       if (inc.harassT >= T.harassmentSeconds - 1e-7) {
@@ -2762,6 +2785,10 @@
       else if (!victim) {
         inc.targetFloor = rint(s, 2, C.FLOORS - 1);
         if (inc.targetFloor === inc.floor) inc.targetFloor = 0;
+        if (avoidFloors.includes(inc.targetFloor)) {
+          inc.targetFloor = [0, ...Array.from({ length: C.FLOORS - 2 }, (_, i) => i + 2)]
+            .find((floor) => floor !== inc.floor && !avoidFloors.includes(floor)) ?? inc.targetFloor;
+        }
         inc.targetX = STAIRS_CX;
       }
     }
@@ -5861,7 +5888,9 @@
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
-        (i.target === null || Number.isInteger(i.target)) && i.age >= 0 && i.age < T.harasserVisitSeconds)) &&
+        (i.target === null || Number.isInteger(i.target)) && i.age >= 0 && i.age < T.harasserVisitSeconds &&
+        (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
+        (i.spread === undefined || typeof i.spread === 'boolean'))) &&
       (!['scumbag', 'marauder'].includes(i.type) || (s.day >= T.troublemakerShift &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'shpT', 'theftT', 'messT', 'fireT', 'stamina']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&

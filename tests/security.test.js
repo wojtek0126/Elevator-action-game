@@ -363,6 +363,12 @@ test('both office bullies harass nearby human tenants, reducing mood and patienc
   s.seed = 2;
   advance(s, 0.05);
   assert.equal(p.mood, 90);
+  const starts = s.events.filter((event) => event.text && event.text.includes(' started harassing '));
+  assert.equal(starts.length, 2);
+  for (const type of ['blobfish', 'dick']) {
+    assert.ok(starts.some((event) => event.text === config.INCIDENTS[type].name + ' started harassing ' + p.name + '.' &&
+      event.floor === 5 && event.x === x));
+  }
   advance(s, 0.05);
   assert.equal(p.mood, 60);
   assert.equal(p.patience, 84);
@@ -370,7 +376,61 @@ test('both office bullies harass nearby human tenants, reducing mood and patienc
   assert.equal(p.state, 'chatting');
   assert.equal(s.incidents.some((inc) => inc.type === 'injury'), false);
   assert.ok(officeBullies(s).every((inc) => inc.mode === 'harassing' && inc.harassed === 1));
+  assert.equal(s.events.filter((event) => event.text && event.text.includes(' started harassing ')).length, 2);
+  assert.equal(s.events.filter((event) => event.text && event.text.includes(' harassed ' + p.name + ': -15 mood.')).length, 2);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('harassment faces the victim, logs each new interaction once and stops when security intervenes', () => {
+  const { s, guard } = setup(840);
+  s.shp = 1000;
+  const p = sim.spawnPerson(s, 5, 0, 'regular');
+  const x = config.LOUNGES.find((spot) => spot.floor === 5).seats[0];
+  Object.assign(p, { x, state: 'chatting', seat: { floor: 5, x }, socialRemaining: 16, chatted: true });
+  const inc = sim.addIncident(s, 'dick', 5, x + 12);
+  advance(s, 0.05);
+  assert.equal(inc.face, -1);
+  assert.equal(inc.mode, 'harassing');
+  const countStarts = () => s.events.filter((event) => event.text?.includes(' started harassing ')).length;
+  assert.equal(countStarts(), 1);
+  advance(s, 0.5);
+  assert.equal(countStarts(), 1);
+  p.state = 'riding';
+  advance(s, 0.05);
+  assert.equal(inc.mode, 'roaming');
+  p.state = 'chatting';
+  advance(s, 0.05);
+  assert.equal(countStarts(), 2);
+  Object.assign(guard, { floor: 5, x: inc.x });
+  sim.commandCrew(s, guard.id, 5, inc.x, { type: 'incident', id: inc.id });
+  advance(s, 0.05);
+  assert.equal(inc.mode, 'roaming');
+  assert.equal(inc.harassT, 0);
+  assert.equal(countStarts(), 2);
+});
+
+test('Blobfish and Dick split up after roaming together and target tenants on different floors', () => {
+  const s = sim.createState(841);
+  s.shp = 1000;
+  const tenants = [5, 8].map((floor) => {
+    const p = sim.spawnPerson(s, floor, 0, 'regular');
+    const x = config.LOUNGES.find((spot) => spot.floor === floor).seats[0];
+    Object.assign(p, { x, state: 'chatting', seat: { floor, x }, socialRemaining: 16, chatted: true });
+    return p;
+  });
+  const [blob, dick] = ['blobfish', 'dick'].map((type) => sim.addIncident(s, type, 6, 300,
+    { togetherT: config.TUNING.harasserSpreadSeconds - 0.1 }));
+  assert.equal(blob.spread, false);
+  advance(s, 0.2);
+  assert.ok(blob.spread && dick.spread);
+  assert.equal(s.events.filter((event) => event.text === 'Blobfish and Dick split up to harass different floors.').length, 1);
+  assert.notEqual(blob.target, dick.target);
+  assert.deepEqual([blob, dick].map((inc) => s.people.find((p) => p.id === inc.target).floor).sort(), [5, 8]);
+  assert.ok(tenants.every((p) => [blob.target, dick.target].includes(p.id)));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const legacy = JSON.parse(sim.serialize(s));
+  legacy.incidents.forEach((inc) => { delete inc.togetherT; delete inc.spread; });
+  assert.doesNotThrow(() => sim.deserialize(JSON.stringify(legacy)));
 });
 
 test('harassment sometimes causes vomiting, reuses nearby puddles and lets janitors clean them', () => {

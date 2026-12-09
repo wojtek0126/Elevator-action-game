@@ -111,6 +111,8 @@ test('office bullies names, harassment effects and visit status translate', () =
   assert.equal(locale.t('harassing · Harassed: 3 · Visit: 175s left'), 'nęka · Przypadki nękania: 3 · Pozostały pobyt: 175 s');
   assert.equal(locale.t('Blobfish harassed Grażyna: -15 mood.'), 'Ryba glut nęka: Grażyna (-15 nastroju).');
   assert.equal(locale.t('Dick is harassing Janusz'), 'Dick nęka: Janusz');
+  assert.equal(locale.t('Blobfish started harassing Grażyna.'), 'Ryba glut zaczyna nękać: Grażyna.');
+  assert.equal(locale.t('Dick started harassing Janusz.'), 'Dick zaczyna nękać: Janusz.');
   assert.equal(locale.t('Janusz vomited after being harassed by Blobfish. A janitor is needed.'), 'Janusz wymiotuje po nękaniu (Ryba glut). Potrzebny dozorca.');
   assert.equal(locale.t('uncleaned vomit'), 'nieposprzątane wymiociny');
   assert.equal(locale.t('Blobfish left after three minutes.'), 'Ryba glut odchodzi po trzech minutach.');

@@ -559,7 +559,7 @@
     }
   }
 
-  function drawPerson(ctx, p, y, t) {
+  function drawPerson(ctx, p, y, t, harasser) {
     if (p.kind === 'dog' || p.kind === 'chicken') {
       if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face);
       else drawChicken(ctx, p.x, y, t, p.face);
@@ -589,7 +589,15 @@
       o.shirt = '#76608f';
       o.pants = '#495365';
     }
-    const headY = drawHuman(ctx, p.x, y, p.look || [0, 0, 0], p.gender, o);
+    const flinch = harasser ? Math.round(Math.sin(t * 20 + p.id)) : 0;
+    const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
+    if (harasser) {
+      const recoil = Math.floor(t * 6) % 2;
+      px(ctx, p.x - 5 + flinch, y - 12 - recoil, 2, 4, '#efc39a');
+      px(ctx, p.x + 4 + flinch, y - 12 - recoil, 2, 4, '#efc39a');
+      px(ctx, p.x + 5, headY + 1 + recoil, 1, 2, '#69c5ed');
+      text(ctx, '?!', p.x - 3, headY - 9 - recoil, '#ffca80');
+    }
     if (p.burned) drawBurningPerson(ctx, p.x, y, t);
     if (p.state === 'knockedOut') {
       text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
@@ -608,6 +616,43 @@
     technician: { shirt: '#ef6c00', pants: '#37474f', cap: '#ffca28', skirt: '#37474f' },
     security: { shirt: '#203b66', pants: '#172844', cap: '#172844', skirt: '#203b66' },
   };
+  function drawGuardFace(ctx, x, headY, f, look, female, id) {
+    const skin = SKIN[look[0] % SKIN.length];
+    const hair = HAIR[look[1] % HAIR.length];
+    const outline = '#171c28';
+    if (female) {
+      const tailX = x - f * 4 - (f > 0 ? 1 : 0);
+      if (id % 2) {
+        px(ctx, tailX - 1, headY - 4, 4, 4, outline);
+        px(ctx, tailX, headY - 3, 2, 2, hair);
+      } else {
+        px(ctx, tailX - (f > 0 ? 1 : 0), headY - 1, 3, 7, outline);
+        px(ctx, tailX, headY, 2, 5, hair);
+      }
+      px(ctx, x - 3, headY, 1, 5, hair);
+      px(ctx, x + 3, headY, 1, 5, hair);
+      px(ctx, x - 2, headY, 1, 1, '#111720');
+      px(ctx, x + 2, headY, 1, 1, '#111720');
+      px(ctx, x - 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
+      px(ctx, x + 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
+      px(ctx, x - 1, headY + 3, 3, 1, '#c2185b');
+      px(ctx, x - 3, headY + 3, 1, 1, '#ffd54f');
+      px(ctx, x + 3, headY + 3, 1, 1, '#ffd54f');
+    } else {
+      const whiskers = lerpColor(hair, '#000000', 0.25);
+      px(ctx, x - 2, headY, 2, 1, whiskers);
+      px(ctx, x + 1, headY, 2, 1, whiskers);
+      px(ctx, x - 1, headY + 2, 3, 1, whiskers);
+      if (id % 2) {
+        px(ctx, x - 2, headY + 3, 5, 1, whiskers);
+        px(ctx, x - 1, headY + 4, 3, 1, whiskers);
+      } else {
+        px(ctx, x - 2, headY + 3, 5, 1, lerpColor(skin, '#37474f', 0.4));
+      }
+      px(ctx, x, headY + 3, 1, 1, '#5d3440');
+    }
+  }
+
   function drawCrew(ctx, c, y, t) {
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
@@ -650,9 +695,10 @@
       const bellyX = x + sway;
       const bellyY = y - 9 + sag;
       const radius = female ? 4 : 6;
-      px(ctx, x - 6, y - 12, 12, 6, '#171c28');
-      px(ctx, x - 5, y - 11, 10, 4, '#203b66');
-      px(ctx, x - f * 3, y - 11, 2, 2, '#f4d35e');
+      const shoulder = female ? 5 : 6;
+      px(ctx, x - shoulder, y - 9, shoulder * 2, 5, '#171c28');
+      px(ctx, x - shoulder + 1, y - 8, shoulder * 2 - 2, 3, '#203b66');
+      px(ctx, x - f * 3, y - 8, 2, 2, '#f4d35e');
       const step = moving ? Math.round(Math.sin(phase)) : 0;
       px(ctx, x - 5 + step, y - 3, 3, 2, '#172844');
       px(ctx, x + 3 - step, y - 3, 3, 2, '#172844');
@@ -666,14 +712,18 @@
       px(ctx, bellyX - 1, bellyY + 2, 1, 2, '#b8c5d2');
       px(ctx, bellyX - radius + 1, bellyY + 6, radius * 2 - 1, 1, '#0f1b30');
       px(ctx, bellyX - 1, bellyY + 6, 3, 1, '#d6b960');
-      if (c.donutT >= T.donutCravingSeconds && Math.floor(t / 24) % 3 === 0 && t % 24 < 1.4) {
-        const bubbleX = x - 17;
-        const bubbleY = y - 28;
-        px(ctx, bubbleX, bubbleY, 35, 10, '#171717');
-        px(ctx, bubbleX + 1, bubbleY + 1, 33, 8, '#fff8dc');
+      drawGuardFace(ctx, x, headY, f, look, female, c.id);
+      if (c.donutT >= T.donutCravingSeconds) {
+        const bubbleX = x - 23;
+        const bubbleY = y - 38 + Math.round(Math.sin(t * 4));
+        px(ctx, bubbleX, bubbleY, 47, 10, '#171717');
+        px(ctx, bubbleX + 1, bubbleY + 1, 45, 8, '#fff8dc');
         px(ctx, x + 2, bubbleY + 9, 4, 3, '#171717');
         px(ctx, x + 3, bubbleY + 9, 2, 2, '#fff8dc');
-        text(ctx, 'DONUTS!', x - textW('DONUTS!') / 2, bubbleY + 3, '#b34028');
+        px(ctx, bubbleX + 3, bubbleY + 3, 7, 5, '#b87533');
+        px(ctx, bubbleX + 4, bubbleY + 2, 5, 5, '#ee9fbc');
+        px(ctx, bubbleX + 6, bubbleY + 4, 2, 2, '#fff8dc');
+        text(ctx, 'DONUTS!', bubbleX + 14, bubbleY + 3, '#b34028');
       }
     }
     for (let i = 1; i < (c.level || 1); i++) px(ctx, x - 2 + i, y - 7, 1, 1, '#ffdc54');
@@ -1173,7 +1223,10 @@
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
         const pf = escort && escort.state === 'stairs' ? escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir :
           p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
-        drawPerson(w, p, feetY(pf), t);
+        const harasser = s.incidents.find((inc) => ['blobfish', 'dick'].includes(inc.type) &&
+          inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
+          inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
+        drawPerson(w, p, feetY(pf), t, harasser);
         if (p.dining?.phase === 'eating') {
           const bite = Math.floor(t * 3) % 2;
           px(w, p.x + 3, feetY(p.floor) - 9 - bite * 2, 4, 1, '#e6d4ac');
@@ -1596,8 +1649,20 @@
           if (woman) px(g, x - face * 5, y - 7, 2, 1, '#607d8b');
           if (inc.mode === 'harassing') {
             const gesture = Math.floor(t * 5) % 2;
-            px(g, x + face * 3, y - 8 - gesture, 3, 1, '#efc39a');
-            text(g, '!', x + face * 8, y - 17 - gesture, '#ffb74d');
+            px(g, x + face * 4 - (face < 0 ? 5 : 0), y - 10 - gesture, 6, 2, '#efc39a');
+            px(g, x + face * 10, y - 12 - gesture, 1, 3, '#efc39a');
+            const bubbleX = x + face * 9 - (face < 0 ? 18 : 0);
+            px(g, bubbleX, y - 28 - gesture, 19, 10, '#171717');
+            px(g, bubbleX + 1, y - 27 - gesture, 17, 8, '#fff0d5');
+            text(g, gesture ? 'BLA!' : '!!!', bubbleX + 2, y - 25 - gesture, '#b34028');
+            const victim = s.people.find((p) => p.id === inc.target && p.floor === inc.floor && Math.abs(p.x - inc.x) <= 22);
+            if (victim) {
+              const distance = Math.abs(victim.x - inc.x);
+              for (let i = 0; i < 3; i++) {
+                const rayX = x + face * (11 + (Math.floor(t * 16) + i * 4) % 12);
+                if (Math.abs(rayX - x) < distance - 4) px(g, rayX, y - 14 + i * 2, 2, 1, '#ffb74d');
+              }
+            }
           }
           break;
         }
@@ -1630,14 +1695,18 @@
             shirt: '#2775bd', pants: '#17191f', walk: t * 9,
           });
           const offset = attack ? 4 : 0;
-          px(g, x - 2, y - 7 - offset, 5, 2, '#17191f');
-          px(g, x - 1 + stride, y - 5 - offset, 1, 3, '#f0c9a7');
-          px(g, x + 1 - stride, y - 5 - offset, 1, 3, '#f0c9a7');
+          px(g, x - 3, y - 8 - offset, 7, 5, '#17191f');
+          px(g, x - 2, y - 7 - offset, 5, 3, '#394252');
+          px(g, x, y - 6 - offset, 1, 3, '#17191f');
+          px(g, x - 2, y - 4 - offset, 2, 1, '#69758a');
+          px(g, x + 1, y - 4 - offset, 2, 1, '#69758a');
+          px(g, x - 1 + stride, y - 3 - offset, 1, 1, '#f0c9a7');
+          px(g, x + 1 - stride, y - 3 - offset, 1, 1, '#f0c9a7');
           px(g, x - 2 + stride, y - 2 - offset, 2, 1, '#f0c9a7');
           px(g, x + 1 - stride, y - 2 - offset, 2, 1, '#f0c9a7');
           px(g, x - 2, y - 9 - offset, 1, 3, '#f0c9a7');
           px(g, x + 2, y - 9 - offset, 1, 3, '#f0c9a7');
-          px(g, x - 1, y - 6 - offset, 3, 1, '#d9b865');
+          px(g, x - 1, y - 8 - offset, 3, 1, '#a3adbd');
           if (attack) {
             px(g, x - 6, y - 7, 4, 1, '#f0c9a7');
             px(g, x + 3, y - 8, 4, 1, '#f0c9a7');

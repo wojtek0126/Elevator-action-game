@@ -489,7 +489,7 @@ test('new Daniel S. controls and events translate into Polish', () => {
   locale.setLanguage('en');
 });
 
-test('Daniel is drawn on tiptoes in his blue shirt and black shorts without mutating state', () => {
+test('Daniel is drawn on tiptoes with outlined shorts and visible hems without mutating state', () => {
   const previous = globalThis.document;
   const rectangles = [];
   function context() {
@@ -514,7 +514,9 @@ test('Daniel is drawn on tiptoes in his blue shirt and black shorts without muta
     const second = draw(0.2);
     const y = render.feetY(4);
     assert.ok(first.some((r) => r.color === '#2775bd' && r.x === 199 && r.y === y - 9));
-    assert.ok(first.some((r) => r.color === '#17191f' && r.x === 198 && r.y === y - 7 && r.width === 5));
+    assert.ok(first.some((r) => r.color === '#17191f' && r.x === 197 && r.y === y - 8 && r.width === 7 && r.height === 5));
+    assert.ok(first.some((r) => r.color === '#394252' && r.x === 198 && r.y === y - 7 && r.width === 5 && r.height === 3));
+    assert.equal(first.filter((r) => r.color === '#69758a' && r.y === y - 4 && r.width === 2).length, 2);
     assert.ok(first.some((r) => r.color === '#e5c76b' && r.x === 199));
     const toes = (rows) => rows.filter((r) => r.color === '#f0c9a7' && r.y === y - 2 && r.width === 2);
     assert.equal(toes(first).length, 2);
@@ -525,6 +527,7 @@ test('Daniel is drawn on tiptoes in his blue shirt and black shorts without muta
     daniel.progress = 50;
     daniel.stamina = 50;
     const attack = draw(0);
+    assert.ok(attack.some((r) => r.color === '#17191f' && r.x === 197 && r.y === y - 12 && r.width === 7 && r.height === 5));
     const ghostStyle = config.GHOST_TIERS[ghost.tier];
     assert.ok(attack.some((r) => r.color === ghostStyle.color && r.x === 220 - Math.floor(ghostStyle.width / 2) &&
       r.y === y - 4 && r.width === ghostStyle.width));
