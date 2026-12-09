@@ -832,6 +832,7 @@
       view.cx = location.x;
       view.cy = feetY(location.floor) - 8 - canvas.height * 0.15 / view.zoom;
       view.selected = null;
+      clampView();
     }
 
     function addFloat(ev) {

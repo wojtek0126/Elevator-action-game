@@ -77,3 +77,36 @@ test('CCTV camera follows animals and NPCs inside passenger and service elevator
     assert.equal(renderer.focusCrew(s, person), false);
   }
 });
+
+test('game-over camera stops at either tower edge instead of centering outside it', () => {
+    for (const dpr of [1, 2]) {
+      for (const width of [320, 1440]) {
+        for (const x of [0, 6, config.WORLD_W - 6, config.WORLD_W]) {
+          const renderer = camera();
+          renderer.canvas.width = width * dpr;
+          renderer.view.dpr = dpr;
+          renderer.view.selected = 1;
+          renderer.focusGameOver({ floor: 10, x });
+          const halfWidth = renderer.canvas.width / renderer.view.zoom / 2;
+          assert.ok(renderer.view.cx - halfWidth >= 0);
+          assert.ok(renderer.view.cx + halfWidth <= config.WORLD_W);
+          assert.equal(renderer.view.cx, x < config.WORLD_W / 2 ? halfWidth : config.WORLD_W - halfWidth);
+          assert.equal(renderer.view.zoom, 5 * dpr);
+          assert.equal(renderer.view.selected, null);
+        }
+      }
+    }
+});
+
+test('game-over camera preserves centered interior framing and clamps extreme floors', () => {
+    const renderer = camera();
+    const x = config.WORLD_W / 2;
+    renderer.focusGameOver({ floor: 10, x });
+    assert.equal(renderer.view.cx, x);
+    assert.equal(renderer.view.cy, renderer.feetY(10) - 8 - renderer.canvas.height * 0.15 / renderer.view.zoom);
+    const halfHeight = renderer.canvas.height / renderer.view.zoom / 2;
+    renderer.focusGameOver({ floor: config.FLOORS - 1, x });
+    assert.ok(renderer.view.cy - halfHeight >= -30);
+    renderer.focusGameOver({ floor: config.MIN_FLOOR - 2, x });
+    assert.ok(renderer.view.cy + halfHeight <= config.WORLD_H + 10);
+});
