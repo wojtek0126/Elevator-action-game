@@ -45,6 +45,8 @@ test('single dispenser restocking collects supplies from B1 and fills only that 
   assert.equal(worker.goal.floor, config.STAFF_STORE.floor);
   assert.equal(worker.goal.intent.stage, 'collect');
   assert.equal(first.stock.coffee, 0);
+  until(s, () => worker.goal?.intent?.stage === 'deliver');
+  assert.equal(worker.goal.intent.stage, 'deliver');
   until(s, () => !worker.goal);
   assert.equal(first.stock.coffee, 1);
   assert.equal(first.stock.medkit, 1);

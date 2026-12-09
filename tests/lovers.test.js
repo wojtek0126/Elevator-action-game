@@ -58,6 +58,7 @@ test('adult lovers enter together, board alone, jam at a served floor, wear once
   assert.equal(sim.usable(e), false);
   advance(s, 6);
   assert.equal(e.dateT, 0);
+  assert.equal(e.loveT, 0);
   assert.equal(s.lovers, null);
   assert.ok(Math.abs(s.joyTotal - joy - 600) < 1e-6);
   assert.equal(sim.usable(e), true);
@@ -80,6 +81,27 @@ test('lovers never board an occupied or service cabin and abandon their search s
   advance(s, 0.15);
   assert.equal(s.lovers, null);
   assert.ok(date.ids.every((id) => ['walkIn', 'waiting'].includes(sim.getAgent(s, id).state)));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('lovers select another empty cabin and reserve it while walking to its doors', () => {
+  const { s, date } = setup(1010);
+  s.elevators.filter((e) => !e.service).forEach((e) => { e.oos = true; });
+  const occupied = s.elevators.find((e) => e.id === 'A');
+  const empty = s.elevators.find((e) => e.id === 'B');
+  const crew = s.crew[0];
+  Object.assign(occupied, { oos: false, pos: 0, riders: [crew.id], phase: 'idle', stops: [] });
+  Object.assign(crew, { state: 'riding', liftId: occupied.id, liftTarget: null });
+  Object.assign(empty, { oos: false, pos: 0, phase: 'idle', stops: [] });
+
+  const outsider = sim.spawnPerson(s, 0, 2, 'regular');
+  Object.assign(outsider, { state: 'waiting', elev: empty.id, floor: 0, x: sim.doorX(empty.idx), replan: 100 });
+  reach(s, () => date.phase === 'riding');
+
+  assert.equal(date.lift, empty.id);
+  assert.deepEqual(empty.riders, date.ids);
+  assert.ok(!empty.riders.includes(outsider.id));
+  assert.ok(occupied.riders.includes(crew.id));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

@@ -50,6 +50,24 @@ test('ordinary passengers stay above ground while underground calls wait', () =>
   until(s, () => e.pos === -2);
 });
 
+test('ambulance responders choose the quickest nearby customer or service elevator', () => {
+  const s = setup();
+  const customerLift = s.elevators.find((e) => e.id === 'A');
+  const serviceLift = s.elevators.find((e) => e.id === 'S');
+  Object.assign(customerLift, { pos: -2, phase: 'idle', stops: [], held: false, manualStop: false });
+  Object.assign(serviceLift, { pos: 0, phase: 'idle', stops: [], held: false, manualStop: false });
+  assert.equal(sim.planRoute(s, -2, 3, true).elev, 'A');
+
+  const incident = sim.addIncident(s, 'injury', 3, 200, { severity: 'serious', stabilized: true, victim: 'Patient' });
+  assert.ok(sim.callService(s, 'ambulance').ok);
+  const ambulance = s.responders[0];
+  ambulance.t = 0;
+  advance(s, 0.1);
+  assert.equal(ambulance.phase, 'travel');
+  assert.equal(ambulance.liftId, 'A');
+  assert.ok(incident.responder);
+});
+
 test('staff can be directed to both underground floors and save during their journey', () => {
   const s = setup();
   const manager = s.crew[0];

@@ -614,6 +614,10 @@
     }
     if (c.role === 'technician') px(ctx, x + f * 3, y - 6 - (c.task ? Math.floor(t * 5 + c.id) % 2 : 0), 2, 1, '#b0bec5');
     if (c.role === 'manager') px(ctx, x - f * 3 - (f > 0 ? 1 : 0), y - 7, 2, 3, '#efebe9');
+    if (c.torch) {
+      px(ctx, x + f * 3, y - 12, 3, 2, '#cfd8dc');
+      px(ctx, x + f * 5, y - 12, 2, 1, '#ffd54f');
+    }
     if (c.role === 'security') {
       const moving = c.state === 'walk' || c.state === 'stairs';
       const phase = c.state === 'stairs' ? t * 8 + c.id : c.x / 3;
@@ -655,6 +659,13 @@
       // working sparkle
       px(ctx, x + f * 5, y - 9, 1, 1, '#fff59d');
       px(ctx, x + f * 6, y - 8, 1, 1, '#fff59d');
+    }
+    if (c.goal?.intent?.type === 'restockDispenser' && c.goal.intent.stage !== 'collect') {
+      const boxX = x + f * 5;
+      px(ctx, boxX - 2, y - 8, 5, 5, '#8d6338');
+      px(ctx, boxX - 2, y - 8, 5, 1, '#d6aa62');
+      px(ctx, boxX - 1, y - 6, 3, 1, '#f4df9b');
+      px(ctx, boxX, y - 7, 1, 3, '#f4df9b');
     }
     return headY;
   }
@@ -1011,14 +1022,16 @@
       }
 
       drawRoofDamage(w, s);
-      if (s.upgrades.engineRoom) {
+      if (s.upgrades.engineRoom || s.fireLockdown) {
         const x = C.ENGINE_PANEL.x;
         const y = floorTop(C.ENGINE_PANEL.floor);
-        const fault = KOE.sim.engineFaults(s).length > 0;
+        const fault = s.upgrades.engineRoom && KOE.sim.engineFaults(s).length > 0;
         px(w, x - 5, y + 10, 11, 11, '#17292f');
         px(w, x - 4, y + 11, 9, 8, '#5e7780');
-        px(w, x - 3, y + 12, 3, 3, fault ? (Math.floor(t * 3) % 2 ? '#ff302f' : '#6a1515') : '#29453c');
-        px(w, x + 1, y + 12, 3, 3, s.engineOverrideActive ? '#80ed9b' : '#38594d');
+        px(w, x - 3, y + 12, 3, 3, fault || (s.fireLockdown && !s.emergencyLightsActive) ?
+          (Math.floor(t * 3) % 2 ? '#ff302f' : '#6a1515') : '#29453c');
+        px(w, x + 1, y + 12, 3, 3, s.emergencyLightsActive ? '#80ed9b' :
+          s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
       }
       if (s.upgrades.securityBooth) {
@@ -1182,7 +1195,8 @@
       drawRoofStrike(w, s);
 
       // darkness: night / blackout / nightmare
-      const blackout = s.blackout > 0;
+      const fireDark = KOE.sim.fireDark(s);
+      const blackout = s.blackout > 0 || fireDark;
       if (blackout || dk > 0.05 || nightmare) {
         dctx.globalCompositeOperation = 'source-over';
         dctx.clearRect(0, 0, C.WORLD_W, C.WORLD_H);
@@ -1190,9 +1204,17 @@
         dctx.fillRect(0, C.ROOF_H - 6, C.WORLD_W, C.WORLD_H);
         dctx.globalCompositeOperation = 'destination-out';
         const lights = [];
-        s.crew.forEach((c) => c.state !== 'dead' && c.state !== 'hidden' && c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
-        if (!blackout) s.elevators.forEach((e) => lights.push([C.SHAFT_X0 + e.idx * C.SHAFT_W + 12, cabTop(e.pos) + 10, 12]));
-        s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
+        if (fireDark) {
+          s.crew.forEach((c) => c.torch && !['dead', 'hidden', 'hospital'].includes(c.state) &&
+            lights.push([c.x, feetY(c.floor) - 8, 25]));
+          s.responders.forEach((r) => r.phase !== 'arriving' && r.kind === 'firebrigade' &&
+            lights.push([r.x, feetY(r.floor) - 8, 34]));
+          s.incidents.filter((inc) => inc.type === 'fire').forEach((inc) => lights.push([inc.x, feetY(inc.floor) - 8, 38]));
+        } else {
+          s.crew.forEach((c) => c.state !== 'dead' && c.state !== 'hidden' && c.state !== 'hospital' && lights.push([c.x, feetY(c.floor) - 8, blackout ? 22 : 16]));
+          if (!blackout) s.elevators.forEach((e) => lights.push([C.SHAFT_X0 + e.idx * C.SHAFT_W + 12, cabTop(e.pos) + 10, 12]));
+          s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
+        }
         lights.forEach((l) => {
           const g = dctx.createRadialGradient(l[0], l[1], 2, l[0], l[1], l[2]);
           g.addColorStop(0, 'rgba(0,0,0,1)');
@@ -1743,6 +1765,10 @@
       }
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
         walk: r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
+      if (r.kind === 'firebrigade') {
+        px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
+        px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');
+      }
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
       if (r.kind === 'police' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / T.policeCatchSeconds, '#4caf50', '#0a2a0a');
       if (r.phase === 'escort') {

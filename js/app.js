@@ -210,7 +210,8 @@
     $('crew-detail').classList.toggle('muted', !c);
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills +
       (c.role === 'security' ? ' Battle power: ' + sim.securityPower(c) + '.' : '') +
-      (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') : 'Select a crew member to issue orders.';
+      (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') +
+      (c.torch ? ' Wearing an emergency torch.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
     const liftPicker = $('crew-elevator');
     if (!liftPicker.options.length) state.elevators.forEach((e) => {
