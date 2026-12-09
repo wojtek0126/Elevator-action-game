@@ -92,7 +92,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
 
 test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
-  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth'].includes(key));
+  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth'].includes(key) && !key.startsWith('spectral'));
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
@@ -148,7 +148,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 6);
+  assert.equal(starters.length, 8);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);

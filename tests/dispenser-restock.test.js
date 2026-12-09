@@ -149,9 +149,57 @@ test('a free janitor is preferred to the manager and busy workers are not interr
   const result = sim.dispatchRestock(s, 'dispenser', 0);
   assert.equal(result.crew, janitor.id);
   assert.equal(manager.goal, null);
-  assert.equal(sim.dispatchRestock(s, 'dispenser', 0).crew, manager.id);
-  assert.equal(sim.dispatchRestock(s, 'dispenser', 0).ok, false);
+  s.fireExtinguishers[0].stock = 0;
+  assert.equal(sim.dispatchRestock(s, 'extinguisher', 0).crew, manager.id);
+  assert.equal(sim.dispatchRestock(s, 'extinguisher', 0).ok, false);
   assert.equal(janitor.goal.intent.type, 'restockDispenser');
+});
+
+test('only one route per supply type is permitted, including after saving and across shifts', () => {
+  for (const kind of ['dispenser', 'extinguisher']) {
+    const { s, worker: manager } = setup();
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    Object.assign(janitor, { state: 'idle', floor: -1, x: config.STAFF_STORE.x });
+    const locations = kind === 'dispenser' ? s.dispensers : s.fireExtinguishers;
+    if (kind === 'dispenser') locations.forEach((d) => { d.stock.coffee = 0; });
+    else locations.forEach((d) => { d.stock = 0; });
+    assert.equal(sim.dispatchRestock(s, kind, 0).crew, janitor.id);
+    const expected = kind === 'dispenser' ? 'A dispenser restocking route is already in progress.' :
+      'An extinguisher restocking route is already in progress.';
+    assert.deepEqual(sim.dispatchRestock(s, kind, 1), { ok: false, msg: expected });
+    assert.deepEqual(sim.dispatchRestock(s, kind), { ok: false, msg: expected });
+    assert.equal(manager.goal, null);
+    const loaded = sim.deserialize(sim.serialize(s));
+    assert.deepEqual(sim.dispatchRestock(loaded, kind, 1), { ok: false, msg: expected });
+    sim.nextDay(loaded);
+    assert.deepEqual(sim.dispatchRestock(loaded, kind, 1), { ok: false, msg: expected });
+    assert.ok(sim.commandCrew(s, janitor.id, -1, config.STAFF_STORE.x, null));
+    assert.equal(sim.dispatchRestock(s, kind, 1).crew, manager.id);
+  }
+});
+
+test('completion releases a restocking slot for another location', () => {
+  const { s, worker } = setup();
+  s.dispensers[0].stock.coffee = 0;
+  s.dispensers[1].stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  until(s, () => !worker.goal);
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 1).ok);
+});
+
+test('old saves with duplicate routes retain one worker per type and report cancellations', () => {
+  const { s, worker: manager } = setup();
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { state: 'idle', floor: -1, x: config.STAFF_STORE.x });
+  s.dispensers[0].stock.coffee = 0;
+  assert.ok(sim.dispatchRestock(s, 'dispenser', 0).ok);
+  assert.ok(sim.commandCrew(s, manager.id, -1, config.STAFF_STORE.x,
+    { type: 'restockDispenser', kind: 'dispenser', stage: 'collect', targets: [0], current: 0, progress: 0 }));
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.crew.filter((c) => c.goal?.intent?.type === 'restockDispenser').length, 1);
+  assert.ok(loaded.events.some((event) => event.text?.includes('extra restocking routes were cancelled')));
+  assert.equal(sim.dispatchRestock(loaded, 'dispenser', 0).ok, false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
 });
 
 test('restocking takes five simulation seconds and survives a save while working', () => {

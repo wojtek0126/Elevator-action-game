@@ -86,7 +86,7 @@ test('only the manager can tackle him, losing exactly 50 HP, and fatal clashes e
   for (const hp of [90, 40]) {
     const s = sim.createState(73);
     const m = s.crew[0];
-    Object.assign(m, { x: 30, hp, hurt: 2 });
+    Object.assign(m, { floor: 0, x: 30, hp, hurt: 2 });
     const inc = sim.spawnRandomIncident(s, 'disruptor');
     inc.progress = config.INCIDENTS.disruptor.work - 0.001;
     assert.equal(sim.canHelp(m, inc), true);

@@ -124,16 +124,16 @@
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
     police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
-    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Visits ghosts one by one. Success by tier: 100%, 75%, 50%, 30%. A defeated team flees; call again.' },
+    ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
   };
 
   const GHOST_TIERS = {
-    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 1, minShift: 1, minShp: 0 },
-    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.75, minShift: 4, minShp: 0 },
-    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.5, minShift: 8, minShp: 2000 },
+    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 0.9, minShift: 1, minShp: 0 },
+    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.8, minShift: 4, minShp: 0 },
+    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.65, minShift: 8, minShp: 2000 },
     4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3, minShift: 12, minShp: 2000 },
   };
 
@@ -168,6 +168,12 @@
     staffing3: { name: 'Staff Expansion III', price: 9600, unlock: 32, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
     refreshments: { name: 'Staff Refreshment Corner', price: 1050, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
     recovery: { name: 'Staff Recovery Cots', price: 1800, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
+    spectralCrew2: { name: 'Spectral Crew II', price: 1200, icon: '👻', desc: 'Future spectral cleanup calls bring two fighters in one vehicle.' },
+    spectralCrew3: { name: 'Spectral Crew III', price: 2400, requires: 'spectralCrew2', icon: '👻', desc: 'Future spectral cleanup calls bring three fighters in one vehicle.' },
+    spectralCrew4: { name: 'Spectral Crew IV', price: 3600, requires: 'spectralCrew3', icon: '👻', desc: 'Future spectral cleanup calls bring four fighters in one vehicle.' },
+    spectralTraining1: { name: 'Spectral Training I', price: 1500, icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by 10 percentage points.' },
+    spectralTraining2: { name: 'Spectral Training II', price: 3000, requires: 'spectralTraining1', icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by another 10 percentage points.' },
+    spectralTraining3: { name: 'Spectral Training III', price: 4500, requires: 'spectralTraining2', icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by another 10 percentage points.' },
   };
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.

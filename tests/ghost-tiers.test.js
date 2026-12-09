@@ -67,13 +67,13 @@ test('natural ghost tiers require their shift and cumulative SHP thresholds', ()
   }
 });
 
-test('cleaners use exact 100%, 75%, 50% and 30% seeded contact outcomes without per-frame rerolls', () => {
-  for (const [tier, chance] of [[1, 1], [2, 0.75], [3, 0.5], [4, 0.3]]) {
+test('cleaners use exact 90%, 80%, 65% and 30% seeded contact outcomes without per-frame rerolls', () => {
+  for (const [tier, chance] of [[1, 0.9], [2, 0.8], [3, 0.65], [4, 0.3]]) {
     let successes = 0;
     for (let seed = 0; seed < 200; seed++) {
       const { s, ghost, cleaner } = encounter(tier);
       s.seed = seed;
-      const expected = chance === 1 || sim._rnd({ seed }) < chance;
+      const expected = sim._rnd({ seed }) < chance;
       advance(s, 0.05);
       assert.equal(cleaner.phase === 'work', expected, 'tier ' + tier + ', seed ' + seed);
       assert.equal(cleaner.ghostFight, ghost.id);
@@ -131,6 +131,7 @@ test('a defeated team runs away, leaves frightened visitors frozen and needs a n
 test('successful teams roll separately for the next ghost and never clear it remotely', () => {
   const { s, ghost: first, cleaner } = encounter(1);
   const second = sim.addIncident(s, 'ghost', 4, 200, { tier: 4 });
+  s.seed = 7;
   advance(s, 4);
   assert.ok(!s.incidents.includes(first));
   assert.ok(s.incidents.includes(second));
@@ -147,6 +148,303 @@ test('successful teams roll separately for the next ghost and never clear it rem
   const save = JSON.parse(sim.serialize(s));
   save.responders[0].phase = 'work';
   assert.throws(() => sim.deserialize(JSON.stringify(save)), /Invalid/);
+});
+
+test('spectral improvements add up to four fighters to one paid call and one vehicle', () => {
+  const s = sim.createState(960);
+  s.money = 100000;
+  assert.equal(sim.buyUpgrade(s, 'spectralCrew3').ok, false);
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  assert.equal(sim.buyUpgrade(s, 'spectralCrew4').ok, false);
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew3').ok);
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew4').ok);
+  assert.ok(sim.buyUpgrade(s, 'spectralTraining1').ok);
+  for (let i = 0; i < 4; i++) sim.addIncident(s, 'ghost', 4 + i, 200, { tier: 1 });
+  const price = sim.servicePrice(s, 'ghostbusters');
+  const money = s.money;
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  assert.equal(s.money, money - price);
+  assert.equal(s.responders.length, 4);
+  assert.equal(new Set(s.responders.map((r) => r.team)).size, 1);
+  assert.equal(new Set(s.responders.map((r) => r.x)).size, 1);
+  assert.equal(new Set(s.responders.map((r) => r.inc)).size, 4);
+  for (const fighter of s.responders) {
+    const ghost = s.incidents.find((inc) => inc.id === fighter.inc);
+    assert.equal(ghost.responder, fighter.id);
+    Object.assign(fighter, { phase: 'work', floor: ghost.floor, x: ghost.x });
+  }
+  advance(s, 2);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 2);
+  advance(loaded, 2);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, 0);
+  assert.ok(s.responders.every((r) => r.phase === 'box' && r.boxTier === 1));
+});
+
+test('fighters distribute across ghosts and wait for the full group before attacking', () => {
+  const s = sim.createState(966);
+  s.money = 100000;
+  for (const key of ['spectralCrew2', 'spectralCrew3', 'spectralCrew4']) assert.ok(sim.buyUpgrade(s, key).ok);
+  const ghosts = [sim.addIncident(s, 'ghost', 4, 200, { tier: 1 }), sim.addIncident(s, 'ghost', 5, 200, { tier: 1 })];
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  for (const ghost of ghosts) assert.equal(s.responders.filter((r) => r.inc === ghost.id).length, 2);
+  const group = s.responders.filter((r) => r.inc === ghosts[0].id);
+  Object.assign(group[0], { phase: 'work', floor: 4, x: 200 });
+  Object.assign(group[1], { phase: 'travel', floor: 4, x: 100, state: 'idle' });
+  const seed = s.seed;
+  advance(s, 0.05);
+  assert.equal(s.seed, seed);
+  assert.ok(group.every((r) => r.ghostFight === undefined && r.work === 0));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  Object.assign(group[0], { floor: 4, x: ghosts[0].x, state: 'idle' });
+  Object.assign(group[1], { floor: 4, x: ghosts[0].x, state: 'idle' });
+  s.seed = 7;
+  advance(s, 4);
+  assert.ok(!s.incidents.includes(ghosts[0]));
+  assert.equal(group.filter((r) => r.phase === 'box').length, 1);
+});
+
+test('group and training bonuses use exact seeded odds and crossover probabilities', () => {
+  const seenCrossovers = new Set();
+  for (const count of [1, 2, 3, 4]) {
+    for (const training of [0, 1, 2, 3]) {
+      for (const [tier, base] of [[1, 0.9], [2, 0.8], [3, 0.65], [4, 0.3]]) {
+        const chance = Math.min(1, base + 0.1 * (count - 1 + training));
+        for (let seed = 0; seed < 80; seed++) {
+          const s = sim.createState(967);
+          s.money = 100000;
+          s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+          for (let i = 2; i <= count; i++) s.upgrades['spectralCrew' + i] = true;
+          for (let i = 1; i <= training; i++) s.upgrades['spectralTraining' + i] = true;
+          const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier });
+          assert.ok(sim.callService(s, 'ghostbusters').ok);
+          for (const r of s.responders) Object.assign(r, { phase: 'work', floor: 4, x: 200 });
+          const expected = { seed };
+          const crossover = count > 1 && sim._rnd(expected) < 0.05 * (count - 1);
+          const spawnedTier = crossover ? (sim._rnd(expected) < 0.5 ? 3 : 4) : null;
+          const wins = chance === 1 || sim._rnd(expected) < chance;
+          s.seed = seed;
+          advance(s, 0.05);
+          assert.ok(s.responders.every((r) => (r.phase === 'work') === wins), `count=${count} training=${training} tier=${tier} seed=${seed}`);
+          const flash = s.events.find((event) => event.crossover);
+          assert.equal(!!flash, crossover);
+          const spawned = s.incidents.find((inc) => inc.type === 'ghost' && inc.id !== ghost.id);
+          if (crossover) {
+            assert.equal(spawned.tier, spawnedTier);
+            assert.equal(spawned.floor, config.FLOORS - 1);
+            seenCrossovers.add(spawned.tier);
+          } else assert.equal(spawned, undefined);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...seenCrossovers].sort(), [3, 4]);
+});
+
+test('spectral training purchases are sequential and persist', () => {
+  const s = sim.createState(968);
+  s.money = 100000;
+  assert.equal(sim.buyUpgrade(s, 'spectralTraining2').ok, false);
+  assert.ok(sim.buyUpgrade(s, 'spectralTraining1').ok);
+  assert.equal(sim.buyUpgrade(s, 'spectralTraining3').ok, false);
+  assert.ok(sim.buyUpgrade(s, 'spectralTraining2').ok);
+  assert.ok(sim.buyUpgrade(s, 'spectralTraining3').ok);
+  assert.ok(Math.abs(sim.spectralChance(s, 4, 1) - 0.6) < 1e-10);
+  assert.equal(sim.spectralChance(sim.deserialize(sim.serialize(s)), 3, 4), 1);
+});
+
+test('a failed group flees together and the retreat survives saving', () => {
+  const s = sim.createState(969);
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 4 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  s.responders.forEach((r) => Object.assign(r, { phase: 'work', floor: 4, x: 200 }));
+  let seed = 0;
+  while (true) {
+    const roll = { seed };
+    if (sim._rnd(roll) >= 0.05 && sim._rnd(roll) >= 0.4) break;
+    seed++;
+  }
+  s.seed = seed;
+  advance(s, 0.05);
+  assert.ok(s.responders.every((r) => r.scared && r.phase === 'leaving'));
+  assert.equal(ghost.responder, null);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 2);
+  advance(loaded, 2);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('crossed rays spawn a visible top-floor ghost during basement hauntings', () => {
+  const s = sim.createState(970);
+  s.day = config.TUNING.basementShift;
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  Object.assign(ghost, { floor: 4, x: 200, hidden: false, mode: 'idle', moveT: 100 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  s.responders.forEach((r) => Object.assign(r, { phase: 'work', floor: 4, x: 200 }));
+  let seed = 0;
+  while (sim._rnd({ seed }) >= 0.05) seed++;
+  s.seed = seed;
+  advance(s, 0.05);
+  const spawned = s.incidents.find((inc) => inc.type === 'ghost' && inc !== ghost);
+  assert.ok(spawned && [3, 4].includes(spawned.tier));
+  assert.equal(spawned.floor, config.FLOORS - 1);
+  assert.equal(spawned.hidden, false);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('fighters flee independently while another fighter can retry the failed ghost', () => {
+  const s = sim.createState(961);
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  const lost = sim.addIncident(s, 'ghost', 4, 200, { tier: 4 });
+  const caught = sim.addIncident(s, 'ghost', 5, 200, { tier: 1 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  const scared = s.responders.find((r) => r.inc === lost.id);
+  const brave = s.responders.find((r) => r.inc === caught.id);
+  for (const r of s.responders) {
+    const ghost = s.incidents.find((inc) => inc.id === r.inc);
+    Object.assign(r, { phase: 'work', floor: ghost.floor, x: ghost.x });
+  }
+  s.seed = 2;
+  advance(s, 0.05);
+  assert.equal(scared.phase, 'leaving');
+  assert.equal(scared.scared, true);
+  assert.equal(lost.responder, null);
+  assert.equal(brave.phase, 'work');
+  Object.assign(scared, { floor: -2, x: [32, 68, 308, 346][scared.team % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
+  assert.equal(scared.phase, 'standby');
+  assert.equal(brave.phase, 'work');
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 4);
+  advance(loaded, 4);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(!s.incidents.includes(caught));
+  assert.ok(s.incidents.includes(lost));
+  assert.equal(brave.phase, 'box');
+  Object.assign(brave, { floor: -2, x: [32, 68, 308, 346][brave.team % 4], state: 'idle', goal: null });
+  advance(s, 0.1);
+  assert.equal(brave.inc, lost.id);
+  assert.equal(lost.responder, brave.id);
+  assert.equal(scared.phase, 'standby');
+  Object.assign(brave, { floor: lost.floor, x: lost.x, state: 'idle', goal: null });
+  s.seed = 7;
+  advance(s, 4);
+  assert.ok(!s.incidents.includes(lost));
+  assert.equal(brave.phase, 'box');
+});
+
+test('a team of frightened fighters leaves together and a new call can retry', () => {
+  const s = sim.createState(962);
+  s.money = 100000;
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  for (let i = 0; i < 2; i++) sim.addIncident(s, 'ghost', 4 + i, 200, { tier: 4 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  for (const r of s.responders) {
+    const ghost = s.incidents.find((inc) => inc.id === r.inc);
+    Object.assign(r, { phase: 'work', floor: ghost.floor, x: ghost.x });
+  }
+  // Both of these sequential seeded rolls are above the tier-4 success threshold.
+  s.seed = 2;
+  advance(s, 0.05);
+  assert.ok(s.responders.every((r) => r.scared && r.phase === 'leaving'));
+  for (const r of s.responders) {
+    Object.assign(r, { floor: -2, x: [32, 68, 308, 346][r.team % 4], state: 'idle', goal: null });
+  }
+  advance(s, 0.05);
+  assert.ok(s.responders.every((r) => r.phase === 'departing' && r.t === 2));
+  assert.ok(s.events.some((event) => event.text === 'All spectral fighters fled. Call the cleanup crew again.'));
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  assert.equal(s.responders.filter((r) => r.phase === 'arriving').length, 2);
+});
+
+test('extra fighters wait for new ghosts and departed teams survive saving', () => {
+  const s = sim.createState(963);
+  s.money = 100000;
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  const first = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  const busy = s.responders.find((r) => r.id === first.responder);
+  const waiting = s.responders.find((r) => r !== busy);
+  Object.assign(waiting, { phase: 'standby', inc: null, t: 0, state: 'idle' });
+  Object.assign(busy, { phase: 'work', floor: 4, x: 200, ghostFight: first.id });
+  advance(s, 0.05);
+  assert.equal(waiting.phase, 'standby');
+  const saved = sim.deserialize(sim.serialize(s));
+  const next = sim.addIncident(s, 'ghost', 5, 220, { tier: 1 });
+  sim.addIncident(saved, 'ghost', 5, 220, { tier: 1 });
+  advance(s, 0.05);
+  advance(saved, 0.05);
+  assert.equal(waiting.inc, next.id);
+  assert.equal(next.responder, waiting.id);
+  assert.equal(sim.serialize(saved), sim.serialize(s));
+});
+
+test('an upgraded crew completes a real journey and leaves in the shared vehicle', () => {
+  const s = sim.createState(964);
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  assert.ok(sim.buyUpgrade(s, 'spectralTraining1').ok);
+  sim.addIncident(s, 'ghost', 3, 80, { tier: 1 });
+  sim.addIncident(s, 'ghost', 5, 320, { tier: 1 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  const team = s.responders.map((r) => r.id);
+  let observedBoxes = false;
+  for (let t = 0; t < 500 && s.responders.some((r) => team.includes(r.id)); t++) {
+    advance(s, 1);
+    observedBoxes ||= s.responders.some((r) => r.phase === 'box');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  assert.ok(observedBoxes);
+  assert.ok(!s.incidents.some((inc) => inc.type === 'ghost'));
+  assert.ok(!s.responders.some((r) => team.includes(r.id)));
+});
+
+test('spectral fighters visibly carry traps and fire a ray while sharing one vehicle', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  const strokes = [];
+  const scales = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      stroke() { strokes.push(this.strokeStyle); },
+      scale(x, y) { scales.push([x, y]); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(965);
+    s.money = 100000;
+    assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+    const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+    assert.ok(sim.callService(s, 'ghostbusters').ok);
+    const fighter = s.responders.find((r) => r.inc === ghost.id);
+    Object.assign(fighter, { phase: 'work', floor: 4, x: ghost.x - 10, ghostFight: ghost.id, work: 2 });
+    const other = s.responders.find((r) => r !== fighter);
+    Object.assign(other, { phase: 'travel', floor: 3, x: 200 });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    assert.equal(rectangles.filter((r) => r.color === '#d9cfb4' && r.width === 30 && r.height === 8).length, 1);
+    assert.ok(rectangles.filter((r) => r.color === '#d7bd75' && r.width === 7 && r.height === 8).length >= 2);
+    assert.ok(strokes.includes('#f5bcff'));
+    assert.ok(scales.some(([x, y]) => x === 0.625 && y === 0.625));
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('battle rolls wait for physical contact and a successful roll survives separation and loading', () => {

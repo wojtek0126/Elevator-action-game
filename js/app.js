@@ -58,6 +58,20 @@
     return effects.concat(crewAvailability(c)).join(' · ');
   }
 
+  function crewAidOptions(victim) {
+    const helpers = sim.crewAidHelpers(state, victim.id);
+    const dispatch = (id) => {
+      const result = sim.dispatchCrewAid(state, victim.id, id);
+      showToast(result.msg);
+      updateUi();
+    };
+    return [{ label: 'Send nearest free medic or Advanced Medikit carrier', run: () => dispatch() }]
+      .concat(helpers.map((c) => ({
+        label: 'Send ' + c.name + (c.item?.type === 'advancedMedkit' ? ' (Advanced Medikit)' : ' (medic)'),
+        run: () => dispatch(c.id),
+      })));
+  }
+
   function showToast(message) {
     let node = document.querySelector('.toast');
     if (!node) {
@@ -99,6 +113,7 @@
         $('canvas-hint').textContent = 'Incoming roof strike! Watch the roof, then help the injured tenants.';
       }
       if (ev.impact) renderer.view.shake = 1.2;
+      if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
       if (ev.kind === 'enginePanel') showEnginePanel(ev);
@@ -167,7 +182,12 @@
       const needed = maxLevel ? 1 : C.TUNING.crewXpThresholds[c.level] - previous;
       const earned = maxLevel ? 1 : c.xp - previous;
       const xp = maxLevel ? 'MAX LEVEL · ' + c.xp + ' TOTAL XP' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
-      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' + (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
+      const task = c.goal?.intent;
+      const restocking = task?.type === 'restockDispenser' && task.stage === 'working';
+      const restockLabel = locale.t('Restocking progress') + ' · ' + (restocking ? Math.floor(task.progress / C.RESTOCK_SECONDS * 100) : 0) + '%';
+      button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' +
+        (restocking ? '<span class="restock-label">' + escapeHtml(restockLabel) + '</span><progress class="restock-progress" value="' + task.progress + '" max="' + C.RESTOCK_SECONDS + '" aria-label="' + escapeHtml(restockLabel) + '"></progress>' : '') +
+        (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
       button.addEventListener('click', () => {
         if (trackedElevator !== null || trackedCctv !== null) {
           trackedCctv = null;
@@ -238,6 +258,16 @@
     $('sit-crew').title = 'Safe chairs on floors L, 5, 10, 19 and 25 restore a net 10 stamina per game hour. New orders make crew stand up.';
     const abilities = $('crew-abilities');
     abilities.innerHTML = '';
+    if (c && c.state === 'down' && crewInjury(c)) {
+      crewAidOptions(c).forEach((option) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'small-button';
+        button.textContent = option.label;
+        button.addEventListener('click', option.run);
+        abilities.appendChild(button);
+      });
+    }
     if (c) Object.keys(C.CREW_ABILITIES).forEach((kind) => {
       const def = C.CREW_ABILITIES[kind];
       if (!def.levels[c.role]) return;
@@ -396,8 +426,13 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (inc.type === 'ghost') detail = ' · Ghost tier ' + inc.tier + ' · Cleanup success: ' +
-        Math.round(C.GHOST_TIERS[inc.tier].cleanupChance * 100) + '%' + detail;
+      if (inc.type === 'ghost') {
+        const fighters = responder?.kind === 'ghostbusters' && responder.team ?
+          state.responders.filter((r) => r.team === responder.team && r.inc === inc.id &&
+            !['leaving', 'standby', 'box', 'departing'].includes(r.phase)).length : 1;
+        detail = ' · Ghost tier ' + inc.tier + ' · Cleanup success: ' +
+          Math.round(sim.spectralChance(state, inc.tier, Math.max(1, fighters)) * 100) + '%' + detail;
+      }
       const action = incidentActionLabel(inc);
       const actionDisabled = incidentActionDisabled(inc);
       const row = document.createElement('div');
@@ -544,7 +579,12 @@
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? item.requires === 'cctv' ? 'REQUIRES CCTV' : 'REQUIRES ENGINE MODIFICATIONS' : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
+      const requiredLabel = item.requires === 'cctv' ? 'REQUIRES CCTV' :
+        item.requires === 'engineRoom' ? 'REQUIRES ENGINE MODIFICATIONS' :
+          item.requires === 'spectralCrew2' ? 'REQUIRES SPECTRAL CREW II' :
+            item.requires === 'spectralCrew3' ? 'REQUIRES SPECTRAL CREW III' :
+              item.requires === 'spectralTraining1' ? 'REQUIRES SPECTRAL TRAINING I' : 'REQUIRES SPECTRAL TRAINING II';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost;
       button.addEventListener('click', () => {
@@ -757,6 +797,12 @@
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
     const dispenserClick = state.dispensers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
     const cabinetClick = state.fireExtinguishers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
+    const victim = state.crew.find((c) => c.state === 'down' && c.floor === floor &&
+      Math.abs(c.x - point.x) < 9 && crewInjury(c));
+    if (victim) {
+      openMenu(event.clientX, event.clientY, crewAidOptions(victim));
+      return;
+    }
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
@@ -906,6 +952,7 @@
       renderer.view.splats = [];
       renderer.view.gorePop = [];
       renderer.view.animalCatches = [];
+      renderer.view.crossovers = [];
       renderer.view.shake = 0;
       renderer.view.zoom = 3 * (renderer.view.dpr || 1);
       renderer.focusFloor(0);

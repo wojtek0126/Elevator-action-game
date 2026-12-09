@@ -66,6 +66,8 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .crew-copy small { overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .crew-xp { display: block; margin-top: 3px; color: #ffdc80; font: 9px ui-monospace, monospace; }
 .crew-progress, .fleet-progress { display: block; width: 100%; height: 5px; margin-top: 4px; accent-color: #e7c65a; }
+.restock-label { display: block; margin-top: 4px; color: #8bd9e8; font: 9px ui-monospace, monospace; }
+.restock-progress { display: block; width: 100%; height: 5px; margin-top: 3px; accent-color: #50c8df; }
 .crew-conditions { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
 .crew-condition { padding: 2px 4px; border: 1px solid #795144; border-radius: 4px; background: #3b292b; color: #ffd0a0; font: 8px ui-monospace, monospace; text-transform: uppercase; }
 .crew-health { flex: 0 0 68px; color: var(--muted); text-align: right; font: 10px/1.5 ui-monospace, monospace; }

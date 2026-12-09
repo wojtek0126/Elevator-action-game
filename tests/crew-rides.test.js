@@ -41,7 +41,7 @@ test('all cabins enforce six total occupants, crew board together and impatient 
     const e = s.elevators[5];
     Object.assign(e, { model, phase: 'open', doorT: 1, timer: 50 });
     for (const c of s.crew) {
-      c.x = sim.doorX(e.idx);
+      Object.assign(c, { floor: 0, x: sim.doorX(e.idx) });
       sim.setCrewElevator(s, c.id, e.id);
       sim.commandCrew(s, c.id, 29, 340);
     }
@@ -65,7 +65,7 @@ test('six staff can share the service cab while the seventh waits', () => {
   const e = s.elevators[6];
   Object.assign(e, { phase: 'open', doorT: 1, timer: 50 });
   for (const c of s.crew) {
-    c.x = sim.doorX(e.idx);
+    Object.assign(c, { floor: 0, x: sim.doorX(e.idx) });
     sim.commandCrew(s, c.id, 29, 340);
   }
   advance(s, 0.1);

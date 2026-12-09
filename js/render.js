@@ -737,7 +737,7 @@
     dark.height = C.WORLD_H;
     const dctx = dark.getContext('2d');
 
-    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [] };
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [] };
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -806,6 +806,27 @@
 
     function addAnimalCatch(ev) {
       view.animalCatches.push({ animal: ev.animal, x: ev.x, y: feetY(ev.floor), face: ev.face, age: 0 });
+    }
+
+    function addCrossover(ev) {
+      view.crossovers.push({ x: ev.x, y: feetY(ev.floor) - 10, age: 0 });
+    }
+
+    function drawCrossovers(g, dt) {
+      for (let i = view.crossovers.length - 1; i >= 0; i--) {
+        const flash = view.crossovers[i];
+        flash.age += dt;
+        if (flash.age >= 0.8) {
+          view.crossovers.splice(i, 1);
+          continue;
+        }
+        const radius = 4 + Math.round(flash.age * 20);
+        g.globalAlpha = 1 - flash.age / 0.8;
+        px(g, flash.x - radius, flash.y - 2, radius * 2, 4, '#a7f9ff');
+        px(g, flash.x - 2, flash.y - radius, 4, radius * 2, '#fff8d6');
+        px(g, flash.x - 3, flash.y - 3, 6, 6, '#ffffff');
+        g.globalAlpha = 1;
+      }
     }
 
     function drawAnimalCatches(g, dt) {
@@ -1077,6 +1098,7 @@
       s.elevators.forEach((e) => drawElevator(w, s, e, t));
 
       s.responders.forEach((r) => {
+        if (r.team && r.id !== r.team) return;
         if (r.phase === 'arriving' && r.t > 4) return;
         const x = KOE.sim.responderCarX(r);
         const y = feetY(C.MIN_FLOOR);
@@ -1149,6 +1171,7 @@
         if (c.state === 'chatting' && KOE.sim.hasChatPartner(s, c)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', c.x - 4, y - 22, '#d8fff0');
       }
       drawAnimalCatches(w, dt);
+      drawCrossovers(w, dt);
       drawGore(w, dt);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
@@ -1342,7 +1365,9 @@
         else if (a && a.kind === 'bigot') col = '#e57373';
         px(g, hx, hy, 2, 2, col);
         px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
-        if (a && a.phase === 'box') px(g, hx + 1, hy + 5, 2, 2, C.GHOST_TIERS[a.boxTier].color);
+        if (a && a.kind === 'ghostbusters') {
+          px(g, hx + 1, hy + 5, 2, 2, a.phase === 'box' ? C.GHOST_TIERS[a.boxTier].color : '#d7bd75');
+        }
       }
       // dirt and animal accidents
       const dirt = e.dirt || 0;
@@ -1578,9 +1603,22 @@
           px(g, x - 6, y - 1, 12, 1, '#b71c1c');
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true });
           break;
-        case 'ghost':
-          drawGhost(g, x, y, t, 0.75, inc.tier);
+        case 'ghost': {
+          const fighter = s.responders.find((r) => r.kind === 'ghostbusters' && r.phase === 'work' &&
+            r.ghostFight === inc.id && r.inc === inc.id && r.floor === inc.floor);
+          if (fighter) {
+            const progress = Math.min(1, fighter.work / 4);
+            const targetX = fighter.x + 5;
+            const ghostX = x + (targetX - x) * progress * 0.8;
+            const scale = 1 - progress * 0.75;
+            g.save();
+            g.translate(ghostX, y - 7 * progress);
+            g.scale(scale, scale);
+            drawGhost(g, 0, 0, t, 0.75, inc.tier);
+            g.restore();
+          } else drawGhost(g, x, y, t, 0.75, inc.tier);
           break;
+        }
         case 'shadow':
           drawShadow(g, x, y, t);
           break;
@@ -1679,7 +1717,7 @@
 
     function drawResponder(g, s, r, t) {
       if (r.state === 'riding') return;
-      if (r.phase === 'arriving' || r.phase === 'departing') return;
+      if (r.phase === 'arriving' || r.phase === 'standby' || r.phase === 'departing') return;
       const y = feetY(r.state === 'stairs' ? r.floor + r.stairsT / T.stairsSecondsPerFloor * r.stairsDir : r.floor);
       const style = {
         rescue: { shirt: '#d84315', pants: '#3e2723', cap: '#ffd600' },
@@ -1691,6 +1729,18 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
+      if (r.kind === 'ghostbusters' && r.phase === 'work') {
+        const ghost = s.incidents.find((inc) => inc.id === r.inc && inc.id === r.ghostFight);
+        if (ghost && ghost.floor === r.floor) {
+          const progress = Math.min(1, r.work / 4);
+          g.strokeStyle = Math.floor(t * 8) % 2 ? '#80deea' : '#f5bcff';
+          g.lineWidth = 1;
+          g.beginPath();
+          g.moveTo(r.x + 5, y - 8);
+          g.lineTo(ghost.x + (r.x + 5 - ghost.x) * progress * 0.8, y - 12);
+          g.stroke();
+        }
+      }
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
         walk: r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
@@ -1699,9 +1749,9 @@
         px(g, r.x + 3, y - 7, 7, 1, '#b0bec5');
         text(g, 'B2', r.x - 2, y - 25, '#90caf9');
       }
-      if (r.phase === 'box') {
+      if (r.kind === 'ghostbusters') {
         px(g, r.x + 4, y - 10, 7, 8, '#d7bd75');
-        px(g, r.x + 5, y - 9, 5, 1, C.GHOST_TIERS[r.boxTier].color);
+        px(g, r.x + 5, y - 9, 5, 1, r.phase === 'box' ? C.GHOST_TIERS[r.boxTier].color : '#48535a');
         px(g, r.x + 6, y - 7, 1, 4, '#685639');
       }
       if (r.scared) text(g, '!!', r.x - 3, y - 25, '#ffca80');
@@ -1752,11 +1802,15 @@
         }
       }
       if (c.hp < KOE.sim.crewMax(c)) bar(g, x - 6, y - 14 - 4, 12, c.hp / KOE.sim.crewMax(c), healthColor(c.hp / KOE.sim.crewMax(c)));
+      const restocking = c.goal?.intent;
+      if (restocking?.type === 'restockDispenser' && restocking.stage === 'working') {
+        bar(g, x - 8, y - 32, 16, restocking.progress / C.RESTOCK_SECONDS, '#50c8df');
+      }
       if (c.item) g.drawImage(emoji(C.ITEMS[c.item.type].icon, 7), x + 3, y - 17);
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

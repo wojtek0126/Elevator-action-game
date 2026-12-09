@@ -181,7 +181,7 @@ test('all roles pick up free cabinet extinguishers and retain all three foam cha
   for (const role of Object.keys(C.ROLES)) {
     const s = sim.createState(114);
     const c = crewForRole(s, role);
-    Object.assign(c, { x: 24 });
+    Object.assign(c, { floor: 0, x: 24 });
     const money = s.money;
     assert.equal(sim.pickFireExtinguisher(s, c.id, 0).ok, true);
     advance(s, 0.05);
@@ -210,6 +210,7 @@ test('cabinet pickup is first-arrival wins, refuses occupied hands and refills n
   const s = sim.createState(115);
   const [first, second] = s.crew;
   first.x = second.x = 24;
+  first.floor = second.floor = 0;
   assert.equal(sim.pickFireExtinguisher(s, first.id, 0).ok, true);
   assert.equal(sim.pickFireExtinguisher(s, second.id, 0).ok, true);
   advance(s, 0.05);
