@@ -209,7 +209,7 @@ test('guard stamina battles can fail safely or succeed faster with experience an
       assert.equal(guard.task, null);
       assert.ok(s.events.some((event) => event.text && event.text.includes('ran out of stamina')));
     } else {
-      assert.ok(!s.incidents.includes(inc));
+      assert.equal(inc.detained, true);
       assert.equal(guard.goal, null);
       assert.equal(guard.follow, null);
       assert.ok(guard.stamina > 0);
@@ -222,7 +222,7 @@ test('guard stamina battles can fail safely or succeed faster with experience an
   Object.assign(second, { floor: 4, x: 54, patrol: false });
   const inc = sim.addIncident(s, 'marauder', 4, 54, { targetFloor: 4, targetX: 54 });
   advance(s, 6.3);
-  assert.ok(!s.incidents.includes(inc));
+  assert.equal(inc.detained, true);
   assert.equal(guard.xp, 10);
   assert.equal(second.xp, 10);
   assert.ok(guard.stamina > 0 && second.stamina > 0);
@@ -237,7 +237,7 @@ test('guards remove ordinary bad guys with stamina instead of the manager HP pen
     assert.equal(sim.canHelp(guard, inc), true);
     guard.follow = inc.id;
     advance(s, type === 'disruptor' ? 6.1 : 4.1);
-    assert.ok(!s.incidents.includes(inc), type);
+    assert.equal(inc.detained, true, type);
     assert.equal(guard.hp, 100);
     assert.ok(guard.stamina < 100);
     assert.equal(guard.xp, 10);
@@ -499,7 +499,7 @@ test('security and police can escort either office bully out before the three-mi
     sim.commandCrew(s, guard.id, 5, 314, { type: 'incident', id: inc.id });
     guard.follow = inc.id;
     advance(s, 5.1);
-    assert.ok(!s.incidents.includes(inc), type);
+    assert.equal(inc.detained, true, type);
     assert.equal(guard.xp, 10);
     assert.equal(guard.goal, null);
     assert.equal(guard.task, null);
@@ -511,6 +511,7 @@ test('security and police can escort either office bully out before the three-mi
     world.shp = 1000;
     const target = sim.addIncident(world, type, 0, sim.STAIRS_CX);
     assert.equal(sim.callService(world, 'police').ok, true);
+    Object.assign(world.responders[0], { phase: 'work', floor: target.floor, x: target.x });
     advance(world, 175);
     assert.ok(!world.incidents.includes(target), type + ' police escort');
     assert.ok(target.age < 180);

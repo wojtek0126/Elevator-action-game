@@ -120,6 +120,9 @@ test('overdose seeks a quiet corner, becomes serious, cancels late police and re
   const ambulance = s.responders.find((r) => r.kind === 'ambulance');
   Object.assign(ambulance, { phase: 'work', floor: p.floor, x: p.x });
   advance(s, 2.1);
+  assert.equal(ambulance.phase, 'escort');
+  Object.assign(ambulance, { floor: -2, x: [32, 68, 308, 346][ambulance.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
   assert.ok(!s.people.includes(p));
   assert.ok(!s.incidents.includes(inc));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));

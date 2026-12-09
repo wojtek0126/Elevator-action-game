@@ -11,7 +11,7 @@
   const floorTop = (f) => C.ROOF_H + (C.FLOORS - 1 - f) * FH;
   const feetY = (f) => floorTop(f) + FH - 2;
   const cabTop = (pos) => C.ROOF_H + (C.FLOORS - 1 - pos) * FH + 2;
-  const UNDER_Y = C.ROOF_H + C.FLOORS * FH;
+  const UNDER_Y = C.ROOF_H + (C.FLOORS - C.MIN_FLOOR) * FH;
 
   // ---------- tiny 3x5 bitmap font ----------
   const GLYPHS = {
@@ -188,9 +188,9 @@
       px(g, x + 1, C.ROOF_H - 16, C.SHAFT_W - 2, 1, '#555');
     });
 
-    for (let f = 0; f < C.FLOORS; f++) {
+    for (let f = C.MIN_FLOOR; f < C.FLOORS; f++) {
       const y = floorTop(f);
-      const type = C.FLOOR_TYPES[f];
+      const type = f === -1 ? 'engine' : f === -2 ? 'carpark' : C.FLOOR_TYPES[f];
       const info = C.FLOOR_INFO[type];
       // hall wall
       px(g, 16, y, C.WORLD_W - 16, FH, info.color);
@@ -226,7 +226,7 @@
       for (let k = 0; k < 6; k++) px(g, 2 + k * 2, y + FH - 4 - k * 3, 4, 1, '#55555f');
       // left / right doors
       C.LEFT_DOORS.concat(C.RIGHT_DOORS).forEach((dx, k) => {
-        if (f === 0) return;
+        if (f <= 0) return;
         const doorColor = type === 'apartment' ? '#5b3a1e' : type === 'office' ? '#9aa6b2' : type === 'servers' ? '#3c4f4f' : type === 'storage' ? '#6b5a2e' : '#555';
         px(g, dx - 5, y + 6, 10, 16, '#1d1d1d');
         px(g, dx - 4, y + 7, 8, 15, doorColor);
@@ -295,6 +295,17 @@
         px(g, 16, y + 3, C.WORLD_W - 16, 2, '#777');
         px(g, 16, y + 8, 80, 1, '#a55');
       }
+      if (type === 'engine') {
+        px(g, 18, y + 3, 83, 18, '#303c43');
+        px(g, 24, y + 7, 68, 13, '#72838a');
+        px(g, 28, y + 10, 58, 2, '#c2c7bd');
+        text(g, 'ENGINE ROOM', 29, y + 2, '#e5e9d8');
+      }
+      if (type === 'carpark') {
+        px(g, 18, y + 4, 83, 17, '#2b343a');
+        px(g, 20, y + 19, 80, 1, '#e7dc93');
+        text(g, 'CAR PARK', 38, y + 3, '#d4dedf');
+      }
       if (f === C.STAFF_HIDEOUT_FLOOR) {
         px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#47665c');
         text(g, 'HIDE', C.STAFF_HIDEOUT_X - 7, y, '#d6f1dc');
@@ -322,7 +333,7 @@
         text(g, 'WC', x - 3, y + 2, '#244347');
       }
       // floor number on the stair wall
-      const lab = f === 0 ? 'L' : String(f);
+      const lab = KOE.sim.floorLabel(f);
       px(g, 1, y + 2, textW(lab) + 2, 7, '#000');
       text(g, lab, 2, y + 3, '#ffd54f');
       // shafts
@@ -709,7 +720,7 @@
       return { x: ((x - view.cx) * view.zoom + canvas.width / 2) / d, y: ((y - view.cy) * view.zoom + canvas.height / 2) / d };
     }
     function floorAt(y) {
-      return Math.max(0, Math.min(C.FLOORS - 1, C.FLOORS - 1 - Math.floor((y - C.ROOF_H) / FH)));
+      return Math.max(C.MIN_FLOOR, Math.min(C.FLOORS - 1, C.FLOORS - 1 - Math.floor((y - C.ROOF_H) / FH)));
     }
     function focusFloor(f, x) {
       view.cy = feetY(f) - 8;
@@ -1003,6 +1014,26 @@
       // elevators
       s.elevators.forEach((e) => drawElevator(w, s, e, t));
 
+      s.responders.forEach((r) => {
+        if (r.phase === 'arriving' && r.t > 4) return;
+        const parkingX = [32, 68, 308, 346][r.id % 4];
+        const progress = r.phase === 'arriving' ? r.t / 4 : r.phase === 'departing' ? 1 - r.t / 2 : 0;
+        const x = parkingX + Math.round((C.WORLD_W + 16 - parkingX) * progress);
+        const y = feetY(C.MIN_FLOOR);
+        const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
+          r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :
+            r.kind === 'ghostbusters' ? '#d9cfb4' : '#899199';
+        px(w, x - 15, y - 10, 30, 8, color);
+        px(w, x - 9, y - 14, 17, 5, color);
+        px(w, x - 7, y - 13, 6, 3, '#90bdcf');
+        px(w, x + 1, y - 13, 5, 3, '#90bdcf');
+        px(w, x - 11, y - 3, 5, 3, '#161b20');
+        px(w, x + 7, y - 3, 5, 3, '#161b20');
+        if (['police', 'ambulance', 'firebrigade', 'rescue'].includes(r.kind)) {
+          px(w, x - 2, y - 16, 5, 2, Math.floor(t * 4) % 2 ? '#f44336' : '#69a9ff');
+        }
+      });
+
       for (const toilet of C.TOILETS) {
         const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
         if (occupied) {
@@ -1213,8 +1244,8 @@
       // machine room indicator: letter + current floor + health loading bar
       const roofY = C.ROOF_H - 15;
       text(g, e.id, x + 3, roofY + 1, e.service ? '#ffee58' : '#fff');
-      const fl = Math.round(Math.max(0, e.pos));
-      text(g, fl === 0 ? 'L' : fl, x + 10, roofY + 1, '#ff9800');
+      const fl = Math.round(e.pos);
+      text(g, KOE.sim.floorLabel(fl), x + 10, roofY + 1, '#ff9800');
       bar(g, x + 3, roofY + 8, 18, KOE.sim.minPart(e) / 100, healthColor(KOE.sim.minPart(e) / 100));
       // cable
       let top = cabTop(e.pos);
@@ -1251,6 +1282,7 @@
         else if (a && a.kind === 'bigot') col = '#e57373';
         px(g, hx, hy, 2, 2, col);
         px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+        if (a && a.phase === 'box') px(g, hx + 1, hy + 5, 2, 2, C.GHOST_TIERS[a.boxTier].color);
       }
       // dirt and animal accidents
       const dirt = e.dirt || 0;
@@ -1586,16 +1618,8 @@
     }
 
     function drawResponder(g, s, r, t) {
-      const svc = C.SERVICES[r.kind];
       if (r.state === 'riding') return;
-      if (r.phase === 'arriving') {
-        // vehicle rolling up to the lobby entrance
-        const y = feetY(0);
-        const left = Math.max(0, r.t);
-        const x = 4 + Math.min(30, 30 - left * 2);
-        g.drawImage(emoji(svc.icon, 12), Math.round(x - 6), y - 12);
-        return;
-      }
+      if (r.phase === 'arriving' || r.phase === 'departing') return;
       const y = feetY(r.state === 'stairs' ? r.floor + r.stairsT / T.stairsSecondsPerFloor * r.stairsDir : r.floor);
       const style = {
         rescue: { shirt: '#d84315', pants: '#3e2723', cap: '#ffd600' },
@@ -1613,7 +1637,12 @@
       if (r.kind === 'police' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / T.policeCatchSeconds, '#4caf50', '#0a2a0a');
       if (r.phase === 'escort') {
         px(g, r.x + 3, y - 7, 7, 1, '#b0bec5');
-        text(g, 'L', r.x - 1, y - 25, '#90caf9');
+        text(g, 'B2', r.x - 2, y - 25, '#90caf9');
+      }
+      if (r.phase === 'box') {
+        px(g, r.x + 4, y - 10, 7, 8, '#d7bd75');
+        px(g, r.x + 5, y - 9, 5, 1, C.GHOST_TIERS[r.boxTier].color);
+        px(g, r.x + 6, y - 7, 1, 4, '#685639');
       }
       if (r.scared) text(g, '!!', r.x - 3, y - 25, '#ffca80');
     }

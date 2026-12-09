@@ -20,11 +20,11 @@ test('falling elevator game over records the crash location', () => {
   const state = sim.createState(1);
   const elevator = state.elevators[2];
   sim.startFall(state, elevator);
-  elevator.pos = -1.99;
+  elevator.pos = config.MIN_FLOOR - 1.99;
   elevator.fallV = 10;
   advance(state);
   assert.equal(state.over.reason, 'fall');
-  assert.deepEqual(state.over.location, { x: sim.doorX(elevator.idx), floor: -2 });
+  assert.deepEqual(state.over.location, { x: sim.doorX(elevator.idx), floor: config.MIN_FLOOR - 2 });
 });
 
 test('trapped passenger game over records the exact cabin position', () => {

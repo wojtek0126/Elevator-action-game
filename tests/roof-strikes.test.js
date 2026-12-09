@@ -118,6 +118,9 @@ test('injured tenants stop travelling and return after first aid, or leave with 
         const responder = s.responders.find((r) => r.inc === inc.id);
         Object.assign(responder, { phase: 'work', floor: inc.floor, x: inc.x });
         advance(s, 2.1);
+        assert.equal(responder.phase, 'escort');
+        Object.assign(responder, { floor: -2, x: [32, 68, 308, 346][responder.id % 4], state: 'idle', goal: null });
+        advance(s, 0.05);
         assert.ok(!s.people.includes(p));
       } else {
         assert.ok(s.people.includes(p));

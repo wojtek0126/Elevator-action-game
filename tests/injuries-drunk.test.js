@@ -76,6 +76,9 @@ test('experienced staff stabilize serious crew injuries but still need an ambula
   const ambulance = s.responders.find((r) => r.kind === 'ambulance');
   Object.assign(ambulance, { phase: 'work', floor: 9, x: 340 });
   advance(s, 2.1);
+  assert.equal(ambulance.phase, 'escort');
+  Object.assign(ambulance, { floor: -2, x: [32, 68, 308, 346][ambulance.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
   assert.equal(victim.state, 'hospital');
   assert.ok(!s.incidents.includes(inc));
 });
@@ -109,6 +112,10 @@ test('serious injuries require stabilization even if an ambulance arrives first'
   const medic = s.crew.find((c) => c.role === 'medic');
   Object.assign(medic, { floor: inc.floor, x: inc.x, state: 'idle' });
   advance(s, 7.2);
+  const ambulance = s.responders[0];
+  assert.equal(ambulance.phase, 'escort');
+  Object.assign(ambulance, { floor: -2, x: [32, 68, 308, 346][ambulance.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
   assert.ok(!s.incidents.includes(inc));
   assert.equal(s.over, null);
 });

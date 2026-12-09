@@ -134,6 +134,11 @@ test('successful teams roll separately for the next ghost and never clear it rem
   advance(s, 4);
   assert.ok(!s.incidents.includes(first));
   assert.ok(s.incidents.includes(second));
+  assert.equal(cleaner.phase, 'box');
+  Object.assign(cleaner, { floor: -2, x: [32, 68, 308, 346][cleaner.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
+  advance(s, 0.05);
+  Object.assign(cleaner, { floor: second.floor, x: second.x, state: 'idle', goal: null });
   s.seed = 1;
   advance(s, 0.05);
   assert.equal(cleaner.ghostFight, second.id);
@@ -184,12 +189,12 @@ test('defeated cleaners physically descend and exit without automatically retryi
     usedStairs ||= cleaner.state === 'stairs';
     assert.ok(s.incidents.includes(ghost));
     assert.equal(ghost.responder, null);
-    assert.equal(cleaner.phase, 'leaving');
+    assert.ok(['leaving', 'departing'].includes(cleaner.phase));
   }
   assert.ok(usedStairs);
   assert.ok(!s.responders.includes(cleaner));
-  assert.equal(cleaner.floor, 0);
-  assert.equal(cleaner.x, 6);
+  assert.equal(cleaner.floor, -2);
+  assert.equal(cleaner.x, [32, 68, 308, 346][cleaner.id % 4]);
   advance(s, 10);
   assert.equal(s.responders.length, 0);
   assert.ok(s.incidents.includes(ghost));

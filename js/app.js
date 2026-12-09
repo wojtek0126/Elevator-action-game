@@ -331,7 +331,7 @@
     const cleanupPrice = sim.servicePrice(state, 'ghostbusters');
     $('ghost-cleanup').textContent = '🚐 SPECTRAL CLEANUP · ' + money(cleanupPrice);
     $('ghost-cleanup').disabled = state.money < cleanupPrice || !state.incidents.some((inc) => inc.type === 'ghost' && inc.responder === null) ||
-      state.responders.some((r) => r.kind === 'ghostbusters' && r.phase !== 'leaving');
+      state.responders.some((r) => r.kind === 'ghostbusters' && !['leaving', 'departing'].includes(r.phase));
     list.innerHTML = '';
     if (!state.incidents.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
@@ -351,7 +351,7 @@
       let status = 'Awaiting response';
       if (responder) {
         status = responder.phase === 'arriving' ? 'Responder arriving · ' + Math.ceil(responder.t) + 's' :
-          responder.phase === 'escort' ? 'Police escort · floor ' + sim.floorLabel(responder.floor) :
+          responder.phase === 'escort' ? 'Transport to car park · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'travel' ? 'Responder travelling · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
       } else if (assigned.length) {

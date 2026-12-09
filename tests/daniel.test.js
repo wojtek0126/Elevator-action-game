@@ -416,7 +416,8 @@ test('manager and security can win stamina battles, police cannot intervene, and
     assert.equal(c.hp, hp);
     assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     advance(s, 8);
-    assert.ok(!s.incidents.includes(inc));
+    assert.equal(inc.detained, true);
+    assert.equal(s.responders.find((r) => r.inc === inc.id).kind, 'police');
     assert.ok(c.stamina > 0);
   }
   const s = setup();

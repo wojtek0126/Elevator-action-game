@@ -76,6 +76,10 @@ test('coroner charges the current price and removes both body and dead staff', (
   assert.equal(s.money, 0);
   Object.assign(s.responders[0], { phase: 'work', floor: inc.floor, x: inc.x, work: 0 });
   advance(s, 4.1);
+  const coroner = s.responders[0];
+  assert.equal(coroner.phase, 'escort');
+  Object.assign(coroner, { floor: -2, x: [32, 68, 308, 346][coroner.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
   assert.ok(!s.incidents.includes(inc));
   assert.ok(!s.crew.includes(c));
   const shp = s.shp;

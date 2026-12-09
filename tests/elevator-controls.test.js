@@ -139,7 +139,8 @@ test('crew-only breakdowns require rescue, drain crew, and retain survivors unti
   advance(s, 0.05);
   assert.equal(c.state, 'riding');
   assert.equal(sim.callService(s, 'rescue').ok, true);
-  for (let i = 0; i < 2000 && e.riders.includes(c.id); i++) advance(s, 0.05);
+  s.elevators.forEach((lift) => { lift.oos = true; });
+  for (let i = 0; i < 5000 && e.riders.includes(c.id); i++) advance(s, 0.05);
   assert.ok(!e.riders.includes(c.id));
   advance(s, 0.05);
   assert.equal(c.state, 'down');

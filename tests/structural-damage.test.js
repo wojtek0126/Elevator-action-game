@@ -59,7 +59,7 @@ test('booked repairs charge the current damage price, persist in saves and fix o
     assert.equal(state.roofScars.length, 0);
     assert.equal(sim.durabilityCap(state), 100);
     assert.ok(!state.incidents.some((inc) => inc.type === 'roofdamage'));
-    assert.ok(!state.responders.some((r) => r.kind === 'buildingrepair'));
+    assert.ok(state.responders.filter((r) => r.kind === 'buildingrepair').every((r) => r.phase === 'leaving'));
     assert.ok(state.elevators[0].parts[config.PARTS[0]] <= 90);
     assert.ok(state.incidents.some((inc) => inc.type === 'fire'));
   }

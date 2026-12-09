@@ -6,11 +6,12 @@
   const KOE = (G.KOE = G.KOE || {});
 
   const FLOORS = 30; // L (0) + 1..29
+  const MIN_FLOOR = -2; // B1 and B2
   const FLOOR_H = 24; // world pixels per floor
   const ROOF_H = 40;
   const UNDER_H = 64; // street + old cemetery under the building
   const WORLD_W = 384;
-  const WORLD_H = ROOF_H + FLOORS * FLOOR_H + UNDER_H;
+  const WORLD_H = ROOF_H + (FLOORS - MIN_FLOOR) * FLOOR_H + UNDER_H;
 
   // Floor plan. Index = floor number.
   const FLOOR_TYPES = [];
@@ -36,6 +37,8 @@
     service: { label: 'Service rooms', color: '#4b4b4b' },
     staff: { label: 'Staff hideout', color: '#405b55' },
     canteen: { label: 'Canteen', color: '#63795a' },
+    engine: { label: 'Engine room', color: '#536069' },
+    carpark: { label: 'Car park', color: '#414952' },
   };
 
   function range(a, b) {
@@ -66,13 +69,13 @@
 
   // 6 passenger elevators + 1 service elevator. Not every elevator reaches every floor!
   const ELEVATORS = [
-    { id: 'A', name: 'Low A', floors: range(0, 12) },
-    { id: 'B', name: 'Low B', floors: range(0, 12) },
+    { id: 'A', name: 'Low A', floors: range(MIN_FLOOR, 12) },
+    { id: 'B', name: 'Low B', floors: range(MIN_FLOOR, 12) },
     { id: 'C', name: 'High C', floors: [0].concat(range(12, 29)) },
     { id: 'D', name: 'High D', floors: [0].concat(range(12, 29)) },
     { id: 'E', name: 'Even E', floors: range(0, 29).filter((f) => f % 2 === 0) },
     { id: 'F', name: 'Grand F', floors: range(0, 29) },
-    { id: 'S', name: 'Service', floors: range(0, 29), service: true },
+    { id: 'S', name: 'Service', floors: range(MIN_FLOOR, 29), service: true },
   ];
 
   const PARTS = ['motor', 'cable', 'brakes', 'doors'];
@@ -370,7 +373,7 @@
   KOE.config = {
     ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN,
     SUPER_EVENTS,
-    FLOORS, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
+    FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES,

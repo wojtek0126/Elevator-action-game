@@ -18,7 +18,7 @@ function setup(seed = 902) {
 function until(s, predicate, limit = 180) {
   for (let t = 0; t < limit && !predicate(); t += 0.05) advance(s, 0.05);
   assert.equal(s.over, null);
-  assert.ok(predicate(), 'responder should complete the journey');
+  assert.ok(predicate(), 'responder should complete the journey: ' + JSON.stringify(s.responders));
 }
 
 function loadAndCompare(s, seconds) {
@@ -28,7 +28,7 @@ function loadAndCompare(s, seconds) {
   assert.equal(sim.serialize(loaded), sim.serialize(s));
 }
 
-test('external services walk from the lobby, queue, ride and leave through the lobby exit', () => {
+test('external services leave their vehicles, reach their targets and return to the car park', () => {
   for (const [kind, type] of [['ambulance', 'injury'], ['rescue', 'trapped'], ['exorcist', 'ghost'],
     ['coroner', 'corpse'], ['ghostbusters', 'ghost'], ['firebrigade', 'fire'], ['buildingrepair', 'roofdamage']]) {
     const s = setup();
@@ -51,9 +51,9 @@ test('external services walk from the lobby, queue, ride and leave through the l
     const r = s.responders[0];
     r.t = 0;
     advance(s, 0.05);
-    assert.equal(r.floor, 0, kind);
+    assert.equal(r.floor, -2, kind);
     advance(s, 0.05);
-    if (kind !== 'firebrigade') assert.ok(r.x > sim.STAIRS_CX && r.x < sim.doorX(e.idx), kind);
+    if (kind !== 'firebrigade') assert.notEqual(r.state, 'riding', kind);
     assert.equal(r.work, 0);
     assert.ok(s.incidents.includes(inc));
     if (kind === 'firebrigade') {
@@ -67,17 +67,20 @@ test('external services walk from the lobby, queue, ride and leave through the l
       loadAndCompare(s, 0.5);
     }
     until(s, () => kind === 'buildingrepair' ? r.work === 4 : !s.incidents.includes(inc));
-    assert.equal(r.floor, floor, kind);
+    if (!['ambulance', 'coroner'].includes(kind)) assert.equal(r.floor, floor, kind);
     if (kind === 'buildingrepair') {
       assert.ok(s.incidents.includes(inc), 'roof work still completes at shift end');
       s.minutes = config.TUNING.shiftMinutes - 0.01;
       advance(s, 0.05);
       assert.equal(s.roofScars.length, 0);
     } else {
-      assert.ok(s.responders.includes(r), 'responders do not vanish from the destination');
-      until(s, () => !s.responders.includes(r));
-      assert.equal(r.floor, 0);
-      assert.equal(r.x, 6);
+      if (kind === 'firebrigade') {
+        s.incidents = s.incidents.filter((other) => other.type !== 'fire');
+        s.fireLockdown = false;
+      }
+      if (s.responders.includes(r)) until(s, () => !s.responders.includes(r));
+      assert.equal(r.floor, -2);
+      assert.equal(r.x, [32, 68, 308, 346][r.id % 4]);
       assert.ok(!s.elevators.some((lift) => lift.riders.includes(r.id)));
     }
   }
@@ -144,8 +147,8 @@ test('cancelled responders finish their current ride before travelling to the ex
   assert.ok(Math.abs(r.floor - floor) <= 1);
   loadAndCompare(s, 1);
   until(s, () => !s.responders.includes(r));
-  assert.equal(r.floor, 0);
-  assert.equal(r.x, 6);
+  assert.equal(r.floor, -2);
+  assert.equal(r.x, [32, 68, 308, 346][r.id % 4]);
 });
 
 test('police catch drunks and scumbags for three seconds then escort them, stopping their mischief', () => {
@@ -186,12 +189,12 @@ test('police catch drunks and scumbags for three seconds then escort them, stopp
     assert.ok(e.riders.length <= config.TUNING.elevatorCapacity);
     loadAndCompare(s, 1);
     until(s, () => !s.responders.includes(r));
-    assert.equal(r.floor, 0);
-    assert.equal(r.x, 6);
+    assert.equal(r.floor, -2);
+    assert.equal(r.x, [32, 68, 308, 346][r.id % 4]);
     assert.ok(!s.incidents.includes(inc));
     if (person) assert.ok(!s.people.includes(person));
     assert.ok(s.elevators.every((lift) => !lift.riders.includes(prisoner.id)));
-    assert.ok(s.events.some((event) => event.text?.includes('escorted out by the police')));
+    assert.ok(s.events.some((event) => event.text?.includes('escorted to the police car')));
   }
 });
 

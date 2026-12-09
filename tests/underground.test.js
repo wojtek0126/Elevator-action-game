@@ -1,0 +1,170 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
+
+function setup() {
+  const s = sim.createState(2701);
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  return s;
+}
+
+function until(s, fn, seconds = 300) {
+  for (let t = 0; t < seconds && !fn(); t += 0.05) advance(s, 0.05);
+  assert.ok(fn(), 'journey should complete');
+}
+
+const chance = config.TUNING.baseBreakChance;
+test.beforeEach(() => { config.TUNING.baseBreakChance = 0; });
+test.afterEach(() => { config.TUNING.baseBreakChance = chance; });
+
+test('only A, B and S serve both underground floors and old elevator saves migrate', () => {
+  const s = setup();
+  for (const e of s.elevators) {
+    assert.equal(e.floors.includes(-1), ['A', 'B', 'S'].includes(e.id));
+    assert.equal(e.floors.includes(-2), ['A', 'B', 'S'].includes(e.id));
+  }
+  const old = JSON.parse(sim.serialize(s));
+  old.elevators.forEach((e) => { e.floors = e.floors.filter((f) => f >= 0); });
+  const loaded = sim.deserialize(JSON.stringify(old));
+  for (const e of loaded.elevators) assert.deepEqual(e.floors, s.elevators.find((original) => original.id === e.id).floors);
+  assert.equal(sim.floorLabel(-1), 'B1');
+  assert.equal(sim.floorLabel(-2), 'B2');
+});
+
+test('ordinary passengers stay above ground while underground calls wait', () => {
+  const s = setup();
+  const e = s.elevators[0];
+  const passenger = sim.spawnPerson(s, 0, 5, 'regular');
+  Object.assign(passenger, { floor: 0, state: 'riding', elev: e.id, leg: 5, dest: 5 });
+  Object.assign(e, { pos: 0, dir: -1, phase: 'idle', stops: [-2, 5], riders: [passenger.id] });
+  for (let t = 0; t < 90 && e.riders.includes(passenger.id); t += 0.05) {
+    advance(s, 0.05);
+    assert.ok(e.pos >= 0);
+    assert.ok(passenger.floor >= 0);
+  }
+  assert.ok(!e.riders.includes(passenger.id));
+  until(s, () => e.pos === -2);
+});
+
+test('staff can be directed to both underground floors and save during their journey', () => {
+  const s = setup();
+  const manager = s.crew[0];
+  Object.assign(manager, { state: 'idle', floor: 0, x: 200 });
+  assert.equal(sim.commandCrew(s, manager.id, -1, 80, null), true);
+  until(s, () => manager.floor === -1 && manager.state === 'idle');
+  assert.equal(sim.commandCrew(s, manager.id, -2, 80, null), true);
+  advance(s, 0.1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => manager.floor === -2 && manager.state === 'idle');
+});
+
+test('police arrive at B2, escort their prisoner to their car and preserve the trip through a save', () => {
+  const s = setup();
+  s.day = 20;
+  const inc = sim.addIncident(s, 'scumbag', 6, 300);
+  assert.ok(sim.callService(s, 'police').ok);
+  const cop = s.responders[0];
+  assert.equal(cop.floor, -2);
+  cop.t = 0;
+  until(s, () => cop.phase === 'escort');
+  assert.ok(s.incidents.includes(inc));
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => !s.responders.includes(cop));
+  assert.equal(cop.floor, -2);
+  assert.ok(!s.incidents.includes(inc));
+});
+
+test('ambulance transports a stabilized crew member before completing hospital admission', () => {
+  const s = setup();
+  const patient = s.crew[1];
+  Object.assign(patient, { state: 'down', floor: 3, x: 200, hp: 0 });
+  const inc = sim.addIncident(s, 'injury', 3, 200, { severity: 'serious', stabilized: true, crewVictim: patient.id, victim: patient.name });
+  assert.ok(sim.callService(s, 'ambulance').ok);
+  const medic = s.responders[0];
+  Object.assign(medic, { phase: 'work', floor: 3, x: 200 });
+  advance(s, 2.05);
+  assert.equal(medic.phase, 'escort');
+  assert.equal(patient.state, 'down');
+  assert.ok(s.incidents.includes(inc));
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => !s.responders.includes(medic));
+  assert.equal(medic.floor, -2);
+  assert.equal(patient.state, 'hospital');
+  assert.ok(!s.incidents.includes(inc));
+});
+
+test('a caught ghost is boxed and delivered to the cleanup vehicle before the next ghost', () => {
+  const s = setup();
+  const ghost = sim.addIncident(s, 'ghost', 3, 200, { tier: 1 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  const cleaner = s.responders[0];
+  Object.assign(cleaner, { phase: 'work', floor: 3, x: 200 });
+  advance(s, 4);
+  assert.equal(cleaner.phase, 'box');
+  assert.equal(cleaner.boxTier, 1);
+  assert.ok(!s.incidents.includes(ghost));
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => !s.responders.includes(cleaner));
+  assert.equal(cleaner.floor, -2);
+});
+
+test('coroners carry the deceased to their vehicle before removing them', () => {
+  const s = setup();
+  const victim = s.crew[1];
+  Object.assign(victim, { state: 'dead', floor: 2, x: 200, hp: 0 });
+  const inc = sim.addIncident(s, 'corpse', 2, 200, { crewVictim: victim.id, victim: victim.name });
+  assert.ok(sim.callService(s, 'coroner').ok);
+  const coroner = s.responders[0];
+  Object.assign(coroner, { phase: 'work', floor: 2, x: 200 });
+  advance(s, 4);
+  assert.equal(coroner.phase, 'escort');
+  assert.ok(s.crew.includes(victim));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  until(s, () => coroner.phase === 'departing');
+  assert.equal(coroner.floor, -2);
+  assert.ok(!s.crew.includes(victim));
+  assert.ok(!s.incidents.includes(inc));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  until(s, () => !s.responders.includes(coroner));
+});
+
+test('security captures are held for a free police pickup rather than disappearing', () => {
+  const s = setup();
+  s.day = 3;
+  Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+  const guard = sim.hire(s, 'security').crew;
+  Object.assign(guard, { floor: 4, x: 54, patrol: false });
+  const inc = sim.addIncident(s, 'intruder', 4, 54);
+  guard.follow = inc.id;
+  const money = s.money;
+  advance(s, 4.1);
+  assert.equal(inc.detained, true);
+  assert.ok(s.incidents.includes(inc));
+  assert.equal(s.money, money);
+  const cop = s.responders.find((r) => r.id === inc.responder);
+  assert.equal(cop.kind, 'police');
+  assert.equal(cop.floor, -2);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => !s.responders.includes(cop));
+  assert.equal(cop.floor, -2);
+  assert.ok(!s.incidents.includes(inc));
+});

@@ -444,6 +444,7 @@
     'Carrying': 'Niesie', 'Hire': 'Zatrudnij',
     'EW! 0 joy': 'FUJ! 0 RADOŚCI', 'SQUEEZE!': 'WCISK!', 'HA!': 'HA!',
     'HIDE': 'KRYJ', 'STAFF': 'EKIPA', 'REST': 'ODPOCZ.',
+    'ENGINE ROOM': 'MASZYNOWNIA', 'CAR PARK': 'PARKING',
   };
   const rules = [
     [/^Awaiting response$/, 'W oczekiwaniu na pomoc'],
@@ -451,7 +452,10 @@
     [/^Responder climbing · floor (.+)$/, 'Ratownicy wchodzą po schodach · piętro $1'],
     [/^Responder travelling · floor (.+)$/, 'Pomoc w drodze · piętro $1'],
     [/^Police escort · floor (.+)$/, 'Eskorta policyjna · piętro $1'],
+    [/^Transport to car park · floor (.+)$/, 'Transport na parking · piętro $1'],
     [/^Police caught (.*) and are escorting them to the lobby exit\.$/, 'Policja łapie: $1 i eskortuje do wyjścia w holu.'],
+    [/^Police caught (.*) and are escorting them to the car park\.$/, 'Policja łapie: $1 i eskortuje na parking.'],
+    [/^Police are collecting the captured suspect from floor (.+)\.$/, 'Policja odbiera zatrzymaną osobę z piętra $1.'],
     [/^The Spectral Cleanup Crew lost to (.*) \(tier (\d)\) and fled in terror\. Call them again\.$/, 'Ekipa sprzątaczy duchów przegrywa z: $1 (poziom $2) i ucieka ze strachu. Wezwij ją ponownie.'],
     [/^Responder working$/, 'Ratownicy pomagają'],
     [/^Responder leaving$/, 'Ratownicy odjeżdżają'],
@@ -645,6 +649,7 @@
     'is back from the hospital.': 'wraca ze szpitala.', 'handled by': 'zajmuje się',
     'revived immediately by': 'natychmiast cuci', 'banished by': 'przegania', "'s exorcism": ': egzorcyzm',
     'for free by': 'bez opłaty; dzwoni', 'called': 'wezwanie przyjęte', 'is on the way to floor': 'jedzie na piętro',
+    'escorted to the police car': 'eskortowany do radiowozu', 'boxed by the Spectral Cleanup Crew': 'zamknięty w pojemniku przez ekipę sprzątaczy duchów',
     'begins. Tenants': 'zaczyna się. Lokatorów', 'Haunt level': 'Poziom nawiedzenia', 'Day': 'Dzień',
     'is still waiting for help': 'nadal czeka na pomoc', 'is frozen with fright': 'zastyga ze strachu',
     'filthy cab': 'brudna kabina', 'fire is spreading': 'pożar się rozprzestrzenia',

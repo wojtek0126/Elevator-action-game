@@ -69,6 +69,10 @@ test('free ambulance still waits for stabilization before transporting a serious
   assert.ok(s.incidents.includes(inc));
   inc.stabilized = true;
   advance(s, 2.1);
+  const responder = s.responders[0];
+  assert.equal(responder.phase, 'escort');
+  Object.assign(responder, { floor: -2, x: [32, 68, 308, 346][responder.id % 4], state: 'idle', goal: null });
+  advance(s, 0.05);
   assert.ok(!s.incidents.includes(inc));
 });
 

@@ -99,7 +99,10 @@ test('only the manager can tackle him, losing exactly 50 HP, and fatal clashes e
     if (s.over) {
       assert.equal(m.state, 'dead');
       assert.equal(s.over.reason, 'death');
-    } else assert.ok(!s.incidents.includes(inc));
+    } else {
+      assert.equal(inc.detained, true);
+      assert.equal(s.responders.find((r) => r.inc === inc.id).kind, 'police');
+    }
     assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   }
 });
