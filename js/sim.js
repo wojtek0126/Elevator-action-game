@@ -37,6 +37,7 @@
   const HOLIDAY_TYPES = ['santa', 'grinch'];
   const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
+  const SLIPPERY_NPCS = ['daniel', ...DANIEL_SPECIAL_INCIDENTS];
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
   const securityPower = (c) => c.role === 'security' ? T.securityPower[(c.level || 1) - 1] : 0;
   const crewLevelHealthGain = (c) => c.role === 'manager' || c.role === 'security' ? 10 : 5;
@@ -380,6 +381,7 @@
       crew: [],
       incidents: [],
       harassersSpawned: false,
+      dogInvasionSpawned: false,
       poisoningMilestone: 0,
       danielMilestone: 0,
       responders: [],
@@ -588,6 +590,7 @@
       face: 1,
     };
     const kd = C.PERSON_KINDS[kind];
+    if (kind === 'dog') p.breed = Object.keys(C.DOG_BREEDS)[p.look[0]];
     if (kd && kd.startMood) p.mood = kd.startMood;
     p.gender = kd && kd.animal ? null : genderOf(p.name);
     assignRoute(s, p);
@@ -698,9 +701,59 @@
     return s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === floor);
   }
 
+  function dirtyToilet(s, floor) {
+    return s.incidents.find((inc) => inc.type === 'mess' && inc.kind === 'dirty toilet' && inc.floor === floor);
+  }
+
+  function slipperyMess(inc) {
+    return inc.type === 'mess' && typeof inc.kind === 'string' &&
+      (inc.kind === 'dirty toilet' || /poo|pee|vomit|droppings/i.test(inc.kind));
+  }
+
+  function soilToilet(s, floor) {
+    if (rnd(s) >= C.WC.dirtyChance) return;
+    let mess = dirtyToilet(s, floor);
+    if (!mess) {
+      const toilet = C.TOILETS.find((spot) => spot.floor === floor);
+      mess = addIncident(s, 'mess', floor, toilet.x,
+        { kind: 'dirty toilet', foul: true, dirt: { poo: 0, pee: 0, vomit: 0 } });
+      emit(s, 'alarm', 'The WC is dirty. Send a janitor to clean it!', { floor, x: toilet.x });
+    }
+    const kind = ['poo', 'pee', 'vomit'][rint(s, 0, 2)];
+    mess.dirt[kind] = Math.min(100, mess.dirt[kind] + rint(s, 25, 50));
+  }
+
+  function startSkidmarks(s, person) {
+    if (!dirtyToilet(s, person.floor) || rnd(s) >= C.WC.skidChance) return;
+    person.skidT = 8;
+    person.skidMarkT = 0;
+    emit(s, 'alarm', (C.INCIDENTS[person.type]?.name || person.name) + ' left poo skidmarks after using the dirty WC!',
+      { floor: person.floor, x: person.x });
+  }
+
+  function updateSkidmarks(s, person, dt) {
+    if (!(person.skidT > 0)) return;
+    person.skidT = Math.max(0, person.skidT - dt);
+    person.skidMarkT -= dt;
+    if (person.skidMarkT <= 0 && !(person.knockoutT > 0) &&
+        !['riding', 'trapped', 'stairs', 'injured', 'knockedOut'].includes(person.state) &&
+        person.mode !== 'stairs' && !person.escortedBy &&
+        !s.incidents.some((inc) => inc.type === 'mess' && inc.kind === 'poo skidmarks' &&
+          inc.floor === person.floor && Math.abs(inc.x - person.x) < 12)) {
+      addIncident(s, 'mess', person.floor, person.x, { kind: 'poo skidmarks' });
+      person.skidMarkT = 2;
+    }
+    if (person.skidT < 1e-7) {
+      delete person.skidT;
+      delete person.skidMarkT;
+    } else if (person.skidMarkT < 0) person.skidMarkT = 0;
+  }
+
   function toiletOccupancy(s, floor) {
     return s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
-      s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length;
+      s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length +
+      s.incidents.filter((inc) => HARASSER_TYPES.includes(inc.type) && inc.routine === 'using' &&
+        inc.floor === floor && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0)).length;
   }
 
   function toiletAvailable(s, floor) {
@@ -764,17 +817,17 @@
     }
   }
 
-  function visitorAccident(s, p, kind) {
+  function visitorAccident(s, p, kind, source = 'canteen') {
     const e = s.elevators.find((cab) => cab.riders.includes(p.id));
     if (e) {
       if (e.soiled) return;
       e.soiled = kind;
       dirty(s, e, 30);
-      shitHappens(s, 5, 'canteen accident in cab ' + e.id);
+      shitHappens(s, 5, source + ' accident in cab ' + e.id);
       emit(s, 'alarm', p.name + ' left ' + kind + ' in elevator ' + e.id + '. Send a janitor!');
     } else if (!s.incidents.some((inc) => inc.type === 'mess' && inc.floor === p.floor &&
-        inc.kind === 'canteen ' + kind && Math.abs(inc.x - p.x) < 20)) {
-      addIncident(s, 'mess', p.floor, p.x, { kind: 'canteen ' + kind, foul: true });
+        inc.kind === source + ' ' + kind && Math.abs(inc.x - p.x) < 20)) {
+      addIncident(s, 'mess', p.floor, p.x, { kind: source + ' ' + kind, foul: true });
     }
     if (kind === 'vomit') p.vomitT = T.vomitAnimationSeconds;
   }
@@ -873,6 +926,14 @@
     } else if (d.phase === 'using') {
       d.timer = Math.max(0, d.timer - dt);
       if (d.timer === 0) {
+        if (dirtyToilet(s, p.floor)) {
+          p.mood = Math.max(0, p.mood - 25);
+          shitHappens(s, 3, 'a visitor used a dirty toilet');
+          emit(s, 'alarm', p.name + ' is unhappy about the dirty WC!', { floor: p.floor, x: p.x });
+          if (rnd(s) < C.WC.vomitChance) visitorAccident(s, p, 'vomit', 'dirty WC');
+          startSkidmarks(s, p);
+        }
+        soilToilet(s, p.floor);
         if (!toiletJammed(s, p.floor) && rnd(s) < C.CANTEEN.jamChance) {
           addIncident(s, 'toiletjam', p.floor, C.TOILETS.find((spot) => spot.floor === p.floor).x);
         }
@@ -1209,6 +1270,7 @@
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
+      updateSkidmarks(s, p, dt);
       if (p.vomitT > 0) {
         p.vomitT = Math.max(0, p.vomitT - dt);
         if (p.vomitT < 1e-7) delete p.vomitT;
@@ -1989,14 +2051,18 @@
         targetFloor: floor, targetX: 90, stairsT: 0, mode: 'roaming',
         harassT: 0, harassed: 0, target: null, face: 1, togetherT: 0, spread: false,
       }, data || {});
-      if (type !== 'santa') s.harassersSpawned = true;
-      else Object.assign(inc, { mischiefT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1 }, data || {});
+      if (type !== 'santa') {
+        Object.assign(inc, { routine: 'waiting', routineT: 0, wcFloor: null }, data || {});
+        s.harassersSpawned = true;
+      }
+      else Object.assign(inc, { mischiefT: 0, giftT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1 }, data || {});
     }
     if (type === 'grinch') {
       Object.assign(inc, {
         targetFloor: floor, targetX: 376, stairsT: 0, mode: 'roaming',
-        stealT: 0, loot: 0, fleeT: 0, face: 1,
+        stealT: 0, stealTarget: null, loot: 0, presents: [], fleeT: 0, exiting: false, face: 1,
       }, data || {});
+      if (inc.presents.length === 0 && inc.loot > 0) inc.presents = Array(inc.loot).fill(10);
     }
     if (type === 'ghost') {
       const tiers = Object.keys(C.GHOST_TIERS).map(Number).filter((tier) => {
@@ -2707,6 +2773,7 @@
       inc.seenSpecial.push(other.id);
       if (rnd(s) >= T.danielSpecialChance) continue;
       other.knockoutT = T.danielKnockoutSeconds;
+      if (other.type === 'grinch') dropGrinchPresents(s, other);
       inc.strikeT = 0.8;
       inc.strikeFace = Math.sign(other.x - inc.x) || inc.face || 1;
       clearIncidentAssignments(s, other);
@@ -2743,6 +2810,20 @@
     emit(s, 'alarm', 'Blobfish and Dick arrived at 1,000 total SHP. Three minutes of unsolicited management advice!');
   }
 
+  function trySpawnDogInvasion(s) {
+    if (s.dogInvasionSpawned || s.shp < T.dogInvasionShp) return;
+    s.dogInvasionSpawned = true;
+    const breeds = Object.keys(C.DOG_BREEDS);
+    for (let i = 0; i < T.dogInvasionCount; i++) {
+      const dog = spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), 'dog');
+      dog.breed = breeds[i % breeds.length];
+      const offset = Math.floor(i / 2) * 9;
+      dog.x = i % 2 ? 10 + offset : C.WORLD_W - 12 - offset;
+      dog.state = 'walkIn';
+    }
+    emit(s, 'alarm', 'Doggie invasion! 20 dogs have entered the building at 2,000 total SHP.', { floor: 0, x: HALL_X });
+  }
+
   function trySpawnHolidayVisitors(s) {
     if (s.holidayRollDay === s.day) return;
     s.holidayRollDay = s.day;
@@ -2751,7 +2832,7 @@
       emit(s, 'alarm', 'Big fat drunken Santa entered the building, somebody call security. Call Police or KO if available.',
         { floor: 0, x: 30 });
     }
-    if (!s.incidents.some((inc) => inc.type === 'grinch')) {
+    if (rnd(s) < 0.5 && !s.incidents.some((inc) => inc.type === 'grinch')) {
       addIncident(s, 'grinch', 0, 364);
       emit(s, 'alarm', 'The Grinch ran in to steal presents! Call police or send security.', { floor: 0, x: 364 });
     }
@@ -2769,6 +2850,16 @@
       inc.mode = 'roaming';
       inc.harassT = 0;
       return;
+    }
+    if (inc.mode !== 'stairs') {
+      inc.giftT += dt;
+      if (inc.giftT >= T.santaGiftSeconds - 1e-7) {
+        inc.giftT = 0;
+        if (s.reindeerGifts.length < 20) {
+          s.reindeerGifts.push({ id: s.nextId++, floor: inc.floor, x: inc.x, money: rint(s, 10, 100), source: 'santa' });
+          emit(s, 'good', 'Drunken Santa left a present. The manager can open it!', { floor: inc.floor, x: inc.x });
+        }
+      }
     }
     if (inc.anticT > 0) {
       inc.anticT = Math.max(0, inc.anticT - dt);
@@ -2816,6 +2907,30 @@
       inc.stealT = 0;
       return;
     }
+    const treePresents = s.furniture.filter((f) => f.kind === 'present' && !f.stolen);
+    if (inc.exiting || (!treePresents.length && !s.reindeerGifts.length)) {
+      inc.exiting = true;
+      inc.targetFloor = 0;
+      inc.fleeT = 0;
+      inc.stealT = 0;
+      inc.stealTarget = null;
+      if (inc.mode === 'stairs') {
+        inc.stairsT += dt;
+        if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+          inc.stairsT = 0;
+          inc.floor += Math.sign(inc.targetFloor - inc.floor);
+          if (inc.floor === 0) inc.mode = 'leaving';
+        }
+        return;
+      }
+      inc.mode = 'leaving';
+      inc.targetX = inc.floor === 0 ? C.WORLD_W - 8 : STAIRS_CX;
+      if (walk(inc, inc.targetX, T.walkSpeed * 1.1, dt, s)) {
+        if (inc.floor === 0) resolveIncident(s, inc, inc.loot ? 'escaped with the presents' : 'left after finding no presents');
+        else inc.mode = 'stairs';
+      }
+      return;
+    }
     if (inc.mode === 'stairs') {
       inc.stairsT += dt;
       if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
@@ -2845,27 +2960,21 @@
       }
       return;
     }
-    const presents = s.furniture.filter((f) => f.kind === 'present' && !f.stolen && !f.flight);
+    const presents = treePresents.filter((f) => !f.flight).concat(s.reindeerGifts);
     presents.sort((a, b) => Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
       Math.abs(b.floor - inc.floor) * C.FLOOR_H - Math.abs(b.x - inc.x));
     const present = presents[0];
     if (!present) {
-      if (s.responders.some((r) => r.kind === 'police' && r.inc === inc.id &&
-          !['leaving', 'departing'].includes(r.phase))) {
-        inc.mode = 'fleeing';
-        inc.fleeT = 5;
-        inc.targetFloor = inc.floor;
-        inc.targetX = inc.x < C.WORLD_W / 2 ? C.WORLD_W - 12 : STAIRS_CX;
-        return;
-      }
-      inc.mode = 'leaving';
-      inc.targetFloor = 0;
-      inc.targetX = inc.floor === 0 ? C.WORLD_W - 8 : STAIRS_CX;
-      if (walk(inc, inc.targetX, T.walkSpeed * 1.1, dt, s)) {
-        if (inc.floor === 0) resolveIncident(s, inc, 'escaped with the presents');
-        else inc.mode = 'stairs';
-      }
+      inc.stealTarget = null;
+      inc.stealT = 0;
+      inc.mode = 'roaming';
       return;
+    }
+    const isTreeGift = s.furniture.includes(present);
+    const target = isTreeGift ? 'tree:' + s.furniture.indexOf(present) : 'gift:' + present.id;
+    if (inc.stealTarget !== target) {
+      inc.stealTarget = target;
+      inc.stealT = 0;
     }
     inc.targetFloor = present.floor;
     inc.targetX = present.floor === inc.floor ? present.x : STAIRS_CX;
@@ -2884,12 +2993,31 @@
     if (inc.stealT < T.grinchStealSeconds - 1e-7) return;
     inc.stealT = 0;
     inc.mode = 'roaming';
-    present.stolen = true;
-    inc.loot++;
-    s.cryingChildren.push({ floor: present.floor, x: present.x - 20, remaining: T.childrenCrySeconds, shpT: 0 });
+    if (isTreeGift) present.stolen = true;
+    else s.reindeerGifts.splice(s.reindeerGifts.indexOf(present), 1);
+    for (const c of s.crew) {
+      const intent = c.goal?.intent;
+      if (isTreeGift ? intent?.type === 'openTreeGift' && intent.index === s.furniture.indexOf(present) :
+          intent?.type === 'openGift' && intent.id === present.id) clearCrewGoal(c);
+    }
+    inc.presents.push(isTreeGift ? rint(s, 10, 100) : present.money);
+    inc.loot = inc.presents.length;
+    inc.stealTarget = null;
+    s.cryingChildren.push({ floor: present.floor, x: Math.max(0, present.x - 20), remaining: T.childrenCrySeconds,
+      shpT: 0, state: 'chasing', stairsT: 0, stairsDir: 0 });
     shitHappens(s, 5, 'the Grinch stole a Christmas present');
     emit(s, 'alarm', 'The Grinch stole a present! Children are crying on floor ' + floorLabel(present.floor) + '.',
       { floor: present.floor, x: present.x });
+  }
+
+  function dropGrinchPresents(s, inc) {
+    if (!inc.presents.length) return;
+    for (const money of inc.presents) {
+      s.reindeerGifts.push({ id: s.nextId++, floor: inc.floor, x: inc.x, money, source: 'recovered' });
+    }
+    inc.presents = [];
+    inc.loot = 0;
+    emit(s, 'good', 'The Grinch dropped all his stolen presents!', { floor: inc.floor, x: inc.x });
   }
 
   function updateCryingChildren(s, dt) {
@@ -2901,8 +3029,110 @@
         children.shpT = Math.max(0, children.shpT - 5);
         shitHappens(s, 2, 'children crying over stolen presents');
       }
+      if (children.state !== 'chasing') continue;
+      const grinch = s.incidents.find((inc) => inc.type === 'grinch' && !inc.escortedBy && !inc.detained);
+      if (!grinch || grinch.knockoutT > 0 || policeHolding(s, grinch)) {
+        children.state = 'crying';
+        continue;
+      }
+      if (children.stairsDir) {
+        children.stairsT += active;
+        if (children.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+          children.floor += children.stairsDir;
+          children.stairsT = 0;
+          children.stairsDir = 0;
+        }
+        continue;
+      }
+      const targetX = children.floor === grinch.floor ? grinch.x : STAIRS_CX;
+      if (!walk(children, targetX, T.walkSpeed * 1.5, active, s)) continue;
+      if (children.floor !== grinch.floor) {
+        children.stairsDir = Math.sign(grinch.floor - children.floor);
+        continue;
+      }
+      if (grinch.mode === 'stairs') continue;
+      if (rnd(s) < 0.25) {
+        grinch.knockoutT = T.danielKnockoutSeconds;
+        grinch.knockoutCause = 'children';
+        grinch.progress = 0;
+        clearIncidentAssignments(s, grinch);
+        dropGrinchPresents(s, grinch);
+        children.state = 'crying';
+        emit(s, 'good', 'The children knocked out the Grinch!', { floor: grinch.floor, x: grinch.x });
+      } else {
+        children.state = 'knockedOut';
+        children.remaining = T.danielKnockoutSeconds;
+        emit(s, 'alarm', 'The children knocked themselves out chasing the Grinch!', { floor: children.floor, x: children.x });
+      }
     }
     s.cryingChildren = s.cryingChildren.filter((children) => children.remaining > 1e-7);
+  }
+
+  function updateHarasserRoutine(s, inc, dt, speed) {
+    if (inc.routine === 'done' || inc.routine === 'waiting' && inc.age < 10) return false;
+    if (inc.routine === 'waiting') {
+      inc.routine = 'canteen';
+      inc.mode = 'roaming';
+      inc.harassT = 0;
+      emit(s, 'info', C.INCIDENTS[inc.type].name + ' is heading to the canteen.', { floor: inc.floor, x: inc.x });
+    }
+    if (inc.routine === 'eating' || inc.routine === 'using') {
+      if (inc.routine === 'using' && (toiletJammed(s, inc.floor) ||
+          s.incidents.some((other) => other.type === 'fire' && other.floor === inc.floor))) {
+        inc.routine = 'toilet';
+        inc.routineT = 0;
+        inc.wcFloor = null;
+        return true;
+      }
+      inc.routineT = Math.max(0, inc.routineT - dt);
+      if (inc.routineT > 1e-7) return true;
+      inc.routineT = 0;
+      if (inc.routine === 'eating') {
+        inc.routine = 'toilet';
+        emit(s, 'info', C.INCIDENTS[inc.type].name + ' finished eating and is looking for a WC.',
+          { floor: inc.floor, x: inc.x });
+      } else {
+        startSkidmarks(s, inc);
+        soilToilet(s, inc.floor);
+        inc.routine = 'done';
+        inc.wcFloor = null;
+        emit(s, 'info', C.INCIDENTS[inc.type].name + ' finished their WC visit.',
+          { floor: inc.floor, x: inc.x });
+      }
+      return true;
+    }
+    if (inc.mode === 'stairs') {
+      inc.stairsT += dt * speed;
+      if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+        inc.stairsT = 0;
+        inc.floor += Math.sign(inc.targetFloor - inc.floor);
+        if (inc.floor === inc.targetFloor) inc.mode = 'roaming';
+      }
+      return true;
+    }
+    let destination = C.CANTEEN;
+    if (inc.routine === 'toilet') {
+      destination = C.TOILETS.find((spot) => spot.floor === inc.wcFloor && toiletAvailable(s, spot.floor));
+      if (!destination) {
+        destination = C.TOILETS.filter((spot) => toiletAvailable(s, spot.floor))
+          .sort((a, b) => Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
+        inc.wcFloor = destination ? destination.floor : null;
+      }
+      if (!destination) return true;
+    }
+    inc.targetFloor = destination.floor;
+    inc.targetX = inc.floor === destination.floor ? destination.x : STAIRS_CX;
+    if (!walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) return true;
+    if (inc.floor !== destination.floor) inc.mode = 'stairs';
+    else if (inc.routine === 'canteen') {
+      inc.routine = 'eating';
+      inc.routineT = C.CANTEEN.mealSeconds;
+      emit(s, 'info', C.INCIDENTS[inc.type].name + ' is eating in the canteen.', { floor: inc.floor, x: inc.x });
+    } else if (toiletAvailable(s, inc.floor)) {
+      inc.routine = 'using';
+      inc.routineT = C.WC.seconds;
+    }
+    return true;
   }
 
   function updateHarasser(s, inc, dt) {
@@ -2911,11 +3141,16 @@
       return;
     }
     if (securityWorkers(s, inc).length) {
+      if (inc.routine === 'using') {
+        inc.routine = 'toilet';
+        inc.routineT = 0;
+      }
       inc.mode = 'roaming';
       inc.harassT = 0;
       return;
     }
     const speed = inc.type === 'santa' ? 0.7 : inc.type === 'blobfish' ? 0.9 : 1;
+    if (HARASSER_TYPES.includes(inc.type) && updateHarasserRoutine(s, inc, dt, speed)) return;
     const partner = HARASSER_TYPES.includes(inc.type) &&
       s.incidents.find((other) => other !== inc && HARASSER_TYPES.includes(other.type));
     if (partner && !inc.spread && partner.floor === inc.floor &&
@@ -3209,6 +3444,11 @@
   function updateIncidents(s, dt) {
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
+      updateSkidmarks(s, inc, dt);
+      if (HARASSER_TYPES.includes(inc.type) && inc.knockoutT > 0 && inc.routine === 'using') {
+        inc.routine = 'toilet';
+        inc.routineT = 0;
+      }
       if (inc.escortedBy || inc.detained || policeHolding(s, inc)) continue;
       if (['drunk', 'drugvisitor'].includes(inc.type)) {
         const person = s.people.find((p) => p.id === inc.person);
@@ -3220,6 +3460,7 @@
       }
       const def = C.INCIDENTS[inc.type];
       if (inc.knockoutT > 0) {
+        if (inc.type === 'grinch') dropGrinchPresents(s, inc);
         inc.age += dt;
         if (inc.type === 'ghost') {
           const janitors = crewNear(s, inc, 18).filter((c) => c.role === 'janitor' && canHelp(c, inc));
@@ -3242,7 +3483,7 @@
               inc.progress = 0;
               clearIncidentAssignments(s, inc);
             }
-            emit(s, 'info', inc.knockoutCause === 'crew' ?
+            emit(s, 'info', inc.knockoutCause === 'crew' || inc.knockoutCause === 'children' ?
               C.INCIDENTS[inc.type].name + ' recovered from the knockout.' :
               C.INCIDENTS[inc.type].name + ' recovered after the encounter with Daniel S.');
             delete inc.knockoutCause;
@@ -3274,6 +3515,7 @@
       }
       if (inc.type === 'mess' && inc.foul && Math.floor((inc.age + 1e-7) / 10) > Math.floor((inc.age - dt + 1e-7) / 10)) {
         shitHappens(s, 3, /vomit/.test(inc.kind) ? 'uncleaned vomit' :
+          inc.kind === 'dirty toilet' ? 'uncleaned dirty toilet' :
           inc.kind === 'canteen poo' ? 'uncleaned canteen poo' : 'uncleaned vandal poo');
       }
       if (inc.type === 'corpse') {
@@ -3520,7 +3762,7 @@
           }
         }
       }
-      if (inc.type === 'mess') {
+      if (inc.type === 'mess' && !slipperyMess(inc)) {
         inc.slipT += dt;
         if (inc.slipT >= 25) {
           inc.slipT = 0;
@@ -3848,7 +4090,7 @@
     const prisoner = responderPrisoner(s, r);
     for (const a of prisoner === inc ? [inc] : [inc, prisoner]) {
       a.floor = r.floor;
-      a.x = r.x + (r.state === 'riding' ? 0 : 8);
+      a.x = clamp(r.x + (r.state === 'riding' ? 0 : r.dragging ? -(r.face || 1) * 8 : 8), 0, C.WORLD_W);
       a.state = r.state === 'riding' ? 'riding' : 'escorted';
     }
     if (r.kind === 'ambulance' || r.kind === 'coroner') {
@@ -3954,12 +4196,20 @@
   }
 
   function capturePoliceTarget(s, r, inc) {
+    if (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using') {
+      inc.routine = 'toilet';
+      inc.routineT = 0;
+    }
+    const dragging = inc.type === 'grinch' && inc.knockoutT > 0;
     inc.escortedBy = r.id;
     inc.timer = null;
     inc.progress = 0;
     if (inc.mode) inc.mode = 'roaming';
-    delete inc.knockoutT;
-    delete inc.knockoutCause;
+    if (dragging) r.dragging = true;
+    else {
+      delete inc.knockoutT;
+      delete inc.knockoutCause;
+    }
     clearIncidentAssignments(s, inc);
     const prisoner = responderPrisoner(s, r);
     if (prisoner !== inc) {
@@ -3978,6 +4228,15 @@
   function updateResponders(s, dt) {
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
+      if (r.phase === 'knockedOut') {
+        r.knockoutT = Math.max(0, r.knockoutT - dt);
+        if (r.knockoutT < 1e-7) {
+          delete r.knockoutT;
+          r.phase = 'travel';
+          emit(s, 'info', 'The police officer recovered and resumed the search.', { floor: r.floor, x: r.x });
+        }
+        continue;
+      }
       if (r.phase === 'departing') {
         r.t = Math.max(0, r.t - dt);
         if (r.t === 0) s.responders.splice(i, 1);
@@ -4028,6 +4287,15 @@
         continue;
       }
       if (r.phase === 'escort' || r.phase === 'leaving' || r.phase === 'box') {
+        if (r.dragging && inc) {
+          inc.knockoutT = Math.max(0, inc.knockoutT - dt);
+          if (inc.knockoutT < 1e-7) {
+            delete inc.knockoutT;
+            delete inc.knockoutCause;
+            delete r.dragging;
+            emit(s, 'info', 'The Grinch recovered but remains in police custody.', { floor: inc.floor, x: inc.x });
+          }
+        }
         const exiting = travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt);
         syncPoliceEscort(s, r);
         if (exiting) {
@@ -4062,6 +4330,10 @@
       r.state = 'idle';
       r.goal = null;
       if (r.kind === 'police' && inc.detained) {
+        capturePoliceTarget(s, r, inc);
+        continue;
+      }
+      if (r.kind === 'police' && inc.type === 'grinch' && inc.knockoutT > 0) {
         capturePoliceTarget(s, r, inc);
         continue;
       }
@@ -4104,6 +4376,17 @@
       const need = r.kind === 'police' ? T.policeCatchSeconds : inc.type === 'injury' ? 2 : 4;
       if (r.work < need - 1e-7) continue;
       if (r.kind === 'police') {
+        if (inc.type === 'grinch') {
+          if (rnd(s) >= 0.5) {
+            Object.assign(r, { phase: 'knockedOut', knockoutT: T.danielKnockoutSeconds, state: 'idle', goal: null, work: 0 });
+            emit(s, 'alarm', 'The Grinch knocked out the police officer for 30 seconds!', { floor: r.floor, x: r.x });
+            continue;
+          }
+          inc.knockoutT = T.danielKnockoutSeconds;
+          inc.knockoutCause = 'police';
+          dropGrinchPresents(s, inc);
+          emit(s, 'good', 'The police officer knocked out the Grinch!', { floor: inc.floor, x: inc.x });
+        }
         capturePoliceTarget(s, r, inc);
         continue;
       }
@@ -4388,6 +4671,7 @@
     c.goal = null;
     c.state = 'idle';
     if (g?.intent?.type === 'openGift') openReindeerGift(s, c, g.intent.id);
+    if (g?.intent?.type === 'openTreeGift') openTreeGift(s, c, g.intent.index);
     if (g?.intent?.type === 'knockout') {
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
       if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18 || target.mode === 'stairs')) {
@@ -4504,6 +4788,7 @@
     inc.knockoutT = T.danielKnockoutSeconds;
     inc.knockoutCause = 'crew';
     inc.progress = 0;
+    if (inc.type === 'grinch') dropGrinchPresents(s, inc);
     if (inc.type === 'santa') {
       inc.antic = null;
       inc.anticT = 0;
@@ -4524,8 +4809,24 @@
     s.reindeerGifts.splice(s.reindeerGifts.indexOf(gift), 1);
     s.money += gift.money;
     s.stats.moneyDay += gift.money;
-    emit(s, 'good', c.name + ' opened a reindeer present: +$' + gift.money + '!', { floor: gift.floor, x: gift.x });
+    const kind = gift.source === 'santa' ? 'Santa' : gift.source === 'recovered' ? 'recovered' : 'reindeer';
+    emit(s, 'good', c.name + ' opened a ' + kind + ' present: +$' + gift.money + '!', { floor: gift.floor, x: gift.x });
     emit(s, 'float', '+$' + gift.money, { floor: gift.floor, x: gift.x, color: '#ffd700' });
+  }
+
+  function openTreeGift(s, c, index) {
+    const gift = s.furniture[index];
+    if (!gift || gift.kind !== 'present' || gift.stolen || gift.flight || c.role !== 'manager' ||
+        c.floor !== gift.floor || Math.abs(c.x - gift.x) > 18) {
+      emit(s, 'info', 'Only the manager can open an available nearby Christmas present.');
+      return;
+    }
+    gift.stolen = true;
+    const money = rint(s, 10, 100);
+    s.money += money;
+    s.stats.moneyDay += money;
+    emit(s, 'good', c.name + ' opened a Christmas present: +$' + money + '!', { floor: gift.floor, x: gift.x });
+    emit(s, 'float', '+$' + money, { floor: gift.floor, x: gift.x, color: '#ffd700' });
   }
 
   // Can this crew member contribute to the incident directly?
@@ -4854,8 +5155,15 @@
     }
     if (c.role === 'manager') {
       s.reindeerGifts.filter((gift) => gift.floor === floor && Math.abs(gift.x - x) < 24).forEach((gift) => {
-        out.push({ icon: '🎁', label: 'Open reindeer present', floor, x: gift.x,
+        out.push({ icon: '🎁', label: gift.source ? 'Open Christmas present' : 'Open reindeer present', floor, x: gift.x,
           intent: { type: 'openGift', id: gift.id }, useful: true });
+      });
+      s.furniture.forEach((gift, index) => {
+        if (gift.kind === 'present' && !gift.stolen && !gift.flight &&
+            gift.floor === floor && Math.abs(gift.x - x) < 24) {
+          out.push({ icon: '🎁', label: 'Open Christmas present', floor, x: gift.x,
+            intent: { type: 'openTreeGift', index }, useful: true });
+        }
       });
     }
     const shaft = Math.floor((x - C.SHAFT_X0) / C.SHAFT_W);
@@ -4997,6 +5305,16 @@
       }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, gift.floor, gift.x, { type: 'openGift', id: gift.id });
+    }
+    if (action.intent?.type === 'openTreeGift') {
+      const gift = s.furniture[action.intent.index];
+      if (s.over || s.won || s.dayEnded || c.role !== 'manager' || !gift ||
+          gift.kind !== 'present' || gift.stolen || gift.flight) {
+        emit(s, 'info', 'Only the manager can open an available nearby Christmas present.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, gift.floor, gift.x, { type: 'openTreeGift', index: action.intent.index });
     }
     if (action.ability) {
       const result = useCrewAbility(s, crewId, action.ability, action.incidentId);
@@ -5206,6 +5524,7 @@
             c[timer] = 0;
             c.state = 'idle';
             if (wc) {
+              soilToilet(s, c.floor);
               c.stamina = Math.min(crewMax(c), c.stamina + C.WC.stamina);
               emit(s, 'good', c.name + ' finished the WC break: +15 stamina.');
             } else {
@@ -5317,7 +5636,8 @@
             c.task = 'catch:' + animal.id;
             catchIntent.progress = (catchIntent.progress || 0) + dt;
             if (catchIntent.progress >= T.animalCatchSeconds - 1e-7) {
-              emit(s, 'animalCaught', null, { animal: animal.kind, floor: animal.floor, x: animal.x, face: animal.face });
+              emit(s, 'animalCaught', null, { animal: animal.kind, ...(animal.kind === 'dog' ? { breed: animal.breed } : {}),
+                floor: animal.floor, x: animal.x, face: animal.face });
               s.people.splice(s.people.indexOf(animal), 1);
               const xp = animalCatchXp(animal);
               awardCrewXp(s, c, xp);
@@ -5966,10 +6286,59 @@
     }
   }
 
+  function updateSlips(s, dt, before) {
+    const messes = s.incidents.filter(slipperyMess);
+    const specials = s.incidents.filter((inc) => SLIPPERY_NPCS.includes(inc.type));
+    for (const a of s.people.concat(specials, s.cryingChildren)) {
+      if (a.slipAnim > 0) {
+        a.slipAnim = Math.max(0, a.slipAnim - dt);
+        if (a.slipAnim < 1e-7) delete a.slipAnim;
+      }
+      const child = !Number.isInteger(a.id);
+      const special = SLIPPERY_NPCS.includes(a.type);
+      const blocked = a.escortedBy || a.detained || a.hidden || a.knockoutT > 0 ||
+        ['injured', 'knockedOut', 'stairs'].includes(a.state) || a.mode === 'stairs' ||
+        a.stairsDir && child || a.state === 'dining' && a.dining?.phase === 'using' ||
+        special && policeHolding(s, a);
+      const old = before.get(child ? a : a.id);
+      const x0 = old && old.floor === a.floor && old.state !== 'riding' && old.mode !== 'stairs' ? old.x : a.x;
+      const active = [];
+      const touched = [];
+      let location = { floor: a.floor, x: a.x };
+      if (!blocked && ['riding', 'trapped'].includes(a.state)) {
+        const cab = s.elevators.find((e) => e.riders.includes(a.id));
+        if (cab && ['poo', 'pee', 'vomit'].includes(cab.soiled)) {
+          active.push('cab:' + cab.id);
+          touched.push('cab:' + cab.id);
+          location = { floor: Math.round(cab.pos), x: doorX(cab.idx) };
+        }
+      } else if (!blocked) {
+        for (const mess of messes) {
+          if (mess.floor !== a.floor) continue;
+          const key = 'm:' + mess.id;
+          if (Math.abs(mess.x - a.x) <= 8) active.push(key);
+          if (Math.max(x0, a.x) >= mess.x - 8 && Math.min(x0, a.x) <= mess.x + 8) touched.push(key);
+        }
+      }
+      const previous = a.slipContacts || [];
+      for (const key of touched) {
+        if (previous.includes(key) || rnd(s) >= 0.1) continue;
+        a.slipAnim = 1;
+        const name = child ? 'Children' : special ? C.INCIDENTS[a.type].name : a.name;
+        shitHappens(s, 3, 'a visitor slipped on a dirty mess');
+        emit(s, 'alarm', name + ' slipped on a dirty mess! +3 SHP.', location);
+      }
+      if (active.length) a.slipContacts = active;
+      else delete a.slipContacts;
+    }
+  }
+
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
-    const before = new Map(s.crew.concat(s.people).map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state }]));
+    const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => SLIPPERY_NPCS.includes(inc.type)))
+      .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode }]));
+    s.cryingChildren.forEach((a) => before.set(a, { floor: a.floor, x: a.x, state: a.state }));
     s.sprayT = Math.max(0, s.sprayT - dt);
     syncFireLockdown(s);
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
@@ -6005,11 +6374,13 @@
     if (s.over) return;
     updateFurniture(s, dt);
     updateCryingChildren(s, dt);
+    updateSlips(s, dt, before);
     const vehicles = s.responders.filter((r) => !r.team || r.id === r.team)
       .map((r) => ({ responder: r, id: r.id, team: r.team, phase: r.phase, t: r.t }));
     updateResponders(s, dt);
     carParkCollisions(s, before, vehicles);
     if (!opts.noIncidents) trySpawnHarassers(s);
+    if (!opts.noPeople) trySpawnDogInvasion(s);
     updateAnimalWatch(s);
     updatePatrol(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
@@ -6083,6 +6454,7 @@
     });
     if (object(s) && Array.isArray(s.people)) s.people.forEach((p) => {
       if (object(p) && p.hp === undefined) p.hp = 100;
+      if (object(p) && p.kind === 'dog' && p.breed === undefined) p.breed = 'mixed';
       if (object(p) && object(p.dining) && p.dining.triedToilets === undefined) {
         p.dining.triedToilets = p.dining.phase === 'using' ? [p.dining.toilet] : [];
       }
@@ -6102,6 +6474,28 @@
       if (s.holidayRollDay === undefined) s.holidayRollDay = s.day;
       if (s.reindeerGifts === undefined) s.reindeerGifts = [];
       if (s.cryingChildren === undefined) s.cryingChildren = [];
+      if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
+        if (object(children) && children.state === undefined) {
+          Object.assign(children, { state: 'crying', stairsT: 0, stairsDir: 0 });
+        }
+      });
+      if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
+        if (!object(inc)) return;
+        if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
+        if (HARASSER_TYPES.includes(inc.type) && inc.routine === undefined) {
+          Object.assign(inc, { routine: 'waiting', routineT: 0, wcFloor: null });
+        }
+        if (inc.type === 'mess' && inc.kind === 'dirty toilet' && inc.dirt === undefined) {
+          inc.dirt = { poo: 25, pee: 0, vomit: 0 };
+        }
+        if (inc.type === 'grinch') {
+          if (inc.presents === undefined && Number.isInteger(inc.loot) && inc.loot >= 0 && inc.loot <= 1000) {
+            inc.presents = Array(inc.loot).fill(10);
+          }
+          if (inc.stealTarget === undefined) inc.stealTarget = null;
+          if (inc.exiting === undefined) inc.exiting = inc.mode === 'leaving';
+        }
+      });
       if (s.engineOverrideActive === undefined) s.engineOverrideActive = false;
       if (s.emergencyLightsActive === undefined) s.emergencyLightsActive = false;
       if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
@@ -6110,6 +6504,7 @@
       if (s.loversDay === undefined) s.loversDay = 0;
       if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
         s.incidents.some((inc) => object(inc) && HARASSER_TYPES.includes(inc.type));
+      if (s.dogInvasionSpawned === undefined) s.dogInvasionSpawned = false;
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
       if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
       if (s.sprinklerDay === undefined) s.sprinklerDay = 0;
@@ -6237,7 +6632,17 @@
       Number.isFinite(d.timer) && d.timer >= 0 && d.timer <= 30 &&
       Number.isFinite(d.messT) && d.messT >= 0 && d.messT <= 5 &&
       (!['toilet', 'queue', 'using', 'cab', 'cabRide'].includes(d.phase) || d.toilet !== null);
+    const validSkidmarks = (a) => a.skidT === undefined ? a.skidMarkT === undefined :
+      Number.isFinite(a.skidT) && a.skidT > 0 && a.skidT <= 8 &&
+      Number.isFinite(a.skidMarkT) && a.skidMarkT >= 0 && a.skidMarkT <= 2;
+    const validSlip = (a) => (a.slipAnim === undefined ||
+        Number.isFinite(a.slipAnim) && a.slipAnim > 0 && a.slipAnim <= 1) &&
+      (a.slipContacts === undefined || (Array.isArray(a.slipContacts) &&
+        a.slipContacts.every((key) => typeof key === 'string' && /^(m:\d+|cab:[A-FS])$/.test(key)) &&
+        new Set(a.slipContacts).size === a.slipContacts.length));
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
+      validSkidmarks(p) && validSlip(p) &&
       Number.isFinite(p.hp) && p.hp >= 0 && p.hp <= 100 &&
       (p.hitT === undefined || (Number.isFinite(p.hitT) && p.hitT > 0 && p.hitT <= 0.6)) &&
       (p.vomitT === undefined || (Number.isFinite(p.vomitT) && p.vomitT > 0 && p.vomitT <= T.vomitAnimationSeconds)) &&
@@ -6269,9 +6674,11 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
+      validSkidmarks(i) && validSlip(i) &&
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
-      (i.knockoutCause === undefined || (i.knockoutCause === 'crew' && i.knockoutT > 0 &&
-        [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type))) &&
+      (i.knockoutCause === undefined || (i.knockoutT > 0 &&
+        (i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type) ||
+          ['children', 'police'].includes(i.knockoutCause) && i.type === 'grinch'))) &&
       (i.furnitureAttack === undefined || (i.type === 'injury' && i.furnitureAttack === true && Number.isInteger(i.personVictim))) &&
       (i.detained === undefined || (i.detained === true && SECURITY_TARGETS.includes(i.type) && i.timer === null &&
         Number.isInteger(i.responder) && Array.isArray(s.responders) &&
@@ -6284,6 +6691,11 @@
       (i.guardProgress === undefined || (Number.isFinite(i.guardProgress) && i.guardProgress >= 0 &&
         SECURITY_TARGETS.includes(i.type) && i.guardProgress <= Math.max(4, C.INCIDENTS[i.type].work))) &&
       (i.foul === undefined || (i.type === 'mess' && typeof i.foul === 'boolean')) &&
+      (i.kind !== 'dirty toilet' || (i.type === 'mess' && i.foul === true &&
+        C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x) &&
+        numbers(i.dirt, ['poo', 'pee', 'vomit']) && ['poo', 'pee', 'vomit'].every((kind) =>
+          Number.isInteger(i.dirt[kind]) && i.dirt[kind] >= 0 && i.dirt[kind] <= 100) &&
+        i.dirt.poo + i.dirt.pee + i.dirt.vomit > 0)) &&
       (i.type !== 'toiletjam' || C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
       (i.type !== 'daniel' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'stamina']) &&
         (i.strikeT === undefined || (Number.isFinite(i.strikeT) && i.strikeT >= 0 && i.strikeT <= 0.8)) &&
@@ -6304,7 +6716,13 @@
         (i.target === null || Number.isInteger(i.target)) && i.age >= 0 && i.age < T.harasserVisitSeconds &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
-      (i.type !== 'santa' || (numbers(i, ['mischiefT', 'anticT', 'strikeT', 'strikeFace']) &&
+      (!HARASSER_TYPES.includes(i.type) || (['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) &&
+        Number.isFinite(i.routineT) && i.routineT >= 0 && i.routineT <= C.CANTEEN.mealSeconds &&
+        (['eating', 'using'].includes(i.routine) ? i.routineT > 0 : i.routineT === 0) &&
+        (i.wcFloor === null || C.TOILETS.some((spot) => spot.floor === i.wcFloor)) &&
+        (i.routine !== 'using' || i.wcFloor === i.floor))) &&
+      (i.type !== 'santa' || (numbers(i, ['mischiefT', 'giftT', 'anticT', 'strikeT', 'strikeFace']) &&
+        i.giftT >= 0 && i.giftT < T.santaGiftSeconds &&
         i.mischiefT >= 0 && i.mischiefT < T.santaMischiefSeconds && i.anticT >= 0 && i.anticT <= 3 &&
         (i.anticT === 0 ? i.antic === null : ['pee', 'vomit'].includes(i.antic)) &&
         i.strikeT >= 0 && i.strikeT <= 0.8 && [-1, 1].includes(i.strikeFace))) &&
@@ -6313,6 +6731,10 @@
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'stairs', 'stealing', 'fleeing', 'leaving'].includes(i.mode) &&
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.stealT >= 0 && i.stealT < T.grinchStealSeconds && Number.isInteger(i.loot) && i.loot >= 0 &&
+        (i.stealTarget === null || typeof i.stealTarget === 'string') &&
+        typeof i.exiting === 'boolean' &&
+        Array.isArray(i.presents) && i.presents.length === i.loot &&
+        i.presents.every((money) => Number.isInteger(money) && money >= 10 && money <= 100) &&
         i.fleeT >= 0 && i.fleeT <= 5 && i.age >= 0)) &&
       (!['scumbag', 'marauder'].includes(i.type) || (s.day >= T.troublemakerShift &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'shpT', 'theftT', 'messT', 'fireT', 'stamina']) &&
@@ -6349,7 +6771,11 @@
       (Number.isFinite(r.inc) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
       (r.vehicleHits === undefined || (Array.isArray(r.vehicleHits) && r.vehicleHits.every(Number.isInteger) &&
         ['arriving', 'departing'].includes(r.vehicleHitsPhase))) &&
-      known(C.SERVICES, r.kind) && ['arriving', 'travel', 'work', 'escort', 'leaving', 'box', 'standby', 'departing'].includes(r.phase) &&
+      known(C.SERVICES, r.kind) && ['arriving', 'travel', 'work', 'escort', 'leaving', 'box', 'standby', 'departing', 'knockedOut'].includes(r.phase) &&
+      (r.phase === 'knockedOut' ? r.kind === 'police' && r.state === 'idle' && r.goal === null &&
+        Number.isFinite(r.knockoutT) && r.knockoutT > 0 && r.knockoutT <= T.danielKnockoutSeconds : r.knockoutT === undefined) &&
+      (r.dragging === undefined || (r.dragging === true && r.kind === 'police' && r.phase === 'escort' &&
+        s.incidents.some((inc) => inc.id === r.inc && inc.type === 'grinch' && inc.knockoutT > 0))) &&
       (r.team === undefined ? r.phase !== 'standby' :
         r.kind === 'ghostbusters' && Number.isInteger(r.team) && r.team > 0 &&
         s.responders.some((other) => other.id === r.team && other.team === r.team) &&
@@ -6402,20 +6828,29 @@
         (Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && e.dateT > 0 &&
           (!s.lovers || s.lovers.lift !== e.id || s.lovers.phase !== 'celebrating'))) ||
         typeof s.harassersSpawned !== 'boolean' ||
+        typeof s.dogInvasionSpawned !== 'boolean' || (s.dogInvasionSpawned && s.shp < T.dogInvasionShp) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
-        !Array.isArray(s.reindeerGifts) || s.reindeerGifts.length > 20 ||
+        !Array.isArray(s.reindeerGifts) ||
         !s.reindeerGifts.every((gift) => position(gift) && Number.isInteger(gift.floor) && gift.floor >= 0 &&
           gift.x >= 0 && gift.x <= C.WORLD_W && Number.isInteger(gift.id) && gift.id > 0 && gift.id < s.nextId &&
-          Number.isInteger(gift.money) && gift.money >= 15 && gift.money <= 60) ||
+          Number.isInteger(gift.money) && gift.money >= 10 && gift.money <= 100 &&
+          (gift.source === undefined || ['santa', 'recovered'].includes(gift.source))) ||
         new Set(s.reindeerGifts.map((gift) => gift.id)).size !== s.reindeerGifts.length ||
         (Array.isArray(s.people) && Array.isArray(s.crew) && Array.isArray(s.incidents) && Array.isArray(s.responders) &&
           s.reindeerGifts.some((gift) => [...s.people, ...s.crew, ...s.incidents, ...s.responders].some((a) => a?.id === gift.id))) ||
-        !Array.isArray(s.cryingChildren) || s.cryingChildren.length > C.CHRISTMAS_FLOORS.length ||
-        !s.cryingChildren.every((children) => position(children) && C.CHRISTMAS_FLOORS.includes(children.floor) &&
+        !Array.isArray(s.cryingChildren) ||
+        !s.cryingChildren.every((children) => position(children) && Number.isInteger(children.floor) &&
+          children.floor >= 0 && children.floor < C.FLOORS &&
+          validSlip(children) &&
           children.x >= 0 && children.x < C.WORLD_W && Number.isFinite(children.remaining) &&
           children.remaining > 0 && children.remaining <= T.childrenCrySeconds &&
-          Number.isFinite(children.shpT) && children.shpT >= 0 && children.shpT < 5) ||
+          Number.isFinite(children.shpT) && children.shpT >= 0 && children.shpT < 5 &&
+          ['crying', 'chasing', 'knockedOut'].includes(children.state) &&
+          Number.isFinite(children.stairsT) && children.stairsT >= 0 && children.stairsT < T.stairsSecondsPerFloor &&
+          [-1, 0, 1].includes(children.stairsDir) &&
+          (children.stairsDir !== 0 || children.stairsT === 0) &&
+          children.floor + children.stairsDir >= 0 && children.floor + children.stairsDir < C.FLOORS) ||
         !Number.isInteger(s.poisoningMilestone) || s.poisoningMilestone < 0 || s.poisoningMilestone > Math.floor(s.shp / 500) ||
         !Number.isInteger(s.danielMilestone) || s.danielMilestone < 0 || s.danielMilestone > Math.floor(s.shp / T.danielMilestone) ||
         (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'daniel').length > 1) ||
@@ -6443,7 +6878,8 @@
             f.flight.elapsed >= 0 && f.flight.elapsed < T.furnitureFlightSeconds &&
             Number.isInteger(f.flight.tick) && f.flight.tick === Math.floor(f.flight.elapsed + 1e-7) &&
             Math.abs(f.x - (f.flight.from + (f.flight.to - f.flight.from) * f.flight.elapsed / T.furnitureFlightSeconds)) < 1e-6))) ||
-        C.TOILETS.some((spot) => toiletOccupancy(s, spot.floor) > C.WC.capacity) ||
+        C.TOILETS.some((spot) => toiletOccupancy(s, spot.floor) > C.WC.capacity ||
+          s.incidents.filter((inc) => inc?.kind === 'dirty toilet' && inc.floor === spot.floor).length > 1) ||
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
         !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
@@ -6525,6 +6961,8 @@
       const healGoal = intent && (intent.type === 'heal' || (intent.type === 'use' && c.item && c.item.type === 'medkit'));
       if (intent && ((['incident', 'revive', 'knockout'].includes(intent.type) && !activeIncident(intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
+          (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
+            s.furniture[intent.index].kind !== 'present' || s.furniture[intent.index].stolen)) ||
           (intent.type === 'use' && intent.inc !== undefined && !activeIncident(intent.inc) &&
             !(c.item?.type === 'advancedMedkit' && s.incidents.some((i) => i.id === intent.inc && advancedMedkitTarget(s, i) && !i.escortedBy))) ||
           (intent.type === 'catchAnimal' && !s.people.some((animal) => animal.id === intent.person)) ||

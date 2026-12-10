@@ -26,6 +26,228 @@ function until(s, predicate, limit = 180) {
   assert.ok(predicate(), 'expected the visitor to finish the current activity');
 }
 
+function seedForSlip(succeeds) {
+  for (let seed = 0; seed < 10000; seed++) {
+    if ((sim._rnd({ seed }) < 0.1) === succeeds) return seed;
+  }
+  throw new Error('No matching seed');
+}
+
+test('bodily-fluid messes roll 10% once per contact for ordinary and special NPCs', () => {
+  for (const kind of ['dog poo', 'dog pee puddle', 'Santa vomit', 'reindeer droppings', 'poo skidmarks']) {
+    for (const succeeds of [true, false]) {
+      const s = setup(180);
+      const p = sim.spawnPerson(s, 4, 0, 'regular');
+      Object.assign(p, { floor: 4, x: 250, state: 'waiting', replan: 100, patience: 100 });
+      const mess = sim.addIncident(s, 'mess', 4, 250, { kind });
+      s.seed = seedForSlip(succeeds);
+      const shp = s.shp;
+      advance(s, 0.05);
+      assert.equal(!!p.slipAnim, succeeds, kind);
+      assert.equal(s.shp, shp + (succeeds ? 3 : 0));
+      assert.deepEqual(p.slipContacts, ['m:' + mess.id]);
+      const loaded = sim.deserialize(sim.serialize(s));
+      s.seed = loaded.seed = seedForSlip(true);
+      const after = s.shp;
+      advance(s, 0.05);
+      advance(loaded, 0.05);
+      assert.equal(sim.serialize(s), sim.serialize(loaded));
+      assert.equal(s.shp, after, 'no repeated rolls while standing in one mess');
+      p.x = 200;
+      advance(s, 0.05);
+      assert.equal(p.slipContacts, undefined);
+      p.x = 250;
+      s.seed = seedForSlip(true);
+      advance(s, 0.05);
+      assert.equal(s.shp, after + 3, 're-entry is a new contact');
+    }
+  }
+  const s = setup(181);
+  const santa = sim.addIncident(s, 'santa', 4, 200);
+  Object.assign(santa, { antic: 'pee', anticT: 3 });
+  sim.addIncident(s, 'mess', 4, 200, { kind: 'vomit', foul: true });
+  s.seed = seedForSlip(true);
+  const shp = s.shp;
+  advance(s, 0.05);
+  assert.equal(santa.slipAnim, 1);
+  assert.equal(s.shp, shp + 3);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('passengers roll once on a soiled elevator and can roll again after it is cleaned', () => {
+  const s = setup(182);
+  const p = sim.spawnPerson(s, 0, 4, 'regular');
+  const e = s.elevators[0];
+  e.soiled = 'pee';
+  e.riders.push(p.id);
+  Object.assign(p, { state: 'riding', elev: e.id, leg: 4 });
+  s.seed = seedForSlip(true);
+  const shp = s.shp;
+  advance(s, 0.05);
+  assert.equal(p.slipAnim, 1);
+  assert.equal(s.shp, shp + 3);
+  assert.deepEqual(p.slipContacts, ['cab:' + e.id]);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  s.seed = seedForSlip(true);
+  advance(s, 0.05);
+  assert.equal(s.shp, shp + 3);
+  e.soiled = null;
+  advance(s, 0.05);
+  assert.equal(p.slipContacts, undefined);
+  e.soiled = 'vomit';
+  s.seed = seedForSlip(true);
+  advance(s, 0.05);
+  assert.equal(s.shp, shp + 6);
+});
+
+test('slipping visibly tilts ordinary visitors, special NPCs and children', () => {
+  const previous = globalThis.document;
+  const angles = [];
+  function context() {
+    return new Proxy({
+      rotate(angle) { angles.push(angle); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup(183);
+    const visitor = sim.spawnPerson(s, 4, 0, 'regular');
+    visitor.slipAnim = 0.5;
+    const santa = sim.addIncident(s, 'santa', 4, 260);
+    santa.slipAnim = 0.5;
+    s.cryingChildren.push({ floor: 4, x: 300, remaining: 20, shpT: 0,
+      state: 'crying', stairsT: 0, stairsDir: 0, slipAnim: 0.5 });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const before = sim.serialize(s);
+    renderer.draw(s, 0, 0);
+    assert.ok(angles.filter((angle) => Math.abs(angle + 0.9) < 1e-6).length >= 4);
+    assert.equal(sim.serialize(s), before);
+    assert.doesNotThrow(() => sim.deserialize(before));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('WC use can leave persistent dirt, upsetting visitors and causing vomit until a janitor cleans it', () => {
+  const { dirtyChance, vomitChance, skidChance } = config.WC;
+  const jamChance = config.CANTEEN.jamChance;
+  config.WC.dirtyChance = 1;
+  config.WC.vomitChance = 1;
+  config.WC.skidChance = 0;
+  config.CANTEEN.jamChance = 0;
+  try {
+    const s = setup(171);
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    const useWc = () => {
+      const p = diner(s);
+      Object.assign(p, { floor: toilet.floor, x: toilet.x, state: 'dining', mood: 100 });
+      Object.assign(p.dining, { phase: 'using', toilet: toilet.floor, timer: 0.05, triedToilets: [toilet.floor] });
+      return p;
+    };
+    const first = useWc();
+    advance(s, 0.05);
+    const mess = s.incidents.find((inc) => inc.kind === 'dirty toilet');
+    assert.ok(mess);
+    assert.equal(first.mood, 100);
+    assert.equal(mess.floor, toilet.floor);
+    const loaded = sim.deserialize(sim.serialize(s));
+    assert.ok(loaded.incidents.some((inc) => inc.kind === 'dirty toilet'));
+    const second = useWc();
+    const shp = s.shp;
+    advance(s, 0.05);
+    assert.equal(second.mood, 75);
+    assert.equal(s.shp, shp + 6); // dirty WC reaction and the new vomit mess
+    assert.ok(second.vomitT > 0);
+    assert.ok(s.incidents.some((inc) => inc.kind === 'dirty WC vomit'));
+    assert.equal(s.incidents.filter((inc) => inc.kind === 'dirty toilet').length, 1);
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    Object.assign(janitor, { state: 'idle', floor: toilet.floor, x: toilet.x });
+    config.WC.dirtyChance = 0;
+    advance(s, config.INCIDENTS.mess.work + 0.1);
+    assert.ok(!s.incidents.includes(mess));
+    const third = useWc();
+    advance(s, 0.05);
+    assert.equal(third.mood, 100);
+    assert.ok(!s.incidents.some((inc) => inc.kind === 'dirty toilet'));
+  } finally {
+    config.WC.dirtyChance = dirtyChance;
+    config.WC.vomitChance = vomitChance;
+    config.WC.skidChance = skidChance;
+    config.CANTEEN.jamChance = jamChance;
+  }
+});
+
+test('dirty WC visitors can leave a moving trail of cleanable skidmarks, preserved across saves', () => {
+  const { dirtyChance, vomitChance, skidChance } = config.WC;
+  const jamChance = config.CANTEEN.jamChance;
+  config.WC.dirtyChance = 0;
+  config.WC.vomitChance = 0;
+  config.WC.skidChance = 1;
+  config.CANTEEN.jamChance = 0;
+  try {
+    const s = setup(172);
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    sim.addIncident(s, 'mess', toilet.floor, toilet.x,
+      { kind: 'dirty toilet', foul: true, dirt: { poo: 70, pee: 0, vomit: 0 } });
+    const p = diner(s);
+    Object.assign(p, { floor: toilet.floor, x: toilet.x, state: 'dining' });
+    Object.assign(p.dining, { phase: 'using', toilet: toilet.floor, timer: 0.05, triedToilets: [toilet.floor] });
+    advance(s, 0.05);
+    assert.equal(p.skidT, 8);
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 3);
+    advance(loaded, 3);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    const marks = s.incidents.filter((inc) => inc.kind === 'poo skidmarks');
+    assert.ok(marks.length >= 2);
+    assert.ok(Math.abs(marks[0].x - marks[1].x) >= 12);
+    assert.ok(marks.every((mark) => sim.canHelp(s.crew.find((c) => c.role === 'janitor'), mark) === false));
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    janitor.state = 'idle';
+    assert.equal(sim.canHelp(janitor, marks[0]), true);
+  } finally {
+    Object.assign(config.WC, { dirtyChance, vomitChance, skidChance });
+    config.CANTEEN.jamChance = jamChance;
+  }
+});
+
+test('WC dirt renders poo above 50%, and pee and vomit at 50%, independently', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup();
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    const mess = sim.addIncident(s, 'mess', toilet.floor, toilet.x,
+      { kind: 'dirty toilet', foul: true, dirt: { poo: 50, pee: 49, vomit: 49 } });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const y = render.feetY(toilet.floor);
+    const has = (color) => rectangles.some((r) => r.color === color && Math.abs(r.x - toilet.x) <= 8 && r.y >= y - 10 && r.y <= y);
+    renderer.draw(s, 0, 0);
+    assert.equal(has('#795239'), false);
+    assert.equal(has('#fdd835'), false);
+    assert.equal(has('#91a34e'), false);
+    Object.assign(mess.dirt, { poo: 51, pee: 50, vomit: 50 });
+    rectangles.length = 0;
+    renderer.draw(s, 0, 0);
+    assert.equal(has('#795239'), true);
+    assert.equal(has('#fdd835'), true);
+    assert.equal(has('#91a34e'), true);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    mess.dirt.pee = 101;
+    assert.throws(() => sim.deserialize(sim.serialize(s)));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('passersby remain visible in front of occupied WC doors while visitors inside stay hidden', () => {
   const previous = globalThis.document;
   const rectangles = [];

@@ -36,7 +36,7 @@ test('manager and janitor catch animals after one second of contact for species-
       assert.equal(worker.task, null);
       assert.equal(worker.state, 'idle');
       assert.deepEqual(s.events.filter((event) => event.kind === 'animalCaught').at(-1),
-        { kind: 'animalCaught', text: null, animal: kind, floor, x: catchX, face });
+        { kind: 'animalCaught', text: null, animal: kind, ...(kind === 'dog' ? { breed: animal.breed } : {}), floor, x: catchX, face });
       assert.equal(worker.xp, before + xp);
       assert.ok(s.events.some((event) => event.text && event.text.includes('earned ' + xp + ' XP')));
     }

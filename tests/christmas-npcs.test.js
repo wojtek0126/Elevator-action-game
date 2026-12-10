@@ -23,27 +23,31 @@ function santaEncounter() {
   return { s, santa, victim };
 }
 
-test('Santa gets exactly one seeded 50% arrival chance per shift, preserved across saves and pauses', () => {
-  for (const arrives of [true, false]) {
+test('Santa and Grinch each get an independent seeded 50% chance per shift, preserved across saves and pauses', () => {
+  for (const arrives of [true, false]) for (const grinchArrives of [true, false]) {
     const s = sim.createState(90);
-    s.seed = seedFor((rnd) => (rnd() < 0.5) === arrives);
+    s.seed = seedFor((rnd) => (rnd() < 0.5) === arrives && (rnd() < 0.5) === grinchArrives);
     const before = sim.deserialize(sim.serialize(s));
     sim.advance(s, 0.05, { noPeople: true });
     sim.advance(before, 0.05, { noPeople: true });
     assert.equal(sim.serialize(before), sim.serialize(s));
     assert.equal(s.incidents.filter((inc) => inc.type === 'santa').length, arrives ? 1 : 0);
-    assert.equal(s.incidents.filter((inc) => inc.type === 'grinch').length, 1);
+    assert.equal(s.incidents.filter((inc) => inc.type === 'grinch').length, grinchArrives ? 1 : 0);
     assert.equal(s.holidayRollDay, 1);
     const loaded = sim.deserialize(sim.serialize(s));
     sim.advance(loaded, 0.1, { noPeople: true });
     assert.equal(loaded.incidents.filter((inc) => inc.type === 'santa').length, arrives ? 1 : 0);
+    assert.equal(loaded.incidents.filter((inc) => inc.type === 'grinch').length, grinchArrives ? 1 : 0);
+    loaded.incidents = loaded.incidents.filter((inc) => inc.type !== 'grinch');
+    sim.advance(loaded, 0.1, { noPeople: true });
+    assert.equal(loaded.incidents.filter((inc) => inc.type === 'grinch').length, 0);
     s.dayEnded = true;
     const saved = sim.serialize(s);
     sim.advance(s, 5);
     assert.equal(sim.serialize(s), saved);
     sim.nextDay(s);
     s.incidents = s.incidents.filter((inc) => !['santa', 'grinch'].includes(inc.type));
-    s.seed = seedFor((rnd) => rnd() < 0.5);
+    s.seed = seedFor((rnd) => rnd() < 0.5 && rnd() < 0.5);
     sim.advance(s, 0.05, { noPeople: true });
     assert.equal(s.holidayRollDay, 2);
   }
@@ -152,6 +156,104 @@ test('police physically chase the Grinch, catch him and escort him to their vehi
   assert.equal(s.over, null);
   assert.ok(!s.incidents.includes(grinch), 'police should actually catch and remove the thief');
   assert.ok(s.events.some((event) => event.text && event.text.includes('escorted to the police car')));
+});
+
+test('police and the Grinch have equal knockout outcomes; unconscious loot is dropped and dragged', () => {
+  for (const officerWins of [true, false]) {
+    const s = sim.createState(114);
+    s.money = 10000;
+    const grinch = sim.addIncident(s, 'grinch', 20, 200);
+    grinch.presents = [42];
+    grinch.loot = 1;
+    assert.equal(sim.callService(s, 'police').ok, true);
+    const officer = s.responders[0];
+    Object.assign(officer, { phase: 'work', floor: 20, x: 200, state: 'idle',
+      work: config.TUNING.policeCatchSeconds - 0.05 });
+    s.seed = seedFor((rnd) => (rnd() < 0.5) === officerWins);
+    advance(s, 0.05);
+    if (officerWins) {
+      assert.equal(officer.phase, 'escort');
+      assert.equal(officer.dragging, true);
+      assert.equal(grinch.knockoutCause, 'police');
+      assert.equal(grinch.knockoutT, 30);
+      assert.equal(grinch.loot, 0);
+      assert.equal(s.reindeerGifts[0].money, 42);
+      const loaded = sim.deserialize(sim.serialize(s));
+      advance(s, 2);
+      advance(loaded, 2);
+      assert.equal(sim.serialize(s), sim.serialize(loaded));
+      assert.equal(officer.dragging, true);
+      assert.equal(grinch.escortedBy, officer.id);
+      grinch.knockoutT = 0.05;
+      advance(s, 0.05);
+      assert.equal(officer.dragging, undefined);
+      assert.equal(grinch.knockoutT, undefined);
+      assert.equal(grinch.escortedBy, officer.id);
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    } else {
+      assert.equal(officer.phase, 'knockedOut');
+      assert.equal(officer.knockoutT, 30);
+      assert.equal(grinch.knockoutT, undefined);
+      const loaded = sim.deserialize(sim.serialize(s));
+      advance(s, 5);
+      advance(loaded, 5);
+      assert.equal(sim.serialize(s), sim.serialize(loaded));
+      assert.equal(officer.phase, 'knockedOut');
+      advance(s, 25.05);
+      assert.notEqual(officer.phase, 'knockedOut');
+      assert.ok(s.events.some((event) => event.text === 'The police officer recovered and resumed the search.'));
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+  }
+});
+
+test('police drag an already knocked-out Grinch without another fight', () => {
+  const s = sim.createState(115);
+  const grinch = sim.addIncident(s, 'grinch', 4, 200);
+  grinch.knockoutT = 25;
+  grinch.knockoutCause = 'crew';
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const officer = s.responders[0];
+  Object.assign(officer, { phase: 'travel', floor: 4, x: 200, state: 'idle' });
+  advance(s, 0.05);
+  assert.equal(officer.phase, 'escort');
+  assert.equal(officer.dragging, true);
+  assert.equal(grinch.escortedBy, officer.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Grinch heads to the exit when no presents remain, even with police assigned', () => {
+  const s = sim.createState(112);
+  for (const gift of s.furniture.filter((item) => item.kind === 'present')) gift.stolen = true;
+  const grinch = sim.addIncident(s, 'grinch', 2, sim.STAIRS_CX);
+  assert.equal(sim.callService(s, 'police').ok, true);
+  advance(s, 1);
+  assert.equal(grinch.exiting, true);
+  assert.equal(grinch.mode, 'stairs');
+  s.reindeerGifts.push({ id: s.nextId++, floor: 2, x: sim.STAIRS_CX, money: 25 });
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 22);
+  advance(loaded, 22);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  assert.ok(!s.incidents.includes(grinch));
+  assert.equal(s.reindeerGifts.length, 1);
+  assert.ok(s.events.some((event) => event.text && event.text.includes('left after finding no presents')));
+});
+
+test('an airborne present still counts as a remaining present for the Grinch', () => {
+  const s = sim.createState(113);
+  const presents = s.furniture.filter((item) => item.kind === 'present');
+  presents.forEach((item) => { item.stolen = true; });
+  const gift = presents.find((item) => item.floor === 2);
+  Object.assign(gift, { stolen: false, spent: true, flight: { from: gift.x, to: gift.x - 20, elapsed: 0, tick: 0 } });
+  const grinch = sim.addIncident(s, 'grinch', 2, 200);
+  advance(s, 0.05);
+  assert.equal(grinch.exiting, false);
+  assert.equal(grinch.mode, 'roaming');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  advance(s, 2);
+  assert.equal(gift.flight, null);
+  assert.equal(grinch.exiting, false);
 });
 
 test('police can collect Santa-knocked-out visitors without leaving stale knockout state in saves', () => {
@@ -289,9 +391,24 @@ test('old saves migrate holiday fields without RNG changes and malformed holiday
 test('Santa has distinct animated sprite actions; reindeer, gifts, theft and crying are visible', () => {
   const previous = globalThis.document;
   const rectangles = [];
+  const images = [];
   function context() {
+    let transform = { x: 0, y: 0, sx: 1, sy: 1 };
+    const stack = [];
     return new Proxy({
-      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      save() { stack.push({ ...transform }); },
+      restore() { transform = stack.pop(); },
+      translate(x, y) { transform.x += x * transform.sx; transform.y += y * transform.sy; },
+      scale(x, y) { transform.sx *= x; transform.sy *= y; },
+      fillRect(x, y, width, height) {
+        rectangles.push({
+          x: transform.x + x * transform.sx, y: transform.y + y * transform.sy,
+          width: width * transform.sx, height: height * transform.sy, color: this.fillStyle,
+        });
+      },
+      drawImage(image, x, y) {
+        images.push({ x: transform.x + x * transform.sx, y: transform.y + y * transform.sy, image });
+      },
       createRadialGradient: () => ({ addColorStop() {} }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
   }
@@ -314,12 +431,19 @@ test('Santa has distinct animated sprite actions; reindeer, gifts, theft and cry
       Object.assign(santa, { mode, antic, anticT: antic ? 3 : 0, strikeT });
       const before = sim.serialize(s);
       rectangles.length = 0;
+      images.length = 0;
       renderer.draw(s, 0, 0);
-      const pose = rectangles.filter((r) => r.x >= 55 && r.x <= 86 && r.y > feet - 32 && r.y <= feet);
+      const pose = rectangles.filter((r) => r.x >= 48 && r.x <= 105 && r.y > feet - 24 && r.y <= feet);
+      const santaParts = rectangles.filter((r) => r.x >= 55 && r.x <= 105 && r.y >= feet - 35 && r.y <= feet &&
+        ['#cb283b', '#e13d49', '#e5b094', '#fff6e3', '#a32e32', '#c7e472', '#ffe480', '#ffdba4'].includes(r.color));
+      assert.ok(santaParts.some((r) => r.color === '#cb283b'));
+      assert.ok(santaParts.every((r) => r.y >= feet - 22), 'Santa and action text stay below the ceiling');
+      const indicator = images.find((image) => image.x === 81 && image.image.width === 10);
+      assert.ok(indicator && indicator.y >= feet - 22, 'Santa indicator stays below the ceiling');
       snapshots.push(JSON.stringify(pose));
       rectangles.length = 0;
       renderer.draw(s, 0.18, 0);
-      const animated = rectangles.filter((r) => r.x >= 55 && r.x <= 86 && r.y > feet - 32 && r.y <= feet);
+      const animated = rectangles.filter((r) => r.x >= 48 && r.x <= 105 && r.y > feet - 24 && r.y <= feet);
       assert.notDeepEqual(animated, pose, mode + '/' + antic + ' must animate');
       assert.equal(sim.serialize(s), before);
     }
@@ -331,6 +455,31 @@ test('Santa has distinct animated sprite actions; reindeer, gifts, theft and cry
     grinch.knockoutT = 28;
     santa.knockoutT = 29;
     assert.doesNotThrow(() => renderer.draw(s, 1, 0));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('Santa pee and vomit leave visibly different colored pools', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(111);
+    sim.addIncident(s, 'mess', 4, 160, { kind: 'Santa pee', foul: true });
+    sim.addIncident(s, 'mess', 4, 220, { kind: 'Santa vomit', foul: true });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    const y = render.feetY(4);
+    assert.ok(rectangles.some((r) => r.x === 155 && r.y === y - 2 && r.color === '#fdd835'));
+    assert.ok(rectangles.some((r) => r.x === 215 && r.y === y - 2 && r.color === '#91a34e'));
+    assert.ok(!rectangles.some((r) => r.x === 155 && r.y === y - 2 && r.color === '#91a34e'));
   } finally {
     globalThis.document = previous;
   }
@@ -348,4 +497,113 @@ test('new actions and festive events translate to Polish without losing cash amo
   } finally {
     locale.setLanguage(previous);
   }
+});
+
+test('only the manager opens tree presents once, for $10 to $100, including after saving en route', () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const s = sim.createState(seed);
+    const gift = s.furniture.find((item) => item.floor === 2 && item.kind === 'present');
+    const index = s.furniture.indexOf(gift);
+    const manager = s.crew[0];
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    const action = { intent: { type: 'openTreeGift', index } };
+    assert.equal(sim.performAction(s, janitor.id, action), false);
+    Object.assign(manager, { floor: 2, x: 340 });
+    assert.ok(sim.crewActions(s, manager.id, 2, gift.x).some((a) => a.intent?.type === 'openTreeGift'));
+    assert.equal(sim.performAction(s, manager.id, action), true);
+    const loaded = sim.deserialize(sim.serialize(s));
+    const money = s.money;
+    advance(s, 3);
+    advance(loaded, 3);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    assert.ok(s.money - money >= 10 && s.money - money <= 100);
+    assert.equal(gift.stolen, true);
+    assert.equal(sim.performAction(s, manager.id, action), false);
+  }
+});
+
+test('Grinch steals loose gifts and drops their original values with tree loot when knocked out', () => {
+  const s = sim.createState(107);
+  const grinch = sim.addIncident(s, 'grinch', 4, 250);
+  const gift = { id: s.nextId++, floor: 4, x: 250, money: 57 };
+  s.reindeerGifts.push(gift);
+  advance(s, 3);
+  assert.equal(s.reindeerGifts.length, 0);
+  assert.deepEqual(grinch.presents, [57]);
+  assert.equal(s.cryingChildren[0].state, 'chasing');
+  // Another stolen present must also be recovered without losing its value.
+  grinch.presents.push(100);
+  grinch.loot++;
+  const manager = s.crew[0];
+  Object.assign(manager, { level: 5, xp: config.TUNING.crewXpThresholds[4], stamina: 100, floor: 4, x: grinch.x });
+  assert.equal(sim.performAction(s, manager.id, { intent: { type: 'knockout', id: grinch.id } }), true);
+  advance(s, 0.05);
+  assert.equal(grinch.loot, 0);
+  assert.deepEqual(s.reindeerGifts.map((item) => item.money), [57, 100]);
+  assert.ok(s.reindeerGifts.every((item) => item.source === 'recovered'));
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+});
+
+test('children pursue the Grinch and either KO him or themselves, preserving the outcome across saves', () => {
+  for (const succeeds of [true, false]) {
+    const s = sim.createState(108);
+    const grinch = sim.addIncident(s, 'grinch', 4, 250);
+    s.reindeerGifts.push({ id: s.nextId++, floor: 4, x: 250, money: 31 });
+    advance(s, 3);
+    const child = s.cryingChildren[0];
+    child.x = grinch.x;
+    s.seed = seedFor((rnd) => (rnd() < 0.25) === succeeds);
+    advance(s, 0.05);
+    assert.equal(child.state, succeeds ? 'crying' : 'knockedOut');
+    if (succeeds) {
+      assert.equal(grinch.knockoutCause, 'children');
+      assert.ok(grinch.knockoutT > 29);
+      assert.equal(s.reindeerGifts[0].money, 31);
+    } else {
+      assert.equal(child.remaining, 30);
+      assert.equal(grinch.loot, 1);
+    }
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 2);
+    advance(loaded, 2);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+  }
+});
+
+test('children follow the Grinch up stairs instead of teleporting to another floor', () => {
+  const s = sim.createState(109);
+  const grinch = sim.addIncident(s, 'grinch', 5, 200);
+  const child = { floor: 4, x: 8, remaining: 30, shpT: 0, state: 'chasing', stairsT: 0, stairsDir: 0 };
+  s.cryingChildren.push(child);
+  advance(s, 0.05);
+  assert.equal(child.floor, 4);
+  assert.equal(child.stairsDir, 1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, config.TUNING.stairsSecondsPerFloor + 0.1);
+  advance(loaded, config.TUNING.stairsSecondsPerFloor + 0.1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  assert.equal(child.floor, 5);
+});
+
+test('Santa leaves occasional manager-only cash presents and saves his gift timer', () => {
+  const s = sim.createState(110);
+  const santa = sim.addIncident(s, 'santa', 4, 200);
+  santa.giftT = config.TUNING.santaGiftSeconds - 0.05;
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 0.05);
+  advance(loaded, 0.05);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  assert.equal(s.reindeerGifts.length, 1);
+  const gift = s.reindeerGifts[0];
+  assert.equal(gift.source, 'santa');
+  assert.ok(gift.money >= 10 && gift.money <= 100);
+  const manager = s.crew[0];
+  Object.assign(manager, { floor: gift.floor, x: gift.x });
+  const before = s.money;
+  assert.equal(sim.performAction(s, manager.id, { intent: { type: 'openGift', id: gift.id } }), true);
+  advance(s, 0.05);
+  assert.equal(s.money, before + gift.money);
 });

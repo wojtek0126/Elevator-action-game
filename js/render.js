@@ -536,22 +536,25 @@
     return headY;
   }
 
-  function drawDog(ctx, x, y, t, face) {
+  function drawDog(ctx, x, y, t, face, breed) {
     x = Math.round(x);
     y = Math.round(y);
     const f = face || 1;
     const step = Math.floor(t * 8) % 2;
-    px(ctx, x - 4, y - 5, 8, 5, '#33251f');
-    px(ctx, x + f * 3 - (f < 0 ? 2 : 0) - 1, y - 7, 5, 5, '#33251f');
-    px(ctx, x - 3, y - 4, 6, 3, '#8d5a2b');
-    px(ctx, x - 2, y - 4, 4, 1, '#b47c49');
-    px(ctx, x + f * 3 - (f < 0 ? 2 : 0), y - 6, 3, 3, '#8d5a2b');
-    px(ctx, x + f * 2, y - 7, 1, 3, '#5a3a1a');
+    const colors = C.DOG_BREEDS[breed] || C.DOG_BREEDS.mixed;
+    const long = breed === 'dachshund' ? 3 : 0;
+    const bodyOffset = f > 0 ? long : 0;
+    px(ctx, x - 4 - bodyOffset, y - 5, 8 + long, 5, colors.shade);
+    px(ctx, x + f * 3 - (f < 0 ? 2 : 0) - 1, y - 7, 5, 5, colors.shade);
+    px(ctx, x - 3 - bodyOffset, y - 4, 6 + long, 3, colors.coat);
+    px(ctx, x - 2 - bodyOffset, y - 4, 4 + long, 1, colors.highlight);
+    px(ctx, x + f * 3 - (f < 0 ? 2 : 0), y - 6, 3, 3, colors.coat);
+    px(ctx, x + f * 2, y - (breed === 'shepherd' ? 8 : 7), 1, breed === 'labrador' ? 4 : 3, colors.ear);
     px(ctx, x + f * 4, y - 5, 1, 1, '#151b26');
     px(ctx, x + f * 6, y - 5, 1, 1, '#000');
-    px(ctx, x - 3 + step, y - 1, 1, 1, '#5a3a1a');
-    px(ctx, x + 2 - step, y - 1, 1, 1, '#5a3a1a');
-    px(ctx, x - f * 4, y - 6 + step, 1, 2, '#8d5a2b');
+    px(ctx, x - 3 - bodyOffset + step, y - 1, 1, 1, colors.ear);
+    px(ctx, x + 2 + (f < 0 ? long : 0) - step, y - 1, 1, 1, colors.ear);
+    px(ctx, x - f * (4 + long), y - 6 + step, 1, 2, colors.coat);
   }
   function drawChicken(ctx, x, y, t, face) {
     x = Math.round(x);
@@ -596,6 +599,7 @@
   function drawHolidayCharacter(ctx, type, x, y, t, inc, lying = false) {
     x = Math.round(x);
     y = Math.round(y);
+    const santa = type === 'santa';
     if (lying) {
       ctx.save();
       ctx.translate(x, y - 2);
@@ -604,7 +608,14 @@
       ctx.restore();
       return;
     }
-    const santa = type === 'santa';
+    if (!inc.scaled) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(santa ? 0.7 : 0.75, santa ? 0.7 : 0.75);
+      drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, scaled: true });
+      ctx.restore();
+      return;
+    }
     const f = inc.face || 1;
     const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic;
     const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
@@ -650,28 +661,29 @@
       for (let drop = 0; drop < 9; drop++) {
         px(ctx, x + f * (8 + drop), y - 6 + Math.floor(drop * drop / 12) + gesture, 2, 1, '#ffdc54');
       }
-      text(ctx, 'PSSS!', x - 10, headY - 12, '#ffe480');
+      text(ctx, 'PSSS!', x + f * 12 - (f < 0 ? 20 : 0), y - 19, '#ffe480');
     } else if (inc.antic === 'vomit') {
       for (let drop = 0; drop < 8; drop++) {
         px(ctx, x + f * (5 + drop), headY + 5 + drop * 2 + gesture, 3, 2, '#91a34e');
       }
       px(ctx, armX, y - 12, 3, 3, skin);
-      text(ctx, 'BLEURGH!', x - 14, headY - 12, '#c7e472');
+      text(ctx, 'BLEURGH!', x + f * 12 - (f < 0 ? 32 : 0), y - 19, '#c7e472');
     } else if (inc.mode === 'harassing') {
       px(ctx, armX, y - 17 - gesture, 5, 2, skin);
       px(ctx, armX + f * 5, y - 20 - gesture, 2, 4, skin);
-      px(ctx, x - 13, headY - 13, 29, 9, '#fff0d5');
-      text(ctx, gesture ? 'HO! HO!' : 'OI! YOU!', x - 12, headY - 11, '#a32e32');
+      const bubbleX = x + (f > 0 ? 13 : -42);
+      px(ctx, bubbleX, y - 19, 29, 9, '#fff0d5');
+      text(ctx, gesture ? 'HO! HO!' : 'OI! YOU!', bubbleX + 1, y - 17, '#a32e32');
     } else if (inc.mode === 'stealing') {
       px(ctx, armX + f * gesture, y - 12, 7, 2, skin);
       px(ctx, armX + f * 5, y - 10 + gesture, 5, 5, '#d44a56');
-      text(ctx, 'SNATCH!', x - 12, headY - 12, '#ffe480');
+      text(ctx, 'SNATCH!', x - 12, santa ? headY - 12 : y - 18, '#ffe480');
     } else {
       px(ctx, armX, y - 14 + stride, 2, 5, skin);
       if (santa) {
         px(ctx, x - f * 10, y - 12 + gesture, 3, 6, '#43775b');
         px(ctx, x - f * 10 + 1, y - 14 + gesture, 1, 3, '#43775b');
-        text(ctx, 'HIC!', x - 6, headY - 11 - gesture, '#ffdba4');
+        text(ctx, 'HIC!', x + 10, y - 20 - gesture, '#ffdba4');
       }
     }
     if (!santa && inc.loot > 0) {
@@ -738,9 +750,23 @@
     }
   }
 
+  function drawSlip(ctx, x, y, remaining, draw) {
+    if (!(remaining > 0)) {
+      draw();
+      return;
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.9 * Math.sin(Math.PI * (1 - remaining)));
+    ctx.translate(-x, -y);
+    draw();
+    ctx.restore();
+    text(ctx, 'SLIP!', x - 8, y - 22, '#ffec80');
+  }
+
   function drawPerson(ctx, p, y, t, harasser) {
     if (C.PERSON_KINDS[p.kind]?.animal) {
-      if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face);
+      if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face, p.breed);
       else if (p.kind === 'reindeer') drawReindeer(ctx, p.x, y, t, p.face);
       else drawChicken(ctx, p.x, y, t, p.face);
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
@@ -1093,7 +1119,7 @@
     }
 
     function addAnimalCatch(ev) {
-      view.animalCatches.push({ animal: ev.animal, x: ev.x, y: feetY(ev.floor), face: ev.face, age: 0 });
+      view.animalCatches.push({ animal: ev.animal, breed: ev.breed, x: ev.x, y: feetY(ev.floor), face: ev.face, age: 0 });
     }
 
     function addCrossover(ev) {
@@ -1128,7 +1154,7 @@
         const progress = effect.age / 0.9;
         const y = effect.y - Math.sin(progress * Math.PI) * 9;
         g.globalAlpha = Math.min(1, (1 - progress) * 3);
-        if (effect.animal === 'dog') drawDog(g, effect.x, y, effect.age, effect.face);
+        if (effect.animal === 'dog') drawDog(g, effect.x, y, effect.age, effect.face, effect.breed);
         else if (effect.animal === 'chicken') drawChicken(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'reindeer') drawReindeer(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'cat') drawCat(g, effect.x, y, effect.age);
@@ -1438,7 +1464,8 @@
       }
 
       // incidents (ground layer)
-      s.incidents.forEach((inc) => drawIncidentGround(w, s, inc, t));
+      s.incidents.forEach((inc) => drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim,
+        () => drawIncidentGround(w, s, inc, t)));
 
       for (const furniture of s.furniture) {
         if (furniture.stolen) continue;
@@ -1481,18 +1508,27 @@
       for (const children of s.cryingChildren) {
         for (let i = 0; i < 2; i++) {
           const x = children.x - i * 12;
-          const y = feetY(children.floor);
+          const y = feetY(children.floor + (children.stairsDir || 0) * (children.stairsT || 0) / T.stairsSecondsPerFloor);
           const sob = Math.floor(t * 5 + i) % 2;
-          px(w, x - 2, y - 5, 2, 5, '#343447');
-          px(w, x + 1, y - 5, 2, 5, '#343447');
-          px(w, x - 3, y - 10, 7, 6, i ? '#e7819f' : '#6a97dd');
-          px(w, x - 2, y - 16 + sob, 5, 6, '#efc39a');
-          px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
-          px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
-          px(w, x, y - 11 + sob, 2, 1, '#8e3853');
-          px(w, x - 2, y - 11 + sob * 3, 1, 2, '#79dfff');
-          px(w, x + 3, y - 10 + sob * 3, 1, 2, '#79dfff');
-          text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 24, '#8edfff');
+          if (children.state === 'knockedOut') {
+            px(w, x - 5, y - 4, 9, 3, i ? '#e7819f' : '#6a97dd');
+            px(w, x + 3, y - 5, 5, 4, '#efc39a');
+            px(w, x + 1 + sob, y - 9, 2, 2, '#fff17a');
+            continue;
+          }
+          const run = children.state === 'chasing' ? Math.floor(t * 10 + i) % 2 : 0;
+          drawSlip(w, x, y, children.slipAnim, () => {
+            px(w, x - 2 - run, y - 5, 2, 5, '#343447');
+            px(w, x + 1 + run, y - 5, 2, 5, '#343447');
+            px(w, x - 3, y - 10, 7, 6, i ? '#e7819f' : '#6a97dd');
+            px(w, x - 2, y - 16 + sob, 5, 6, '#efc39a');
+            px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
+            px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
+            px(w, x, y - 11 + sob, 2, 1, '#8e3853');
+            px(w, x - 2, y - 11 + sob * 3, 1, 2, '#79dfff');
+            px(w, x + 3, y - 10 + sob * 3, 1, 2, '#79dfff');
+            text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 24, '#8edfff');
+          });
         }
       }
 
@@ -1506,7 +1542,7 @@
         const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'santa'].includes(inc.type) &&
           inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
-        drawPerson(w, p, feetY(pf), t, harasser);
+        drawSlip(w, p.x, feetY(pf), p.slipAnim, () => drawPerson(w, p, feetY(pf), t, harasser));
         if (p.hitT > 0) {
           px(w, p.x - 4, feetY(pf) - 13, 9, 2, '#fff3a0');
           px(w, p.x - 1, feetY(pf) - 16, 3, 8, '#ff7043');
@@ -1751,12 +1787,18 @@
         const hy = top + 8 + (i >= 4 ? 3 : 0);
         let col = '#e0ac69';
         if (a && a.role) col = ROLE_STYLE[a.role].shirt;
-        else if (a && a.kind === 'dog') col = '#8d5a2b';
+        else if (a && a.kind === 'dog') col = (C.DOG_BREEDS[a.breed] || C.DOG_BREEDS.mixed).coat;
         else if (a && a.kind === 'chicken') col = '#fafafa';
         else if (a && a.kind === 'ceo') col = '#ffd700';
         else if (a && a.kind === 'bigot') col = '#e57373';
-        px(g, hx, hy, 2, 2, col);
-        px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+        if (a?.slipAnim > 0) {
+          px(g, hx - 1, hy + 5, 2, 2, col);
+          px(g, hx + 1, hy + 5, 5, 2, a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+          px(g, hx + 2, hy + 1, 2, 2, '#ffec80');
+        } else {
+          px(g, hx, hy, 2, 2, col);
+          px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+        }
         if (a && (a.vomitT > 0 || (a.dining?.sick && !a.dining.vomitNext && a.dining.messT > 4.4))) {
           px(g, Math.min(cx + 15, hx + 2), hy + 2 + Math.floor(t * 12) % 2, 1, 2, '#91a34e');
         }
@@ -1836,6 +1878,11 @@
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
       if (escort && escort.state === 'stairs') y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       if (inc.knockoutT > 0) {
+        if (inc.type === 'grinch' && escort?.dragging) {
+          drawHolidayCharacter(g, inc.type, x, y, t, inc, true);
+          drawKnockoutStars(g, x, y, t);
+          return;
+        }
         const age = (inc.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) - inc.knockoutT;
         if (inc.type === 'ghost') {
           const ghost = C.GHOST_TIERS[inc.tier];
@@ -1891,9 +1938,25 @@
           }
           break;
         case 'mess':
-          if (inc.foul) {
-            px(g, x - 5, y - 2, 10, 2, /poo/.test(inc.kind) ? '#795239' : '#91a34e');
-            px(g, x - 2, y - 3, 5, 1, /poo/.test(inc.kind) ? '#a57a4d' : '#b7ba65');
+          if (inc.kind === 'dirty toilet') {
+            px(g, x - 6, y - 2, 12, 2, '#73734b');
+            if (inc.dirt.poo > 50) {
+              px(g, x - 6, y - 6, 5, 4, '#795239');
+              px(g, x - 3, y - 8, 3, 3, '#a57a4d');
+            }
+            if (inc.dirt.pee >= 50) px(g, x + 1, y - 2, 7, 2, '#fdd835');
+            if (inc.dirt.vomit >= 50) {
+              px(g, x - 5, y - 4, 8, 2, '#91a34e');
+              px(g, x - 3, y - 5, 5, 1, '#b7ba65');
+            }
+          } else if (inc.foul) {
+            const pee = /pee/.test(inc.kind);
+            const poo = /poo/.test(inc.kind);
+            px(g, x - 5, y - 2, 10, 2, pee ? '#fdd835' : poo ? '#795239' : '#91a34e');
+            px(g, x - 2, y - 3, 5, 1, pee ? '#ffec80' : poo ? '#a57a4d' : '#b7ba65');
+          } else if (inc.kind === 'poo skidmarks') {
+            px(g, x - 6, y - 2, 5, 2, '#795239');
+            px(g, x + 1, y - 2, 5, 2, '#795239');
           } else if (inc.animal) {
             if (/pee/.test(inc.kind)) px(g, x - 5, y - 1, 10, 1, '#fdd835');
             else {
@@ -1959,6 +2022,10 @@
             hair: woman ? '#f1d36d' : '#101017', tie: woman ? '#c62828' : '#ffd700',
             walk: inc.mode === 'harassing' ? 0 : t * 7, angry: inc.mode === 'harassing',
           });
+          if (inc.routine === 'eating') {
+            px(g, x + face * 5, y - 11, 5, 2, '#e6d4ac');
+            text(g, 'YUM', x + face * 7, y - 19, '#e3e7ad');
+          }
           px(g, x - face * 5, y - 8, 3, 5, woman ? '#ece8dc' : '#65452f');
           if (woman) px(g, x - face * 5, y - 7, 2, 1, '#607d8b');
           if (inc.mode === 'harassing') {
@@ -2105,11 +2172,15 @@
 
     function drawIncidentTop(g, s, inc, t) {
       if (inc.hidden || inc.escortedBy || inc.type === 'roofdamage') return;
+      if (inc.type === 'grinch') return;
       const def = C.INCIDENTS[inc.type];
       const harasser = inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa';
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
-      if (inc.type === 'santa' || inc.type === 'grinch') y = feetY(inc.floor) - 39;
+      if (inc.type === 'santa') {
+        x += x > C.WORLD_W - 35 ? -16 : 16;
+        y = feetY(inc.floor) - 14;
+      }
       if (inc.type === 'ghost') y = feetY(inc.floor) - C.GHOST_TIERS[inc.tier].height - 15;
       if (inc.mode === 'stairs') {
         const dir = inc.targetFloor >= inc.floor ? 1 : -1;
@@ -2175,6 +2246,16 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
       }[r.kind];
+      if (r.phase === 'knockedOut') {
+        const age = T.danielKnockoutSeconds - r.knockoutT;
+        drawFalling(g, r.x, y, age,
+          () => drawHuman(g, 0, 0, [r.id % 4, 0, 0], 'm', style),
+          () => drawHuman(g, r.x, y, [r.id % 4, 0, 0], 'm', { ...style, lying: true }));
+        drawKnockoutImpact(g, r.x, y, age);
+        drawKnockoutStars(g, r.x, y, t);
+        text(g, 'KO', r.x - 3, y - 14, '#ffca80');
+        return;
+      }
       if (r.kind === 'ghostbusters' && r.phase === 'work') {
         const ghost = s.incidents.find((inc) => inc.id === r.inc && inc.id === r.ghostFight);
         if (ghost && ghost.floor === r.floor) {
@@ -2202,8 +2283,15 @@
       }
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
       if (r.kind === 'police' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / T.policeCatchSeconds, '#4caf50', '#0a2a0a');
+      if (r.kind === 'police' && r.phase === 'work' &&
+          s.incidents.some((inc) => inc.id === r.inc && inc.type === 'grinch' && !(inc.knockoutT > 0))) {
+        const flash = Math.floor(t * 8) % 2;
+        px(g, r.x + 5, y - 13, 5 + flash * 2, 2, '#fff17a');
+        px(g, r.x + 7, y - 15, 2, 6, '#ff8b56');
+        text(g, 'POW!', r.x + 9, y - 20, '#ffef80');
+      }
       if (r.phase === 'escort') {
-        px(g, r.x + 3, y - 7, 7, 1, '#b0bec5');
+        px(g, r.dragging ? r.x - (r.face || 1) * 7 : r.x + 3, y - (r.dragging ? 3 : 7), 7, 1, '#b0bec5');
         text(g, 'B2', r.x - 2, y - 25, '#90caf9');
       }
       if (r.kind === 'ghostbusters') {

@@ -411,6 +411,7 @@
       let status = 'Awaiting response';
       if (responder) {
         status = responder.phase === 'arriving' ? 'Responder arriving · ' + Math.ceil(responder.t) + 's' :
+          responder.phase === 'knockedOut' ? 'Officer knocked out · ' + Math.ceil(responder.knockoutT) + 's' :
           responder.phase === 'escort' ? 'Transport to car park · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'travel' ? 'Responder travelling · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
@@ -422,7 +423,7 @@
         status = 'In progress · ' + progress + '% complete';
       }
       let detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
-        inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') + (inc.carAccident ? ' · medic / ambulance / Advanced Medikit' : '') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') :
+        inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') + (inc.carAccident ? ' · medic / ambulance / Advanced Medikit' : '') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') + (inc.dirt ? ' · Poo ' + inc.dirt.poo + '% · Pee ' + inc.dirt.pee + '% · Vomit ' + inc.dirt.vomit + '%' : '') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
@@ -746,7 +747,8 @@
     if (document.activeElement !== select) {
       const selected = trackedCctv || select.value;
       const options = targets.map((target) => '<option value="' + target.key + '">' +
-        escapeHtml(locale.t(target.name)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
+        escapeHtml(locale.t(target.name)) + (target.agent.kind === 'dog' ? ' · ' + escapeHtml(locale.t(C.DOG_BREEDS[target.agent.breed].name)) : '') +
+        ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
         ' · #' + target.agent.id + '</option>').join('');
       const html = options || '<option value="">' + locale.t('No animals or NPCs in view.') + '</option>';
       if (select.innerHTML !== html) select.innerHTML = html;

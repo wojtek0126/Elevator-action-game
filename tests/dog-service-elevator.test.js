@@ -3,8 +3,10 @@ const assert = require('node:assert/strict');
 
 require('../js/config.js');
 require('../js/sim.js');
+require('../js/render.js');
+require('../js/locale.js');
 
-const { sim, config } = globalThis.KOE;
+const { sim, config, render, locale } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
 test('a dog can board the service elevator, save mid-trip, and leave at its destination', () => {
@@ -73,5 +75,103 @@ test('dogs can leave pee, poo or vomit in a service cab, which a janitor can cle
   } finally {
     config.PERSON_KINDS.dog.serviceTripRate = tripRate;
     config.PERSON_KINDS.dog.pooRate = accidentRate;
+  }
+});
+
+test('2,000 total SHP releases exactly 20 dogs of every breed once, even at the population cap', () => {
+  const s = sim.createState(211);
+  s.shp = 1999;
+  s.danielMilestone = 2;
+  s.poisoningMilestone = 3;
+  s.harassersSpawned = true;
+  s.holidayRollDay = s.day;
+  for (let i = 0; i < 140; i++) sim.spawnPerson(s, 4, 0, 'regular');
+  sim.advance(s, 0.05, { noIncidents: true });
+  assert.equal(s.people.filter((p) => p.kind === 'dog').length, 0);
+  sim.shitHappens(s, 1, 'milestone');
+  sim.advance(s, 0.05, { noIncidents: true });
+  const dogs = s.people.filter((p) => p.kind === 'dog');
+  assert.equal(dogs.length, 20);
+  assert.equal(s.dogInvasionSpawned, true);
+  assert.deepEqual(new Set(dogs.map((p) => p.breed)), new Set(Object.keys(config.DOG_BREEDS)));
+  assert.ok(dogs.every((p) => p.floor === 0 && p.state === 'walkIn' && p.dest >= 2));
+  assert.equal(s.events.filter((event) => event.text?.startsWith('Doggie invasion!')).length, 1);
+  const startingPositions = dogs.map((dog) => dog.x);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.people.filter((p) => p.kind === 'dog').map((p) => p.breed), dogs.map((p) => p.breed));
+  s.events = [];
+  loaded.events = [];
+  advance(s, 3);
+  advance(loaded, 3);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(dogs.some((dog, i) => dog.x !== startingPositions[i]), 'dogs move into the lobby');
+  sim.advance(loaded, 0.05, { noIncidents: true });
+  assert.equal(loaded.events.some((event) => event.text?.startsWith('Doggie invasion!')), false);
+});
+
+test('old saves keep their original dogs and trigger a pending invasion without consuming RNG on load', () => {
+  const s = sim.createState(212);
+  const dog = sim.spawnPerson(s, 4, 0, 'dog');
+  s.shp = 2100;
+  s.danielMilestone = 3;
+  s.poisoningMilestone = 4;
+  const old = JSON.parse(sim.serialize(s));
+  delete old.dogInvasionSpawned;
+  delete old.people.find((p) => p.id === dog.id).breed;
+  const loaded = sim.deserialize(JSON.stringify(old));
+  assert.equal(loaded.seed, s.seed);
+  assert.equal(loaded.people[0].breed, 'mixed');
+  assert.equal(loaded.dogInvasionSpawned, false);
+  sim.advance(loaded, 0.05, { noIncidents: true });
+  assert.equal(loaded.people.filter((p) => p.kind === 'dog').length, 21);
+  const saved = JSON.parse(sim.serialize(loaded));
+  saved.people[0].breed = 'unknown';
+  assert.throws(() => sim.deserialize(JSON.stringify(saved)));
+  saved.people[0].breed = 'mixed';
+  saved.dogInvasionSpawned = 'yes';
+  assert.throws(() => sim.deserialize(JSON.stringify(saved)));
+});
+
+test('all dog breeds use the normal accident behavior and have distinct sprites', () => {
+  const rate = config.PERSON_KINDS.dog.floorPooRate;
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  config.PERSON_KINDS.dog.floorPooRate = 100;
+  try {
+    const s = sim.createState(213);
+    const breeds = Object.keys(config.DOG_BREEDS);
+    const natural = sim.createState(214);
+    for (let i = 0; i < 80; i++) sim.spawnPerson(natural, 4, 0, 'dog');
+    assert.deepEqual(new Set(natural.people.map((dog) => dog.breed)), new Set(breeds));
+    breeds.forEach((breed, i) => {
+      const dog = sim.spawnPerson(s, 4 + i, 0, 'dog');
+      Object.assign(dog, { breed, x: 100, state: 'waiting', replan: 100, patience: 100 });
+    });
+    advance(s, 0.05);
+    for (let i = 0; i < breeds.length; i++) {
+      assert.ok(s.incidents.some((inc) => inc.type === 'mess' && inc.animal && inc.floor === 4 + i));
+    }
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    breeds.forEach((breed, i) => {
+      const y = render.feetY(4 + i);
+      assert.ok(rectangles.some((r) => r.color === config.DOG_BREEDS[breed].coat && r.x >= 90 && r.x <= 105 && r.y >= y - 8 && r.y <= y));
+    });
+    const before = locale.getLanguage();
+    try {
+      locale.setLanguage('pl');
+      assert.equal(locale.t('German shepherd'), 'Owczarek niemiecki');
+      assert.match(locale.t('Doggie invasion! 20 dogs have entered the building at 2,000 total SHP.'), /Psia inwazja/);
+    } finally { locale.setLanguage(before); }
+  } finally {
+    config.PERSON_KINDS.dog.floorPooRate = rate;
+    globalThis.document = previous;
   }
 });

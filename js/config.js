@@ -68,7 +68,7 @@
   const REST_CHAIRS = [0, 5, 10, 19, 25].map((floor) => ({ floor, x: 88 }));
   const FIRE_EXTINGUISHERS = [0, 3, 5, 10, 13, 19, 25, 29].map((floor) => ({ floor, x: 24 }));
   const TOILETS = [0, 4, 17, 22].map((floor) => ({ floor, x: 354 }));
-  const WC = { capacity: 3, seconds: 15, stamina: 15 };
+  const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25 };
   const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
   const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
   const FURNITURE = FLOOR_TYPES.flatMap((type, floor) => {
@@ -203,6 +203,12 @@
     reindeer: { name: 'Reindeer', weight: 0.35, unlock: 1, joy: 0.5, rageBelow: -1, icon: '🦌', animal: true, pooRate: 1 / 35, floorPooRate: 1 / 50, giftChance: 0.4 },
   };
   const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
+  const DOG_BREEDS = {
+    mixed: { name: 'Mixed breed', coat: '#8d5a2b', shade: '#33251f', highlight: '#b47c49', ear: '#5a3a1a' },
+    labrador: { name: 'Labrador', coat: '#e1b865', shade: '#a77a3b', highlight: '#f5d58b', ear: '#a77a3b' },
+    shepherd: { name: 'German shepherd', coat: '#b47c49', shade: '#312824', highlight: '#d9a366', ear: '#312824' },
+    dachshund: { name: 'Dachshund', coat: '#a54e2b', shade: '#5e281d', highlight: '#d77b4c', ear: '#5e281d' },
+  };
   const CHICKEN_NAMES = ['Zosia', 'Kluseczka', 'Pani Kura', 'Gdakula', 'Jajcarka'];
   // Male / female characters: who is who (anything not listed falls back to the name prefix).
   const FEMALE_NAMES = ['Grażyna', 'Halina', 'Bożena', 'Wiesia', 'Danuta', 'Jadzia', 'Little Tosia', 'Dr. Lis', 'Prof. Kruk'];
@@ -234,7 +240,7 @@
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
     santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
-    grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief visits once per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
+    grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -249,6 +255,8 @@
   const HORROR_MESS_KINDS = ['ectoplasm', 'GET OUT written in blood', 'grave soil'];
 
   const TUNING = {
+    dogInvasionShp: 2000,
+    dogInvasionCount: 20,
     responderLiftWaitSeconds: 12,
     policeCatchSeconds: 3,
     gameMinutesPerSecond: 3, // 24h shift = 480 s at 1x
@@ -324,6 +332,7 @@
     furnitureHitDamage: 20,
     holidayVisitSeconds: 180,
     santaMischiefSeconds: 14,
+    santaGiftSeconds: 45,
     santaKnockoutChance: 0.2,
     knockoutStamina: 25,
     grinchStealSeconds: 3,
@@ -417,7 +426,7 @@
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

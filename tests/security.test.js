@@ -510,6 +510,50 @@ test('office bullies roam between floors and resume their pursuit deterministica
   assert.ok(officeBullies(s).every((inc) => inc.floor === 5 && inc.x > sim.STAIRS_CX && inc.target === p.id));
 });
 
+test('Blobfish and Dick walk to eat, share WC capacity, and return to roaming once each', () => {
+  const s = sim.createState(843);
+  s.shp = 1000;
+  s.poisoningMilestone = 2;
+  s.danielMilestone = 1;
+  for (const c of s.crew) Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X });
+  const pair = ['blobfish', 'dick'].map((type) => sim.addIncident(s, type, 0, 30));
+  const phases = pair.map(() => new Set());
+  for (let second = 0; second < 160 && pair.some((inc) => inc.routine !== 'done'); second++) {
+    advance(s, 1);
+    pair.forEach((inc, i) => phases[i].add(inc.routine));
+    for (const wc of config.TOILETS) assert.ok(sim.toiletOccupancy(s, wc.floor) <= config.WC.capacity);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)), 'save during second ' + second);
+  }
+  for (let i = 0; i < pair.length; i++) {
+    assert.equal(pair[i].routine, 'done');
+    assert.ok(phases[i].has('eating'));
+    assert.ok(phases[i].has('using'));
+    const name = config.INCIDENTS[pair[i].type].name;
+    assert.equal(s.events.filter((event) => event.text === name + ' finished their WC visit.').length, 1);
+  }
+});
+
+test('police interrupt a bully using the WC and escort them without corrupting saves', () => {
+  const s = sim.createState(844);
+  s.shp = 1000;
+  s.poisoningMilestone = 2;
+  s.danielMilestone = 1;
+  const wc = config.TOILETS.find((spot) => spot.floor === 4);
+  const inc = sim.addIncident(s, 'dick', wc.floor, wc.x,
+    { routine: 'using', routineT: 10, wcFloor: wc.floor });
+  assert.equal(sim.toiletOccupancy(s, wc.floor), 1);
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const police = s.responders[0];
+  Object.assign(police, { phase: 'work', floor: wc.floor, x: wc.x, state: 'idle' });
+  advance(s, config.TUNING.policeCatchSeconds + 0.1);
+  assert.equal(police.phase, 'escort');
+  assert.equal(sim.toiletOccupancy(s, wc.floor), 0);
+  for (let second = 0; second < 20 && s.incidents.includes(inc); second++) {
+    advance(s, 1);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
 test('three-minute visits expire exactly, clear staff flags and never repeat after saving or shifting', () => {
   const s = sim.createState(827);
   s.shp = 1000;
