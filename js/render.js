@@ -1521,6 +1521,7 @@
 
       // incidents (ground layer)
       s.incidents.forEach((inc) => {
+        if (inc.lift?.phase === 'riding') return;
         const fighting = KOE.sim.battleWorkers(s, inc).length > 0;
         if (fighting) {
           w.save();
@@ -1888,6 +1889,8 @@
         else if (a && a.kind === 'chicken') col = '#fafafa';
         else if (a && a.kind === 'ceo') col = '#ffd700';
         else if (a && a.kind === 'bigot') col = '#e57373';
+        else if (a && a.type === 'blobfish') col = '#f1d36d';
+        else if (a && a.type === 'dick') col = '#101017';
         if (a?.slipAnim > 0) {
           px(g, hx - 1, hy + 5, 2, 2, col);
           px(g, hx + 1, hy + 5, 5, 2, a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
@@ -1902,6 +1905,13 @@
         if (a?.bodilyT > 0) {
           const color = a.bodilyKind === 'pee' ? '#fdd835' : '#6d4c41';
           px(g, Math.min(cx + 15, hx + 2), hy + 4 + Math.floor(t * 8) % 2, 1, 2, color);
+        }
+        if (a?.lift?.phase === 'riding' && a.mode === 'harassing') {
+          px(g, Math.min(cx + 15, hx + 2), hy + 2 + Math.floor(t * 5) % 2, 2, 1, '#efc39a');
+        }
+        if (a && s.incidents.some((inc) => inc.lift?.id === e.id &&
+            inc.lift.phase === 'riding' && inc.mode === 'harassing' && inc.target === a.id)) {
+          px(g, hx, hy - 2, 2, 1, '#ffb74d');
         }
         if (a && a.kind === 'ghostbusters') {
           px(g, hx + 1, hy + 5, 2, 2, a.phase === 'box' ? C.GHOST_TIERS[a.boxTier].color : '#d7bd75');
@@ -1932,6 +1942,13 @@
       px(g, cx + 2, top + 3, half, 15, '#b0bec5');
       px(g, cx + 16 - half, top + 3, half, 15, '#b0bec5');
       if (half > 0) px(g, cx + 2 + half - 1, top + 3, 1, 15, '#78909c');
+      if (s.incidents.some((inc) => inc.lift?.id === e.id &&
+          inc.lift.phase === 'riding' && inc.bodilyKind === 'pee')) {
+        text(g, 'PSS!', cx + 1, top - 7, '#fdd835');
+      } else if (s.incidents.some((inc) => inc.lift?.id === e.id &&
+          inc.lift.phase === 'riding' && inc.mode === 'harassing')) {
+        text(g, Math.floor(t * 5) % 2 ? 'BLA!' : '!!!', cx + 1, top - 7, '#ffb74d');
+      }
       // status
       if (e.oos && !e.broken) {
         for (let i = 0; i < 4; i++) px(g, cx + 1 + i * 4, top + 1, 2, 2, i % 2 ? '#000' : '#ffeb3b');
@@ -2281,7 +2298,7 @@
     }
 
     function drawIncidentTop(g, s, inc, t) {
-      if (inc.hidden || inc.escortedBy || inc.type === 'roofdamage') return;
+      if (inc.hidden || inc.escortedBy || inc.lift?.phase === 'riding' || inc.type === 'roofdamage') return;
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       if (inc.type === 'grinch') return;
       const def = C.INCIDENTS[inc.type];

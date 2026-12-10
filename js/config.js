@@ -325,6 +325,7 @@
     harasserShpThreshold: 1000,
     harasserVisitSeconds: 180,
     harassmentSeconds: 5,
+    harasserCabPeeRate: 0.004,
     vomitAnimationSeconds: 0.8,
     bodilyAnimationSeconds: 1.5,
     furnitureThrowSeconds: 12,

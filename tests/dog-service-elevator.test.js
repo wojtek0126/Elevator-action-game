@@ -99,6 +99,8 @@ test('2,000 total SHP releases exactly 20 dogs of every breed once, even at the 
   assert.ok(dogs.every((p) => p.floor === 0 && p.state === 'walkIn' && p.dest >= 2));
   assert.equal(s.events.filter((event) => event.text?.startsWith('Doggie invasion!')).length, 1);
   const startingPositions = dogs.map((dog) => dog.x);
+  assert.equal(dogs.filter((dog) => dog.x === 10).length, 10);
+  assert.equal(dogs.filter((dog) => dog.x === config.WORLD_W - 12).length, 10);
   const loaded = sim.deserialize(sim.serialize(s));
   assert.deepEqual(loaded.people.filter((p) => p.kind === 'dog').map((p) => p.breed), dogs.map((p) => p.breed));
   s.events = [];
@@ -106,6 +108,8 @@ test('2,000 total SHP releases exactly 20 dogs of every breed once, even at the 
   advance(s, 3);
   advance(loaded, 3);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(dogs.filter((dog, i) => startingPositions[i] === 10).some((dog) => dog.x > 10));
+  assert.ok(dogs.filter((dog, i) => startingPositions[i] !== 10).some((dog) => dog.x < config.WORLD_W - 12));
   assert.ok(dogs.some((dog, i) => dog.x !== startingPositions[i]), 'dogs move into the lobby');
   sim.advance(loaded, 0.05, { noIncidents: true });
   assert.equal(loaded.events.some((event) => event.text?.startsWith('Doggie invasion!')), false);

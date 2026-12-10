@@ -442,7 +442,7 @@
     for (let i = 0; i < s.people.length; i++) if (s.people[i].id === id) return s.people[i];
     for (let i = 0; i < s.crew.length; i++) if (s.crew[i].id === id) return s.crew[i];
     for (const r of s.responders) if (r.id === id) return r;
-    return s.incidents.find((inc) => inc.id === id && inc.escortedBy) || null;
+    return s.incidents.find((inc) => inc.id === id && (inc.escortedBy || inc.lift?.phase === 'riding')) || null;
   }
 
   const isResponder = (a) => a && Object.prototype.hasOwnProperty.call(C.SERVICES, a.kind);
@@ -1285,6 +1285,11 @@
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
+      if (p.invasionEntry !== undefined &&
+          (p.state !== 'walkIn' || p.floor !== 0 || p.abandoned || p.escortedBy)) {
+        delete p.invasionEntry;
+        delete p.invasionDelay;
+      }
       updateSkidmarks(s, p, dt);
       updateBodilyAnimation(p, dt);
       if (p.vomitT > 0) {
@@ -1304,6 +1309,7 @@
       if (p.state === 'knockedOut') {
         p.knockoutT = Math.max(0, p.knockoutT - dt);
         if (p.knockoutT < 1e-7) {
+          clearDanielRevivalAssignments(s, 'person', p.id);
           p.state = p.knockoutState;
           delete p.knockoutT;
           delete p.knockoutState;
@@ -1383,6 +1389,15 @@
         continue;
       }
       if (p.state === 'walkIn') {
+        if (p.invasionEntry !== undefined) {
+          if (p.invasionDelay > 0) {
+            p.invasionDelay = Math.max(0, p.invasionDelay - dt);
+          } else if (walk(p, p.invasionEntry, walkSpeed, dt, s)) {
+            delete p.invasionEntry;
+            delete p.invasionDelay;
+          }
+          continue;
+        }
         if (walk(p, p.tx, walkSpeed, dt, s)) {
           p.state = 'waiting';
           const e = p.elev ? elevById(s, p.elev) : null;
@@ -1707,6 +1722,17 @@
         }
       } else if (a.escortedBy) {
         continue;
+      } else if (a.lift?.phase === 'riding') {
+        if (a.lift.leg === f) {
+          e.riders.splice(i, 1);
+          a.floor = f;
+          a.x = doorX(e.idx);
+          delete a.lift;
+          a.mode = 'roaming';
+          a.target = null;
+          a.harassT = 0;
+          moved = true;
+        }
       } else if (a.role) {
         if (a.liftTarget === f) {
           e.riders.splice(i, 1);
@@ -1781,6 +1807,19 @@
         return true;
       }
       if (!e.service && date && date.phase === 'seeking' && date.lift === e.id && f === 0) return moved;
+      for (const inc of s.incidents) {
+        if (e.riders.length >= cap) break;
+        if (inc.lift?.phase !== 'waiting' || inc.lift.id !== e.id || inc.floor !== f ||
+            inc.escortedBy || inc.detained || inc.knockoutT > 0 || policeHolding(s, inc) || fireActive(s) ||
+            !usable(e) || e.manualStop) continue;
+        inc.lift.phase = 'riding';
+        inc.mode = 'roaming';
+        inc.target = null;
+        inc.harassT = 0;
+        e.riders.push(inc.id);
+        addStop(e, inc.lift.leg);
+        moved = true;
+      }
       for (const p of s.people) {
         if (e.riders.length >= cap) break;
         if (!p.escortedBy && p.state === 'waiting' && !p.frozenBy && p.elev === e.id && p.floor === f) {
@@ -1856,7 +1895,7 @@
     if (e.possessed) {
       e.riders.forEach((id) => {
         const a = getAgent(s, id);
-        if (a && !a.role && !isResponder(a) && !a.escortedBy) {
+        if (a && !a.role && !isResponder(a) && !a.escortedBy && a.lift?.phase !== 'riding') {
           a.mood = Math.max(0, a.mood - 4 * dt);
           a.scared = 1;
         }
@@ -1903,7 +1942,8 @@
         const full = e.riders.length >= capacity(e);
         const leaving = e.riders.some((id) => {
           const a = getAgent(s, id);
-          return a && (a.role || isResponder(a) ? a.liftTarget === f : !a.escortedBy && a.leg === f);
+          return a && (a.lift?.phase === 'riding' ? a.lift.leg === f :
+            a.role || isResponder(a) ? a.liftTarget === f : !a.escortedBy && a.leg === f);
         });
         if (!full || leaving) {
           e.phase = 'opening';
@@ -2127,7 +2167,41 @@
     }
   }
 
+  function danielKnockoutTarget(s, kind, id) {
+    if (kind === 'person') return s.people.find((p) => p.id === id && p.state === 'knockedOut' &&
+      p.knockoutCause === undefined && !p.escortedBy && !policeHoldingPerson(s, p));
+    if (kind === 'incident') return s.incidents.find((inc) => inc.id === id && inc.knockoutT > 0 &&
+      inc.knockoutCause === undefined && !inc.hidden && !inc.escortedBy && !inc.detained && !policeHolding(s, inc));
+    return null;
+  }
+
+  function clearDanielRevivalAssignments(s, kind, id) {
+    for (const worker of s.crew) {
+      const intent = worker.goal?.intent;
+      if (intent?.type === 'reviveDaniel' && intent.kind === kind && intent.id === id) clearCrewGoal(worker);
+    }
+  }
+
+  function recoverDanielKnockout(s, kind, target, worker) {
+    clearDanielRevivalAssignments(s, kind, target.id);
+    if (kind === 'person') {
+      target.state = target.knockoutState;
+      delete target.knockoutState;
+    } else {
+      if (target.type === 'ghost') {
+        target.progress = 0;
+        clearIncidentAssignments(s, target);
+      }
+      if (HARASSER_TYPES.includes(target.type)) target.age = Math.min(target.age, T.harasserVisitSeconds - 1e-6);
+      if (target.type === 'marauder') target.age = Math.min(target.age, T.marauderVisitSeconds - 1e-6);
+    }
+    delete target.knockoutT;
+    emit(s, 'good', worker.name + ' revived ' + (target.name || C.INCIDENTS[target.type].name) + '.',
+      { floor: target.floor, x: target.x });
+  }
+
   function clearIncidentAssignments(s, inc, preserveAdvancedKit = false) {
+    clearDanielRevivalAssignments(s, 'incident', inc.id);
     for (const c of s.crew) {
       if (c.task === inc.id) c.task = null;
       if (c.follow === inc.id) c.follow = null;
@@ -2162,6 +2236,10 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
+    if (inc.lift?.phase === 'riding') {
+      const e = elevById(s, inc.lift.id);
+      if (e) e.riders = e.riders.filter((id) => id !== inc.id);
+    }
     s.incidents.splice(i, 1);
     clearIncidentAssignments(s, inc);
     if (inc.type === 'fire') syncFireLockdown(s);
@@ -2199,7 +2277,8 @@
         e.riders.forEach((id) => {
           const p = getAgent(s, id);
           if (p && !p.escortedBy) {
-            const target = p.role || isResponder(p) ? p.liftTarget : p.leg;
+            const target = p.lift?.phase === 'riding' ? p.lift.leg :
+              p.role || isResponder(p) ? p.liftTarget : p.leg;
             if (Number.isInteger(target)) addStop(e, target);
           }
         });
@@ -2674,7 +2753,7 @@
   }
 
   function crewNear(s, inc, radius) {
-    if (inc.escortedBy || inc.detained) return [];
+    if (inc.escortedBy || inc.detained || inc.lift?.phase === 'riding') return [];
     return s.crew.filter((c) => c.state === 'idle' && !c.exhausted && !c.awaitingOrders &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
       !(c.goal?.intent?.type === 'use' && c.item?.type === 'extinguisher') &&
@@ -2721,7 +2800,7 @@
     });
     inc.seenSpecial = inc.seenSpecial.filter((id) => {
       const other = s.incidents.find((incident) => incident.id === id);
-      return nearby(other) && other.mode !== 'stairs';
+      return nearby(other) && other.mode !== 'stairs' && other.lift?.phase !== 'riding';
     });
     if (inc.strikeT > 0) inc.strikeT = Math.max(0, inc.strikeT - dt);
     if (inc.mode === 'stairs') {
@@ -2793,14 +2872,14 @@
       p.frozenBy = null;
       p.freezeT = 0;
       const injury = addIncident(s, 'injury', p.floor, p.x, {
-        severity, personVictim: p.id, victim: p.name,
+        severity, personVictim: p.id, victim: p.name, danielKnockoutT: T.danielKnockoutSeconds,
       });
       p.state = 'injured';
       p.injury = injury.id;
       emit(s, 'alarm', 'Daniel S. knocked out ' + p.name + ' with a ' + strike + '. Send medical help.');
     }
     for (const other of s.incidents.slice()) {
-      if (other.escortedBy || other.detained || !DANIEL_SPECIAL_INCIDENTS.includes(other.type) || other.mode === 'stairs' || other.knockoutT > 0 ||
+      if (other.escortedBy || other.detained || other.lift?.phase === 'riding' || !DANIEL_SPECIAL_INCIDENTS.includes(other.type) || other.mode === 'stairs' || other.knockoutT > 0 ||
           other.hidden || other.floor !== inc.floor || Math.abs(other.x - inc.x) > 14 || inc.seenSpecial.includes(other.id)) continue;
       inc.seenSpecial.push(other.id);
       if (rnd(s) >= T.danielSpecialChance) continue;
@@ -2849,8 +2928,9 @@
     for (let i = 0; i < T.dogInvasionCount; i++) {
       const dog = spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), 'dog');
       dog.breed = breeds[i % breeds.length];
-      const offset = Math.floor(i / 2) * 9;
-      dog.x = i % 2 ? 10 + offset : C.WORLD_W - 12 - offset;
+      dog.x = i % 2 ? 10 : C.WORLD_W - 12;
+      dog.invasionEntry = i % 2 ? 100 : C.WORLD_W - 102;
+      dog.invasionDelay = Math.floor(i / 2) * 0.4;
       dog.state = 'walkIn';
     }
     emit(s, 'alarm', 'Doggie invasion! 20 dogs have entered the building at 2,000 total SHP.', { floor: 0, x: HALL_X });
@@ -3194,6 +3274,88 @@
     s.cryingChildren = s.cryingChildren.filter((children) => children.remaining > 1e-7);
   }
 
+  function harassVictim(s, inc, victim, dt, cab = null) {
+    if (inc.mode !== 'harassing' || inc.target !== victim.id) {
+      emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' started harassing ' + victim.name + '.',
+        { floor: inc.floor, x: inc.x });
+    }
+    inc.target = victim.id;
+    inc.mode = 'harassing';
+    inc.harassT += dt;
+    if (inc.harassT < T.harassmentSeconds - 1e-7) return;
+    inc.harassT = 0;
+    inc.harassed++;
+    victim.mood = Math.max(0, victim.mood - 15);
+    victim.patience = Math.max(0, victim.patience - 8);
+    victim.scared = 1;
+    shitHappens(s, 3, C.INCIDENTS[inc.type].name + ' is harassing ' + victim.name);
+    emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' harassed ' + victim.name + ': -15 mood.',
+      { floor: inc.floor, x: inc.x });
+    if (rnd(s) >= 0.2) return;
+    victim.vomitT = T.vomitAnimationSeconds;
+    if (cab) {
+      if (!cab.soiled) {
+        cab.soiled = 'vomit';
+        dirty(s, cab, 30);
+      }
+    } else if (!s.incidents.some((other) => other.type === 'mess' && /vomit/.test(other.kind) &&
+        other.floor === victim.floor && Math.abs(other.x - victim.x) < 24)) {
+      addIncident(s, 'mess', victim.floor, victim.x, { kind: 'vomit', foul: true });
+    }
+    emit(s, 'alarm', victim.name + ' vomited after being harassed by ' + C.INCIDENTS[inc.type].name +
+      '. A janitor is needed.', { floor: victim.floor, x: victim.x });
+  }
+
+  function harasserLift(s, inc, destination, dt, speed) {
+    if (!inc.lift && !inc.spread && s.incidents.some((other) => other !== inc &&
+        HARASSER_TYPES.includes(other.type) && !other.spread && other.floor === inc.floor &&
+        Math.abs(other.x - inc.x) <= T.harasserTogetherDistance)) return false;
+    if (!inc.lift && !inc.liftCooldown && !fireActive(s) && !s.fireLockdown && s.blackout <= 0) {
+      const route = planRoute(s, inc.floor, destination);
+      const e = route && elevById(s, route.elev);
+      if (e && !e.manualStop && e.riders.length < capacity(e)) {
+        inc.lift = { id: e.id, leg: route.leg, phase: 'walking', wait: 0 };
+        inc.mode = 'roaming';
+        inc.harassT = 0;
+      }
+    }
+    if (!inc.lift) return false;
+    const e = elevById(s, inc.lift.id);
+    if (inc.lift.phase !== 'riding' &&
+        (!e || !usable(e) || e.manualStop || fireActive(s) || s.fireLockdown || s.blackout > 0 ||
+         inc.lift.wait >= 15)) {
+      delete inc.lift;
+      inc.liftCooldown = 20;
+      return false;
+    }
+    if (inc.lift.phase === 'riding') {
+      if (!e.soiled && rnd(s) < T.harasserCabPeeRate * dt) {
+        e.soiled = 'pee';
+        dirty(s, e, 30);
+        startBodilyAnimation(inc, 'pee');
+        shitHappens(s, 8, 'accident in cab ' + e.id);
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' peed in elevator ' + e.id + '! A janitor is needed.');
+      }
+      const victim = s.people.find((p) => e.riders.includes(p.id) && p.state === 'riding' &&
+        !C.PERSON_KINDS[p.kind].animal && !p.escortedBy);
+      if (victim) harassVictim(s, inc, victim, dt, e);
+      else {
+        inc.mode = 'roaming';
+        inc.target = null;
+        inc.harassT = 0;
+      }
+      return true;
+    }
+    if (inc.lift.phase === 'walking' && walk(inc, doorX(e.idx), T.walkSpeed * speed, dt, s)) {
+      inc.lift.phase = 'waiting';
+      crewHallCall(e, inc.floor);
+    } else if (inc.lift.phase === 'waiting') {
+      inc.lift.wait += dt;
+      crewHallCall(e, inc.floor);
+    }
+    return true;
+  }
+
   function updateHarasserRoutine(s, inc, dt, speed) {
     if (inc.routine === 'done' || inc.routine === 'waiting' && inc.age < 10) return false;
     if (inc.routine === 'waiting') {
@@ -3247,6 +3409,7 @@
       if (!destination) return true;
     }
     inc.targetFloor = destination.floor;
+    if (inc.floor !== destination.floor && harasserLift(s, inc, destination.floor, dt, speed)) return true;
     inc.targetX = inc.floor === destination.floor ? destination.x : STAIRS_CX;
     if (!walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) return true;
     if (inc.floor !== destination.floor) inc.mode = 'stairs';
@@ -3266,7 +3429,14 @@
       resolveIncident(s, inc, 'left after three minutes');
       return;
     }
+    if (inc.liftCooldown > 0) {
+      inc.liftCooldown = Math.max(0, inc.liftCooldown - dt);
+      if (!inc.liftCooldown) delete inc.liftCooldown;
+    }
+    const speed = inc.type === 'santa' ? 0.7 : inc.type === 'blobfish' ? 0.9 : 1;
+    if (inc.lift?.phase === 'riding' && harasserLift(s, inc, inc.targetFloor, dt, speed)) return;
     if (securityWorkers(s, inc).length) {
+      delete inc.lift;
       if (inc.routine === 'using') {
         inc.routine = 'toilet';
         inc.routineT = 0;
@@ -3275,7 +3445,6 @@
       inc.harassT = 0;
       return;
     }
-    const speed = inc.type === 'santa' ? 0.7 : inc.type === 'blobfish' ? 0.9 : 1;
     if (HARASSER_TYPES.includes(inc.type) && updateHarasserRoutine(s, inc, dt, speed)) return;
     const partner = HARASSER_TYPES.includes(inc.type) &&
       s.incidents.find((other) => other !== inc && HARASSER_TYPES.includes(other.type));
@@ -3288,6 +3457,7 @@
         emit(s, 'alarm', 'Blobfish and Dick split up to harass different floors.', { floor: inc.floor, x: inc.x });
       }
     }
+    if (inc.lift && harasserLift(s, inc, inc.targetFloor, dt, speed)) return;
     const avoidFloors = inc.spread && partner ? [partner.floor, partner.targetFloor] : [];
     if (inc.mode === 'stairs') {
       inc.stairsT += dt * speed;
@@ -3309,43 +3479,20 @@
     const victim = victims.find((p) => p.id === inc.target) || victims.sort((a, b) =>
       Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
       Math.abs(b.floor - inc.floor) * C.FLOOR_H - Math.abs(b.x - inc.x))[0];
-    const previousTarget = inc.target;
-    inc.target = victim ? victim.id : null;
     if (victim && victim.floor === inc.floor && Math.abs(victim.x - inc.x) <= 22) {
-      if (inc.mode !== 'harassing' || previousTarget !== victim.id) {
-        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' started harassing ' + victim.name + '.',
-          { floor: inc.floor, x: inc.x });
-      }
       inc.face = Math.sign(victim.x - inc.x) || inc.face || 1;
-      inc.mode = 'harassing';
-      inc.harassT += dt;
-      if (inc.harassT >= T.harassmentSeconds - 1e-7) {
-        inc.harassT = 0;
-        inc.harassed++;
-        victim.mood = Math.max(0, victim.mood - 15);
-        victim.patience = Math.max(0, victim.patience - 8);
-        victim.scared = 1;
-        shitHappens(s, 3, C.INCIDENTS[inc.type].name + ' is harassing ' + victim.name);
-        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' harassed ' + victim.name + ': -15 mood.',
-          { floor: inc.floor, x: inc.x });
-        if (rnd(s) < 0.2) {
-          victim.vomitT = T.vomitAnimationSeconds;
-          if (!s.incidents.some((other) => other.type === 'mess' && /vomit/.test(other.kind) &&
-              other.floor === victim.floor && Math.abs(other.x - victim.x) < 24)) {
-            addIncident(s, 'mess', victim.floor, victim.x, { kind: 'vomit', foul: true });
-          }
-          emit(s, 'alarm', victim.name + ' vomited after being harassed by ' + C.INCIDENTS[inc.type].name +
-            '. A janitor is needed.', { floor: victim.floor, x: victim.x });
-        }
-      }
+      harassVictim(s, inc, victim, dt);
       return;
     }
+    inc.target = victim ? victim.id : null;
     inc.mode = 'roaming';
     inc.harassT = 0;
     if (victim) {
       inc.targetFloor = victim.floor;
       inc.targetX = victim.floor === inc.floor ? victim.x : STAIRS_CX;
     }
+    if (HARASSER_TYPES.includes(inc.type) && inc.floor !== inc.targetFloor &&
+        harasserLift(s, inc, inc.targetFloor, dt, speed)) return;
     if (walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) {
       if (inc.floor !== inc.targetFloor) inc.mode = 'stairs';
       else if (!victim) {
@@ -3582,6 +3729,13 @@
       if (inc.type === 'santa' && inc.santaWcT > 0 &&
           (inc.knockoutT > 0 || inc.detained || inc.escortedBy || policeHolding(s, inc))) inc.santaWcT = 0;
       if (inc.escortedBy || inc.detained || policeHolding(s, inc)) continue;
+      if (inc.danielKnockoutT > 0) {
+        inc.danielKnockoutT = Math.max(0, inc.danielKnockoutT - dt);
+        if (inc.danielKnockoutT < 1e-7) {
+          resolveIncident(s, inc, 'recovered after the encounter with Daniel S.');
+          continue;
+        }
+      }
       if (['drunk', 'drugvisitor'].includes(inc.type)) {
         const person = s.people.find((p) => p.id === inc.person);
         if (person && person.state === 'injured') {
@@ -3604,12 +3758,19 @@
             continue;
           }
         }
-        if ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
-            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7)) {
+        if (inc.knockoutCause !== undefined && ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
+            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7))) {
           resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' : 'left after three minutes');
         } else {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
           if (inc.knockoutT < 1e-7) {
+            clearDanielRevivalAssignments(s, 'incident', inc.id);
+            if (inc.knockoutCause === undefined && HARASSER_TYPES.includes(inc.type)) {
+              inc.age = Math.min(inc.age, T.harasserVisitSeconds - 1e-6);
+            }
+            if (inc.knockoutCause === undefined && inc.type === 'marauder') {
+              inc.age = Math.min(inc.age, T.marauderVisitSeconds - 1e-6);
+            }
             delete inc.knockoutT;
             if (inc.type === 'ghost') {
               inc.progress = 0;
@@ -3872,7 +4033,7 @@
         if (e) {
           for (const id of e.riders) {
             const p = getAgent(s, id);
-            if (!p || p.role || isResponder(p) || p.escortedBy) continue;
+            if (!p || p.role || isResponder(p) || p.escortedBy || p.lift?.phase === 'riding') continue;
             p.mood = Math.max(0, p.mood - 2.5 * dt);
             if (p.kind === 'claustro') {
               p.trappedT = (p.trappedT || 0) + dt;
@@ -4013,6 +4174,14 @@
         continue;
       }
       if (p.escortedBy) continue;
+      if (p.lift?.phase === 'riding') {
+        delete p.lift;
+        p.mode = 'roaming';
+        p.target = null;
+        p.harassT = 0;
+        p.liftCooldown = 20;
+        continue;
+      }
       if (p.role) {
         p.trappedHeartAttackRolled = false;
         p.liftId = null;
@@ -4191,7 +4360,7 @@
   }
 
   function policeHolding(s, inc) {
-    return s.responders.some((r) => r.kind === 'police' && r.inc === inc.id && r.phase === 'work' &&
+    return inc.lift?.phase !== 'riding' && s.responders.some((r) => r.kind === 'police' && r.inc === inc.id && r.phase === 'work' &&
       r.work > 0 && r.state === 'idle' && r.floor === inc.floor && Math.abs(r.x - inc.x) <= 18);
   }
 
@@ -4297,7 +4466,7 @@
   }
 
   function responderCanReach(s, r, inc) {
-    if (r.floor !== inc.floor || ['riding', 'stairs', 'waitLift'].includes(r.state) ||
+    if (inc.lift?.phase === 'riding' || r.floor !== inc.floor || ['riding', 'stairs', 'waitLift'].includes(r.state) ||
         Math.abs(r.x - inc.x) > 18 || (inc.mode === 'stairs' && inc.stairsT > 0.1)) return false;
     if (r.kind !== 'firebrigade' && s.incidents.some((fire) => fire.type === 'fire' && fire.floor === r.floor &&
         Math.max(r.x, inc.x) >= fire.x - fireRadius(fire) && Math.min(r.x, inc.x) <= fire.x + fireRadius(fire))) return false;
@@ -4328,6 +4497,9 @@
   }
 
   function capturePoliceTarget(s, r, inc) {
+    clearDanielRevivalAssignments(s, 'incident', inc.id);
+    if (inc.lift && inc.lift.phase !== 'riding') delete inc.lift;
+    if (inc.person !== undefined) clearDanielRevivalAssignments(s, 'person', inc.person);
     if (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using') {
       inc.routine = 'toilet';
       inc.routineT = 0;
@@ -4804,6 +4976,19 @@
     }
     c.goal = null;
     c.state = 'idle';
+    if (g?.intent?.type === 'reviveDaniel') {
+      const { kind, id, useKit } = g.intent;
+      const target = danielKnockoutTarget(s, kind, id);
+      if (!target || target.floor !== c.floor || Math.abs(target.x - c.x) > 24 ||
+          (useKit ? !['medkit', 'advancedMedkit'].includes(c.item?.type) : c.role !== 'medic')) {
+        emit(s, 'info', 'The knockout victim is no longer available for revival.');
+        return;
+      }
+      recoverDanielKnockout(s, kind, target, c);
+      awardCrewXp(s, c);
+      if (useKit) useItem(c, c.item.type);
+      return;
+    }
     if (g?.intent?.type === 'reviveChildren') {
       const children = s.cryingChildren.find((group) => group.koId === g.intent.id && group.state === 'knockedOut');
       if (c.role === 'medic' && children && children.floor === c.floor && Math.abs(children.x - c.x) <= 18) {
@@ -4910,7 +5095,7 @@
 
   function canKnockout(c, inc) {
     return [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(inc.type) &&
-      !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0) && c.hp > 0 &&
+      !inc.escortedBy && !inc.detained && inc.lift?.phase !== 'riding' && !(inc.knockoutT > 0) && c.hp > 0 &&
       !c.exhausted && !(c.terrified > 0) &&
       (c.role === 'security' && c.level >= 3 || c.role === 'manager' &&
         (HARASSER_TYPES.includes(inc.type) || c.level >= 5));
@@ -5069,8 +5254,8 @@
   };
 
   function advancedMedkitTarget(s, inc) {
-    return inc.type === 'injury' && s.crew.some((victim) =>
-      victim.id === inc.crewVictim && victim.state === 'down' && victim.hp <= 0);
+    return inc.type === 'injury' && (inc.danielKnockoutT > 0 || s.crew.some((victim) =>
+      victim.id === inc.crewVictim && victim.state === 'down' && victim.hp <= 0));
   }
 
   function crewAidHelpers(s, victimId) {
@@ -5113,6 +5298,15 @@
     if (k === 'food') out.push({ icon: it.icon, label: 'Eat sandwich (+' + T.foodStamina + ' stamina)', eat: true, useful: true });
     if (k === 'holywater' && c.terrified > 0) out.push({ icon: it.icon, label: 'Use holy water on yourself to clear fear', calm: true, useful: true });
     if (k === 'medkit' && c.hp < crewMax(c)) out.push({ icon: it.icon, label: 'Use first-aid kit on yourself (+60 HP)', selfHeal: true, useful: true });
+    if (k === 'medkit' || k === 'advancedMedkit') {
+      for (const [kind, targets] of [['person', s.people], ['incident', s.incidents]]) {
+        targets.filter((target) => target.floor === floor && Math.abs(target.x - x) < 40 &&
+          danielKnockoutTarget(s, kind, target.id)).forEach((target) => out.push({
+          icon: it.icon, label: 'Revive ' + (target.name || C.INCIDENTS[target.type].name) + ' with ' + it.name,
+          floor, x: target.x, intent: { type: 'reviveDaniel', kind, id: target.id, useKit: true }, useful: true,
+        }));
+      }
+    }
     (ITEM_TARGETS[k] || []).forEach((type) => {
       s.incidents
         .filter((i) => !i.escortedBy && !i.detained && i.type === type && i.floor === floor && Math.abs(i.x - x) < 40)
@@ -5204,7 +5398,7 @@
         ok = true;
       } else if (c.item.type === 'advancedMedkit') {
         if (!advancedMedkitTarget(s, inc)) {
-          emit(s, 'info', 'The Advanced Medikit is for knocked-down staff.');
+          emit(s, 'info', 'The Advanced Medikit is for knocked-down staff or Daniel S. knockout victims.');
           return false;
         }
         resolveIncident(s, inc, 'revived with an Advanced Medikit by ' + c.name, true);
@@ -5376,6 +5570,13 @@
       out.push({ icon: '🚪', label: 'Hide in staff quarters until released', floor, x: C.STAFF_HIDEOUT_X, intent: { type: 'hide' }, useful: true });
     }
     if (c.role === 'medic') {
+      for (const [kind, targets] of [['person', s.people], ['incident', s.incidents]]) {
+        targets.filter((target) => target.floor === floor && Math.abs(target.x - x) < 40 &&
+          danielKnockoutTarget(s, kind, target.id)).forEach((target) => out.push({
+          icon: '🩹', label: 'Revive ' + (target.name || C.INCIDENTS[target.type].name),
+          floor, x: target.x, intent: { type: 'reviveDaniel', kind, id: target.id, useKit: false }, useful: true,
+        }));
+      }
       s.cryingChildren.filter((children) => children.state === 'knockedOut' &&
         children.floor === floor && Math.abs(children.x - x) < 40).forEach((children) => {
         out.push({ icon: '🩹', label: 'Revive knocked-out children', floor, x: children.x,
@@ -5435,6 +5636,17 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'reviveDaniel') {
+      const { kind, id, useKit } = action.intent;
+      const target = danielKnockoutTarget(s, kind, id);
+      if (s.over || s.won || s.dayEnded || !target || typeof useKit !== 'boolean' ||
+          (useKit ? !['medkit', 'advancedMedkit'].includes(c.item?.type) : c.role !== 'medic')) {
+        emit(s, 'alarm', 'A medic or medikit is needed to revive this knockout victim.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, target.floor, target.x, { type: 'reviveDaniel', kind, id, useKit });
+    }
     if (action.intent?.type === 'reviveChildren') {
       const children = s.cryingChildren.find((group) => group.koId === action.intent.id && group.state === 'knockedOut');
       if (s.over || s.won || s.dayEnded || c.role !== 'medic' || !children) {
@@ -6156,6 +6368,7 @@
       e.riders.forEach((id) => {
         const a = getAgent(s, id);
         if (a && a.leg !== undefined && a.leg !== null) keep.push(a.leg);
+        if (a?.lift?.phase === 'riding') keep.push(a.lift.leg);
         if (a && (a.role || isResponder(a)) && a.liftTarget !== null) keep.push(a.liftTarget);
       });
       e.stops = e.stops.filter((f) => keep.indexOf(f) !== -1);
@@ -6453,6 +6666,7 @@
       const child = !Number.isInteger(a.id);
       const special = SLIPPERY_NPCS.includes(a.type);
       const blocked = a.escortedBy || a.detained || a.hidden || a.knockoutT > 0 ||
+        a.lift?.phase === 'riding' ||
         ['injured', 'knockedOut', 'stairs'].includes(a.state) || a.mode === 'stairs' ||
         a.stairsDir && child || a.state === 'dining' && a.dining?.phase === 'using' ||
         special && policeHolding(s, a);
@@ -6810,6 +7024,10 @@
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
       (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
+      (p.invasionEntry === undefined ? p.invasionDelay === undefined :
+        p.kind === 'dog' &&
+        [100, C.WORLD_W - 102].includes(p.invasionEntry) &&
+        Number.isFinite(p.invasionDelay) && p.invasionDelay >= 0 && p.invasionDelay <= 4) &&
       validSkidmarks(p) && validSlip(p) && validBodilyAnimation(p) &&
       Number.isFinite(p.hp) && p.hp >= 0 && p.hp <= 100 &&
       (p.hitT === undefined || (Number.isFinite(p.hitT) && p.hitT > 0 && p.hitT <= 0.6)) &&
@@ -6843,7 +7061,15 @@
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
       validSkidmarks(i) && validSlip(i) && validBodilyAnimation(i) &&
-      (i.bodilyT === undefined || ['scumbag', 'disruptor'].includes(i.type)) &&
+      (i.bodilyT === undefined || ['scumbag', 'disruptor', ...HARASSER_TYPES].includes(i.type)) &&
+      (i.liftCooldown === undefined || (HARASSER_TYPES.includes(i.type) &&
+        Number.isFinite(i.liftCooldown) && i.liftCooldown > 0 && i.liftCooldown <= 20)) &&
+      (i.lift === undefined || (HARASSER_TYPES.includes(i.type) && object(i.lift) &&
+        ['walking', 'waiting', 'riding'].includes(i.lift.phase) &&
+        Number.isFinite(i.lift.wait) && i.lift.wait >= 0 && i.lift.wait <= 15 + 1e-6 &&
+        Number.isInteger(i.lift.leg) && i.lift.leg >= 0 && i.lift.leg < C.FLOORS &&
+        s.elevators.some((e) => e.id === i.lift.id && !e.service && e.floors.includes(i.lift.leg) &&
+          (i.lift.phase === 'riding' ? e.riders.includes(i.id) : !e.riders.includes(i.id))))) &&
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
       (i.knockoutCause === undefined || (i.knockoutT > 0 &&
         (i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type) ||
@@ -6857,6 +7083,9 @@
         Number.isFinite(i.knockoutT) && i.knockoutT > 0 &&
         i.knockoutT <= (i.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) &&
         (i.type !== 'ghost' || (!i.hidden && i.progress >= 0 && i.progress < C.INCIDENTS.ghost.work)))) &&
+      (i.danielKnockoutT === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) &&
+        ['light', 'medium'].includes(i.severity) && Number.isFinite(i.danielKnockoutT) &&
+        i.danielKnockoutT > 0 && i.danielKnockoutT <= T.danielKnockoutSeconds)) &&
       (i.guardProgress === undefined || (Number.isFinite(i.guardProgress) && i.guardProgress >= 0 &&
         SECURITY_TARGETS.includes(i.type) && i.guardProgress <= Math.max(4, C.INCIDENTS[i.type].work))) &&
       (i.foul === undefined || (i.type === 'mess' && typeof i.foul === 'boolean')) &&
@@ -6883,7 +7112,7 @@
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
         (i.target === null || Number.isInteger(i.target)) && i.age >= 0 &&
-        (i.type === 'santa' || i.age < T.harasserVisitSeconds) &&
+        (i.type === 'santa' || i.age < T.harasserVisitSeconds || i.knockoutT > 0 && i.knockoutCause === undefined) &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
       (!HARASSER_TYPES.includes(i.type) || (['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) &&
@@ -6923,7 +7152,8 @@
         i.shpT >= 0 && i.shpT < 15 && i.theftT >= 0 && i.theftT < 3 &&
         i.messT >= 0 && i.fireT >= 0 && Number.isInteger(i.loot) && i.loot >= 0 &&
         i.stamina >= 0 && i.stamina <= 100 && (i.roomSide === -1 || i.roomSide === 1) &&
-        i.age >= 0 && (i.type !== 'marauder' || i.age < T.marauderVisitSeconds))) &&
+        i.age >= 0 && (i.type !== 'marauder' || i.age < T.marauderVisitSeconds ||
+          i.knockoutT > 0 && i.knockoutCause === undefined))) &&
       (i.type !== 'fire' || (Number.isInteger(i.intensity) && i.intensity >= 1 && i.intensity <= 3 &&
         numbers(i, ['growT', 'spreadT', 'foamT']) && i.growT >= 0 && i.growT <= T.fireGrowSeconds &&
         i.spreadT >= 0 && i.spreadT < T.fireSpreadSeconds && i.foamT >= 0 && i.foamT <= 3)) &&
@@ -7152,6 +7382,7 @@
       const maintGoal = intent && (intent.type === 'maint' || (intent.type === 'use' && c.item && c.item.type === 'toolbox'));
       const healGoal = intent && (intent.type === 'heal' || (intent.type === 'use' && c.item && c.item.type === 'medkit'));
       if (intent && ((['incident', 'revive', 'knockout'].includes(intent.type) && !activeIncident(intent.id)) ||
+          (intent.type === 'reviveDaniel' && !danielKnockoutTarget(s, intent.kind, intent.id)) ||
           (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
           (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
@@ -7191,7 +7422,13 @@
         if (!a) continue;
         a.floor = floor;
         a.x = doorX(e.idx);
-        if (a.role) {
+        if (a.lift?.phase === 'riding') {
+          delete a.lift;
+          a.mode = 'roaming';
+          a.target = null;
+          a.harassT = 0;
+          a.liftCooldown = 20;
+        } else if (a.role) {
           a.liftId = null;
           a.liftTarget = null;
           routeCrew(s, a);

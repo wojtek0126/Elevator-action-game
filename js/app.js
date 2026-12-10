@@ -423,7 +423,7 @@
       } else if (progress !== null) {
         status = 'In progress · ' + progress + '% complete';
       }
-      let detail = inc.knockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT) + 's left' :
+      let detail = inc.knockoutT > 0 || inc.danielKnockoutT > 0 ? ' · Knocked out · ' + Math.ceil(inc.knockoutT || inc.danielKnockoutT) + 's left' :
         inc.type === 'corpse' ? ' · ' + inc.victim + ' · ' + (inc.age >= C.TUNING.corpseRotSeconds ? 'Rotting · flies · +SHP' : 'Awaiting collection') : inc.type === 'injury' ? ' · ' + (inc.victim || 'Injured person') + (inc.carAccident ? ' · medic / ambulance / Advanced Medikit' : '') : inc.type === 'mess' ? ' · ' + (inc.kind || 'mess') + (inc.dirt ? ' · Poo ' + inc.dirt.poo + '% · Pee ' + inc.dirt.pee + '% · Vomit ' + inc.dirt.vomit + '%' : '') :
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :

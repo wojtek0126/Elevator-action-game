@@ -581,6 +581,104 @@ test('office bullies roam between floors and resume their pursuit deterministica
   assert.ok(officeBullies(s).every((inc) => inc.floor === 5 && inc.x > sim.STAIRS_CX && inc.target === p.id));
 });
 
+test('office bullies board elevators for their routines and resume after saving mid-journey', () => {
+  for (const type of ['blobfish', 'dick']) {
+    const s = sim.createState(932);
+    s.shp = 1000;
+    s.poisoningMilestone = 2;
+    s.danielMilestone = 1;
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+    const inc = sim.addIncident(s, type, 0, 40, { routine: 'canteen' });
+    for (let n = 0; n < 800 && inc.lift?.phase !== 'riding'; n++) advance(s, 0.1);
+    assert.equal(inc.lift?.phase, 'riding', type);
+    const cab = s.elevators.find((e) => e.id === inc.lift.id);
+    assert.ok(cab.riders.includes(inc.id));
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 8);
+    advance(loaded, 8);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    for (let n = 0; n < 1000 && inc.routine !== 'eating'; n++) advance(s, 0.1);
+    assert.equal(inc.routine, 'eating');
+    assert.equal(inc.floor, config.CANTEEN.floor);
+    assert.ok(!s.elevators.some((e) => e.riders.includes(inc.id)));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('bullies harass shared cab passengers and can pee without overwriting existing mess', () => {
+  const rate = config.TUNING.harasserCabPeeRate;
+  config.TUNING.harasserCabPeeRate = 100;
+  try {
+    for (const soiled of [null, 'poo']) {
+      const s = sim.createState(933);
+      s.shp = 1000;
+      s.poisoningMilestone = 2;
+      s.danielMilestone = 1;
+      s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+      const e = s.elevators.find((cab) => !cab.service && cab.floors.includes(5));
+      const p = sim.spawnPerson(s, 0, 5, 'regular');
+      Object.assign(p, { state: 'riding', floor: 0, x: sim.doorX(e.idx), elev: e.id, leg: 5 });
+      const inc = sim.addIncident(s, 'dick', 0, sim.doorX(e.idx),
+        { routine: 'done', harassT: 4.95, mode: 'harassing', target: p.id });
+      inc.lift = { id: e.id, leg: 5, phase: 'riding', wait: 0 };
+      Object.assign(e, { pos: 0, phase: 'idle', stops: [5], riders: [inc.id, p.id], soiled });
+      const mood = p.mood;
+      advance(s, 0.05);
+      assert.equal(p.mood, mood - 15);
+      assert.equal(inc.harassed, 1);
+      assert.equal(e.soiled, soiled || 'pee');
+      if (!soiled) {
+        assert.equal(inc.bodilyKind, 'pee');
+        assert.ok(e.dirt >= 30);
+      }
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+  } finally {
+    config.TUNING.harasserCabPeeRate = rate;
+  }
+});
+
+test('a bully riding an out-of-service cab still exits, and visit expiry removes the rider', () => {
+  for (const expiry of [false, true]) {
+    const s = sim.createState(934);
+    s.shp = 1000;
+    s.poisoningMilestone = 2;
+    s.danielMilestone = 1;
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+    const inc = sim.addIncident(s, 'blobfish', 0, 40, { routine: 'canteen' });
+    for (let n = 0; n < 800 && inc.lift?.phase !== 'riding'; n++) advance(s, 0.1);
+    assert.equal(inc.lift?.phase, 'riding');
+    const cab = s.elevators.find((e) => e.id === inc.lift.id);
+    if (expiry) inc.age = config.TUNING.harasserVisitSeconds - 0.1;
+    else assert.equal(sim.setOutOfService(s, cab.idx, true), true);
+    for (let n = 0; n < 600 && cab.riders.includes(inc.id); n++) advance(s, 0.1);
+    assert.ok(!cab.riders.includes(inc.id));
+    assert.equal(s.incidents.includes(inc), !expiry);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('rescuers evacuate a bully from a broken elevator without corrupting the visit', () => {
+  const s = sim.createState(935);
+  s.shp = 1000;
+  s.money = 100000;
+  s.poisoningMilestone = 2;
+  s.danielMilestone = 1;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  const inc = sim.addIncident(s, 'dick', 0, 40, { routine: 'canteen' });
+  for (let n = 0; n < 800 && inc.lift?.phase !== 'riding'; n++) advance(s, 0.1);
+  assert.equal(inc.lift?.phase, 'riding');
+  const e = s.elevators.find((cab) => cab.id === inc.lift.id);
+  sim.breakdown(s, e, 0.4);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  assert.equal(sim.callService(s, 'rescue').ok, true);
+  for (let n = 0; n < 1200 && e.riders.includes(inc.id); n++) advance(s, 0.1);
+  assert.ok(!e.riders.includes(inc.id));
+  assert.ok(s.incidents.includes(inc));
+  assert.equal(inc.lift, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('Blobfish and Dick walk to eat, share WC capacity, and return to roaming once each', () => {
   const s = sim.createState(843);
   s.shp = 1000;
