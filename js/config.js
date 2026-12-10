@@ -123,7 +123,7 @@
     donut: { name: 'Donut', price: 8, icon: '🍩', roles: ['security'], uses: 1, stock: 1, desc: 'For security only: restores 60 stamina and clears donut cravings. A guard who goes 90 active seconds without one moves 20% slower.' },
     medkit: { name: 'First Aid Kit', price: 25, icon: '🩹', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'One use: treat injuries or stabilize serious ones. Heal yourself or another conscious crew member: +60 HP.' },
     advancedMedkit: { name: 'Advanced Medikit', price: 75, icon: '🚑', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, requires: 'advancedMedkits', desc: 'One use: revive a knocked-down staff member, including serious injuries.' },
-    torch: { name: 'Emergency Torch', price: 20, icon: '🔦', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, wearable: true, desc: 'Wear independently of carried items. Its light removes the 15% movement and work penalty in fire darkness.' },
+    torch: { name: 'Emergency Torch', price: 20, icon: '🔦', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, wearable: true, desc: 'Wear independently of carried items. Its light removes the 15% movement and work penalty in darkness.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 1, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 1, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
@@ -185,6 +185,7 @@
     spectralTraining1: { name: 'Spectral Training I', price: 1500, icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by 10 percentage points.' },
     spectralTraining2: { name: 'Spectral Training II', price: 3000, requires: 'spectralTraining1', icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by another 10 percentage points.' },
     spectralTraining3: { name: 'Spectral Training III', price: 4500, requires: 'spectralTraining2', icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by another 10 percentage points.' },
+    emergencyLighting: { name: 'Emergency Hall Lighting', price: 1200, icon: '💡', desc: 'Automatically lights the halls slightly dimmer than normal during a power or lighting failure.' },
   };
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.
@@ -223,6 +224,7 @@
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
+    lightsout: { shp: 8, name: 'Lights out', icon: '💡', role: 'technician', work: 6, desc: 'The lights have failed. Send a technician to the B1 engine room to restore them.' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
     ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup. A janitor can sweep away a knocked-out tier 1 or 2 ghost.', horror: true },
     shadow: { shp: 30, name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
@@ -336,6 +338,10 @@
     santaMischiefSeconds: 14,
     santaGiftSeconds: 45,
     dirtyToiletAccidentSeconds: 300,
+    lightsOutSeconds: 420,
+    ghostTerrorSeconds: 10,
+    darknessPanicSeconds: 15,
+    darknessPanicRate: 0.01,
     santaKnockoutChance: 0.2,
     knockoutStamina: 25,
     grinchStealSeconds: 3,

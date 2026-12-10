@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim, config } = globalThis.KOE;
+require('../js/render.js');
+const { sim, config, render } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 
 function visibleGhost(s, floor, x) {
@@ -45,6 +46,168 @@ test('ghost shock leaves a temporary terrified status that pauses and survives s
   s.dayEnded = false;
   advance(s, 5.1);
   assert.equal(c.terrified, 0);
+});
+
+test('ghosts in darkness make sober people and troublemakers freeze or run and pee, but spare drunks and the Grinch', () => {
+  const outcomes = new Set();
+  for (let seed = 0; seed < 30 && outcomes.size < 2; seed++) {
+    const s = sim.createState(seed);
+    s.shp = 1000;
+    s.poisoningMilestone = 2;
+    s.danielMilestone = 1;
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+    sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: false });
+    const person = sim.spawnPerson(s, 5, 0, 'regular');
+    const drunk = sim.spawnPerson(s, 5, 0, 'drunk');
+    Object.assign(person, { state: 'waiting', x: 200 });
+    Object.assign(drunk, { state: 'waiting', x: 200 });
+    const bully = sim.addIncident(s, 'blobfish', 5, 200, { routine: 'done' });
+    const grinch = sim.addIncident(s, 'grinch', 5, 200);
+    visibleGhost(s, 5, 200);
+    s.seed = seed;
+    advance(s, 0.05);
+    assert.ok(person.terror);
+    assert.ok(bully.terror);
+    assert.equal(drunk.terror, undefined);
+    assert.equal(grinch.terror, undefined);
+    outcomes.add(person.terror.fleeing);
+    const fled = person.terror.fleeing;
+    const x = person.x;
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 10.1);
+    advance(loaded, 10.1);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    if (fled) {
+      assert.notEqual(person.x, x);
+      assert.ok(s.incidents.some((inc) => inc.kind === 'panic pee'));
+    }
+  }
+  assert.deepEqual([...outcomes].sort(), [false, true]);
+});
+
+test('Santa and ghosts fight with a 50 percent knockout chance each way', () => {
+  const outcomes = new Set();
+  for (let seed = 0; seed < 100; seed++) {
+    const s = sim.createState(seed);
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+    const santa = sim.addIncident(s, 'santa', 5, 200, { targetX: 200 });
+    const ghost = visibleGhost(s, 5, 200);
+    s.seed = seed;
+    advance(s, 0.05);
+    assert.equal(Boolean(santa.knockoutT) !== Boolean(ghost.knockoutT), true);
+    outcomes.add(santa.knockoutT ? 'santa' : 'ghost');
+    assert.ok(s.events.some((event) => event.kind === 'scuffle'));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  assert.deepEqual([...outcomes].sort(), ['ghost', 'santa']);
+});
+
+test('darkness panic runs for 15 seconds, then causes a knockout or vomiting and survives saves', () => {
+  const rate = config.TUNING.darknessPanicRate;
+  try {
+    for (const kind of ['person', 'blobfish', 'dick', 'scumbag']) {
+      const outcomes = new Set();
+      for (let seed = 0; seed < 30 && outcomes.size < 2; seed++) {
+        const s = sim.createState(seed);
+        if (kind === 'scumbag') s.day = 20;
+        s.shp = 1000;
+        s.poisoningMilestone = 2;
+        s.danielMilestone = 1;
+        s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+        sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: false });
+        const target = kind === 'person' ? sim.spawnPerson(s, 5, 0, 'regular') :
+          sim.addIncident(s, kind, 5, 200, { routine: 'done' });
+        Object.assign(target, { floor: 5, x: 200 });
+        if (kind === 'person') target.state = 'waiting';
+        config.TUNING.darknessPanicRate = 100;
+        s.seed = seed;
+        advance(s, 0.05);
+        assert.equal(target.terror?.kind, 'panic', kind);
+        config.TUNING.darknessPanicRate = 0;
+        const loaded = sim.deserialize(sim.serialize(s));
+        advance(s, 14.8);
+        advance(loaded, 14.8);
+        assert.equal(sim.serialize(loaded), sim.serialize(s));
+        assert.ok(target.terror);
+        assert.notEqual(target.x, 200);
+        advance(s, 0.2);
+        advance(loaded, 0.2);
+        assert.equal(sim.serialize(loaded), sim.serialize(s));
+        assert.equal(target.terror, undefined);
+        if (target.knockoutT > 0) {
+          outcomes.add('knockout');
+          assert.equal(target.knockoutCause, 'darkness');
+        } else {
+          outcomes.add('vomit');
+          assert.ok(s.incidents.some((inc) => inc.kind === 'panic vomit'));
+          assert.ok(target.vomitT > 0);
+        }
+        assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+      }
+      assert.deepEqual([...outcomes].sort(), ['knockout', 'vomit'], kind);
+    }
+  } finally {
+    config.TUNING.darknessPanicRate = rate;
+  }
+});
+
+test('ghost terror has a staff chance and nearby torch light protects people in the dark', () => {
+  const rate = config.TUNING.darknessPanicRate;
+  config.TUNING.darknessPanicRate = 0;
+  try {
+    const outcomes = new Set();
+    for (let seed = 0; seed < 100; seed++) {
+      const s = sim.createState(seed);
+      sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: false });
+      const staff = s.crew[0];
+      Object.assign(staff, { state: 'idle', floor: 5, x: 200 });
+      visibleGhost(s, 5, 200);
+      s.seed = seed;
+      advance(s, 0.05);
+      outcomes.add(Boolean(staff.terror));
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+    assert.deepEqual([...outcomes].sort(), [false, true]);
+    const s = sim.createState(3);
+    sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: false });
+    const person = sim.spawnPerson(s, 5, 0, 'regular');
+    Object.assign(person, { state: 'waiting', x: 200 });
+    Object.assign(s.crew[0], { state: 'idle', floor: 5, x: 200, torch: true });
+    visibleGhost(s, 5, 200);
+    advance(s, 0.05);
+    assert.equal(person.terror, undefined);
+  } finally {
+    config.TUNING.darknessPanicRate = rate;
+  }
+});
+
+test('panicking visitors visibly swing their arms while running', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(14);
+    const p = sim.spawnPerson(s, 5, 0, 'regular');
+    Object.assign(p, { x: 200, state: 'waiting',
+      terror: { kind: 'panic', fleeing: true, remaining: 10, destination: 300 } });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const y = render.feetY(5);
+    const frames = [0, 0.12].map((time) => {
+      rectangles.length = 0;
+      renderer.draw(s, time, 0);
+      return rectangles.filter((r) => r.color === '#efc39a' && r.x === 192 && r.y >= y - 17 && r.y <= y - 12);
+    });
+    assert.ok(frames.every((frame) => frame.length));
+    assert.notDeepEqual(frames[0], frames[1]);
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('each staff role can use one carried holy-water dose on themselves to clear fear', () => {

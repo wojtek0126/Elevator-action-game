@@ -115,3 +115,63 @@ test('ambience messages and emergency-light and torch controls are localized', (
   assert.match(locale.t('🔦 Zbyszek switched on the engine-room emergency lights.'), /oświetlenie awaryjne/);
   locale.setLanguage('en');
 });
+
+test('lights-out failures last until a technician repairs the B1 panel and can cut elevator power only above 3000 SHP', () => {
+  for (const shp of [3000, 3001]) {
+    const outcomes = new Set();
+    for (let seed = 0; seed < 100; seed++) {
+      const s = sim.createState(seed);
+      s.shp = shp;
+      s.seed = seed;
+      const inc = sim.spawnRandomIncident(s, 'lightsout');
+      assert.equal(inc.floor, config.ENGINE_PANEL.floor);
+      assert.equal(inc.x, config.ENGINE_PANEL.x);
+      assert.equal(sim.spawnRandomIncident(s, 'lightsout'), null);
+      outcomes.add(inc.fullBlackout);
+      assert.equal(sim.isDark(s), true);
+      assert.equal(sim.powerOut(s), inc.fullBlackout);
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+    assert.deepEqual([...outcomes].sort(), shp === 3000 ? [false] : [false, true]);
+  }
+  const s = sim.createState(42);
+  const inc = sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: true });
+  const tech = s.crew.find((c) => c.role === 'technician');
+  Object.assign(tech, { state: 'idle', floor: config.ENGINE_PANEL.floor, x: config.ENGINE_PANEL.x });
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 7.1);
+  advance(loaded, 7.1);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(!s.incidents.includes(inc));
+  assert.equal(sim.powerOut(s), false);
+  assert.equal(sim.isDark(s), false);
+});
+
+test('emergency hall lighting comes on automatically without restoring elevator power', () => {
+  const s = sim.createState(43);
+  sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: true });
+  s.money = 10000;
+  assert.equal(sim.buyUpgrade(s, 'emergencyLighting').ok, true);
+  assert.equal(sim.isDark(s), false);
+  assert.equal(sim.powerOut(s), true);
+  assert.equal(sim.deserialize(sim.serialize(s)).upgrades.emergencyLighting, true);
+});
+
+test('a technician can reach and repair a full blackout using the stairs', () => {
+  const s = sim.createState(44);
+  const inc = sim.addIncident(s, 'lightsout', 0, 0, { fullBlackout: true });
+  const tech = s.crew.find((c) => c.role === 'technician');
+  Object.assign(tech, { state: 'idle', floor: 0, x: 120 });
+  const action = sim.crewActions(s, tech.id, inc.floor, inc.x)
+    .find((option) => option.intent?.type === 'incident' && option.intent.id === inc.id);
+  assert.ok(action);
+  assert.equal(sim.performAction(s, tech.id, action), true);
+  const loaded = sim.deserialize(sim.serialize(s));
+  for (let i = 0; i < 300 && s.incidents.includes(inc); i++) {
+    advance(s, 0.1);
+    advance(loaded, 0.1);
+  }
+  assert.ok(!s.incidents.includes(inc));
+  assert.equal(sim.powerOut(s), false);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});

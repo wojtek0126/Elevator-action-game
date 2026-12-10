@@ -683,6 +683,20 @@ test('Santa leaves occasional manager-only cash presents and saves his gift time
   assert.equal(s.money, before + gift.money);
 });
 
+test('Santa occasionally shouts his catchphrase and the speech survives saving', () => {
+  const { s, santa } = santaEncounter();
+  santa.age = 44.95;
+  advance(s, 0.05);
+  assert.equal(santa.shoutT, 3);
+  assert.ok(s.events.some((event) => event.text === 'Drunken Santa shouts: "HO HO STUPID HO"!'));
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 2);
+  advance(loaded, 2);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  advance(s, 1.1);
+  assert.equal(santa.shoutT, undefined);
+});
+
 test('Santa physically visits every tree, leaves a present there and resumes his route after saving', () => {
   const s = sim.createState(215);
   const santa = sim.addIncident(s, 'santa', 0, 30);
