@@ -335,6 +335,7 @@ const officeBullies = (s) => s.incidents.filter((inc) => ['blobfish', 'dick'].in
 
 test('Blobfish and Dick arrive together exactly at 1,000 cumulative SHP, even at the incident cap', () => {
   const s = sim.createState(823);
+  s.holidayRollDay = s.day;
   for (let i = 0; i < config.TUNING.maxIncidentsBase + 2; i++) sim.addIncident(s, 'mess', 4, 54);
   const existing = s.incidents.length;
   s.shp = 999;

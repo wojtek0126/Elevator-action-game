@@ -570,6 +570,117 @@
     px(ctx, x + 1 - bob, y - 1, 1, 1, '#ffb300');
   }
 
+  function drawReindeer(ctx, x, y, t, face) {
+    x = Math.round(x);
+    y = Math.round(y);
+    const f = face || 1;
+    const step = Math.floor(t * 7) % 2;
+    px(ctx, x - 6, y - 10, 12, 6, '#915832');
+    px(ctx, x - 3, y - 5, 6, 2, '#c39466');
+    for (const leg of [-5, -2, 2, 4]) {
+      px(ctx, x + leg + (leg < 0 ? step : -step), y - 4, 1, 4, '#633b27');
+    }
+    px(ctx, x + f * 5 - 1, y - 15, 3, 10, '#915832');
+    px(ctx, x + f * 6 - 2, y - 16, 5, 4, '#b57b4a');
+    px(ctx, x + f * 8, y - 14, 2, 2, '#ef4c51');
+    px(ctx, x + f * 6, y - 15, 1, 1, '#161b25');
+    px(ctx, x + f * 4, y - 21, 1, 6, '#d6bd8b');
+    px(ctx, x + f * 7, y - 21, 1, 5, '#d6bd8b');
+    px(ctx, x + f * 4 - 2, y - 20, 3, 1, '#d6bd8b');
+    px(ctx, x + f * 7, y - 19, 3, 1, '#d6bd8b');
+    px(ctx, x + f * 4 - 1, y - 11, 4, 1, '#c62d3e');
+    px(ctx, x + f * 4, y - 10, 2, 2, '#ffe086');
+    px(ctx, x - f * 7, y - 11 + step, 2, 3, '#ded5bd');
+  }
+
+  function drawHolidayCharacter(ctx, type, x, y, t, inc, lying = false) {
+    x = Math.round(x);
+    y = Math.round(y);
+    if (lying) {
+      ctx.save();
+      ctx.translate(x, y - 2);
+      ctx.rotate(-Math.PI / 2);
+      drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, mode: 'down', antic: null, strikeT: 0 });
+      ctx.restore();
+      return;
+    }
+    const santa = type === 'santa';
+    const f = inc.face || 1;
+    const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic;
+    const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
+    const sway = santa && inc.mode !== 'down' ? Math.round(Math.sin(t * 4) * 2) : 0;
+    x += sway;
+    const coat = santa ? '#cb283b' : '#96364a';
+    const skin = santa ? '#e5b094' : '#81c34a';
+    const headY = y - (santa ? 23 : 21) + (inc.antic === 'vomit' ? 3 : 0);
+    px(ctx, x - 5, y - 4, 4, 3 - stride, '#20232a');
+    px(ctx, x + 2, y - 4 + stride, 4, 3 - stride, '#20232a');
+    px(ctx, x - (santa ? 7 : 4), y - 16, santa ? 15 : 9, 12, coat);
+    if (santa) px(ctx, x - 8, y - 13, 17, 7, '#e13d49');
+    px(ctx, x - 1, y - 16, 3, 11, '#fff0d6');
+    px(ctx, x - (santa ? 7 : 4), y - 8, santa ? 15 : 9, 2, '#24232c');
+    px(ctx, x - 1, y - 8, 3, 2, '#ffd56c');
+    px(ctx, x - 4, headY, 9, 7, skin);
+    px(ctx, x - 3, headY + 2, 2, 1, '#25262b');
+    px(ctx, x + 2, headY + 2, 2, 1, '#25262b');
+    if (santa) {
+      px(ctx, x - 4, headY + 4, 9, 3, '#fff6e3');
+      px(ctx, x - 2, headY + 7, 5, 2, '#fff6e3');
+      px(ctx, x, headY + 3, 3, 2, '#f17972');
+    } else {
+      px(ctx, x - 5, headY + 1, 2, 2, skin);
+      px(ctx, x + 5, headY + 1, 2, 2, skin);
+      px(ctx, x - 2, headY + 5, 5, 1, '#273c28');
+      px(ctx, x - 3, headY + 1, 3, 1, '#365829');
+    }
+    px(ctx, x - 4, headY - 2, 9, 2, '#fff6e3');
+    px(ctx, x - 2, headY - 5, 7, 3, '#cb283b');
+    px(ctx, x + 3, headY - 4, 4, 2, '#cb283b');
+    px(ctx, x + 6, headY - 3, 2, 2, '#fff6e3');
+    const gesture = Math.floor(t * 8) % 2;
+    const armX = x + f * (santa ? 8 : 5);
+    if (inc.strikeT > 0) {
+      const reach = 6 + Math.round(Math.sin(inc.strikeT / 0.8 * Math.PI) * 5);
+      const strikeFace = inc.strikeFace || f;
+      px(ctx, x + strikeFace * 6 - (strikeFace < 0 ? reach : 0), y - 15, reach, 3, coat);
+      px(ctx, x + strikeFace * (6 + reach), y - 16, 3, 4, skin);
+      text(ctx, 'POW!', x + strikeFace * 15 - 5, y - 27, '#ffef80');
+    } else if (inc.antic === 'pee') {
+      px(ctx, x + f * 5, y - 8, 3, 2, skin);
+      for (let drop = 0; drop < 9; drop++) {
+        px(ctx, x + f * (8 + drop), y - 6 + Math.floor(drop * drop / 12) + gesture, 2, 1, '#ffdc54');
+      }
+      text(ctx, 'PSSS!', x - 10, headY - 12, '#ffe480');
+    } else if (inc.antic === 'vomit') {
+      for (let drop = 0; drop < 8; drop++) {
+        px(ctx, x + f * (5 + drop), headY + 5 + drop * 2 + gesture, 3, 2, '#91a34e');
+      }
+      px(ctx, armX, y - 12, 3, 3, skin);
+      text(ctx, 'BLEURGH!', x - 14, headY - 12, '#c7e472');
+    } else if (inc.mode === 'harassing') {
+      px(ctx, armX, y - 17 - gesture, 5, 2, skin);
+      px(ctx, armX + f * 5, y - 20 - gesture, 2, 4, skin);
+      px(ctx, x - 13, headY - 13, 29, 9, '#fff0d5');
+      text(ctx, gesture ? 'HO! HO!' : 'OI! YOU!', x - 12, headY - 11, '#a32e32');
+    } else if (inc.mode === 'stealing') {
+      px(ctx, armX + f * gesture, y - 12, 7, 2, skin);
+      px(ctx, armX + f * 5, y - 10 + gesture, 5, 5, '#d44a56');
+      text(ctx, 'SNATCH!', x - 12, headY - 12, '#ffe480');
+    } else {
+      px(ctx, armX, y - 14 + stride, 2, 5, skin);
+      if (santa) {
+        px(ctx, x - f * 10, y - 12 + gesture, 3, 6, '#43775b');
+        px(ctx, x - f * 10 + 1, y - 14 + gesture, 1, 3, '#43775b');
+        text(ctx, 'HIC!', x - 6, headY - 11 - gesture, '#ffdba4');
+      }
+    }
+    if (!santa && inc.loot > 0) {
+      px(ctx, x - f * 8 - 3, y - 13, 7, 9, '#a88147');
+      px(ctx, x - f * 8 - 2, y - 15, 5, 3, '#d5b66c');
+      px(ctx, x - f * 8, y - 12, 2, 4, '#d44a56');
+    }
+  }
+
   function drawCat(ctx, x, y, t) {
     px(ctx, x - 3, y - 4, 7, 4, '#56371d');
     px(ctx, x + 1, y - 6, 4, 4, '#56371d');
@@ -628,8 +739,9 @@
   }
 
   function drawPerson(ctx, p, y, t, harasser) {
-    if (p.kind === 'dog' || p.kind === 'chicken') {
+    if (C.PERSON_KINDS[p.kind]?.animal) {
       if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face);
+      else if (p.kind === 'reindeer') drawReindeer(ctx, p.x, y, t, p.face);
       else drawChicken(ctx, p.x, y, t, p.face);
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
       return;
@@ -1018,6 +1130,7 @@
         g.globalAlpha = Math.min(1, (1 - progress) * 3);
         if (effect.animal === 'dog') drawDog(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'chicken') drawChicken(g, effect.x, y, effect.age, effect.face);
+        else if (effect.animal === 'reindeer') drawReindeer(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'cat') drawCat(g, effect.x, y, effect.age);
         const radius = 4 + progress * 9;
         for (let j = 0; j < 5; j++) {
@@ -1328,6 +1441,7 @@
       s.incidents.forEach((inc) => drawIncidentGround(w, s, inc, t));
 
       for (const furniture of s.furniture) {
+        if (furniture.stolen) continue;
         const x = Math.round(furniture.x);
         const flight = furniture.flight;
         const arc = flight ? Math.round(Math.sin(Math.PI * flight.elapsed / T.furnitureFlightSeconds) * 12) : 0;
@@ -1356,6 +1470,31 @@
           px(w, x + 5, y - 5, 2, 1, '#80deea');
         }
       }
+      for (const gift of s.reindeerGifts) {
+        const x = Math.round(gift.x);
+        const y = feetY(gift.floor);
+        px(w, x - 3, y - 5, 7, 5, '#357aaf');
+        px(w, x - 1, y - 6, 2, 6, '#ffe086');
+        px(w, x - 3, y - 3, 7, 1, '#ffe086');
+        px(w, x + 5, y - 9 - Math.floor(t * 3) % 2, 1, 3, '#fff4bd');
+      }
+      for (const children of s.cryingChildren) {
+        for (let i = 0; i < 2; i++) {
+          const x = children.x - i * 12;
+          const y = feetY(children.floor);
+          const sob = Math.floor(t * 5 + i) % 2;
+          px(w, x - 2, y - 5, 2, 5, '#343447');
+          px(w, x + 1, y - 5, 2, 5, '#343447');
+          px(w, x - 3, y - 10, 7, 6, i ? '#e7819f' : '#6a97dd');
+          px(w, x - 2, y - 16 + sob, 5, 6, '#efc39a');
+          px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
+          px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
+          px(w, x, y - 11 + sob, 2, 1, '#8e3853');
+          px(w, x - 2, y - 11 + sob * 3, 1, 2, '#79dfff');
+          px(w, x + 3, y - 10 + sob * 3, 1, 2, '#79dfff');
+          text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 24, '#8edfff');
+        }
+      }
 
       // people
       for (const p of s.people) {
@@ -1364,7 +1503,7 @@
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
         const pf = escort && escort.state === 'stairs' ? escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir :
           p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
-        const harasser = s.incidents.find((inc) => ['blobfish', 'dick'].includes(inc.type) &&
+        const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'santa'].includes(inc.type) &&
           inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
         drawPerson(w, p, feetY(pf), t, harasser);
@@ -1401,6 +1540,12 @@
         const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
           !inc.hidden && inc.floor === c.floor && inc.x === c.x);
         drawCrew(w, c, y, t, injury ? injury.age : undefined);
+        if (c.strikeT > 0) {
+          const face = c.strikeFace || c.face || 1;
+          const reach = 4 + Math.round(Math.sin(c.strikeT / 0.8 * Math.PI) * 5);
+          px(w, c.x + face * 4 - (face < 0 ? reach : 0), y - 12, reach, 2, '#efc39a');
+          px(w, c.x + face * (5 + reach), y - 14, 2, 5, '#fff3a0');
+        }
         if (c.state === 'down' && !injury) drawKnockoutStars(w, c.x, y, t);
         if (c.state === 'meal') {
           px(w, c.x + 3, y - 9 - Math.floor(t * 3) % 2 * 2, 4, 1, '#e6d4ac');
@@ -1700,9 +1845,14 @@
             px(g, x + 2, y - 3, 1, 1, '#283342');
           });
         } else {
-          const opts = { shirt: '#2775bd', pants: '#17191f' };
-          drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm', opts),
-            () => drawHuman(g, x, y, [0, 0, 0], 'm', { ...opts, lying: true }));
+          if (['santa', 'grinch'].includes(inc.type)) {
+            drawFalling(g, x, y, age, () => drawHolidayCharacter(g, inc.type, 0, 0, t, inc),
+              () => drawHolidayCharacter(g, inc.type, x, y, t, inc, true));
+          } else {
+            const opts = { shirt: '#2775bd', pants: '#17191f' };
+            drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm', opts),
+              () => drawHuman(g, x, y, [0, 0, 0], 'm', { ...opts, lying: true }));
+          }
         }
         text(g, 'KO', x - 3, y - 14, '#ffca80');
         drawKnockoutImpact(g, x, y, age);
@@ -1724,6 +1874,10 @@
         x += side * 11;
       }
       switch (inc.type) {
+        case 'santa':
+        case 'grinch':
+          drawHolidayCharacter(g, inc.type, x, y, t, inc);
+          break;
         case 'corpse':
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
           if (inc.age >= T.corpseRotSeconds) {
@@ -1952,9 +2106,10 @@
     function drawIncidentTop(g, s, inc, t) {
       if (inc.hidden || inc.escortedBy || inc.type === 'roofdamage') return;
       const def = C.INCIDENTS[inc.type];
-      const harasser = inc.type === 'blobfish' || inc.type === 'dick';
+      const harasser = inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa';
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
+      if (inc.type === 'santa' || inc.type === 'grinch') y = feetY(inc.floor) - 39;
       if (inc.type === 'ghost') y = feetY(inc.floor) - C.GHOST_TIERS[inc.tier].height - 15;
       if (inc.mode === 'stairs') {
         const dir = inc.targetFloor >= inc.floor ? 1 : -1;

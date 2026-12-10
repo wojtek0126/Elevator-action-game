@@ -133,7 +133,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'santa', 'grinch'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -166,7 +166,7 @@
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
     securityBooth: { name: 'Security Booth', price: 450, unlock: 3, requires: 'cctv', icon: '🛡️', desc: 'Unlock heavyset security guards from shift 3. Guards patrol CCTV sightings without Auto-Patrol, remove troublemakers and gain four levels of speed and power.' },
-    animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs and chickens across the tower and catch them. Manual orders take priority.' },
+    animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs, chickens and reindeer across the tower and catch them. Manual orders take priority.' },
     contract: { name: 'Hospital Contract', price: 1350, unlock: 4, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
     blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
     muzak: { name: 'Elevator Muzak', price: 900, icon: '🎵', desc: '+15% joy from every trip.' },
@@ -200,6 +200,7 @@
     // Animals wander in, ride the cabs and... leave presents. Clean it up or there is NO joy.
     dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70, serviceTripRate: 1 / 90 },
     chicken: { name: 'Chicken', weight: 0.45, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🐔', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
+    reindeer: { name: 'Reindeer', weight: 0.35, unlock: 1, joy: 0.5, rageBelow: -1, icon: '🦌', animal: true, pooRate: 1 / 35, floorPooRate: 1 / 50, giftChance: 0.4 },
   };
   const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
   const CHICKEN_NAMES = ['Zosia', 'Kluseczka', 'Pani Kura', 'Gdakula', 'Jajcarka'];
@@ -232,6 +233,8 @@
     daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 700 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
+    santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
+    grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief visits once per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 
@@ -319,6 +322,12 @@
     furnitureFlightSeconds: 2,
     furnitureHitChance: 0.3,
     furnitureHitDamage: 20,
+    holidayVisitSeconds: 180,
+    santaMischiefSeconds: 14,
+    santaKnockoutChance: 0.2,
+    knockoutStamina: 25,
+    grinchStealSeconds: 3,
+    childrenCrySeconds: 30,
     harasserSpreadSeconds: 20,
     harasserTogetherDistance: 60,
     seatedStaminaPerHour: 15,
