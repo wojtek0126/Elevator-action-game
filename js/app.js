@@ -415,6 +415,11 @@
     $('ghost-cleanup').textContent = '🚐 SPECTRAL CLEANUP · ' + money(cleanupPrice);
     $('ghost-cleanup').disabled = state.money < cleanupPrice || !state.incidents.some((inc) => inc.type === 'ghost' && inc.responder === null) ||
       state.responders.some((r) => r.kind === 'ghostbusters' && !['leaving', 'departing'].includes(r.phase));
+    const cleaningPrice = sim.servicePrice(state, 'cleaning');
+    $('call-cleaning').textContent = '🧼 CLEANING CREW · ' + money(cleaningPrice);
+    $('call-cleaning').disabled = !state.upgrades.cleaningCrew1 || state.cleaningCallDay === state.day ||
+      state.money < cleaningPrice || !!state.over || state.won || state.dayEnded ||
+      state.responders.some((r) => r.kind === 'cleaning');
     list.innerHTML = '';
     if (!state.incidents.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
@@ -613,19 +618,20 @@
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = item.requires === 'cctv' ? 'REQUIRES CCTV' :
-        item.requires === 'engineRoom' ? 'REQUIRES ENGINE MODIFICATIONS' :
-          item.requires === 'spectralCrew2' ? 'REQUIRES SPECTRAL CREW II' :
-            item.requires === 'spectralCrew3' ? 'REQUIRES SPECTRAL CREW III' :
-              item.requires === 'spectralTraining1' ? 'REQUIRES SPECTRAL TRAINING I' : 'REQUIRES SPECTRAL TRAINING II';
+      const requiredLabel = item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost;
       button.addEventListener('click', () => {
-        const result = sim.buyUpgrade(state, key);
+        const result = owned && /^inspiration[1-4]$/.test(key) ?
+          sim.useInspiration(state, key) : sim.buyUpgrade(state, key);
         showToast(result.msg);
         updateUi();
       });
+      if (owned && /^inspiration[1-4]$/.test(key)) {
+        button.textContent = state.inspirationUsed[key] === state.day ? 'USED THIS SHIFT' : 'USE';
+        button.disabled = state.inspirationUsed[key] === state.day || !!state.over || state.won || state.dayEnded;
+      }
       list.appendChild(row);
     });
     Object.keys(C.MODELS).filter((key) => key !== 'rattlebox').forEach((key) => {
@@ -854,6 +860,8 @@
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
+    const divineClick = state.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor &&
+      Math.abs(point.x - C.DIVINE_SWITCH.x) < 14;
     const dispenserClick = state.dispensers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
     const cabinetClick = state.fireExtinguishers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
     const victim = state.crew.find((c) => c.state === 'down' && c.floor === floor &&
@@ -864,6 +872,7 @@
     }
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
+      !(divineClick && c.id === selectedCrew) &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
       c.floor === floor && Math.abs(c.x - point.x) < 9);
     if (crew) {
@@ -1096,6 +1105,11 @@
     });
     $('ghost-cleanup').addEventListener('click', () => {
       const result = sim.callService(state, 'ghostbusters');
+      showToast(result.msg);
+      updateUi();
+    });
+    $('call-cleaning').addEventListener('click', () => {
+      const result = sim.callCleaningCrew(state);
       showToast(result.msg);
       updateUi();
     });

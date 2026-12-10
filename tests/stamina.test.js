@@ -133,6 +133,79 @@ test('rest room equipment accelerates sleeping and restores health at the advert
   assert.equal(sim.serialize(loaded), sim.serialize(s));
 });
 
+test('automatic recovery buys coffee, keeps carried equipment, rests to 75% and resumes an order after saving', () => {
+  const s = sim.createState(47);
+  s.day = 2;
+  s.money = 10000;
+  assert.equal(sim.buyUpgrade(s, 'autoRecovery').ok, true);
+  const c = s.crew[0];
+  Object.assign(c, { floor: 0, x: config.DISPENSER_X, stamina: 24, item: { type: 'mop', uses: 1 } });
+  assert.equal(sim.commandCrew(s, c.id, 0, 250, null), true);
+  advance(s, 0.1);
+  assert.ok(c.autoRecovery);
+  const loaded = sim.deserialize(sim.serialize(s));
+  for (let i = 0; i < 2500 && loaded.crew[0].autoRecovery; i++) advance(loaded, 0.05);
+  const restored = loaded.crew[0];
+  assert.equal(restored.autoRecovery, undefined);
+  assert.ok(restored.stamina >= sim.crewMax(restored) * 0.75 - 0.1);
+  assert.deepEqual(restored.item, { type: 'mop', uses: 1 });
+  assert.equal(restored.goal?.x, 250);
+});
+
+test('each Inspiration tier is independently usable once per shift and persists', () => {
+  const s = sim.createState(48);
+  s.day = 21;
+  s.money = 100000;
+  for (let tier = 1; tier <= 4; tier++) assert.equal(sim.buyUpgrade(s, 'inspiration' + tier).ok, true);
+  const c = s.crew[0];
+  Object.assign(c, { hp: 40, stamina: 30, terrified: 5, donutT: 50 });
+  assert.equal(sim.useInspiration(s, 'inspiration1').ok, true);
+  assert.equal(c.stamina, sim.crewMax(c));
+  assert.equal(c.hp, 40);
+  assert.equal(sim.useInspiration(s, 'inspiration1').ok, false);
+  assert.equal(sim.useInspiration(s, 'inspiration2').ok, true);
+  assert.equal(c.hp, sim.crewMax(c));
+  Object.assign(c, { hp: 30, stamina: 30 });
+  assert.equal(sim.useInspiration(s, 'inspiration3').ok, true);
+  assert.equal(c.hp, sim.crewMax(c));
+  assert.equal(c.stamina, sim.crewMax(c));
+  assert.equal(sim.useInspiration(s, 'inspiration4').ok, true);
+  assert.equal(c.terrified, 0);
+  assert.equal(c.donutT, 0);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(sim.useInspiration(restored, 'inspiration4').ok, false);
+});
+
+test('Divine Reset requires a staff member at the switch and preserves completed one-time events', () => {
+  const s = sim.createState(49);
+  s.money = 100000;
+  s.joyTotal = 40000;
+  s.shp = 6000;
+  s.poisoningMilestone = 5;
+  s.danielMilestone = 2;
+  s.harassersSpawned = true;
+  s.dogInvasionSpawned = true;
+  s.birdInvasionSpawned = true;
+  assert.equal(sim.buyUpgrade(s, 'engineRoom').ok, true);
+  assert.equal(sim.buyUpgrade(s, 'divineReset').ok, true);
+  const c = s.crew.find((worker) => worker.role === 'janitor');
+  Object.assign(c, { floor: 0, x: 150 });
+  const action = sim.crewActions(s, c.id, config.DIVINE_SWITCH.floor, config.DIVINE_SWITCH.x)
+    .find((option) => option.intent?.type === 'divineReset');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, c.id, action), true);
+  assert.equal(s.shp, 6000);
+  for (let i = 0; i < 2500 && s.shp !== 0; i++) advance(s, 0.05);
+  assert.equal(s.shp, 0);
+  assert.equal(s.joyTotal, 20000);
+  assert.equal(s.divineResetDay, s.day);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.birdInvasionSpawned, true);
+  assert.equal(loaded.dogInvasionSpawned, true);
+  assert.equal(loaded.poisoningMilestone, 5);
+  assert.equal(sim.performAction(loaded, c.id, action), false);
+});
+
 test('voluntary rest cancels a maintenance job and can be redirected before arrival', () => {
   const s = sim.createState(45);
   const c = s.crew.find((person) => person.role === 'technician');

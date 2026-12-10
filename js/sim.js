@@ -15,6 +15,8 @@
     ...Object.entries(C.SUPER_EVENTS).map(([key, def]) => ({ id: 'super:' + key, group: 'Events', label: def.name, reward: 100 })),
     ...Object.entries(C.ROOF_EVENTS).map(([key, def]) => ({ id: 'roof:' + key, group: 'Events', label: def.name, reward: 500 })),
     { id: 'event:dogs', group: 'Events', label: 'Dog invasion', reward: 500 },
+    { id: 'event:birds', group: 'Events', label: 'Bird invasion', reward: 500 },
+    { id: 'event:divineReset', group: 'Events', label: 'Divine reset', reward: 500 },
     { id: 'event:lovers', group: 'Events', label: 'Lovers visit', reward: 100 },
     { id: 'event:date', group: 'Events', label: 'Lovers in the elevator', reward: 100 },
     { id: 'event:crewLove', group: 'Events', label: 'Crew romance', reward: 100 },
@@ -26,7 +28,7 @@
     { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
     { id: 'catch:ghost', group: 'Milestones', label: 'Catch a ghost', reward: 100 },
     { id: 'catch:highGhost', group: 'Milestones', label: 'Catch a tier 3 or 4 ghost', reward: 500 },
-    ...['dog', 'chicken', 'reindeer', 'cat'].map((key) => ({ id: 'catch:' + key, group: 'Milestones', label: C.PERSON_KINDS[key]?.name || C.INCIDENTS[key].name, reward: 50, action: 'Catch' })),
+    ...['dog', 'chicken', 'duck', 'goose', 'reindeer', 'cat'].map((key) => ({ id: 'catch:' + key, group: 'Milestones', label: C.PERSON_KINDS[key]?.name || C.INCIDENTS[key].name, reward: 50, action: 'Catch' })),
     { id: 'toilet:1', group: 'Milestones', label: 'Clean a toilet', reward: 50 },
     { id: 'toilet:10', group: 'Milestones', label: 'Clean 10 toilets', reward: 100 },
     { id: 'presents:50', group: 'Milestones', label: 'Collect 50 presents', reward: 500 },
@@ -147,6 +149,13 @@
     s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp);
     emit(s, 'shp', '💩 +' + pts + ' SHP' + (why ? ' — ' + why : ''), { pts });
     if (hadMult) emit(s, 'alarm', '💔 Joy multiplier lost! Back to ×1.');
+  }
+
+  function removeShp(s, points) {
+    const removed = Math.min(s.shp, points);
+    s.shp -= removed;
+    s.divineShpOffset += removed;
+    if (removed) emit(s, 'good', '-' + removed + ' SHP');
   }
 
   // Nothing nice happening? The SUPER bar and the joy multiplier slowly cool down.
@@ -430,8 +439,10 @@
       incidents: [],
       harassersSpawned: false,
       dogInvasionSpawned: false,
+      birdInvasionSpawned: false,
       poisoningMilestone: 0,
       danielMilestone: 0,
+      milestoneRulesV2: true,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
@@ -439,6 +450,10 @@
       sprinklerDay: 0,
       sprayT: 0,
       upgrades: {},
+      inspirationUsed: {},
+      divineResetDay: 0,
+      divineShpOffset: 0,
+      cleaningCallDay: 0,
       engineOverrideActive: false,
       blackout: 0,
       emergencyLightsActive: false,
@@ -614,7 +629,7 @@
     const p = {
       id: s.nextId++,
       kind,
-      name: kind === 'ceo' ? pick(s, C.CEO_NAMES) : kind === 'dog' ? pick(s, C.DOG_NAMES) + ' the dog' : kind === 'chicken' ? pick(s, C.CHICKEN_NAMES) + ' the chicken' :
+      name: kind === 'ceo' ? pick(s, C.CEO_NAMES) : kind === 'dog' ? pick(s, C.DOG_NAMES) + ' the dog' : ['chicken', 'duck', 'goose'].includes(kind) ? pick(s, C.CHICKEN_NAMES) + ' the ' + kind :
         kind === 'reindeer' ? pick(s, ['Rudolph', 'Dasher', 'Dancer', 'Comet', 'Blitzen']) + ' the reindeer' : pick(s, C.PEOPLE_NAMES),
       trappedT: 0,
       floor: from,
@@ -935,14 +950,13 @@
   }
 
   function updatePoisoning(s) {
-    const milestone = Math.floor(s.shp / 500);
-    while (s.poisoningMilestone < milestone) {
-      s.poisoningMilestone++;
+    if (s.shp >= 2500 && s.poisoningMilestone < 5) {
+      s.poisoningMilestone = 5;
       const outbreak = rnd(s) < 0.5;
       emit(s, outbreak ? 'alarm' : 'info', outbreak ?
-        'Canteen food poisoning at ' + s.poisoningMilestone * 500 + ' SHP! The mystery stew has won. Diners need toilets, then the exit.' :
-        'Canteen inspection at ' + s.poisoningMilestone * 500 + ' SHP: the mystery stew passed. This time.');
-      if (!outbreak) continue;
+        'Canteen food poisoning at 2500 SHP! The mystery stew has won. Diners need toilets, then the exit.' :
+        'Canteen inspection at 2500 SHP: the mystery stew passed. This time.');
+      if (!outbreak) return;
       unlockAchievement(s, 'event:poisoning');
       for (const p of s.people) {
         if (!p.dining || p.dining.sick || p.floor !== C.CANTEEN.floor ||
@@ -1265,6 +1279,44 @@
     if (p.kind !== 'reindeer') emit(s, 'sfx', null, { sfx: p.kind === 'dog' ? 'bark' : 'cluck' });
   }
 
+  function updateAnimalAction(s, p, dt) {
+    if (!['dog', 'chicken', 'duck', 'goose'].includes(p.kind)) return false;
+    const active = ['walkIn', 'waiting', 'walkOut'].includes(p.state) && !p.escortedBy &&
+      !p.frozenBy && !p.terror && !p.abandoned && p.invasionEntry === undefined &&
+      !s.crew.some((c) => c.goal?.intent?.type === 'catchAnimal' && c.goal.intent.person === p.id);
+    if (!active) {
+      delete p.animalAction;
+      return false;
+    }
+    if (!p.animalAction) {
+      if (rnd(s) >= dt / 24) return false;
+      const victim = p.kind === 'goose' && s.people.find((other) => other.kind === 'regular' &&
+        other.floor === p.floor && Math.abs(other.x - p.x) < 70 &&
+        ['walkIn', 'waiting', 'walkOut'].includes(other.state) && !other.escortedBy);
+      if (victim && rnd(s) < 0.6) {
+        p.animalAction = { kind: 'chase', timer: 4, target: victim.id };
+      } else if (p.kind === 'dog' && rnd(s) < 0.5) {
+        p.animalAction = { kind: rnd(s) < 0.5 ? 'sit' : 'lie', timer: rint(s, 2, 6) };
+      } else {
+        p.animalAction = { kind: 'jump', timer: 0.6 };
+      }
+    }
+    const action = p.animalAction;
+    action.timer = Math.max(0, action.timer - dt);
+    if (action.kind === 'chase') {
+      const victim = s.people.find((other) => other.id === action.target && other.kind === 'regular' &&
+        other.floor === p.floor && ['walkIn', 'waiting', 'walkOut'].includes(other.state));
+      if (!victim) action.timer = 0;
+      else if (Math.abs(victim.x - p.x) <= 8) {
+        p.face = Math.sign(victim.x - p.x) || p.face;
+        p.animalAction = { kind: 'bite', timer: 0.7 };
+        shitHappens(s, 1, 'a goose nipped a visitor');
+      } else walk(p, victim.x, T.walkSpeed * 1.4, dt, s);
+    }
+    if (action.timer <= 1e-7 && p.animalAction === action) delete p.animalAction;
+    return action.kind !== 'jump';
+  }
+
   // Bigots make trouble wherever they go (more so the grumpier they get).
   function bigotTrouble(s, p, dt) {
     const kd = C.PERSON_KINDS[p.kind];
@@ -1525,6 +1577,7 @@
         }
       }
       if (p.scared > 0) p.scared -= dt;
+      if (C.PERSON_KINDS[p.kind]?.animal && updateAnimalAction(s, p, dt)) continue;
       if (p.state === 'walkToSeat' || p.state === 'chatting') {
         if (!loungeSafe(s, p.floor) || p.socialRemaining <= 0) {
           p.state = 'walkOut';
@@ -2404,6 +2457,7 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
+    if (inc.type === 'mess') removeShp(s, inc.kind === 'dirty toilet' ? 2 : 1);
     if (inc.type === 'mess' && inc.kind === 'dirty toilet') {
       s.achievements.toilets = Math.min(10, s.achievements.toilets + 1);
       unlockAchievement(s, 'toilet:1');
@@ -2496,6 +2550,7 @@
       }
     }
     if (inc.type === 'cat') {
+      removeShp(s, 50);
       s.joyTotal += 250;
       s.money += 40;
       emit(s, 'float', '+250 joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
@@ -3115,7 +3170,22 @@
       dog.invasionDelay = Math.floor(i / 2) * 0.4;
       dog.state = 'walkIn';
     }
-    emit(s, 'alarm', 'Doggie invasion! 20 dogs have entered the building at 2,000 total SHP.', { floor: 0, x: HALL_X });
+    emit(s, 'alarm', 'Doggie invasion! 20 dogs have entered the building at 4,000 total SHP.', { floor: 0, x: HALL_X });
+  }
+
+  function trySpawnBirdInvasion(s) {
+    if (s.birdInvasionSpawned || s.shp < T.birdInvasionShp) return;
+    s.birdInvasionSpawned = true;
+    unlockAchievement(s, 'event:birds');
+    const kinds = ['chicken', 'duck', 'goose'];
+    for (let i = 0; i < T.birdInvasionCount; i++) {
+      const bird = spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), kinds[i % kinds.length]);
+      bird.x = i % 2 ? 10 : C.WORLD_W - 12;
+      bird.invasionEntry = i % 2 ? 100 : C.WORLD_W - 102;
+      bird.invasionDelay = Math.floor(i / 2) * 0.4;
+      bird.state = 'walkIn';
+    }
+    emit(s, 'alarm', 'Bird invasion! Chickens, ducks and geese entered at 5,000 total SHP.', { floor: 0, x: HALL_X });
   }
 
   function trySpawnHolidayVisitors(s) {
@@ -4602,7 +4672,8 @@
 
   // ---------- responders ----------
   function servicePrice(s, kind) {
-    const base = C.SERVICES[kind].price + (kind === 'buildingrepair' ? Math.max(0, (s.roofScars || []).length - 1) * 150 : 0);
+    const base = C.SERVICES[kind].price + (kind === 'buildingrepair' ? Math.max(0, (s.roofScars || []).length - 1) * 150 : 0) +
+      (kind === 'cleaning' ? (s.upgrades.cleaningCrew3 ? 1200 : s.upgrades.cleaningCrew2 ? 600 : 0) : 0);
     return price(s, base * (s.upgrades.contract ? 0.7 : 1));
   }
 
@@ -4676,6 +4747,7 @@
         ['dead', 'hidden', 'down', 'hospital', 'sleeping', 'riding', 'stairs'].includes(manager.state)) {
       return { ok: false, msg: 'Select an available manager to call the vending service.' };
     }
+
     if (s.responders.some((r) => r.kind === 'vending')) return { ok: false, msg: 'The vending service is already on its way.' };
     if (!s.dispensers.some((d) => needsRestock(d, 'dispenser'))) return { ok: false, msg: 'All dispensers are already full.' };
     const cost = servicePrice(s, 'vending');
@@ -4693,6 +4765,31 @@
     emit(s, 'info', 'Vending service is on the way.');
     emit(s, 'sfx', null, { sfx: 'phone' });
     return { ok: true, msg: 'Vending service called.' };
+  }
+
+  function callCleaningCrew(s) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Cleaning service requires an active shift.' };
+    if (!s.upgrades.cleaningCrew1) return { ok: false, msg: 'Purchase Cleaning Crew I first.' };
+    if (s.cleaningCallDay === s.day) return { ok: false, msg: 'The cleaning crew has already been called this shift.' };
+    if (s.responders.some((r) => r.kind === 'cleaning')) return { ok: false, msg: 'The cleaning crew is already on site.' };
+    const cost = servicePrice(s, 'cleaning');
+    if (s.money < cost) return { ok: false, msg: 'Not enough money for the cleaning crew.' };
+    s.money -= cost;
+    s.cleaningCallDay = s.day;
+    const roles = s.upgrades.cleaningCrew2 ? ['floor', 'toilet'] : ['all'];
+    if (s.upgrades.cleaningCrew3) roles.push('cab');
+    for (const role of roles) {
+      const r = { id: s.nextId++, kind: 'cleaning', cleanerRole: role, cleanTarget: null,
+        inc: null, phase: 'arriving', t: C.SERVICES.cleaning.delay * (s.upgrades.contract ? 0.6 : 1),
+        floor: C.MIN_FLOOR, x: 0, work: 0, state: 'idle', goal: null,
+        liftId: null, liftTarget: null, stairsT: 0, stairsDir: 0, waitT: 0 };
+      r.x = responderVehicleX(r);
+      s.responders.push(r);
+    }
+    unlockAchievement(s, 'service:cleaning');
+    emit(s, 'info', 'The professional cleaning crew is on the way.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, msg: 'Cleaning crew called.' };
   }
 
   function crewAbilityStatus(s, c, kind) {
@@ -4948,6 +5045,100 @@
     emit(s, 'good', 'Police caught ' + (prisoner.name || C.INCIDENTS[inc.type].name) + ' and are escorting them to the car park.');
   }
 
+  function updateProfessionalCleaner(s, r, dt) {
+    if (r.phase === 'arriving') {
+      r.t = Math.max(0, r.t - dt);
+      if (r.t === 0) r.phase = 'travel';
+      return;
+    }
+    if (r.phase === 'leaving') {
+      if (travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt)) {
+        Object.assign(r, { phase: 'departing', t: 2, goal: null });
+      }
+      return;
+    }
+    if (r.cleanerRole === 'cab') {
+      let cab = r.cleanTarget && elevById(s, r.cleanTarget);
+      if (cab && (!(cab.dirt > 0 || cab.soiled) || cab.broken || cab.possessed || cab.falling)) {
+        if (cab.autoReturn === 'clean') setOutOfService(s, cab.idx, false);
+        r.cleanTarget = null;
+        r.work = 0;
+        cab = null;
+      }
+      if (!cab) {
+        cab = s.elevators.find((e) => (e.dirt > 0 || e.soiled) && !e.broken && !e.possessed && !e.falling &&
+          !e.oos && !e.autoReturn && !e.riders.length);
+        if (cab) {
+          r.cleanTarget = cab.id;
+          const floor = cab.floors.reduce((best, f) => Math.abs(f - r.floor) < Math.abs(best - r.floor) ? f : best);
+          setOutOfService(s, cab.idx, true);
+          cab.autoReturn = 'clean';
+          cab.summon = floor;
+        }
+      }
+      if (!cab) {
+        if (s.elevators.some((e) => (e.dirt > 0 || e.soiled) && !e.broken && !e.possessed &&
+            !e.falling && !e.oos && !e.autoReturn && e.riders.length)) {
+          r.goal = null;
+          r.work = 0;
+          return;
+        }
+        Object.assign(r, { phase: 'leaving', goal: null, work: 0 });
+        return;
+      }
+      const floor = cab.summon === null ? Math.round(cab.pos) : cab.summon;
+      if (r.floor !== floor || Math.abs(r.x - doorX(cab.idx)) > 1 || ['riding', 'stairs', 'waitLift'].includes(r.state)) {
+        r.phase = 'travel';
+        r.work = 0;
+        travelResponder(s, r, floor, doorX(cab.idx), dt);
+      } else if (Math.abs(cab.pos - floor) < 0.05 && cab.phase === 'idle' && !cab.riders.length) {
+        r.phase = 'work';
+        r.goal = null;
+        r.state = 'idle';
+        cab.held = true;
+        r.work += dt;
+        if (r.work >= 4 - 1e-7) {
+          cab.dirt = 0;
+          cab.soiled = null;
+          removeShp(s, 3);
+          clearElevatorAssignments(s, cab, 'clean');
+          r.cleanTarget = null;
+          r.work = 0;
+          r.phase = 'travel';
+          emit(s, 'good', 'The cleaning crew cleaned elevator ' + cab.id + '.');
+        }
+      }
+      return;
+    }
+    let mess = s.incidents.find((inc) => inc.id === r.cleanTarget && inc.type === 'mess');
+    if (!mess) {
+      r.work = 0;
+      mess = s.incidents.filter((inc) => inc.type === 'mess' &&
+        (r.cleanerRole === 'all' || (inc.kind === 'dirty toilet') === (r.cleanerRole === 'toilet')))
+        .sort((a, b) => Math.abs(r.floor - a.floor) * C.FLOOR_H + Math.abs(r.x - a.x) -
+          Math.abs(r.floor - b.floor) * C.FLOOR_H - Math.abs(r.x - b.x))[0];
+      r.cleanTarget = mess ? mess.id : null;
+    }
+    if (!mess) {
+      Object.assign(r, { phase: 'leaving', goal: null, work: 0 });
+      return;
+    }
+    if (r.floor !== mess.floor || Math.abs(r.x - mess.x) > 1 || ['riding', 'stairs', 'waitLift'].includes(r.state)) {
+      r.phase = 'travel';
+      r.work = 0;
+      travelResponder(s, r, mess.floor, mess.x, dt);
+    } else {
+      Object.assign(r, { phase: 'work', state: 'idle', goal: null });
+      r.work += dt;
+      if (r.work >= 4 - 1e-7) {
+        resolveIncident(s, mess, 'cleaned by the professional cleaning crew');
+        r.cleanTarget = null;
+        r.work = 0;
+        r.phase = 'travel';
+      }
+    }
+  }
+
   function updateResponders(s, dt) {
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
@@ -4987,6 +5178,10 @@
           s.incidents.some((fire) => fire.type === 'fire' && fire.floor === r.floor && Math.abs(r.x - fire.x) <= fireRadius(fire))) {
         walk(r, r.x, T.walkSpeed * 1.2, dt, s);
         r.work = 0;
+        continue;
+      }
+      if (r.kind === 'cleaning') {
+        updateProfessionalCleaner(s, r, dt);
         continue;
       }
       if (r.team && r.phase === 'arriving') {
@@ -5303,10 +5498,14 @@
     if (e && e.autoReturn === operation.type) setOutOfService(s, e.idx, false);
   }
 
-  function commandCrew(s, crewId, floor, x, intent) {
+  function commandCrew(s, crewId, floor, x, intent, recoveryOrder = false) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (!recoveryOrder && c.autoRecovery) {
+      delete c.autoRecovery;
+      emit(s, 'info', c.name + "'s automatic recovery was interrupted by a new order.");
+    }
     if (['chatting', 'seated', 'toilet', 'meal'].includes(c.state)) c.state = 'idle';
     c.wcRemaining = 0;
     c.mealRemaining = 0;
@@ -5527,6 +5726,10 @@
       if (enginePanelReach(s, c)) emit(s, 'enginePanel', null, { crew: c.id });
       else emit(s, 'alarm', 'An available technician must be at the unlocked engine panel.');
     }
+    if (g?.intent?.type === 'divineReset') {
+      const result = activateDivineReset(s, c.id);
+      emit(s, result.ok ? 'good' : 'alarm', result.msg);
+    }
     if (g && g.intent && g.intent.type === 'emergencyLights') {
       const result = activateEmergencyLights(s, c.id);
       emit(s, result.ok ? 'good' : 'alarm', result.msg);
@@ -5605,9 +5808,13 @@
     return true;
   }
 
-  function collectPresent(s) {
+  function collectPresent(s, c) {
     s.achievements.presents = Math.min(50, s.achievements.presents + 1);
     if (s.achievements.presents === 50) unlockAchievement(s, 'presents:50');
+    if (rnd(s) < 0.1) {
+      awardCrewXp(s, c, 3);
+      emit(s, 'good', c.name + ' found 3 XP in the present!');
+    }
   }
 
   function openReindeerGift(s, c, id) {
@@ -5617,7 +5824,7 @@
       return;
     }
     s.reindeerGifts.splice(s.reindeerGifts.indexOf(gift), 1);
-    collectPresent(s);
+    collectPresent(s, c);
     s.money += gift.money;
     s.stats.moneyDay += gift.money;
     const kind = gift.source === 'santa' ? 'Santa' : gift.source === 'recovered' ? 'recovered' : 'reindeer';
@@ -5633,7 +5840,7 @@
       return;
     }
     gift.stolen = true;
-    collectPresent(s);
+    collectPresent(s, c);
     const money = rint(s, 10, 100);
     s.money += money;
     s.stats.moneyDay += money;
@@ -5921,6 +6128,7 @@
       if (c.item.type === 'mop' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && (e.dirt > 0 || e.soiled)) {
         e.dirt = 0;
         e.soiled = null;
+        removeShp(s, 3);
         clearElevatorAssignments(s, e, 'clean');
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
@@ -6033,6 +6241,10 @@
     });
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
+    }
+    if (s.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor && Math.abs(x - C.DIVINE_SWITCH.x) < 14) {
+      out.push({ icon: '✨', label: 'Use secret magic switch (20,000 joy)', floor, x: C.DIVINE_SWITCH.x,
+        intent: { type: 'divineReset' }, useful: s.divineResetDay !== s.day && s.joyTotal >= 20000 });
     }
     if (s.fireLockdown && !s.emergencyLightsActive && floor === C.ENGINE_PANEL.floor &&
         Math.abs(x - C.ENGINE_PANEL.x) < 14) {
@@ -6200,6 +6412,15 @@
       if (c.role !== 'technician' || !s.upgrades.engineRoom) return false;
       return commandCrew(s, crewId, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'enginePanel' });
     }
+    if (action.intent?.type === 'divineReset') {
+      if (!s.upgrades.divineReset || s.over || s.won || s.dayEnded ||
+          s.divineResetDay === s.day || s.joyTotal < 20000) {
+        emit(s, 'alarm', 'The magic switch requires 20,000 joy and can be used once per shift.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, C.DIVINE_SWITCH.floor, C.DIVINE_SWITCH.x, { type: 'divineReset' });
+    }
     if (action.intent && action.intent.type === 'catchAnimal') {
       const animal = s.people.find((p) => p.id === action.intent.person && C.PERSON_KINDS[p.kind]?.animal);
       if (!['manager', 'janitor'].includes(c.role) || !animal) return false;
@@ -6281,6 +6502,77 @@
       }
     }
     return commandCrew(s, crewId, action.floor, action.x, action.intent);
+  }
+
+  function updateAutomaticRecovery(s, c, dt, previousTask) {
+    if (!s.upgrades.autoRecovery) return;
+    if (!c.autoRecovery) {
+      if (c.stamina > crewMax(c) * 0.25 || c.hp <= 0 || c.exhausted || c.fleeing || c.terror ||
+          !['idle', 'walk', 'waitLift'].includes(c.state) || c.goal?.intent?.type === 'flee') return;
+      let resume = c.goal ? JSON.parse(JSON.stringify(c.goal)) : null;
+      const target = !resume && s.incidents.find((inc) => inc.id === (c.follow || previousTask));
+      if (target) resume = { floor: target.floor, x: target.x, intent: { type: 'incident', id: target.id } };
+      releaseCrewService(s, c, previousTask);
+      c.follow = null;
+      c.autoRecovery = { stage: 'coffee', resume, index: -1, retry: 0 };
+      c.goal = null;
+      c.state = 'idle';
+      emit(s, 'info', c.name + ' is taking an automatic recovery break.');
+    }
+    const recovery = c.autoRecovery;
+    if (c.exhausted || ['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(c.state)) return;
+    recovery.retry = Math.max(0, recovery.retry - dt);
+    if (recovery.stage === 'coffee' && c.state === 'idle' && !c.goal && recovery.retry === 0) {
+      const dispenser = s.dispensers[recovery.index];
+      if (dispenser && dispenser.floor === c.floor && Math.abs(dispenser.x - c.x) <= 16) {
+        const carried = c.item;
+        c.item = null;
+        const purchase = buyItem(s, c.id, recovery.index, 'coffee');
+        if (purchase.ok) {
+          performAction(s, c.id, { drink: true });
+          c.item = carried;
+          recovery.stage = 'chair';
+          recovery.index = -1;
+        } else {
+          c.item = carried;
+          recovery.index = -1;
+          recovery.retry = 5;
+          emit(s, 'alarm', c.name + ': ' + purchase.msg);
+        }
+      } else {
+        const choices = s.dispensers.map((d, index) => ({ d, index }))
+          .filter(({ d }) => d.stock.coffee > 0 && d.cooldown <= 0 && s.money >= price(s, C.ITEMS.coffee.price) &&
+            !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === d.floor))
+          .sort((a, b) => Math.abs(c.floor - a.d.floor) * C.FLOOR_H + Math.abs(c.x - a.d.x) -
+            Math.abs(c.floor - b.d.floor) * C.FLOOR_H - Math.abs(c.x - b.d.x));
+        if (!choices.length) {
+          recovery.retry = 5;
+          emit(s, 'alarm', c.name + ' cannot find an available, affordable coffee dispenser.');
+        } else {
+          recovery.index = choices[0].index;
+          commandCrew(s, c.id, choices[0].d.floor, choices[0].d.x, { type: 'autoCoffee' }, true);
+        }
+      }
+    }
+    if (recovery.stage === 'chair' && c.state === 'idle' && !c.goal && recovery.retry === 0) {
+      const chairs = C.REST_CHAIRS.filter((seat) => loungeSafe(s, seat.floor) && !seatOccupied(s, seat, c))
+        .sort((a, b) => Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x) -
+          Math.abs(c.floor - b.floor) * C.FLOOR_H - Math.abs(c.x - b.x));
+      if (!chairs.length) {
+        recovery.retry = 5;
+        emit(s, 'alarm', c.name + ' is waiting for a safe recovery chair.');
+      } else commandCrew(s, c.id, chairs[0].floor, chairs[0].x, { type: 'sit', seat: chairs[0] }, true);
+    }
+    if (recovery.stage === 'chair' && c.state === 'seated' && c.stamina >= crewMax(c) * 0.75) {
+      const resume = recovery.resume;
+      delete c.autoRecovery;
+      c.state = 'idle';
+      c.seat = null;
+      emit(s, 'good', c.name + ' recovered and is resuming work.');
+      if (resume && !performAction(s, c.id, resume)) {
+        emit(s, 'alarm', c.name + ' could not resume the previous assignment.');
+      }
+    }
   }
 
   function updateCrew(s, dt, opts) {
@@ -6423,9 +6715,14 @@
         const drain = T.staminaDrainPerHour - (c.state === 'seated' ? T.seatedStaminaPerHour : 0);
         c.stamina = clamp(c.stamina - drain * dt * T.gameMinutesPerSecond / 60, 0, crewMax(c));
         if (c.stamina <= 0) {
+          if (c.autoRecovery) {
+            delete c.autoRecovery;
+            emit(s, 'alarm', c.name + ' became exhausted before finishing automatic recovery.');
+          }
           exhaustCrew(s, c, previousTask);
         }
       }
+      updateAutomaticRecovery(s, c, dt, previousTask);
       if ((!c.hurt || c.hurt <= 0) && c.hp < crewMax(c)) {
         c.hp = Math.min(crewMax(c), c.hp + T.crewRegen * dt);
         if (c.hp === crewMax(c)) clearHealingAssignments(s, c);
@@ -6688,6 +6985,7 @@
         e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * crewWork(s, c));
         if (e.dirt <= 0) {
           e.soiled = null;
+          removeShp(s, 3);
           awardCrewXp(s, c);
         }
         if (e.dirt <= 0 && e.autoReturn === 'clean') {
@@ -6755,7 +7053,7 @@
   function updatePatrol(s, dt) {
     for (const c of s.crew) {
       const security = c.role === 'security';
-      if ((!security && (!s.upgrades.patrol || c.level < 3)) || !c.patrol || c.awaitingOrders ||
+      if ((!security && (!s.upgrades.patrol || c.level < 3)) || !c.patrol || c.awaitingOrders || c.autoRecovery ||
           c.hp <= 0 || c.exhausted || (security && c.terrified > 0) || !['idle', 'walk', 'chatting'].includes(c.state)) continue;
       if (c.follow && s.incidents.some((inc) => inc.id === c.follow && canHelp(c, inc) && !inc.stabilized)) continue;
       const intent = c.goal && c.goal.intent;
@@ -6969,6 +7267,50 @@
     s.upgrades[key] = true;
     unlockAchievement(s, 'upgrade:' + key);
     return { ok: true, msg: u.name + ' installed!' };
+  }
+
+  function activateDivineReset(s, crewId) {
+    const c = s.crew.find((worker) => worker.id === crewId);
+    if (!c || !s.upgrades.divineReset || s.over || s.won || s.dayEnded || c.hp <= 0 ||
+        c.exhausted || c.state !== 'idle' || c.floor !== C.DIVINE_SWITCH.floor ||
+        Math.abs(c.x - C.DIVINE_SWITCH.x) > 1) return { ok: false, msg: 'An available staff member must reach the magic switch.' };
+    if (s.divineResetDay === s.day) return { ok: false, msg: 'The magic switch has already been used this shift.' };
+    if (s.joyTotal < 20000) return { ok: false, msg: 'The magic switch requires 20,000 joy.' };
+    s.joyTotal -= 20000;
+    s.divineShpOffset += s.shp;
+    s.shp = 0;
+    s.danielMilestone = 0;
+    s.divineResetDay = s.day;
+    unlockAchievement(s, 'event:divineReset');
+    return { ok: true, msg: c.name + ' activated Divine Reset: SHP reset to zero for 20,000 joy.' };
+  }
+
+  function useInspiration(s, key) {
+    if (!['inspiration1', 'inspiration2', 'inspiration3', 'inspiration4'].includes(key) || !s.upgrades[key]) {
+      return { ok: false, msg: 'Buy that Inspiration tier first.' };
+    }
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Inspiration requires an active shift.' };
+    if (s.inspirationUsed[key] === s.day) return { ok: false, msg: 'That Inspiration tier has already been used this shift.' };
+    const tier = Number(key.slice(-1));
+    for (const c of s.crew) {
+      if (['dead', 'down', 'hospital'].includes(c.state)) continue;
+      if (tier !== 2) c.stamina = crewMax(c);
+      if (tier >= 2) {
+        c.hp = crewMax(c);
+        c.hurt = 0;
+        clearHealingAssignments(s, c);
+      }
+      if (tier === 4) {
+        c.terrified = 0;
+        c.donutT = 0;
+        delete c.terror;
+        delete c.panicCooldown;
+        delete c.fireExposure;
+      }
+    }
+    s.inspirationUsed[key] = s.day;
+    emit(s, 'good', C.UPGRADES[key].name + ' inspired the crew!');
+    return { ok: true, msg: C.UPGRADES[key].name + ' used. It recharges next shift.' };
   }
 
   function dispenserReach(s, c, index) {
@@ -7493,7 +7835,10 @@
     updateStains(s, before);
     carParkCollisions(s, before, vehicles);
     if (!opts.noIncidents) trySpawnHarassers(s);
-    if (!opts.noPeople) trySpawnDogInvasion(s);
+    if (!opts.noPeople) {
+      trySpawnDogInvasion(s);
+      trySpawnBirdInvasion(s);
+    }
     updateAnimalWatch(s);
     updatePatrol(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
@@ -7633,11 +7978,20 @@
       if (s.emergencyLightsActive === undefined) s.emergencyLightsActive = false;
       if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
       if (s.danielMilestone === undefined) s.danielMilestone = Math.floor(s.shp / T.danielMilestone);
+      if (s.milestoneRulesV2 === undefined) {
+        s.danielMilestone = Math.min(s.danielMilestone, Math.floor(s.shp / T.danielMilestone));
+        s.milestoneRulesV2 = true;
+      }
       if (s.lovers === undefined) s.lovers = null;
       if (s.loversDay === undefined) s.loversDay = 0;
       if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
         s.incidents.some((inc) => object(inc) && HARASSER_TYPES.includes(inc.type));
       if (s.dogInvasionSpawned === undefined) s.dogInvasionSpawned = false;
+      if (s.birdInvasionSpawned === undefined) s.birdInvasionSpawned = false;
+      if (s.inspirationUsed === undefined) s.inspirationUsed = {};
+      if (s.divineResetDay === undefined) s.divineResetDay = 0;
+      if (s.divineShpOffset === undefined) s.divineShpOffset = 0;
+      if (s.cleaningCallDay === undefined) s.cleaningCallDay = 0;
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
       if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
       if (s.sprinklerDay === undefined) s.sprinklerDay = 0;
@@ -7715,6 +8069,11 @@
       typeof a.terror.fleeing === 'boolean' && Number.isFinite(a.terror.destination) &&
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      (c.autoRecovery === undefined || (object(c.autoRecovery) && ['coffee', 'chair'].includes(c.autoRecovery.stage) &&
+        Number.isInteger(c.autoRecovery.index) && c.autoRecovery.index >= -1 && c.autoRecovery.index < C.DISPENSER_FLOORS.length &&
+        Number.isFinite(c.autoRecovery.retry) && c.autoRecovery.retry >= 0 && c.autoRecovery.retry <= 5 &&
+        (c.autoRecovery.resume === null || (position(c.autoRecovery.resume) &&
+          (c.autoRecovery.resume.intent === null || object(c.autoRecovery.resume.intent)))))) &&
       (c.strikeT === undefined || (Number.isFinite(c.strikeT) && c.strikeT >= 0 && c.strikeT <= 0.8)) &&
       (c.strikeFace === undefined || c.strikeFace === -1 || c.strikeFace === 1) &&
       Number.isFinite(c.wcRemaining) && c.wcRemaining >= 0 && c.wcRemaining <= C.WC.seconds &&
@@ -7795,11 +8154,15 @@
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
       (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
       (p.invasionEntry === undefined ? p.invasionDelay === undefined :
-        p.kind === 'dog' &&
+        ['dog', 'chicken', 'duck', 'goose'].includes(p.kind) &&
         [100, C.WORLD_W - 102].includes(p.invasionEntry) &&
         Number.isFinite(p.invasionDelay) && p.invasionDelay >= 0 && p.invasionDelay <= 4) &&
       validSkidmarks(p) && validSlip(p) && validStains(p.stains) && validStainContacts(p) &&
       validBodilyAnimation(p) && validTerror(p) &&
+      (p.animalAction === undefined || (C.PERSON_KINDS[p.kind]?.animal && object(p.animalAction) &&
+        ['sit', 'lie', 'jump', 'chase', 'bite'].includes(p.animalAction.kind) &&
+        Number.isFinite(p.animalAction.timer) && p.animalAction.timer > 0 && p.animalAction.timer <= 6 &&
+        (p.animalAction.kind !== 'chase' || Number.isInteger(p.animalAction.target)))) &&
       Number.isFinite(p.hp) && p.hp >= 0 && p.hp <= 100 &&
       (p.hitT === undefined || (Number.isFinite(p.hitT) && p.hitT > 0 && p.hitT <= 0.6)) &&
       (p.vomitT === undefined || (Number.isFinite(p.vomitT) && p.vomitT > 0 && p.vomitT <= T.vomitAnimationSeconds)) &&
@@ -7892,7 +8255,7 @@
         i.seenPeople.every(Number.isInteger) && i.seenCrew.every(Number.isInteger) && i.seenSpecial.every(Number.isInteger) &&
         new Set(i.seenPeople).size === i.seenPeople.length && new Set(i.seenCrew).size === i.seenCrew.length &&
         new Set(i.seenSpecial).size === i.seenSpecial.length)) &&
-      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((i.type === 'santa' || s.harassersSpawned && s.shp >= T.harasserShpThreshold) &&
+      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((i.type === 'santa' || s.harassersSpawned && s.shp + s.divineShpOffset >= T.harasserShpThreshold) &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'harassT']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
@@ -7965,7 +8328,11 @@
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) && numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
-      (Number.isFinite(r.inc) || (r.kind === 'vending' && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
+      (Number.isFinite(r.inc) || (['vending', 'cleaning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
+      (r.kind !== 'cleaning' || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
+        ['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
+        (r.cleanTarget === null || (r.cleanerRole === 'cab' ? C.ELEVATORS.some((cab) => cab.id === r.cleanTarget) :
+          Number.isInteger(r.cleanTarget) && r.cleanTarget > 0)))) &&
       (r.kind !== 'vending' || (r.name === 'Vending technician' && Number.isInteger(r.vendingIndex) &&
         r.vendingIndex >= 0 && r.vendingIndex <= s.dispensers.length &&
         ['arriving', 'travel', 'work', 'leaving', 'departing', 'knockedOut'].includes(r.phase))) &&
@@ -8051,7 +8418,14 @@
         (Array.isArray(s.incidents) && s.incidents.some((inc) => TOWER_ACTORS.includes(inc.type) &&
           (!s.towerEncounter || ![s.towerEncounter.engineer, s.towerEncounter.saboteur].includes(inc.id)))) ||
         typeof s.harassersSpawned !== 'boolean' ||
-        typeof s.dogInvasionSpawned !== 'boolean' || (s.dogInvasionSpawned && s.shp < T.dogInvasionShp) ||
+        !Number.isInteger(s.divineResetDay) || s.divineResetDay < 0 || s.divineResetDay > s.day ||
+        !Number.isInteger(s.cleaningCallDay) || s.cleaningCallDay < 0 || s.cleaningCallDay > s.day ||
+        !Number.isFinite(s.divineShpOffset) || s.divineShpOffset < 0 ||
+        typeof s.dogInvasionSpawned !== 'boolean' || (s.dogInvasionSpawned && s.shp + s.divineShpOffset < 2000) ||
+        typeof s.birdInvasionSpawned !== 'boolean' || (s.birdInvasionSpawned && s.shp + s.divineShpOffset < T.birdInvasionShp) ||
+        !object(s.inspirationUsed) || Object.entries(s.inspirationUsed).some(([key, day]) =>
+          !['inspiration1', 'inspiration2', 'inspiration3', 'inspiration4'].includes(key) ||
+          !s.upgrades[key] || !Number.isInteger(day) || day < 1 || day > s.day) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
         !Array.isArray(s.reindeerGifts) ||
@@ -8094,8 +8468,9 @@
           [-1, 0, 1].includes(children.stairsDir) &&
           (children.stairsDir !== 0 || children.stairsT === 0) &&
           children.floor + children.stairsDir >= 0 && children.floor + children.stairsDir < C.FLOORS) ||
-        !Number.isInteger(s.poisoningMilestone) || s.poisoningMilestone < 0 || s.poisoningMilestone > Math.floor(s.shp / 500) ||
-        !Number.isInteger(s.danielMilestone) || s.danielMilestone < 0 || s.danielMilestone > Math.floor(s.shp / T.danielMilestone) ||
+        !Number.isInteger(s.poisoningMilestone) || s.poisoningMilestone < 0 || s.poisoningMilestone > Math.floor((s.shp + s.divineShpOffset) / 500) ||
+        s.milestoneRulesV2 !== true ||
+        !Number.isInteger(s.danielMilestone) || s.danielMilestone < 0 || s.danielMilestone > Math.floor((s.shp + s.divineShpOffset) / 700) ||
         (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'daniel').length > 1) ||
         typeof s.fireLockdown !== 'boolean' || typeof s.emergencyLightsActive !== 'boolean' ||
         (s.emergencyLightsActive && !s.fireLockdown) || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||
@@ -8278,7 +8653,7 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
-    commandCrew, crewActions, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService, callVendingService,
+    commandCrew, crewActions, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, loungeSafe, startFire, hasChatPartner, battleWorkers,

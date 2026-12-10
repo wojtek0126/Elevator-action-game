@@ -19,19 +19,19 @@ function visitor(s, kind = 'regular') {
   return p;
 }
 
-test('every 700 SHP queues exactly one visit, even across saves and overlapping milestones', () => {
+test('every 3000 SHP queues exactly one visit, even across saves and overlapping milestones', () => {
   const s = setup();
-  s.shp = 699;
-  s.poisoningMilestone = 1;
+  s.shp = 2999;
+  s.poisoningMilestone = 5;
   advance(s, 0.05);
   assert.equal(s.incidents.filter((i) => i.type === 'daniel').length, 0);
-  s.shp = 700;
+  s.shp = 3000;
   advance(s, 0.05);
   const first = s.incidents.find((i) => i.type === 'daniel');
   assert.ok(first);
   assert.equal(s.danielMilestone, 1);
-  s.shp = 2100;
-  s.poisoningMilestone = 4;
+  s.shp = 9000;
+  s.poisoningMilestone = 5;
   advance(s, 0.05);
   assert.equal(s.danielMilestone, 1);
   let loaded = sim.deserialize(sim.serialize(s));

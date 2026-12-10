@@ -834,9 +834,24 @@
 
   function drawPerson(ctx, p, y, t, harasser) {
     if (C.PERSON_KINDS[p.kind]?.animal) {
-      if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face, p.breed);
+      const action = p.animalAction?.kind;
+      if (action === 'jump') y -= Math.round(3 * Math.sin(Math.PI * p.animalAction.timer / 0.6));
+      if (p.kind === 'dog' && ['sit', 'lie'].includes(action)) {
+        ctx.save();
+        ctx.translate(p.x, y);
+        ctx.scale(1, action === 'lie' ? 0.5 : 0.7);
+        drawDog(ctx, 0, 0, 0, p.face, p.breed);
+        ctx.restore();
+      } else if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face, p.breed);
       else if (p.kind === 'reindeer') drawReindeer(ctx, p.x, y, t, p.face);
-      else drawChicken(ctx, p.x, y, t, p.face);
+      else {
+        drawChicken(ctx, p.x, y, t, p.face);
+        if (p.kind === 'duck') px(ctx, p.x - 2, y - 4, 4, 2, '#cdbb78');
+        if (p.kind === 'goose') {
+          px(ctx, p.x + (p.face || 1), y - 10, 2, 5, '#f5f5f5');
+          if (action === 'bite') text(ctx, 'NIP!', p.x - 6, y - 17, '#ffb357');
+        }
+      }
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
       return;
     }
@@ -1292,7 +1307,7 @@
         const y = effect.y - Math.sin(progress * Math.PI) * 9;
         g.globalAlpha = Math.min(1, (1 - progress) * 3);
         if (effect.animal === 'dog') drawDog(g, effect.x, y, effect.age, effect.face, effect.breed);
-        else if (effect.animal === 'chicken') drawChicken(g, effect.x, y, effect.age, effect.face);
+        else if (['chicken', 'duck', 'goose'].includes(effect.animal)) drawChicken(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'reindeer') drawReindeer(g, effect.x, y, effect.age, effect.face);
         else if (effect.animal === 'cat') drawCat(g, effect.x, y, effect.age);
         const radius = 4 + progress * 9;
@@ -1494,6 +1509,14 @@
         px(w, x + 1, y + 12, 3, 3, s.emergencyLightsActive ? '#80ed9b' :
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
+      }
+      if (s.upgrades.divineReset) {
+        const x = C.DIVINE_SWITCH.x;
+        const y = floorTop(C.DIVINE_SWITCH.floor);
+        px(w, x - 5, y + 9, 11, 12, '#432b58');
+        px(w, x - 3, y + 11, 7, 8, '#b895d2');
+        px(w, x - 1, y + 13, 3, 3, s.divineResetDay === s.day ? '#63556a' : '#ffe378');
+        text(w, '✦', x - 3, y + 7, '#ffe378');
       }
       if (s.upgrades.securityBooth) {
         const y = feetY(0);
@@ -2575,6 +2598,7 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
         vending: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
+        cleaning: { shirt: '#63a699', pants: '#314b56', cap: '#d8efe8' },
       }[r.kind];
       if (r.phase === 'knockedOut') {
         const age = T.danielKnockoutSeconds - r.knockoutT;
@@ -2614,6 +2638,7 @@
       if (r.vomitT > 0) drawVomit(g, r.x, y, r.face || 1, t);
       if (r.bodilyT > 0) drawBodilyAction(g, r.x, y, r.face || 1, r.bodilyKind, t, false);
       if (r.kind === 'vending' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / 5, '#4caf50', '#0a2a0a');
+      if (r.kind === 'cleaning' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / 4, '#4caf50', '#0a2a0a');
       if (r.kind === 'firebrigade') {
         px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
         px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');

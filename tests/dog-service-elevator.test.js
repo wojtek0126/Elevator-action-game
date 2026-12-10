@@ -80,11 +80,11 @@ test('dogs can leave pee, poo or vomit in a service cab, which a janitor can cle
   }
 });
 
-test('2,000 total SHP releases exactly 20 dogs of every breed once, even at the population cap', () => {
+test('4,000 total SHP releases exactly 20 dogs of every breed once, even at the population cap', () => {
   const s = sim.createState(211);
-  s.shp = 1999;
-  s.danielMilestone = 2;
-  s.poisoningMilestone = 3;
+  s.shp = 3999;
+  s.danielMilestone = 1;
+  s.poisoningMilestone = 5;
   s.harassersSpawned = true;
   s.holidayRollDay = s.day;
   for (let i = 0; i < 140; i++) sim.spawnPerson(s, 4, 0, 'regular');
@@ -118,9 +118,9 @@ test('2,000 total SHP releases exactly 20 dogs of every breed once, even at the 
 test('old saves keep their original dogs and trigger a pending invasion without consuming RNG on load', () => {
   const s = sim.createState(212);
   const dog = sim.spawnPerson(s, 4, 0, 'dog');
-  s.shp = 2100;
-  s.danielMilestone = 3;
-  s.poisoningMilestone = 4;
+  s.shp = 4100;
+  s.danielMilestone = 1;
+  s.poisoningMilestone = 5;
   const old = JSON.parse(sim.serialize(s));
   delete old.dogInvasionSpawned;
   delete old.people.find((p) => p.id === dog.id).breed;
@@ -136,6 +136,37 @@ test('old saves keep their original dogs and trigger a pending invasion without 
   saved.people[0].breed = 'mixed';
   saved.dogInvasionSpawned = 'yes';
   assert.throws(() => sim.deserialize(JSON.stringify(saved)));
+});
+
+test('5000 SHP brings one mixed bird invasion and preserves it across saves', () => {
+  const s = sim.createState(213);
+  Object.assign(s, { shp: 4999, danielMilestone: 1, poisoningMilestone: 5,
+    harassersSpawned: true, dogInvasionSpawned: true, holidayRollDay: s.day });
+  sim.advance(s, 0.05, { noIncidents: true });
+  assert.equal(s.birdInvasionSpawned, false);
+  s.shp = 5000;
+  sim.advance(s, 0.05, { noIncidents: true });
+  const birds = s.people.filter((p) => ['chicken', 'duck', 'goose'].includes(p.kind));
+  assert.equal(birds.length, config.TUNING.birdInvasionCount);
+  assert.deepEqual(new Set(birds.map((p) => p.kind)), new Set(['chicken', 'duck', 'goose']));
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.birdInvasionSpawned, true);
+  assert.equal(restored.people.filter((p) => ['chicken', 'duck', 'goose'].includes(p.kind)).length, birds.length);
+});
+
+test('a chasing goose nips regular visitors for one SHP without injury', () => {
+  const s = sim.createState(214);
+  const goose = sim.spawnPerson(s, 4, 8, 'goose');
+  const visitor = sim.spawnPerson(s, 4, 8, 'regular');
+  Object.assign(goose, { floor: 4, x: 200, state: 'waiting', replan: 100,
+    animalAction: { kind: 'chase', timer: 4, target: visitor.id } });
+  Object.assign(visitor, { floor: 4, x: 205, state: 'waiting', replan: 100 });
+  const hp = visitor.hp;
+  advance(s, 0.05);
+  assert.equal(s.shp, 1);
+  assert.equal(visitor.hp, hp);
+  assert.equal(goose.animalAction.kind, 'bite');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
 test('all dog breeds use the normal accident behavior and have distinct sprites', () => {

@@ -230,6 +230,63 @@ test('vending technician fear cancels current work progress but resumes the same
   assert.equal(machine.stock.coffee, 1);
 });
 
+test('professional cleaning crews sweep their specialties, charge once and survive saves', () => {
+  for (const tier of [1, 2, 3]) {
+    const { s } = setup();
+    s.day = tier === 1 ? 3 : tier === 2 ? 9 : 15;
+    s.money = 100000;
+    s.shp = 100;
+    for (let i = 1; i <= tier; i++) assert.equal(sim.buyUpgrade(s, 'cleaningCrew' + i).ok, true);
+    const floorMess = sim.addIncident(s, 'mess', 0, 100, { kind: 'vomit' });
+    const toilet = config.TOILETS.find((spot) => spot.floor === 0);
+    const toiletMess = sim.addIncident(s, 'mess', 0, toilet.x,
+      { kind: 'dirty toilet', foul: true, dirt: { poo: 60, pee: 0, vomit: 0 } });
+    const cab = s.elevators[0];
+    Object.assign(cab, { pos: 0, phase: 'idle', stops: [], riders: [], dirt: 40, soiled: 'pee' });
+    const cost = sim.servicePrice(s, 'cleaning');
+    const before = s.money;
+    assert.equal(sim.callCleaningCrew(s).ok, true);
+    assert.equal(s.money, before - cost + 50);
+    assert.equal(s.responders.filter((r) => r.kind === 'cleaning').length, tier);
+    assert.equal(sim.callCleaningCrew(s).ok, false);
+    const loaded = sim.deserialize(sim.serialize(s));
+    for (let i = 0; i < 3000 && (loaded.incidents.some((inc) => inc.id === floorMess.id || inc.id === toiletMess.id) ||
+        tier === 3 && loaded.elevators[0].dirt > 0); i++) advance(loaded, 0.05);
+    assert.ok(!loaded.incidents.some((inc) => inc.id === floorMess.id || inc.id === toiletMess.id));
+    assert.equal(loaded.elevators[0].dirt, tier === 3 ? 0 : 40);
+    assert.equal(loaded.divineShpOffset, tier === 3 ? 6 : 3);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
+    assert.equal(sim.callCleaningCrew(loaded).ok, false);
+  }
+});
+
+test('elevator cleaner waits for riders and preserves an in-progress reservation across saves', () => {
+  const { s, worker } = setup();
+  s.day = 15;
+  s.shp = 100;
+  Object.assign(s.upgrades, { cleaningCrew1: true, cleaningCrew2: true, cleaningCrew3: true });
+  const cab = s.elevators[0];
+  Object.assign(cab, { pos: 0, phase: 'idle', stops: [], riders: [worker.id], dirt: 20 });
+  Object.assign(worker, { state: 'riding', liftId: cab.id, liftTarget: 1, floor: 0 });
+  assert.equal(sim.callCleaningCrew(s).ok, true);
+  const cleaner = s.responders.find((r) => r.cleanerRole === 'cab');
+  Object.assign(cleaner, { phase: 'travel', floor: 0, x: sim.doorX(cab.idx) });
+  advance(s, 0.05);
+  assert.equal(cleaner.phase, 'travel');
+  assert.equal(cleaner.cleanTarget, null);
+  cab.riders = [];
+  Object.assign(worker, { state: 'hidden', liftId: null, liftTarget: null, floor: 1, x: config.STAFF_HIDEOUT_X });
+  for (let i = 0; i < 200 && cleaner.work < 1; i++) advance(s, 0.05);
+  assert.ok(cleaner.work >= 1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 4);
+  advance(loaded, 4);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.equal(cab.dirt, 0);
+  assert.equal(cab.oos, false);
+  assert.equal(s.divineShpOffset, 3);
+});
+
 test('completion releases a restocking slot for another location', () => {
   const { s, worker } = setup();
   s.dispensers[0].stock.coffee = 0;

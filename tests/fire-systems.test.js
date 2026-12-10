@@ -290,7 +290,7 @@ test('NPCs retreat from new flames and clear their flames and exposure once safe
 
 test('every external service avoids a flame barrier except the Fire Brigade', () => {
   for (const kind of Object.keys(C.SERVICES)) {
-    if (kind === 'vending') continue;
+    if (kind === 'vending' || kind === 'cleaning') continue;
     const s = sim.createState(125);
     s.money = 10000;
     const type = C.SERVICES[kind].handles[0];
@@ -309,6 +309,20 @@ test('every external service avoids a flame barrier except the Fire Brigade', ()
       assert.equal(r.work, 0, kind);
     }
   }
+});
+
+test('the professional cleaner cannot cross flames to reach a mess', () => {
+  const s = sim.createState(126);
+  s.money = 10000;
+  s.upgrades.cleaningCrew1 = true;
+  const barrier = fire(s, 5, 250);
+  sim.addIncident(s, 'mess', 5, 320, { kind: 'vomit' });
+  assert.equal(sim.callCleaningCrew(s).ok, true);
+  const cleaner = s.responders[0];
+  Object.assign(cleaner, { phase: 'travel', floor: 5, x: 180, state: 'idle', goal: null });
+  advance(s, 3);
+  assert.ok(cleaner.x < barrier.x - sim.fireRadius(barrier));
+  assert.equal(cleaner.work, 0);
 });
 
 test('cabinet pickup is first-arrival wins, refuses occupied hands and refills next shift', () => {

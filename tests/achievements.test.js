@@ -32,6 +32,7 @@ test('incidents, visitors and successful service calls pay only on their first o
 
 test('toilet cleaning tracks the first and tenth cleanup, including across saves', () => {
   let s = sim.createState(21);
+  s.shp = 25;
   s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
   for (let n = 1; n <= 11; n++) {
     const mess = sim.spawnRandomIncident(s, 'dirtyToilet');
@@ -40,12 +41,30 @@ test('toilet cleaning tracks the first and tenth cleanup, including across saves
     const before = s.money;
     advance(s, 4.2);
     assert.ok(!s.incidents.includes(mess));
+    assert.equal(s.divineShpOffset, 2 * n);
     assert.equal(s.achievements.toilets, Math.min(n, 10));
     assert.equal(s.money - before, n === 1 ? 50 : n === 10 ? 100 : 0);
     if (n === 5) s = sim.deserialize(sim.serialize(s));
   }
   assert.equal(s.achievements.unlocked['toilet:1'], true);
   assert.equal(s.achievements.unlocked['toilet:10'], true);
+});
+
+test('presents can grant the opening manager three XP', () => {
+  const found = new Set();
+  for (let seed = 1; seed <= 100; seed++) {
+    const s = sim.createState(seed);
+    const manager = s.crew[0];
+    Object.assign(manager, { state: 'idle', floor: 4, x: 200 });
+    const gift = { id: s.nextId++, floor: 4, x: 200, money: 10 };
+    s.reindeerGifts.push(gift);
+    assert.equal(sim.performAction(s, manager.id, { intent: { type: 'openGift', id: gift.id } }), true);
+    const expected = sim._rnd({ seed: s.seed }) < 0.1 ? 3 : 0;
+    advance(s, 0.05);
+    assert.equal(manager.xp, expected, 'seed ' + seed);
+    found.add(manager.xp);
+  }
+  assert.deepEqual(found, new Set([0, 3]));
 });
 
 test('opening 50 presents awards the special reward exactly once', () => {

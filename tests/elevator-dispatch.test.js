@@ -80,6 +80,7 @@ test('maintenance summons high-zone elevators only to a floor they serve', () =>
 test('clean dispatch selects the closest idle janitor and restores the requested dirty elevator', () => {
   const s = sim.createState(20);
   s.money = 10000;
+  s.shp = 100;
   const far = s.crew.find((c) => c.role === 'janitor');
   const near = sim.hire(s, 'janitor').crew;
   const e = s.elevators[2];
@@ -95,6 +96,7 @@ test('clean dispatch selects the closest idle janitor and restores the requested
   assert.equal(e.dirt, 0);
   assert.equal(e.soiled, null);
   assert.equal(e.oos, false);
+  assert.equal(s.shp, 97);
   assert.ok(near.xp > 0);
 });
 

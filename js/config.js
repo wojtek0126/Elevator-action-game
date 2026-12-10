@@ -59,6 +59,7 @@
   const STAFF_HIDEOUT_FLOOR = 1;
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
+  const DIVINE_SWITCH = { floor: -1, x: 110 };
   const STAFF_STORE = { floor: -1, x: 320 };
   const RESTOCK_SECONDS = 5;
   const EXTINGUISH_SECONDS = 3;
@@ -140,6 +141,7 @@
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
+    cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
   };
 
   const GHOST_TIERS = {
@@ -175,13 +177,22 @@
     scales: { name: 'Overload Sensor', price: 1050, icon: '⚖️', desc: 'Buzzes when a cab reaches its six-person limit. Nobody can squeeze in.' },
     cooling3: { name: 'Cooling System (floor 3)', price: 1200, unlock: 3, icon: '❄️', desc: 'Server room 3 overheats 75% less often and twice as slowly.' },
     cooling13: { name: 'Cooling System (floor 13)', price: 1200, unlock: 9, icon: '❄️', desc: 'Server room 13 overheats 75% less often and twice as slowly.' },
-    staffing: { name: 'Staff Expansion I', price: 2400, unlock: 8, icon: '👥', desc: 'Add one hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
+    staffing: { name: 'Staff Expansion I', price: 2400, unlock: 3, icon: '👥', desc: 'Add one hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
     staffing2: { name: 'Staff Expansion II', price: 4800, unlock: 16, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
     staffing3: { name: 'Staff Expansion III', price: 9600, unlock: 32, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
     refreshments: { name: 'Staff Refreshment Corner', price: 1050, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
     recovery: { name: 'Staff Recovery Cots', price: 1800, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
     hideoutUpgrade: { name: 'Improved Staff Hideout', price: 2400, unlock: 10, icon: '🏠', desc: 'Hidden staff regain 10 extra stamina and 6 extra HP per game hour, in addition to existing hideout upgrades.' },
     restEquipment: { name: 'Rest Room Equipment', price: 1800, unlock: 8, icon: '🛏️', desc: 'Staff resting in the lobby recover stamina 50% faster and regain 12 HP per game hour.' },
+    autoRecovery: { name: 'Automatic Staff Recovery', price: 1200, unlock: 2, icon: '☕', desc: 'At 25% stamina, staff buy coffee, then use a recovery chair until at least 75% before resuming their orders.' },
+    divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
+    cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
+    cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },
+    cleaningCrew3: { name: 'Cleaning Crew III', price: 3600, unlock: 15, requires: 'cleaningCrew2', icon: '🧼', desc: 'A third cleaner services dirty elevators.' },
+    inspiration1: { name: 'Inspiration I', price: 1200, unlock: 3, icon: '✨', desc: 'Once per shift, restore all available crew stamina.' },
+    inspiration2: { name: 'Inspiration II', price: 2400, unlock: 9, requires: 'inspiration1', icon: '✨', desc: 'Once per shift, restore all available crew health.' },
+    inspiration3: { name: 'Inspiration III', price: 3600, unlock: 15, requires: 'inspiration2', icon: '✨', desc: 'Once per shift, restore all available crew health and stamina.' },
+    inspiration4: { name: 'Inspiration IV', price: 4800, unlock: 21, requires: 'inspiration3', icon: '✨', desc: 'Once per shift, restore available crew health and stamina and clear fear, injuries and cravings.' },
     vendingSync: { name: 'Vending Service Sync', price: 1200, icon: '📦', desc: 'A manager can call a vending technician to refill depleted machines in 5 seconds each.' },
     spectralCrew2: { name: 'Spectral Crew II', price: 1200, icon: '👻', desc: 'Future spectral cleanup calls bring two fighters in one vehicle.' },
     spectralCrew3: { name: 'Spectral Crew III', price: 2400, requires: 'spectralCrew2', icon: '👻', desc: 'Future spectral cleanup calls bring three fighters in one vehicle.' },
@@ -205,6 +216,8 @@
     // Animals wander in, ride the cabs and... leave presents. Clean it up or there is NO joy.
     dog: { name: 'Dog', weight: 1.0, unlock: 1, joy: 0.3, rageBelow: -1, icon: '🐕', animal: true, pooRate: 1 / 25, floorPooRate: 1 / 70, serviceTripRate: 1 / 90 },
     chicken: { name: 'Chicken', weight: 0.45, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🐔', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
+    duck: { name: 'Duck', weight: 0.3, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🦆', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
+    goose: { name: 'Goose', weight: 0.3, unlock: 3, joy: 0.3, rageBelow: -1, icon: '🪿', animal: true, pooRate: 1 / 40, floorPooRate: 1 / 90, eggChance: 0.15 },
     reindeer: { name: 'Reindeer', weight: 0.35, unlock: 1, joy: 0.5, rageBelow: -1, icon: '🦌', animal: true, pooRate: 1 / 35, floorPooRate: 1 / 50, giftChance: 0.4 },
   };
   const DOG_NAMES = ['Burek', 'Azor', 'Reksio', 'Szarik', 'Pimpek', 'Kluska'];
@@ -242,7 +255,7 @@
     disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. The manager can tackle him for 50 HP, or security can escort him out using stamina. Other staff flee to the lobby and need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
     scumbag: { shp: 12, name: 'Scumbag', icon: '🎒', role: 'security', work: 4, desc: 'From shift 20, a young adult vandal enters offices and steals equipment, costing joy and adding SHP. Leaves foul messes and starts small fires. Send security or call police.' },
     marauder: { shp: 20, name: 'Mammoth Marauder', icon: '👜', role: 'security', work: 100, desc: 'A huge, slow fictional thief. Steals office supplies, reduces joy and adds SHP. Leaves after five simulation minutes. Police cannot remove this visitor: only security can win a stamina battle.' },
-    daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 700 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
+    daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 3000 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
     santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
@@ -263,8 +276,10 @@
   const HORROR_MESS_KINDS = ['ectoplasm', 'GET OUT written in blood', 'grave soil'];
 
   const TUNING = {
-    dogInvasionShp: 2000,
+    dogInvasionShp: 4000,
     dogInvasionCount: 20,
+    birdInvasionShp: 5000,
+    birdInvasionCount: 20,
     responderLiftWaitSeconds: 12,
     policeCatchSeconds: 3,
     gameMinutesPerSecond: 3, // 24h shift = 480 s at 1x
@@ -320,7 +335,7 @@
     marauderStaminaPerSecond: 10,
     troublemakerShift: 20,
     marauderVisitSeconds: 300,
-    danielMilestone: 700,
+    danielMilestone: 3000,
     danielVisitSeconds: 180,
     danielInjuryChance: 0.2,
     danielSpecialChance: 0.3,
@@ -441,7 +456,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,

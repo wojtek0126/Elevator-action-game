@@ -187,7 +187,7 @@ test('each staff expansion unlocks another hire per specialist role and persists
     assert.equal(sim.hire(s, role).ok, false);
   }
   let state = s;
-  for (const [key, day, limit] of [['staffing', 8, 4], ['staffing2', 16, 5], ['staffing3', 32, 6]]) {
+  for (const [key, day, limit] of [['staffing', 3, 4], ['staffing2', 16, 5], ['staffing3', 32, 6]]) {
     state.day = day - 1;
     assert.equal(sim.buyUpgrade(state, key).ok, false);
     state.day = day;

@@ -933,7 +933,7 @@ test('full, unavailable or fire-locked cabs never admit desperate visitors or ov
   }
 });
 
-test('poisoning rolls once at each exact 500 SHP milestone, with both deterministic outcomes', () => {
+test('poisoning rolls once at 2500 SHP, with both deterministic outcomes', () => {
   for (const [seed, poisoned] of [[7, true], [1, false]]) {
     const s = setup();
     const a = diner(s);
@@ -941,13 +941,13 @@ test('poisoning rolls once at each exact 500 SHP milestone, with both determinis
     const offsite = sim.spawnPerson(s, 8, 0, 'regular');
     const animal = sim.spawnPerson(s, 2, 0, 'dog');
     const special = sim.spawnPerson(s, 2, 0, 'ceo');
-    s.shp = 499;
+    s.shp = 2499;
     advance(s, 0.05);
     assert.equal(s.poisoningMilestone, 0);
-    s.shp = 500;
+    s.shp = 2500;
     s.seed = seed;
     advance(s, 0.05);
-    assert.equal(s.poisoningMilestone, 1);
+    assert.equal(s.poisoningMilestone, 5);
     assert.equal(a.dining.sick, poisoned);
     assert.equal(b.dining.sick, poisoned);
     assert.equal(offsite.dining, undefined);
@@ -957,10 +957,10 @@ test('poisoning rolls once at each exact 500 SHP milestone, with both determinis
     assert.equal(reports().length, 1);
     advance(s, 0.1);
     assert.equal(reports().length, 1);
-    s.shp = 1500;
+    s.shp = 5000;
     advance(s, 0.05);
-    assert.equal(s.poisoningMilestone, 3);
-    assert.equal(reports().length, 3, 'crossing multiple milestones consumes each exactly once');
+    assert.equal(s.poisoningMilestone, 5);
+    assert.equal(reports().length, 1, 'later milestones do not repeat the roll');
   }
 });
 
@@ -971,7 +971,7 @@ test('poisoned diners visit toilets and leave the building while leaving both ki
     const s = setup();
     const p = diner(s);
     s.seed = 7;
-    s.shp = 500;
+    s.shp = 2500;
     advance(s, 0.05);
     assert.equal(p.dining.phase, 'toilet');
     assert.equal(p.dining.sick, true);
@@ -1193,11 +1193,11 @@ test('poisoned visitors still leave after a blocked toilet and unavailable eleva
 test('canteen saves preserve itineraries and consumed rolls, and old saves do not replay past milestones', () => {
   const s = setup();
   diner(s);
-  s.shp = 1500;
+  s.shp = 2500;
   s.seed = 7;
   advance(s, 0.05);
   const restored = sim.deserialize(sim.serialize(s));
-  assert.equal(restored.poisoningMilestone, 3);
+  assert.equal(restored.poisoningMilestone, 5);
   assert.deepEqual(restored.people[0].dining, s.people[0].dining);
   advance(s, 3);
   advance(restored, 3);
