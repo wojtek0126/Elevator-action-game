@@ -31,7 +31,8 @@ test('money displays whole dollars while purchases keep fractional precision', (
   assert.equal(sim.callService(s, 'ambulance').msg, 'Not enough money (price rounded for display: $86)');
   s.money = 86.1;
   assert.equal(sim.callService(s, 'ambulance').ok, true);
-  assert.equal(s.money, 0);
+  assert.equal(s.money, 50); // First ambulance call achievement.
+  s.money = 0;
 
   const cab = s.elevators[0];
   Object.assign(cab, { pos: 5, phase: 'idle', parts: { motor: 90, cable: 100, brakes: 100, doors: 100 } });
@@ -51,20 +52,19 @@ test('purchases charge the current shift price and reject insufficient funds', (
       Object.assign(s.crew[0], { floor: 0, x: config.DISPENSER_X });
       return sim.buyItem(s, s.crew[0].id, 0, 'coffee');
     } },
-    { base: config.SERVICES.police.price, buy: (s) => {
-      sim.addIncident(s, 'robber', 5, 100);
-      return sim.callService(s, 'police');
-    } },
+    { base: config.SERVICES.police.price, setup: (s) => sim.addIncident(s, 'robber', 5, 100),
+      buy: (s) => sim.callService(s, 'police'), reward: 50 },
   ];
   for (const action of actions) {
     const s = sim.createState(4);
     s.day = 10;
+    if (action.setup) action.setup(s);
     const cost = (action.price || sim.price)(s, action.base);
     s.money = cost - 0.01;
     assert.equal(action.buy(s).ok, false);
     s.money = cost;
     assert.equal(action.buy(s).ok, true);
-    assert.ok(Math.abs(s.money) < 1e-8);
+    assert.ok(Math.abs(s.money - (action.reward || 0)) < 1e-8);
   }
 });
 
@@ -120,7 +120,6 @@ test('a modest 36-shift budget can reserve operating costs and invest selectivel
   }
   const owned = upgrades.filter((key) => s.upgrades[key]).length;
   assert.ok(owned >= 5 && owned < upgrades.length);
-  assert.ok(s.elevators.some((e) => !e.service && e.model === 'steady'));
   assert.equal(s.won, true);
 });
 

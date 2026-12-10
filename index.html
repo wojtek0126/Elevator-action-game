@@ -36,6 +36,7 @@
           <option value="fleet-section">Elevators</option>
           <option value="shop-section">Improvements</option>
           <option value="events-section">Event log</option>
+          <option value="achievements-section">Achievements</option>
         </select>
         <button id="tower-pan" class="small-button" type="button" aria-pressed="false">MOVE TOWER</button>
       </nav>
@@ -140,6 +141,11 @@
         </aside>
       </section>
 
+      <section id="achievements-section" class="panel achievements-panel">
+        <div class="panel-heading"><div><span class="eyebrow">YOUR PROGRESS</span><h2>Achievements <span id="achievement-count" class="count"></span></h2></div></div>
+        <div id="achievement-list" class="achievement-list"></div>
+      </section>
+
       <section id="events-section" class="panel event-panel">
         <div class="panel-heading"><div><span class="eyebrow">WHAT'S HAPPENING</span><h2>Building log</h2></div></div>
         <ol id="event-log" class="event-log" aria-live="polite"></ol>
@@ -151,6 +157,7 @@
         <button class="small-button" type="button" data-hud-section="incidents-section" aria-controls="incidents-section" aria-expanded="false">Incidents <span id="hud-incident-count" class="count">0</span></button>
         <button class="small-button" type="button" data-hud-section="fleet-section" aria-controls="fleet-section" aria-expanded="false">Elevators</button>
         <button class="small-button" type="button" data-hud-section="shop-section" aria-controls="shop-section" aria-expanded="false">Improvements</button>
+        <button class="small-button" type="button" data-hud-section="achievements-section" aria-controls="achievements-section" aria-expanded="false">Achievements</button>
         <button class="small-button" type="button" data-hud-section="events-section" aria-controls="events-section" aria-expanded="false">Event log</button>
       </nav>
       <aside id="hud-drawer" class="hud-drawer" aria-label="Management panel" hidden>

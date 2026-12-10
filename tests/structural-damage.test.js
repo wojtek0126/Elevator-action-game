@@ -43,7 +43,7 @@ test('booked repairs charge the current damage price, persist in saves and fix o
   const cost = sim.servicePrice(s, 'buildingrepair');
   const before = s.money;
   assert.equal(sim.callService(s, 'buildingrepair').ok, true);
-  assert.equal(s.money, before - cost);
+  assert.equal(s.money, before - cost + 50);
   assert.equal(sim.callService(s, 'buildingrepair').ok, false);
   const repair = s.incidents.find((inc) => inc.type === 'roofdamage');
   Object.assign(s.responders[0], { phase: 'work', floor: repair.floor, x: repair.x });

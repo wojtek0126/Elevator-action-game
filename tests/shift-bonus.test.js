@@ -45,7 +45,7 @@ test('final shift also awards and records the bonus', () => {
   finishShift(state);
   assert.equal(state.won, true);
   assert.equal(state.summary.bonus, 80);
-  assert.equal(state.money, config.TUNING.startMoney + 80);
+  assert.equal(state.money, config.TUNING.startMoney + 80 + 500);
 });
 
 test('bonus caps change at shifts 4 and 10 and cap cash, not joy', () => {
@@ -57,7 +57,8 @@ test('bonus caps change at shifts 4 and 10 and cap cash, not joy', () => {
     finishShift(state);
     assert.equal(state.summary.bonus, cap);
     assert.equal(state.summary.joy, 25000);
-    assert.equal(state.money, config.TUNING.startMoney + cap);
+    const reward = day % 3 ? 0 : day === config.TUNING.lastDay ? 500 : 100;
+    assert.equal(state.money, config.TUNING.startMoney + cap + reward);
   }
 });
 

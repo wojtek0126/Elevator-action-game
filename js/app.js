@@ -25,6 +25,7 @@
   let dragging = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
+  let achievementSnapshot = '';
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -717,12 +718,35 @@
     }
   }
 
+  function updateAchievements() {
+    const snapshot = locale.getLanguage() + JSON.stringify(state.achievements);
+    if (snapshot === achievementSnapshot) return;
+    achievementSnapshot = snapshot;
+    const progress = state.achievements;
+    $('achievement-count').textContent = Object.keys(progress.unlocked).length + ' / ' + sim.ACHIEVEMENTS.length;
+    const groups = [...new Set(sim.ACHIEVEMENTS.map((achievement) => achievement.group))];
+    $('achievement-list').innerHTML = groups.map((group) => {
+      const entries = sim.ACHIEVEMENTS.filter((achievement) => achievement.group === group).map((achievement) => {
+        const done = !!progress.unlocked[achievement.id];
+        let label = (achievement.action ? locale.t(achievement.action) + ': ' : '') + locale.t(achievement.label);
+        if (achievement.number) label += ' ' + achievement.number;
+        if (achievement.id === 'toilet:10') label += ' (' + progress.toilets + '/10)';
+        if (achievement.id === 'presents:50') label += ' (' + progress.presents + '/50)';
+        return '<li class="' + (done ? 'done' : '') + '"><span class="achievement-mark" aria-label="' +
+          escapeHtml(locale.t(done ? 'Completed' : 'Not completed')) + '">' + (done ? '✓' : '○') + '</span><span>' +
+          escapeHtml(label) + '</span><span class="achievement-reward">+$' + achievement.reward + '</span></li>';
+      }).join('');
+      return '<div class="achievement-group"><h3>' + escapeHtml(locale.t(group)) + '</h3><ul>' + entries + '</ul></div>';
+    }).join('');
+  }
+
   function updateUi() {
     updateHeader();
     updateCrew();
     updateIncidents();
     updateElevators();
     updateShop();
+    updateAchievements();
     updateCctv();
     $('fire-systems').disabled = !state.upgrades.fireSystems || state.sprinklerDay === state.day || !!state.over || state.won || state.dayEnded ||
       !state.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers');

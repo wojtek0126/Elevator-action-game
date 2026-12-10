@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
+require('../js/render.js');
 const { sim, config } = globalThis.KOE;
 const quiet = { noPeople: true, noIncidents: true };
 const advance = (s, dt) => sim.advance(s, dt, quiet);
@@ -14,8 +15,10 @@ function encounter(existingOutage = false) {
   if (existingOutage) sim.addIncident(s, 'lightsout', -1, 0, { fullBlackout: false });
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(s.towerEncounter, null);
+  assert.equal(s.achievements.unlocked['event:tower'], undefined);
   sim.advance(s, 0.05, { noPeople: true });
   assert.ok(s.towerEncounter);
+  assert.equal(s.achievements.unlocked['event:tower'], true);
   return s;
 }
 
@@ -48,7 +51,75 @@ test('a technician can repair the scripted blackout without interrupting the enc
   assert.ok(s.towerEncounter);
 });
 
-test('chase, ten-second fight, falling scream and corpse survive saves and coroner pickup', () => {
+test('opposite entrances, ten-second shootout, stair chase and five-second fight follow the new timeline', () => {
+  const s = encounter();
+  const actor = (type) => s.incidents.find((inc) => inc.type === type);
+  const good = actor('towerEngineer');
+  const bad = actor('towerSaboteur');
+  const shaft = sim.doorX(config.ELEVATORS.findIndex((e) => e.service));
+  assert.equal(good.x, 352);
+  assert.equal(bad.x, 30);
+  advance(s, 2);
+  assert.ok(Math.abs(good.x - 300) < 0.01 && Math.abs(bad.x - 78) < 0.01);
+  advance(s, 9.95);
+  assert.equal(good.floor, 23);
+  assert.equal(bad.floor, 23);
+  assert.equal(good.x, 300);
+  assert.equal(bad.x, 78);
+  advance(s, 8);
+  assert.equal(good.x, 8);
+  assert.equal(bad.x, 8);
+  assert.ok(bad.floor > good.floor && good.floor > 23);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 12.05);
+  advance(loaded, 12.05);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.equal(bad.floor, 29);
+  assert.ok(Math.abs(bad.x - (shaft + 6)) < 0.01);
+  const waitingX = bad.x;
+  assert.ok(good.x < shaft - 14);
+  advance(s, 5);
+  assert.equal(bad.x, waitingX);
+  assert.equal(good.floor, 29);
+  assert.ok(Math.abs(good.x - (shaft - 14)) < 0.01);
+  advance(s, 4.95);
+  assert.equal(bad.floor, 29);
+  assert.ok(!s.events.some((event) => event.towerFallFocus));
+  advance(s, 0.1);
+  assert.ok(bad.floor < 29);
+  assert.ok(s.events.some((event) => event.towerFallFocus === bad.id));
+});
+
+test('scripted men shoot without floating incident icons', () => {
+  const previous = globalThis.document;
+  const glyphs = [];
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillText(value) { glyphs.push(value); },
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = encounter();
+    advance(s, 2.2);
+    const good = s.incidents.find((inc) => inc.type === 'towerEngineer');
+    const bad = s.incidents.find((inc) => inc.type === 'towerSaboteur');
+    const y = globalThis.KOE.render.feetY(23);
+    const renderer = globalThis.KOE.render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    assert.ok(!glyphs.includes(config.INCIDENTS.towerEngineer.icon));
+    assert.ok(!glyphs.includes(config.INCIDENTS.towerSaboteur.icon));
+    assert.ok(rectangles.some((r) => r.color === '#245475' && r.x === good.x - 1 && r.y === y - 3 && r.width === 1 && r.height === 3));
+    assert.ok(rectangles.filter((r) => r.color === '#fff19b' && r.y === y - 9 && r.x > bad.x && r.x < good.x).length >= 2);
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('chase, five-second fight, falling scream and corpse survive saves and coroner pickup', () => {
   let s = encounter();
   advance(s, 32);
   assert.ok(s.towerEncounter.elapsed >= 31.99 && s.towerEncounter.elapsed <= 32.01);
@@ -71,6 +142,7 @@ test('chase, ten-second fight, falling scream and corpse survive saves and coron
   advance(s, 5);
   const corpse = s.incidents.find((inc) => inc.id === villainId);
   assert.equal(corpse.type, 'corpse');
+  assert.equal(s.achievements.unlocked['incident:corpse'], true);
   assert.equal(corpse.floor, -2);
   assert.equal(corpse.x, sim.doorX(config.ELEVATORS.findIndex((e) => e.service)));
   assert.equal(corpse.sceneVictim, true);
@@ -88,6 +160,22 @@ test('chase, ten-second fight, falling scream and corpse survive saves and coron
   assert.ok(!s.incidents.some((inc) => inc.id === villainId));
   assert.deepEqual(s.crew.map((c) => c.id), crewIds);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('older in-progress encounters keep their original timeline', () => {
+  const s = encounter();
+  advance(s, 20);
+  const old = JSON.parse(sim.serialize(s));
+  delete old.towerEncounter.timeline;
+  const loaded = sim.deserialize(JSON.stringify(old));
+  advance(loaded, 12);
+  const good = loaded.incidents.find((inc) => inc.type === 'towerEngineer');
+  const shaft = sim.doorX(config.ELEVATORS.findIndex((e) => e.service));
+  assert.equal(good.floor, 29);
+  assert.equal(good.x, shaft - 14);
+  const invalid = JSON.parse(sim.serialize(loaded));
+  invalid.towerEncounter.timeline = 3;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid/);
 });
 
 test('older saves after the trigger do not start a retroactive encounter', () => {

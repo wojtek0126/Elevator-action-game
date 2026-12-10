@@ -380,7 +380,7 @@ test('premium spectral cleanup clears multiple ghosts for the displayed price', 
   assert.equal(sim.callService(s, 'ghostbusters').ok, false);
   s.money = cost;
   assert.equal(sim.callService(s, 'ghostbusters').ok, true);
-  assert.equal(s.money, 0);
+  assert.equal(s.money, 50);
   Object.assign(s.responders[0], { phase: 'work', floor: first.floor, x: first.x, work: 0 });
   advance(s, 4.1);
   assert.ok(!s.incidents.includes(first));

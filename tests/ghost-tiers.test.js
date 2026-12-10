@@ -163,7 +163,7 @@ test('spectral improvements add up to four fighters to one paid call and one veh
   const price = sim.servicePrice(s, 'ghostbusters');
   const money = s.money;
   assert.ok(sim.callService(s, 'ghostbusters').ok);
-  assert.equal(s.money, money - price);
+  assert.equal(s.money, money - price + 50);
   assert.equal(s.responders.length, 4);
   assert.equal(new Set(s.responders.map((r) => r.team)).size, 1);
   assert.equal(new Set(s.responders.map((r) => r.x)).size, 1);

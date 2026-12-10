@@ -22,7 +22,7 @@ test('free calls unlock at the requested role levels with independent 30-second 
     levelUp(c, level);
     s.money = 0;
     assert.equal(sim.useCrewAbility(s, c.id, kind).ok, true);
-    assert.equal(s.money, 0);
+    assert.equal(s.money, 50); // First service call achievement.
     assert.equal(c.abilityCooldowns[kind], 30);
     assert.equal(s.responders[0].t, config.SERVICES[kind].delay);
     const second = sim.addIncident(s, type, 10, 340, extra);
@@ -35,7 +35,7 @@ test('free calls unlock at the requested role levels with independent 30-second 
     advance(loaded, 0.05);
     assert.equal(sim.useCrewAbility(loaded, c.id, kind).ok, true);
     assert.equal(caller.abilityCooldowns[kind], 30);
-    assert.equal(loaded.money, 0);
+    assert.equal(loaded.money, 50);
   }
 });
 

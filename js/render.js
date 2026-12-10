@@ -1609,7 +1609,8 @@
           w.translate(Math.floor(t * 9) % 2 ? 1 : -1, 0);
         }
         drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim, () => drawIncidentGround(w, s, inc, t));
-        if (s.towerEncounter && inc.type === 'towerEngineer' && s.towerEncounter.elapsed >= 32 && s.towerEncounter.elapsed < 42) {
+        if (s.towerEncounter && inc.type === 'towerEngineer' &&
+            s.towerEncounter.elapsed >= (s.towerEncounter.timeline === 2 ? 37 : 32) && s.towerEncounter.elapsed < 42) {
           drawScuffle(w, inc.x + 10, feetY(inc.floor), t);
         }
         if (s.towerEncounter && inc.type === 'towerEngineer' && s.towerEncounter.elapsed >= 40 && s.towerEncounter.elapsed < 44) {
@@ -2173,9 +2174,12 @@
           if (!scene) break;
           const engineer = inc.type === 'towerEngineer';
           const falling = !engineer && scene.elapsed >= 42;
-          const fighting = scene.elapsed >= 32 && scene.elapsed < 42;
-          const dodge = scene.elapsed < 28 && Math.sin(scene.elapsed * 7 + (engineer ? 0 : 1)) > 0.6;
-          const opts = engineer ? { shirt: '#e18a28', pants: '#245475', hair: '#532a22', gender: 'f' } :
+          const fighting = scene.elapsed >= (scene.timeline === 2 ? 37 : 32) && scene.elapsed < 42;
+          const shooting = scene.timeline === 2 ? scene.elapsed >= 2 && scene.elapsed < 12 : scene.elapsed < 28;
+          const walking = scene.timeline === 2 ? scene.elapsed < 2 ||
+            (scene.elapsed >= 12 && scene.elapsed < (engineer ? 37 : 32)) : scene.elapsed < 32;
+          const dodge = shooting && Math.sin(scene.elapsed * 7 + (engineer ? 0 : 1)) > 0.6;
+          const opts = engineer ? { shirt: '#e18a28', pants: '#245475', hair: '#532a22', gender: 'm' } :
             { shirt: '#724783', pants: '#302c48', hair: '#b1a68b', gender: 'm' };
           if (falling) {
             g.save();
@@ -2190,11 +2194,18 @@
           } else {
             const bob = fighting ? (Math.floor(t * 9 + (engineer ? 0 : 1)) % 2 ? 2 : -2) : 0;
             drawHuman(g, x + bob, y + (dodge ? 3 : 0), [1, 1, 1], opts.gender,
-              { ...opts, walk: scene.elapsed < 32 ? t * 24 : 0, working: fighting, time: t });
-            if (scene.elapsed < 28 && Math.floor(scene.elapsed * 5 + (engineer ? 0 : 2)) % 4 === 0) {
+              { ...opts, walk: walking ? t * 24 : 0, working: fighting, time: t });
+            if (shooting) {
               const dir = engineer ? -1 : 1;
-              px(g, x + dir * 4, y - 8, dir > 0 ? 6 : -6, 2, '#fff19b');
-              px(g, x + dir * (12 + Math.floor(t * 40) % 14), y - 8, 3, 1, '#f7cb6b');
+              const shot = (scene.elapsed * 2 + (engineer ? 0 : 0.5)) % 1;
+              const other = s.incidents.find((actor) => actor.id === (engineer ? scene.saboteur : scene.engineer));
+              px(g, x + (dir < 0 ? -8 : 3), y - 8, 5, 2, '#d6a77b');
+              px(g, x + (dir < 0 ? -10 : 8), y - 9, 3, 2, '#343944');
+              if (other) {
+                const bulletX = x + (other.x - x) * shot;
+                px(g, bulletX, y - 9, 4, 1, '#fff19b');
+                if (shot < 0.15) px(g, x + (dir < 0 ? -13 : 11), y - 10, 3, 3, '#ffb357');
+              }
             }
           }
           break;
@@ -2470,7 +2481,7 @@
     function drawIncidentTop(g, s, inc, t) {
       if (inc.hidden || inc.escortedBy || inc.lift?.phase === 'riding' || inc.type === 'roofdamage') return;
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
-      if (inc.type === 'grinch') return;
+      if (inc.type === 'grinch' || inc.type === 'towerEngineer' || inc.type === 'towerSaboteur') return;
       const def = C.INCIDENTS[inc.type];
       const harasser = inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa';
       let x = inc.x;

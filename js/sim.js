@@ -6,6 +6,45 @@
   const KOE = (G.KOE = G.KOE || {});
   const C = KOE.config;
   const T = C.TUNING;
+  const ACHIEVEMENTS = [
+    ...Object.entries(C.INCIDENTS).map(([key, def]) => ({ id: 'incident:' + key, group: 'Incidents', label: def.name, reward: 50 })),
+    ...Object.entries(C.PERSON_KINDS).filter(([key]) => !['regular', 'staff', 'drunk', 'drugvisitor'].includes(key))
+      .map(([key, def]) => ({ id: 'visitor:' + key, group: 'Visitors', label: def.name, reward: 50 })),
+    ...Object.entries(C.SERVICES).map(([key, def]) => ({ id: 'service:' + key, group: 'Services', label: def.name, reward: 50 })),
+    ...Object.entries(C.SUPER_EVENTS).map(([key, def]) => ({ id: 'super:' + key, group: 'Events', label: def.name, reward: 100 })),
+    ...Object.entries(C.ROOF_EVENTS).map(([key, def]) => ({ id: 'roof:' + key, group: 'Events', label: def.name, reward: 500 })),
+    { id: 'event:dogs', group: 'Events', label: 'Dog invasion', reward: 500 },
+    { id: 'event:lovers', group: 'Events', label: 'Lovers visit', reward: 100 },
+    { id: 'event:date', group: 'Events', label: 'Lovers in the elevator', reward: 100 },
+    { id: 'event:crewLove', group: 'Events', label: 'Crew romance', reward: 100 },
+    { id: 'event:poisoning', group: 'Events', label: 'Canteen food poisoning', reward: 100 },
+    { id: 'event:tower', group: 'Events', label: 'Tower blackout encounter', reward: 500 },
+    { id: 'event:bullies', group: 'Events', label: 'Blobfish and Dick arrive together', reward: 500 },
+    { id: 'event:children', group: 'Events', label: 'Children fight the Grinch', reward: 100 },
+    { id: 'event:furniture', group: 'Events', label: 'Ghost throws furniture', reward: 100 },
+    { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
+    { id: 'catch:ghost', group: 'Milestones', label: 'Catch a ghost', reward: 100 },
+    { id: 'catch:highGhost', group: 'Milestones', label: 'Catch a tier 3 or 4 ghost', reward: 500 },
+    ...['dog', 'chicken', 'reindeer', 'cat'].map((key) => ({ id: 'catch:' + key, group: 'Milestones', label: C.PERSON_KINDS[key]?.name || C.INCIDENTS[key].name, reward: 50, action: 'Catch' })),
+    { id: 'toilet:1', group: 'Milestones', label: 'Clean a toilet', reward: 50 },
+    { id: 'toilet:10', group: 'Milestones', label: 'Clean 10 toilets', reward: 100 },
+    { id: 'presents:50', group: 'Milestones', label: 'Collect 50 presents', reward: 500 },
+    ...Array.from({ length: T.lastDay / 3 }, (_, i) => ({
+      id: 'shift:' + ((i + 1) * 3), group: 'Milestones', label: 'Survive shift', number: (i + 1) * 3,
+      reward: (i + 1) * 3 === T.lastDay ? 500 : 100,
+    })),
+  ];
+  const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((achievement) => [achievement.id, achievement]));
+  const newAchievements = () => ({ unlocked: {}, toilets: 0, presents: 0 });
+
+  function unlockAchievement(s, id) {
+    const achievement = ACHIEVEMENT_BY_ID[id];
+    if (s.achievements.unlocked[id]) return;
+    s.achievements.unlocked[id] = true;
+    s.money += achievement.reward;
+    s.stats.moneyDay += achievement.reward;
+    emit(s, 'good', 'Achievement unlocked: ' + achievement.label + (achievement.number ? ' ' + achievement.number : '') + ' · +$' + achievement.reward + '!');
+  }
 
   // ---------- helpers ----------
   function rnd(s) {
@@ -138,6 +177,7 @@
     const keys = Object.keys(C.SUPER_EVENTS);
     key = key || pick(s, keys);
     const ev = C.SUPER_EVENTS[key];
+    unlockAchievement(s, 'super:' + key);
     s.superBar = 0;
     s.lastSuper = key;
     s.stats.supers = (s.stats.supers || 0) + 1;
@@ -373,6 +413,7 @@
       comboCoolT: 0,
       nextId: 1,
       stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0, shpDay: 0, bestCombo: 0 },
+      achievements: newAchievements(),
       elevators: [],
       people: [],
       furniture: C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false })),
@@ -600,6 +641,7 @@
     p.gender = kd && kd.animal ? null : genderOf(p.name);
     assignRoute(s, p);
     s.people.push(p);
+    if (ACHIEVEMENT_BY_ID['visitor:' + kind]) unlockAchievement(s, 'visitor:' + kind);
     if (kind === 'drunk') addIncident(s, 'drunk', p.floor, p.x, { person: p.id });
     if (kind === 'drugvisitor') addIncident(s, 'drugvisitor', p.floor, p.x, {
       person: p.id, mode: 'roaming', overdoseT: rint(s, 120, 200), shpT: 0, activityT: rint(s, 15, 30), sitT: 0, spotX: null,
@@ -869,6 +911,7 @@
         'Canteen food poisoning at ' + s.poisoningMilestone * 500 + ' SHP! The mystery stew has won. Diners need toilets, then the exit.' :
         'Canteen inspection at ' + s.poisoningMilestone * 500 + ' SHP: the mystery stew passed. This time.');
       if (!outbreak) continue;
+      unlockAchievement(s, 'event:poisoning');
       for (const p of s.people) {
         if (!p.dining || p.dining.sick || p.floor !== C.CANTEEN.floor ||
             !['canteen', 'eating'].includes(p.dining.phase) || !['walkOut', 'dining'].includes(p.state)) continue;
@@ -1269,6 +1312,7 @@
         type: 'injury', floor: p.floor, x: p.x, age: 0, severity: 'serious', timer: C.INCIDENTS.injury.deadline,
         progress: 0, stabilized: false, responder: null, crewVictim: null, personVictim: p.id, victim: p.name + ' (overdose)',
       });
+      unlockAchievement(s, 'incident:injury');
       p.state = 'injured';
       p.injury = inc.id;
       shitHappens(s, C.INCIDENTS.injury.shp, 'medical emergency');
@@ -1555,6 +1599,7 @@
     }));
     s.lovers = { ids: pair.map((p) => p.id), phase: 'seeking', lift: null, destination: null, age: 0 };
     s.loversDay = s.day;
+    unlockAchievement(s, 'event:lovers');
     emit(s, 'info', 'An adult couple entered the lobby, looking for an empty elevator.',
       { floor: 0, x: 24 });
     return s.lovers;
@@ -1716,6 +1761,7 @@
     const date = s.lovers;
     if (date && date.lift === e.id && date.phase !== 'seeking') {
       if (date.phase === 'riding' && f === date.destination) {
+        unlockAchievement(s, 'event:date');
         date.phase = 'celebrating';
         e.dateT = T.loversJamSeconds;
         e.phase = 'idle';
@@ -2005,6 +2051,7 @@
             c.terrified = 0;
           }
           e.loveT = T.crewLoveSeconds;
+          unlockAchievement(s, 'event:crewLove');
           emit(s, 'good', 'Love in elevator ' + e.id + ': ' + a.name + ' and ' + b.name +
             ' found a spark. Full health and stamina; HR has left the chat.');
         }
@@ -2172,6 +2219,7 @@
     }
     if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
     s.incidents.push(inc);
+    unlockAchievement(s, 'incident:' + type);
     if (type === 'fire') syncFireLockdown(s);
     s.stats.incidentsDay++;
     shitHappens(s, def.shp || 0, def.name);
@@ -2268,6 +2316,11 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
+    if (inc.type === 'mess' && inc.kind === 'dirty toilet') {
+      s.achievements.toilets = Math.min(10, s.achievements.toilets + 1);
+      unlockAchievement(s, 'toilet:1');
+      if (s.achievements.toilets === 10) unlockAchievement(s, 'toilet:10');
+    }
     if (inc.lift?.phase === 'riding') {
       const e = elevById(s, inc.lift.id);
       if (e) e.riders = e.riders.filter((id) => id !== inc.id);
@@ -2447,6 +2500,7 @@
         maxIncidents(s) - s.incidents.length < 3) return false;
     const x = (rnd(s) < 0.5 ? 80 : 320) + rint(s, -20, 20);
     s.roofStrike = { kind, x, age: 0, day: s.day };
+    unlockAchievement(s, 'roof:' + kind);
     emit(s, 'horror', C.ROOF_EVENTS[kind].warning, { roofStrike: true, floor: C.FLOORS - 1, x });
     return true;
   }
@@ -2644,6 +2698,7 @@
               c.terrified = 0;
             }
             e.loveT = T.emergencyLoveSeconds;
+            unlockAchievement(s, 'event:crewLove');
             emit(s, 'good', 'Love between floors in elevator ' + e.id + ': ' + a.name + ' and ' + b.name + ' found a spark. Full health and stamina; the emergency stop found romance.');
           }
         }
@@ -2952,6 +3007,7 @@
 
   function trySpawnHarassers(s) {
     if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return;
+    unlockAchievement(s, 'event:bullies');
     // The milestone pair can temporarily exceed the ordinary incident limit.
     addIncident(s, 'blobfish', 0, 30);
     addIncident(s, 'dick', 0, 54);
@@ -2961,6 +3017,7 @@
   function trySpawnDogInvasion(s) {
     if (s.dogInvasionSpawned || s.shp < T.dogInvasionShp) return;
     s.dogInvasionSpawned = true;
+    unlockAchievement(s, 'event:dogs');
     const breeds = Object.keys(C.DOG_BREEDS);
     for (let i = 0; i < T.dogInvasionCount; i++) {
       const dog = spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), 'dog');
@@ -3314,6 +3371,7 @@
       children.scuffleT = T.childrenScuffleSeconds;
       children.scuffleGrinch = grinch.id;
       children.scuffleWin = rnd(s) < 0.25;
+      unlockAchievement(s, 'event:children');
       emit(s, 'alarm', 'The children are scuffling with the Grinch!', { floor: grinch.floor, x: grinch.x });
     }
     s.cryingChildren = s.cryingChildren.filter((children) => children.remaining > 1e-7);
@@ -4206,7 +4264,10 @@
         inc.progress += work * dt;
         if (inc.progress >= def.work) {
           if (inc.type === 'disruptor' && !tackleDisruptor(s, workers.find((c) => c.role === 'manager'))) return;
-          if (inc.type === 'cat') emit(s, 'animalCaught', null, { animal: 'cat', floor: inc.floor, x: inc.x, face: 1 });
+          if (inc.type === 'cat') {
+            unlockAchievement(s, 'catch:cat');
+            emit(s, 'animalCaught', null, { animal: 'cat', floor: inc.floor, x: inc.x, face: 1 });
+          }
           workers.forEach((c) => awardCrewXp(s, c));
           if (inc.type === 'overheat' && rnd(s) < 0.15) {
             const tech = near.find((c) => c.role === 'technician');
@@ -4302,6 +4363,7 @@
           c.socialRemaining = 0;
           s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== c.id); });
           Object.assign(inc, { type: 'corpse', age: 0, timer: null, progress: 0, stabilized: false, responder: null, victim: c.name });
+          unlockAchievement(s, 'incident:corpse');
           delete inc.carAccident;
           shitHappens(s, C.INCIDENTS.corpse.shp, c.name + ' died');
           emit(s, 'alarm', '⚰️ ' + c.name + ' died. Call the coroner.', { floor: inc.floor, x: inc.x });
@@ -4443,6 +4505,7 @@
       caller.abilityCooldowns[kind] = T.crewAbilityCooldown;
     }
     const inc = needs[0];
+    unlockAchievement(s, 'service:' + kind);
     const size = kind === 'ghostbusters' ? spectralTeamSize(s) : 1;
     const team = size > 1 ? s.nextId : null;
     for (let i = 0; i < size; i++) {
@@ -4849,6 +4912,7 @@
         fighters.forEach((fighter) => { fighter.ghostFight = inc.id; fighter.work = 0; });
         const ghost = C.GHOST_TIERS[inc.tier];
         if (fighters.length > 1 && rnd(s) < 0.05 * (fighters.length - 1)) {
+          unlockAchievement(s, 'event:crossedRays');
           const tier = rnd(s) < 0.5 ? 3 : 4;
           const spawned = addIncident(s, 'ghost', C.FLOORS - 1, inc.x, { tier });
           if (spawned.basement) Object.assign(spawned, { floor: C.FLOORS - 1, x: inc.x, home: inc.x, hidden: false, mode: 'idle', moveT: 30 });
@@ -4911,6 +4975,8 @@
       }
       if (r.kind === 'ghostbusters') {
         r.boxTier = inc.tier;
+        unlockAchievement(s, 'catch:ghost');
+        if (inc.tier >= 3) unlockAchievement(s, 'catch:highGhost');
         resolveIncident(s, inc, 'boxed by the Spectral Cleanup Crew');
         Object.assign(r, { phase: 'box', state: 'idle', goal: null, work: 0 });
         continue;
@@ -5327,6 +5393,11 @@
     return true;
   }
 
+  function collectPresent(s) {
+    s.achievements.presents = Math.min(50, s.achievements.presents + 1);
+    if (s.achievements.presents === 50) unlockAchievement(s, 'presents:50');
+  }
+
   function openReindeerGift(s, c, id) {
     const gift = s.reindeerGifts.find((item) => item.id === id);
     if (!gift || c.role !== 'manager' || c.floor !== gift.floor || Math.abs(c.x - gift.x) > 18) {
@@ -5334,6 +5405,7 @@
       return;
     }
     s.reindeerGifts.splice(s.reindeerGifts.indexOf(gift), 1);
+    collectPresent(s);
     s.money += gift.money;
     s.stats.moneyDay += gift.money;
     const kind = gift.source === 'santa' ? 'Santa' : gift.source === 'recovered' ? 'recovered' : 'reindeer';
@@ -5349,6 +5421,7 @@
       return;
     }
     gift.stolen = true;
+    collectPresent(s);
     const money = rint(s, 10, 100);
     s.money += money;
     s.stats.moneyDay += money;
@@ -6211,6 +6284,7 @@
             c.task = 'catch:' + animal.id;
             catchIntent.progress = (catchIntent.progress || 0) + dt;
             if (catchIntent.progress >= T.animalCatchSeconds - 1e-7) {
+              unlockAchievement(s, 'catch:' + animal.kind);
               emit(s, 'animalCaught', null, { animal: animal.kind, ...(animal.kind === 'dog' ? { breed: animal.breed } : {}),
                 floor: animal.floor, x: animal.x, face: animal.face });
               s.people.splice(s.people.indexOf(animal), 1);
@@ -6716,6 +6790,7 @@
   }
 
   function endShift(s) {
+    if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
       s.roofScars = [];
       s.incidents.filter((inc) => inc.type === 'roofdamage').forEach((inc) => resolveIncident(s, inc, 'repaired by the overnight building crew'));
@@ -6819,6 +6894,7 @@
       const chair = available.length === 1 ? available[0] : pick(s, available);
       chair.spent = true;
       chair.flight = { from: chair.x, to: clamp(target.x, 16, C.WORLD_W - 8), elapsed: 0, tick: 0 };
+      unlockAchievement(s, 'event:furniture');
       const itemName = { chair: 'chair', tree: 'Christmas tree', present: 'present' }[chair.kind];
       emit(s, 'alarm', 'A ghost throws a ' + itemName + ' on floor ' + floorLabel(ghost.floor) + '!', { floor: ghost.floor, x: chair.x });
     }
@@ -6967,13 +7043,14 @@
   function updateTowerEncounter(s, dt, opts) {
     if (!s.towerEncounterTriggered && s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond && !opts.noIncidents) {
       s.towerEncounterTriggered = true;
+      unlockAchievement(s, 'event:tower');
       const outage = s.incidents.find((inc) => inc.type === 'lightsout');
       if (outage) outage.fullBlackout = true;
       else addIncident(s, 'lightsout', C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { fullBlackout: true });
-      const engineer = addIncident(s, 'towerEngineer', 23, 350);
-      const saboteur = addIncident(s, 'towerSaboteur', 23, 365);
-      s.towerEncounter = { elapsed: 0, engineer: engineer.id, saboteur: saboteur.id };
-      emit(s, 'alarm', 'A saboteur has cut the power! Engineer Mara Vale gives chase on floor 23.',
+      const engineer = addIncident(s, 'towerEngineer', 23, 352);
+      const saboteur = addIncident(s, 'towerSaboteur', 23, 30);
+      s.towerEncounter = { elapsed: 0, engineer: engineer.id, saboteur: saboteur.id, timeline: 2 };
+      emit(s, 'alarm', 'A saboteur has cut the power! Engineer Marcus Vale confronts him on floor 23.',
         { floor: 23, x: 350 });
       return;
     }
@@ -6985,7 +7062,29 @@
     scene.elapsed = Math.min(52, scene.elapsed + dt);
     const t = scene.elapsed;
     const shaft = doorX(C.ELEVATORS.findIndex((e) => e.service));
-    if (t < 4) {
+    if (scene.timeline === 2 && t < 37) {
+      if (t < 2) {
+        engineer.floor = saboteur.floor = 23;
+        engineer.x = 352 - 52 * t / 2;
+        saboteur.x = 30 + 48 * t / 2;
+      } else if (t < 12) {
+        engineer.floor = saboteur.floor = 23;
+        engineer.x = 300;
+        saboteur.x = 78;
+      } else {
+        saboteur.floor = t < 15 ? 23 : t < 27 ? 23 + (t - 15) / 2 : 29;
+        saboteur.x = t < 15 ? 78 - 70 * (t - 12) / 3 :
+          t < 27 ? 8 : t < 32 ? 8 + (shaft + 6 - 8) * (t - 27) / 5 : shaft + 6;
+        engineer.floor = t < 18 ? 23 : t < 30 ? 23 + (t - 18) / 2 : 29;
+        engineer.x = t < 18 ? 300 - 292 * (t - 12) / 6 :
+          t < 30 ? 8 : 8 + (shaft - 14 - 8) * (t - 30) / 7;
+      }
+    } else if (scene.timeline === 2) {
+      engineer.floor = 29;
+      engineer.x = shaft - 14;
+      saboteur.x = shaft + (t < 42 ? 6 : 0);
+      saboteur.floor = t < 42 ? 29 : 29 - 31 * Math.pow((t - 42) / 10, 1.6);
+    } else if (t < 4) {
       engineer.floor = saboteur.floor = 23;
       engineer.x = 340 - t / 4 * 312;
       saboteur.x = 356 - t / 4 * 340;
@@ -7009,13 +7108,14 @@
       saboteur.floor = t < 42 ? 29 : 29 - 31 * Math.pow((t - 42) / 10, 1.6);
     }
     if (previous < 42 && t >= 42) {
-      emit(s, 'alarm', 'Mara: Clear the shaft! The damaged counterweight breaks loose!', { floor: 29, x: shaft });
+      emit(s, 'alarm', 'Marcus: Clear the shaft! The damaged counterweight breaks loose!', { floor: 29, x: shaft });
       emit(s, 'info', 'Silas: AAAAA!', { towerFallFocus: saboteur.id });
     }
     if (t >= 52) {
       s.incidents = s.incidents.filter((inc) => inc.id !== engineer.id);
       Object.assign(saboteur, { type: 'corpse', floor: C.MIN_FLOOR, x: shaft, age: 0, victim: 'Silas Voss',
         crewVictim: null, sceneVictim: true, timer: null, progress: 0 });
+      unlockAchievement(s, 'incident:corpse');
       s.towerEncounter = null;
       shitHappens(s, C.INCIDENTS.corpse.shp, 'Silas Voss died');
       emit(s, 'alarm', 'Silas Voss fell to B2. Call the coroner.', { floor: C.MIN_FLOOR, x: shaft });
@@ -7160,6 +7260,7 @@
         stairsT: 0, stairsDir: 0, waitT: 0 });
     });
     if (object(s)) {
+      if (s.achievements === undefined) s.achievements = newAchievements();
       if (s.towerEncounterTriggered === undefined) s.towerEncounterTriggered = s.day > 5 || (s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond);
       if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.furniture === undefined) s.furniture = C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false }));
@@ -7569,6 +7670,10 @@
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) =>
         Number.isInteger(d.stock[key]) && d.stock[key] >= 0 && d.stock[key] <= C.ITEMS[key].stock);
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+        !object(s.achievements) || !object(s.achievements.unlocked) ||
+        !Object.entries(s.achievements.unlocked).every(([id, value]) => Object.prototype.hasOwnProperty.call(ACHIEVEMENT_BY_ID, id) && value === true) ||
+        !Number.isInteger(s.achievements.toilets) || s.achievements.toilets < 0 || s.achievements.toilets > 10 ||
+        !Number.isInteger(s.achievements.presents) || s.achievements.presents < 0 || s.achievements.presents > 50 ||
         typeof s.engineOverrideActive !== 'boolean' || (s.engineOverrideActive && (!s.upgrades || !s.upgrades.engineRoom || !s.upgrades.engineOverride1)) ||
         !Number.isInteger(s.loversDay) || s.loversDay < 0 || s.loversDay > s.day ||
         (s.lovers !== null && (!object(s.lovers) || !Array.isArray(s.lovers.ids) || s.lovers.ids.length !== 2 ||
@@ -7588,6 +7693,7 @@
         typeof s.towerEncounterTriggered !== 'boolean' ||
         (s.towerEncounter !== null && (!numbers(s.towerEncounter, ['elapsed', 'engineer', 'saboteur']) ||
           !s.towerEncounterTriggered || s.day < 5 || s.towerEncounter.elapsed < 0 || s.towerEncounter.elapsed >= 52 ||
+          (s.towerEncounter.timeline !== undefined && s.towerEncounter.timeline !== 2) ||
           !Number.isInteger(s.towerEncounter.engineer) || !Number.isInteger(s.towerEncounter.saboteur) ||
           !Array.isArray(s.incidents) ||
           !s.incidents.some((inc) => inc.id === s.towerEncounter.engineer && inc.type === 'towerEngineer') ||
@@ -7811,6 +7917,7 @@
   }
 
   KOE.sim = {
+    ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
     commandCrew, crewActions, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, buyItem, callService,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,

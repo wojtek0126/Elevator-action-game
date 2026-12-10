@@ -76,7 +76,7 @@ test('police wait for a visitor to alight, catch them and escort them out before
   Object.assign(inc, { x: p.x });
   const money = s.money;
   assert.equal(sim.callService(s, 'police').ok, true);
-  assert.equal(s.money, money - sim.servicePrice(s, 'police'));
+  assert.equal(s.money, money - sim.servicePrice(s, 'police') + 50);
   Object.assign(s.responders[0], { phase: 'work', floor: p.floor, x: p.x });
   advance(s, 0.05);
   assert.ok(s.people.includes(p), 'officers cannot reach through elevator walls');

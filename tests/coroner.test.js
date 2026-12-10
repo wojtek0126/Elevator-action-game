@@ -73,7 +73,7 @@ test('coroner charges the current price and removes both body and dead staff', (
   assert.equal(sim.callService(s, 'coroner').ok, false);
   s.money = cost;
   assert.equal(sim.callService(s, 'coroner').ok, true);
-  assert.equal(s.money, 0);
+  assert.equal(s.money, 50); // First coroner call achievement.
   Object.assign(s.responders[0], { phase: 'work', floor: inc.floor, x: inc.x, work: 0 });
   advance(s, 4.1);
   const coroner = s.responders[0];
