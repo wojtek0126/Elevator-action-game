@@ -100,6 +100,141 @@ test('passengers roll once on a soiled elevator and can roll again after it is c
   assert.equal(s.shp, shp + 6);
 });
 
+test('pee and vomit leave persistent separate stains on NPCs, animals and individual children', () => {
+  const s = setup(190);
+  const visitor = sim.spawnPerson(s, 4, 0, 'regular');
+  const dog = sim.spawnPerson(s, 4, 0, 'dog');
+  Object.assign(visitor, { floor: 4, x: 200, state: 'waiting', replan: 100, patience: 100 });
+  Object.assign(dog, { floor: 4, x: 240, state: 'waiting', replan: 100, patience: 100 });
+  const cat = sim.addIncident(s, 'cat', 4, 280, { home: 280, phase: 0 });
+  const santa = sim.addIncident(s, 'santa', 4, 320, { antic: 'pee', anticT: 3 });
+  const ghost = sim.addIncident(s, 'ghost', 5, 280, { tier: 1 });
+  const children = { floor: 4, x: 90, remaining: 20, shpT: 0, state: 'crying', stairsT: 0, stairsDir: 0 };
+  s.cryingChildren.push(children);
+  for (const x of [200, 240, 280, 320, 98]) sim.addIncident(s, 'mess', 4, x, { kind: 'dog pee puddle' });
+  sim.addIncident(s, 'mess', 5, 280, { kind: 'panic vomit' });
+  sim.addIncident(s, 'mess', 4, 200, { kind: 'panic vomit', foul: true });
+  const otherFloor = sim.spawnPerson(s, 5, 0, 'regular');
+  Object.assign(otherFloor, { floor: 5, x: 200, state: 'waiting', replan: 100, patience: 100 });
+  advance(s, 0.05);
+  assert.deepEqual(visitor.stains, { pee: true, vomit: true });
+  for (const target of [dog, cat, santa]) assert.deepEqual(target.stains, { pee: true });
+  assert.deepEqual(ghost.stains, { vomit: true });
+  assert.deepEqual(children.childStains, [{ pee: true }, null]);
+  assert.equal(otherFloor.stains, undefined);
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'mess');
+  visitor.x = 150;
+  advance(s, 1);
+  assert.deepEqual(visitor.stains, { pee: true, vomit: true });
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.people.find((p) => p.id === visitor.id).stains, visitor.stains);
+  assert.deepEqual(loaded.cryingChildren[0].childStains, children.childStains);
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.people.find((p) => p.id === visitor.id).stains.vomit = false;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
+});
+
+test('stains track visible dirty-toilet fluids and soiled cab occupants without affecting other messes', () => {
+  const s = setup(191);
+  const p = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(p, { floor: 4, x: 200, state: 'waiting', replan: 100, patience: 100 });
+  sim.addIncident(s, 'mess', 4, 200, { kind: 'dog poo' });
+  advance(s, 0.05);
+  assert.equal(p.stains, undefined);
+  const toilet = sim.addIncident(s, 'mess', 4, config.TOILETS.find((t) => t.floor === 4).x,
+    { kind: 'dirty toilet', foul: true, dirt: { poo: 100, pee: 49, vomit: 50 } });
+  p.x = toilet.x;
+  advance(s, 0.05);
+  assert.deepEqual(p.stains, { vomit: true });
+  toilet.dirt.pee = 50;
+  advance(s, 0.05);
+  assert.deepEqual(p.stains, { vomit: true, pee: true });
+
+  const cab = s.elevators[0];
+  const dog = sim.spawnPerson(s, 0, 4, 'dog');
+  Object.assign(dog, { state: 'riding', floor: 0, elev: cab.id, leg: 4 });
+  Object.assign(cab, { pos: 0, riders: [dog.id], soiled: 'pee' });
+  advance(s, 0.05);
+  assert.deepEqual(dog.stains, { pee: true });
+  cab.soiled = 'vomit';
+  advance(s, 0.05);
+  assert.deepEqual(dog.stains, { pee: true, vomit: true });
+  cab.soiled = null;
+  advance(s, 0.05);
+  assert.deepEqual(dog.stains, { pee: true, vomit: true });
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('special NPCs riding a soiled cabin keep their marks after disembarking', () => {
+  const s = setup(194);
+  Object.assign(s, { shp: 1000, poisoningMilestone: 2, danielMilestone: 1 });
+  const cab = s.elevators[0];
+  const npc = sim.addIncident(s, 'dick', 0, sim.doorX(cab.idx), { routine: 'done' });
+  npc.lift = { id: cab.id, leg: 5, phase: 'riding', wait: 0 };
+  Object.assign(cab, { pos: 0, phase: 'idle', stops: [5], riders: [npc.id], soiled: 'vomit' });
+  advance(s, 0.05);
+  assert.deepEqual(npc.stains, { vomit: true });
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 1000 && npc.lift; i++) advance(s, 0.05);
+  assert.equal(npc.lift, undefined);
+  assert.deepEqual(npc.stains, { vomit: true });
+});
+
+test('fast NPCs collect stains while crossing a puddle between simulation steps', () => {
+  const speed = config.TUNING.walkSpeed;
+  try {
+    config.TUNING.walkSpeed = 1000;
+    const s = setup(193);
+    const p = sim.spawnPerson(s, 4, 0, 'regular');
+    Object.assign(p, { floor: 4, x: 100, tx: 300, state: 'walkIn' });
+    sim.addIncident(s, 'mess', 4, 125, { kind: 'vomit' });
+    advance(s, 0.05);
+    assert.ok(p.x > 133);
+    assert.deepEqual(p.stains, { vomit: true });
+  } finally {
+    config.TUNING.walkSpeed = speed;
+  }
+});
+
+test('stains render on visitors, animals, special NPCs, children and cabin riders', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup(192);
+    const visitor = sim.spawnPerson(s, 4, 0, 'regular');
+    const dog = sim.spawnPerson(s, 4, 0, 'dog');
+    Object.assign(visitor, { x: 180, stains: { pee: true, vomit: true } });
+    Object.assign(dog, { x: 220, stains: { pee: true, vomit: true } });
+    const santa = sim.addIncident(s, 'santa', 4, 300);
+    santa.stains = { pee: true, vomit: true };
+    s.cryingChildren.push({ floor: 4, x: 350, remaining: 20, shpT: 0, state: 'crying',
+      stairsT: 0, stairsDir: 0, childStains: [{ pee: true, vomit: true }, null] });
+    const rider = sim.spawnPerson(s, 0, 4, 'regular');
+    Object.assign(rider, { state: 'riding', elev: 'A', leg: 4, stains: { pee: true, vomit: true } });
+    Object.assign(s.elevators[0], { riders: [rider.id], doorT: 1 });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    const y = render.feetY(4);
+    for (const [x, animal] of [[180, false], [220, true], [300, false], [350, false]]) {
+      assert.ok(rectangles.some((r) => r.color === '#fdd835' && r.x === x - 2 && r.y === y - (animal ? 2 : 3)));
+      assert.ok(rectangles.some((r) => r.color === '#91a34e' && r.x === x - 1 && r.y === y - (animal ? 4 : 7)));
+    }
+    const hx = config.SHAFT_X0 + 6;
+    const hy = config.ROOF_H + (config.FLOORS - 1) * config.FLOOR_H + 10;
+    assert.ok(rectangles.some((r) => r.color === '#fdd835' && r.x === hx && r.y === hy + 6));
+    assert.ok(rectangles.some((r) => r.color === '#91a34e' && r.x === hx && r.y === hy + 4));
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('slipping visibly tilts ordinary visitors, special NPCs and children', () => {
   const previous = globalThis.document;
   const angles = [];

@@ -884,6 +884,15 @@
     if (p.kind === 'drugvisitor') text(ctx, p.state === 'sitting' ? '...' : '?', p.x - 2, headY - 8, '#cfb7e6');
   }
 
+  function drawStains(ctx, x, y, stains, animal = false, lying = false) {
+    if (!stains) return;
+    if (stains.pee) px(ctx, x - 2, y - (lying ? 2 : animal ? 2 : 3), 2, 2, '#fdd835');
+    if (stains.vomit) {
+      px(ctx, x - 1, y - (lying ? 2 : animal ? 4 : 7), 3, 2, '#91a34e');
+      px(ctx, x + 1, y - (lying ? 3 : animal ? 5 : 8), 1, 1, '#b7ba65');
+    }
+  }
+
   function drawPanicArms(ctx, x, y, t, seed) {
     const swing = Math.floor(t * 9 + seed) % 2;
     px(ctx, x - 7, y - 14 + swing * 5, 4, 2, '#efc39a');
@@ -1562,6 +1571,15 @@
           w.translate(Math.floor(t * 9) % 2 ? 1 : -1, 0);
         }
         drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim, () => drawIncidentGround(w, s, inc, t));
+        if (s.towerEncounter && inc.type === 'towerEngineer' && s.towerEncounter.elapsed >= 32 && s.towerEncounter.elapsed < 42) {
+          drawScuffle(w, inc.x + 10, feetY(inc.floor), t);
+        }
+        if (s.towerEncounter && inc.type === 'towerEngineer' && s.towerEncounter.elapsed >= 40 && s.towerEncounter.elapsed < 44) {
+          text(w, 'CLEAR THE SHAFT!', inc.x - 26, feetY(inc.floor) - 25, '#fff3a0');
+        }
+        if (s.towerEncounter && inc.type === 'towerSaboteur' && s.towerEncounter.elapsed >= 42) {
+          text(w, 'AAAAA!', inc.x + 7, feetY(inc.floor) - 14, '#fff3a0');
+        }
         if (inc.terror) {
           if (inc.terror.kind === 'panic') drawPanicArms(w, inc.x, feetY(inc.floor), t, inc.id);
           text(w, '!!', inc.x - 3, feetY(inc.floor) - 25 + Math.floor(t * 5) % 2, '#ffca80');
@@ -1637,9 +1655,11 @@
               px(w, -2, -16, 5, 6, '#efc39a');
               px(w, -2, -5, 2, 5, '#343447');
               px(w, 1, -5, 2, 5, '#343447');
+              drawStains(w, 0, 0, children.childStains?.[i]);
             }, () => {
               px(w, x - 5, y - 4, 9, 3, i ? '#e7819f' : '#6a97dd');
               px(w, x + 3, y - 5, 5, 4, '#efc39a');
+              drawStains(w, x, y, children.childStains?.[i], false, true);
             });
             drawKnockoutImpact(w, x, y, age);
             drawKnockoutStars(w, x, y, t);
@@ -1652,6 +1672,7 @@
             px(w, x - 3, y - 10, 7, 6, i ? '#e7819f' : '#6a97dd');
             px(w, x - 2, y - 16 + sob, 5, 6, '#efc39a');
             px(w, x - 2, y - 17 + sob, 5, 2, i ? '#654438' : '#855835');
+            drawStains(w, x, y, children.childStains?.[i]);
             px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
             px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
             px(w, x, y - 11 + sob, 2, 1, '#8e3853');
@@ -1686,7 +1707,10 @@
           (p.dining?.sick && !p.dining.vomitNext && p.dining.messT > 4.4));
         drawSlip(w, p.x, feetY(pf), p.slipAnim, () =>
           drawBodilyPose(w, p.x, feetY(pf), (p.bodilyT > 0 || vomiting) && p.state !== 'knockedOut',
-            () => drawPerson(w, p, feetY(pf), t, harasser)));
+            () => {
+              drawPerson(w, p, feetY(pf), t, harasser);
+              drawStains(w, p.x, feetY(pf), p.stains, !!C.PERSON_KINDS[p.kind]?.animal, p.state === 'knockedOut');
+            }));
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
           drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
         }
@@ -1779,6 +1803,8 @@
           s.responders.forEach((r) => r.phase !== 'arriving' && lights.push([r.x, feetY(r.floor) - 8, 20]));
         }
         s.incidents.filter((inc) => inc.type === 'fire').forEach((inc) => lights.push([inc.x, feetY(inc.floor) - 8, 38]));
+        if (s.towerEncounter) s.incidents.filter((inc) => inc.id === s.towerEncounter.engineer || inc.id === s.towerEncounter.saboteur)
+          .forEach((inc) => lights.push([inc.x, feetY(inc.floor) - 8, 27]));
         if (blackout && s.upgrades.emergencyLighting) {
           dctx.fillStyle = 'rgba(0,0,0,0.82)';
           for (let floor = C.MIN_FLOOR; floor < C.FLOORS; floor++) {
@@ -1968,6 +1994,8 @@
           px(g, hx, hy, 2, 2, col);
           px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
         }
+        if (a?.stains?.pee) px(g, hx, hy + 6, 2, 1, '#fdd835');
+        if (a?.stains?.vomit) px(g, hx, hy + 4, 2, 1, '#91a34e');
         if (a && (a.vomitT > 0 || (a.dining?.sick && !a.dining.vomitNext && a.dining.messT > 4.4))) {
           px(g, Math.min(cx + 15, hx + 2), hy + 2 + Math.floor(t * 12) % 2, 1, 2, '#91a34e');
         }
@@ -2092,6 +2120,7 @@
         text(g, 'KO', x - 3, y - 14, '#ffca80');
         drawKnockoutImpact(g, x, y, age);
         drawKnockoutStars(g, x, y, t);
+        drawStains(g, x, y, inc.stains, inc.type === 'cat', true);
         return;
       }
       if (inc.mode === 'stairs' && !escort) {
@@ -2109,6 +2138,38 @@
         x += side * 11;
       }
       switch (inc.type) {
+        case 'towerEngineer':
+        case 'towerSaboteur': {
+          const scene = s.towerEncounter;
+          if (!scene) break;
+          const engineer = inc.type === 'towerEngineer';
+          const falling = !engineer && scene.elapsed >= 42;
+          const fighting = scene.elapsed >= 32 && scene.elapsed < 42;
+          const dodge = scene.elapsed < 28 && Math.sin(scene.elapsed * 7 + (engineer ? 0 : 1)) > 0.6;
+          const opts = engineer ? { shirt: '#e18a28', pants: '#245475', hair: '#532a22', gender: 'f' } :
+            { shirt: '#724783', pants: '#302c48', hair: '#b1a68b', gender: 'm' };
+          if (falling) {
+            g.save();
+            g.translate(x, y - 6);
+            g.rotate((scene.elapsed - 42) * 5);
+            drawHuman(g, 0, 0, [1, 1, 1], opts.gender, opts);
+            drawStains(g, 0, 0, inc.stains);
+            g.restore();
+            px(g, x - 5, y - 28, 10, 7, '#3c4652');
+            px(g, x - 4, y - 27, 8, 2, '#a4b2b8');
+            for (let i = 0; i < 3; i++) px(g, x - 5 + i * 4, y - 15 - (Math.floor(t * 15) + i * 4) % 12, 1, 5, '#a9d8e9');
+          } else {
+            const bob = fighting ? (Math.floor(t * 9 + (engineer ? 0 : 1)) % 2 ? 2 : -2) : 0;
+            drawHuman(g, x + bob, y + (dodge ? 3 : 0), [1, 1, 1], opts.gender,
+              { ...opts, walk: scene.elapsed < 32 ? t * 24 : 0, working: fighting, time: t });
+            if (scene.elapsed < 28 && Math.floor(scene.elapsed * 5 + (engineer ? 0 : 2)) % 4 === 0) {
+              const dir = engineer ? -1 : 1;
+              px(g, x + dir * 4, y - 8, dir > 0 ? 6 : -6, 2, '#fff19b');
+              px(g, x + dir * (12 + Math.floor(t * 40) % 14), y - 8, 3, 1, '#f7cb6b');
+            }
+          }
+          break;
+        }
         case 'santa':
         case 'grinch':
           if (inc.type === 'grinch' && s.cryingChildren.some((c) => c.state === 'scuffling' && c.scuffleGrinch === inc.id)) {
@@ -2302,6 +2363,10 @@
             drawKnockoutImpact(g, x, y, inc.age);
           }
           drawKnockoutStars(g, x, y, t);
+          if (inc.personVictim !== undefined) {
+            const victim = s.people.find((p) => p.id === inc.personVictim);
+            if (victim) drawStains(g, x, y, victim.stains, !!C.PERSON_KINDS[victim.kind]?.animal, true);
+          }
           break;
         case 'ghost': {
           const fighter = s.responders.find((r) => r.kind === 'ghostbusters' && r.phase === 'work' &&
@@ -2367,6 +2432,9 @@
           for (let i = 0; i < 6; i++) px(g, x - 6 + i * 2, y - 18 - ((Math.floor(t * 10) + i * 3) % 4), 1, 3, i % 2 ? '#ff6d00' : '#ffd600');
           break;
         default:
+      }
+      if (!(inc.type === 'towerSaboteur' && s.towerEncounter?.elapsed >= 42)) {
+        drawStains(g, x, y, inc.stains, inc.type === 'cat', inc.type === 'corpse');
       }
     }
 

@@ -112,6 +112,15 @@
         canvas.scrollIntoView({ block: 'nearest' });
         $('canvas-hint').textContent = 'Incoming roof strike! Watch the roof, then help the injured tenants.';
       }
+      if (ev.towerFallFocus && !state.over) {
+        trackedCrew = null;
+        trackedElevator = null;
+        trackedCctv = 'incident:' + ev.towerFallFocus;
+        updateCrew();
+        updateElevators();
+        $('canvas-hint').textContent = 'Following Silas Voss down the service shaft.';
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'scuffle') renderer.addScuffle(ev);
@@ -326,6 +335,7 @@
     return null;
   }
   function incidentActionLabel(inc) {
+    if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'SCRIPTED';
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
     if (['scumbag', 'blobfish', 'dick', 'santa', 'grinch'].includes(inc.type)) {
       return availableSecurity(inc).length ? 'SECURITY' : incidentCandidates(inc).length ? 'MANAGER KO' : 'POLICE';
@@ -345,6 +355,7 @@
     return 'GO';
   }
   function incidentActionDisabled(inc) {
+    if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'This encounter plays out automatically.';
     if (inc.responder !== null) return 'A responder is already assigned to this incident.';
     const service = emergencyServiceFor(inc);
     if (service) {
@@ -400,7 +411,7 @@
     }
     state.incidents.slice().sort((a, b) => (a.deadline || Infinity) - (b.deadline || Infinity)).forEach((inc) => {
       const def = C.INCIDENTS[inc.type];
-      const floorName = sim.floorLabel(inc.floor);
+      const floorName = sim.floorLabel(Math.round(inc.floor));
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
         inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : def.name;
@@ -460,7 +471,7 @@
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
       row.querySelector('button').addEventListener('click', () => respondTo(inc));
       const focus = () => {
-        trackedCctv = null;
+        trackedCctv = ['towerEngineer', 'towerSaboteur'].includes(inc.type) || inc.sceneVictim ? 'incident:' + inc.id : null;
         trackedCrew = null;
         trackedElevator = null;
         updateCrew();
@@ -723,11 +734,11 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'santa', 'grinch', 'ghost', 'shadow'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'santa', 'grinch', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
-    })).concat(state.incidents.filter((inc) => characters.includes(inc.type) && !inc.hidden).map((inc) => ({
-      key: 'incident:' + inc.id, agent: inc, name: inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : C.INCIDENTS[inc.type].name, person: false,
+    })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
+      key: 'incident:' + inc.id, agent: inc, name: inc.sceneVictim ? inc.victim : inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : C.INCIDENTS[inc.type].name, person: false,
     })));
   }
 
@@ -740,8 +751,9 @@
   function updateCctv() {
     const enabled = !!state.upgrades.cctv;
     $('cctv-controls').hidden = !enabled;
-    const targets = enabled ? cctvTargets() : [];
-    if (trackedCctv && (!targets.some((target) => target.key === trackedCctv) || state.over)) {
+    const allTargets = cctvTargets();
+    const targets = enabled ? allTargets : [];
+    if (trackedCctv && (!allTargets.some((target) => target.key === trackedCctv) || state.over)) {
       trackedCctv = null;
       $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';
     }
@@ -751,7 +763,7 @@
       const selected = trackedCctv || select.value;
       const options = targets.map((target) => '<option value="' + target.key + '">' +
         escapeHtml(locale.t(target.name)) + (target.agent.kind === 'dog' ? ' · ' + escapeHtml(locale.t(C.DOG_BREEDS[target.agent.breed].name)) : '') +
-        ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(target.agent.floor) +
+        ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(Math.round(target.agent.floor)) +
         ' · #' + target.agent.id + '</option>').join('');
       const html = options || '<option value="">' + locale.t('No animals or NPCs in view.') + '</option>';
       if (select.innerHTML !== html) select.innerHTML = html;
@@ -970,10 +982,18 @@
       renderer.view.shake = 0;
       renderer.view.zoom = 3 * (renderer.view.dpr || 1);
       renderer.focusFloor(0);
+      if (state.towerEncounter && state.towerEncounter.elapsed >= 42) {
+        const falling = state.incidents.find((inc) => inc.id === state.towerEncounter.saboteur);
+        if (falling) {
+          trackedCctv = 'incident:' + falling.id;
+          renderer.focusFloor(falling.floor, falling.x);
+        }
+      }
       if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
       $('context-menu').hidden = true;
       $('event-log').innerHTML = '';
-      $('canvas-hint').textContent = 'Save loaded and paused. Select a crew member, then click a floor to send them there.';
+      $('canvas-hint').textContent = trackedCctv ? 'Following Silas Voss down the service shaft.' :
+        'Save loaded and paused. Select a crew member, then click a floor to send them there.';
       updateUi();
       showToast('Save loaded. The game is paused.');
     });
@@ -1332,7 +1352,8 @@
     collectEvents();
     if (trackedCctv !== null) {
       const target = cctvTargets().find((entry) => entry.key === trackedCctv);
-      if (!state.upgrades.cctv || state.over || trackedCrew !== null || trackedElevator !== null || !target || !focusCctv(target)) {
+      const scripted = target && (['towerEngineer', 'towerSaboteur'].includes(target.agent.type) || target.agent.sceneVictim);
+      if ((!state.upgrades.cctv && !scripted) || state.over || trackedCrew !== null || trackedElevator !== null || !target || !focusCctv(target)) {
         trackedCctv = null;
         $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';
         updateCctv();

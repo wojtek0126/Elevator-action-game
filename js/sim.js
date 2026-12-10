@@ -41,10 +41,12 @@
     return parkingX + Math.round((C.WORLD_W + 16 - parkingX) * progress);
   };
   const HARASSER_TYPES = ['blobfish', 'dick'];
+  const TOWER_ACTORS = ['towerEngineer', 'towerSaboteur'];
   const HOLIDAY_TYPES = ['santa', 'grinch'];
   const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const SLIPPERY_NPCS = ['daniel', ...DANIEL_SPECIAL_INCIDENTS];
+  const STAINABLE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', ...TOWER_ACTORS];
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
   const securityPower = (c) => c.role === 'security' ? T.securityPower[(c.level || 1) - 1] : 0;
   const crewLevelHealthGain = (c) => c.role === 'manager' || c.role === 'security' ? 10 : 5;
@@ -379,6 +381,8 @@
       cryingChildren: [],
       lovers: null,
       loversDay: 0,
+      towerEncounterTriggered: false,
+      towerEncounter: null,
       crew: [],
       incidents: [],
       harassersSpawned: false,
@@ -709,6 +713,13 @@
   function slipperyMess(inc) {
     return inc.type === 'mess' && typeof inc.kind === 'string' &&
       (inc.kind === 'dirty toilet' || /poo|pee|vomit|droppings/i.test(inc.kind));
+  }
+
+  function fluidStains(mess) {
+    if (mess.kind === 'dirty toilet') {
+      return { pee: mess.dirt.pee >= 50, vomit: mess.dirt.vomit >= 50 };
+    }
+    return { pee: /pee/i.test(mess.kind), vomit: /vomit/i.test(mess.kind) };
   }
 
   function soilToilet(s, floor, force = false) {
@@ -3890,6 +3901,7 @@
   function updateIncidents(s, dt) {
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
+      if (TOWER_ACTORS.includes(inc.type)) continue;
       updateSkidmarks(s, inc, dt);
       updateBodilyAnimation(inc, dt);
       if (inc.vomitT > 0) {
@@ -6898,12 +6910,126 @@
     }
   }
 
+  function updateStains(s, before) {
+    const messes = s.incidents.filter(slipperyMess).map((mess) => ({ mess, fluids: fluidStains(mess) }))
+      .filter(({ fluids }) => fluids.pee || fluids.vomit);
+    if (!messes.length && !s.elevators.some((cab) => cab.soiled === 'pee' || cab.soiled === 'vomit')) return;
+    const specials = s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim);
+    function stain(target, source) {
+      if (!source.pee && !source.vomit) return;
+      if (!target.stains) target.stains = {};
+      if (source.pee) target.stains.pee = true;
+      if (source.vomit) target.stains.vomit = true;
+    }
+    function touchFloor(target, floor, x, x0) {
+      for (const { mess, fluids } of messes) {
+        if (mess.floor === floor && Math.max(x0, x) >= mess.x - 8 && Math.min(x0, x) <= mess.x + 8) {
+          stain(target, fluids);
+        }
+      }
+    }
+    for (const a of s.people.concat(specials)) {
+      const old = before.get(a.id);
+      if (a.hidden || a.state === 'stairs' && old?.state === 'stairs' ||
+          a.mode === 'stairs' && old?.mode === 'stairs' ||
+          a.state === 'dining' && a.dining?.phase === 'using' || a.santaWcT > 0) continue;
+      const cab = s.elevators.find((e) => e.riders.includes(a.id));
+      if (cab) {
+        stain(a, { pee: cab.soiled === 'pee', vomit: cab.soiled === 'vomit' });
+        continue;
+      }
+      if (a.state === 'riding' || a.state === 'trapped' || a.lift?.phase === 'riding') continue;
+      if (TOWER_ACTORS.includes(a.type) && s.towerEncounter?.elapsed >= 42 && a.type === 'towerSaboteur') continue;
+      const x = a.x + (['scumbag', 'marauder'].includes(a.type) && a.mode === 'stealing' ? (a.roomSide || 1) * 11 : 0);
+      const x0 = old && old.floor === a.floor && old.state !== 'riding' && old.mode !== 'stairs' ?
+        old.x + (['scumbag', 'marauder'].includes(a.type) && old.mode === 'stealing' ? (old.roomSide || 1) * 11 : 0) : x;
+      touchFloor(a, a.floor, x, x0);
+    }
+    for (const group of s.cryingChildren) {
+      const old = before.get(group);
+      if (group.stairsDir && old?.stairsDir) continue;
+      const grinch = group.state === 'scuffling' && s.incidents.find((inc) => inc.id === group.scuffleGrinch);
+      const oldGrinch = old?.state === 'scuffling' ? before.get(old.scuffleGrinch) : null;
+      for (let i = 0; i < 2; i++) {
+        const x = grinch ? grinch.x + (i ? -10 : 10) : group.x - i * 12;
+        const x0 = old && old.floor === group.floor ?
+          (oldGrinch ? oldGrinch.x + (i ? -10 : 10) : old.x - i * 12) : x;
+        const target = { stains: group.childStains?.[i] || undefined };
+        touchFloor(target, group.floor, x, x0);
+        if (target.stains) {
+          if (!group.childStains) group.childStains = [null, null];
+          group.childStains[i] = target.stains;
+        }
+      }
+    }
+  }
+
+  function updateTowerEncounter(s, dt, opts) {
+    if (!s.towerEncounterTriggered && s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond && !opts.noIncidents) {
+      s.towerEncounterTriggered = true;
+      const outage = s.incidents.find((inc) => inc.type === 'lightsout');
+      if (outage) outage.fullBlackout = true;
+      else addIncident(s, 'lightsout', C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { fullBlackout: true });
+      const engineer = addIncident(s, 'towerEngineer', 23, 350);
+      const saboteur = addIncident(s, 'towerSaboteur', 23, 365);
+      s.towerEncounter = { elapsed: 0, engineer: engineer.id, saboteur: saboteur.id };
+      emit(s, 'alarm', 'A saboteur has cut the power! Engineer Mara Vale gives chase on floor 23.',
+        { floor: 23, x: 350 });
+      return;
+    }
+    const scene = s.towerEncounter;
+    if (!scene) return;
+    const engineer = s.incidents.find((inc) => inc.id === scene.engineer);
+    const saboteur = s.incidents.find((inc) => inc.id === scene.saboteur);
+    const previous = scene.elapsed;
+    scene.elapsed = Math.min(52, scene.elapsed + dt);
+    const t = scene.elapsed;
+    const shaft = doorX(C.ELEVATORS.findIndex((e) => e.service));
+    if (t < 4) {
+      engineer.floor = saboteur.floor = 23;
+      engineer.x = 340 - t / 4 * 312;
+      saboteur.x = 356 - t / 4 * 340;
+    } else if (t < 28) {
+      const trip = (t - 4) / 4;
+      const floor = Math.min(5, Math.floor(trip));
+      const phase = trip - floor;
+      engineer.floor = saboteur.floor = 23 + floor + Math.max(0, (phase - 0.75) * 4);
+      const x = phase < 0.75 ? 16 + Math.sin(Math.PI * phase / 0.75) * 324 : 16;
+      engineer.x = clamp(x + 12, 16, C.WORLD_W - 16);
+      saboteur.x = x;
+    } else if (t < 32) {
+      engineer.floor = saboteur.floor = 29;
+      const p = (t - 28) / 4;
+      engineer.x = 28 + (shaft - 18 - 28) * p;
+      saboteur.x = 16 + (shaft + 8 - 16) * p;
+    } else {
+      engineer.floor = 29;
+      engineer.x = shaft - 14;
+      saboteur.x = shaft + (t < 42 ? 6 : 0);
+      saboteur.floor = t < 42 ? 29 : 29 - 31 * Math.pow((t - 42) / 10, 1.6);
+    }
+    if (previous < 42 && t >= 42) {
+      emit(s, 'alarm', 'Mara: Clear the shaft! The damaged counterweight breaks loose!', { floor: 29, x: shaft });
+      emit(s, 'info', 'Silas: AAAAA!', { towerFallFocus: saboteur.id });
+    }
+    if (t >= 52) {
+      s.incidents = s.incidents.filter((inc) => inc.id !== engineer.id);
+      Object.assign(saboteur, { type: 'corpse', floor: C.MIN_FLOOR, x: shaft, age: 0, victim: 'Silas Voss',
+        crewVictim: null, sceneVictim: true, timer: null, progress: 0 });
+      s.towerEncounter = null;
+      shitHappens(s, C.INCIDENTS.corpse.shp, 'Silas Voss died');
+      emit(s, 'alarm', 'Silas Voss fell to B2. Call the coroner.', { floor: C.MIN_FLOOR, x: shaft });
+    }
+  }
+
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
-    const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => SLIPPERY_NPCS.includes(inc.type)))
-      .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode }]));
-    s.cryingChildren.forEach((a) => before.set(a, { floor: a.floor, x: a.x, state: a.state }));
+    const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
+      .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode, roomSide: a.roomSide }]));
+    s.cryingChildren.forEach((a) => before.set(a, { floor: a.floor, x: a.x, state: a.state,
+      stairsDir: a.stairsDir, scuffleGrinch: a.scuffleGrinch }));
+    updateStains(s, before);
     s.sprayT = Math.max(0, s.sprayT - dt);
     syncFireLockdown(s);
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
@@ -6915,6 +7041,7 @@
     if (s.restT > 0) s.restT = Math.max(0, s.restT - dt);
     coolDown(s, dt);
     s.minutes += dt * T.gameMinutesPerSecond;
+    updateTowerEncounter(s, dt, opts);
     if (!opts.noPeople) spawnPeople(s, dt);
     updateRoofStrike(s, dt, opts);
     if (!opts.noIncidents) {
@@ -6943,6 +7070,7 @@
     const vehicles = s.responders.filter((r) => !r.team || r.id === r.team)
       .map((r) => ({ responder: r, id: r.id, team: r.team, phase: r.phase, t: r.t }));
     updateResponders(s, dt);
+    updateStains(s, before);
     carParkCollisions(s, before, vehicles);
     if (!opts.noIncidents) trySpawnHarassers(s);
     if (!opts.noPeople) trySpawnDogInvasion(s);
@@ -7032,6 +7160,8 @@
         stairsT: 0, stairsDir: 0, waitT: 0 });
     });
     if (object(s)) {
+      if (s.towerEncounterTriggered === undefined) s.towerEncounterTriggered = s.day > 5 || (s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond);
+      if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.furniture === undefined) s.furniture = C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false }));
       if (Array.isArray(s.furniture)) s.furniture.forEach((f) => {
         if (object(f) && f.stolen === undefined) f.stolen = false;
@@ -7222,6 +7352,8 @@
       (a.slipContacts === undefined || (Array.isArray(a.slipContacts) &&
         a.slipContacts.every((key) => typeof key === 'string' && /^(m:\d+|cab:[A-FS])$/.test(key)) &&
         new Set(a.slipContacts).size === a.slipContacts.length));
+    const validStains = (stains) => stains === undefined || (object(stains) &&
+      Object.keys(stains).length > 0 && Object.keys(stains).every((key) => ['pee', 'vomit'].includes(key) && stains[key] === true));
     const validBodilyAnimation = (a) => a.bodilyT === undefined ? a.bodilyKind === undefined :
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
@@ -7231,7 +7363,7 @@
         p.kind === 'dog' &&
         [100, C.WORLD_W - 102].includes(p.invasionEntry) &&
         Number.isFinite(p.invasionDelay) && p.invasionDelay >= 0 && p.invasionDelay <= 4) &&
-      validSkidmarks(p) && validSlip(p) && validBodilyAnimation(p) && validTerror(p) &&
+      validSkidmarks(p) && validSlip(p) && validStains(p.stains) && validBodilyAnimation(p) && validTerror(p) &&
       Number.isFinite(p.hp) && p.hp >= 0 && p.hp <= 100 &&
       (p.hitT === undefined || (Number.isFinite(p.hitT) && p.hitT > 0 && p.hitT <= 0.6)) &&
       (p.vomitT === undefined || (Number.isFinite(p.vomitT) && p.vomitT > 0 && p.vomitT <= T.vomitAnimationSeconds)) &&
@@ -7263,7 +7395,9 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
-      validSkidmarks(i) && validSlip(i) && validBodilyAnimation(i) && validTerror(i) &&
+      validSkidmarks(i) && validSlip(i) && validStains(i.stains) &&
+      (i.stains === undefined || STAINABLE_NPCS.includes(i.type) || i.sceneVictim === true) &&
+      validBodilyAnimation(i) && validTerror(i) &&
       (i.vomitT === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) &&
         Number.isFinite(i.vomitT) && i.vomitT > 0 && i.vomitT <= T.vomitAnimationSeconds)) &&
       (i.bodilyT === undefined || DANIEL_SPECIAL_INCIDENTS.includes(i.type)) &&
@@ -7380,7 +7514,8 @@
       (i.personVictim === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) && i.crewVictim === null)) &&
       (i.carAccident === undefined || (i.carAccident === true && i.type === 'injury' && i.floor === C.MIN_FLOOR &&
         i.severity === 'serious' && Number.isInteger(i.crewVictim) && !i.stabilized && Number.isFinite(i.timer))) &&
-      (i.type !== 'corpse' || (Number.isInteger(i.crewVictim) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
+      (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null && i.victim === 'Silas Voss')) &&
+      (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
       (i.type !== 'ghost' || (Number.isInteger(i.tier) && i.tier >= 1 && i.tier <= 4 &&
         (i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
@@ -7450,6 +7585,15 @@
               Array.isArray(e.riders) && e.riders.length === 2 && s.lovers.ids.every((id) => e.riders.includes(id))))))) ||
         (Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && e.dateT > 0 &&
           (!s.lovers || s.lovers.lift !== e.id || s.lovers.phase !== 'celebrating'))) ||
+        typeof s.towerEncounterTriggered !== 'boolean' ||
+        (s.towerEncounter !== null && (!numbers(s.towerEncounter, ['elapsed', 'engineer', 'saboteur']) ||
+          !s.towerEncounterTriggered || s.day < 5 || s.towerEncounter.elapsed < 0 || s.towerEncounter.elapsed >= 52 ||
+          !Number.isInteger(s.towerEncounter.engineer) || !Number.isInteger(s.towerEncounter.saboteur) ||
+          !Array.isArray(s.incidents) ||
+          !s.incidents.some((inc) => inc.id === s.towerEncounter.engineer && inc.type === 'towerEngineer') ||
+          !s.incidents.some((inc) => inc.id === s.towerEncounter.saboteur && inc.type === 'towerSaboteur'))) ||
+        (Array.isArray(s.incidents) && s.incidents.some((inc) => TOWER_ACTORS.includes(inc.type) &&
+          (!s.towerEncounter || ![s.towerEncounter.engineer, s.towerEncounter.saboteur].includes(inc.id)))) ||
         typeof s.harassersSpawned !== 'boolean' ||
         typeof s.dogInvasionSpawned !== 'boolean' || (s.dogInvasionSpawned && s.shp < T.dogInvasionShp) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
@@ -7471,6 +7615,9 @@
         !s.cryingChildren.every((children) => position(children) && Number.isInteger(children.floor) &&
           children.floor >= 0 && children.floor < C.FLOORS &&
           validSlip(children) &&
+          (children.childStains === undefined || (Array.isArray(children.childStains) && children.childStains.length === 2 &&
+            children.childStains.some((stains) => stains !== null) &&
+            children.childStains.every((stains) => stains === null || (stains !== undefined && validStains(stains))))) &&
           children.x >= 0 && children.x < C.WORLD_W && Number.isFinite(children.remaining) &&
           children.remaining > 0 && children.remaining <= T.childrenCrySeconds &&
           Number.isFinite(children.shpT) && children.shpT >= 0 && children.shpT < 5 &&
@@ -7540,7 +7687,7 @@
             inc.mode === 'seeking' ? p.state === 'visitorSpot' : ['walkIn', 'waiting', 'walkOut', 'riding', 'trapped', 'escorted'].includes(p.state))))) ||
         s.crew.some((c) => c.state === 'dead' && !s.incidents.some((inc) => inc.type === 'corpse' && inc.crewVictim === c.id) &&
           !s.elevators.some((e) => e.broken && e.riders.includes(c.id) && s.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id))) ||
-        s.incidents.some((inc) => inc.type === 'corpse' && !s.crew.some((c) => c.id === inc.crewVictim && c.state === 'dead')) ||
+        s.incidents.some((inc) => inc.type === 'corpse' && !inc.sceneVictim && !s.crew.some((c) => c.id === inc.crewVictim && c.state === 'dead')) ||
         s.people.some((p) => p.frozenBy && (!['waiting', 'walkIn', 'walkOut'].includes(p.state) ||
           !s.incidents.some((inc) => inc.id === p.frozenBy && inc.type === 'ghost' && inc.basement))) ||
         !Array.isArray(s.responders) || !s.responders.every(validResponder) ||

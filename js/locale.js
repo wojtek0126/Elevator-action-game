@@ -4,6 +4,15 @@
   let language = 'en';
   const pl = {
     'The King of Elevators': 'Król Wind',
+    'SCRIPTED': 'SCENA',
+    'This encounter plays out automatically.': 'Ta scena rozgrywa się automatycznie.',
+    'A tower engineer confronting a saboteur.': 'Inżynierka wieży ściga sabotażystę.',
+    'A saboteur pursued by the tower engineer.': 'Sabotażysta ścigany przez inżynierkę wieży.',
+    'A saboteur has cut the power! Engineer Mara Vale gives chase on floor 23.': 'Sabotażysta odciął prąd! Inżynierka Mara Vale rusza w pościg na 23. piętrze.',
+    'Mara: Clear the shaft! The damaged counterweight breaks loose!': 'Mara: Odsuń się od szybu! Uszkodzona przeciwwaga się urywa!',
+    'CLEAR THE SHAFT!': 'ODSUŃ SIĘ OD SZYBU!',
+    'Silas Voss fell to B2. Call the coroner.': 'Silas Voss spadł na B2. Wezwij koronera.',
+    'Following Silas Voss down the service shaft.': 'Śledzenie Silasa Vossa w szybie windy serwisowej.',
     'RESTOCK ALL DISPENSERS': 'UZUPEŁNIJ WSZYSTKIE AUTOMATY',
     'RESTOCK EXTINGUISHERS': 'UZUPEŁNIJ GAŚNICE',
     'Restocking progress': 'Postęp uzupełniania',
