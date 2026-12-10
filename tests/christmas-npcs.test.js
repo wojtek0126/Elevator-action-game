@@ -575,7 +575,7 @@ test('children pursue the Grinch and either KO him or themselves, preserving the
       assert.ok(grinch.knockoutT > 29);
       assert.equal(s.reindeerGifts[0].money, 31);
     } else {
-      assert.equal(child.remaining, 30);
+      assert.equal(child.knockoutT, 30);
       assert.equal(grinch.loot, 1);
     }
     advance(s, 2);
@@ -712,7 +712,114 @@ test('Santa physically visits every tree, leaves a present there and resumes his
       gift.money >= 10 && gift.money <= 100));
   }
   advance(s, 0.05);
-  assert.ok(!s.incidents.includes(santa), 'Santa leaves after completing the route and the minimum visit');
+  assert.ok(s.incidents.includes(santa), 'Santa stays after completing the route');
+});
+
+test('Santa keeps roaming indefinitely, including after knockout and across shifts', () => {
+  const s = sim.createState(235);
+  const santa = sim.addIncident(s, 'santa', 4, 200);
+  santa.visitedTrees = s.furniture.map((tree, index) => tree.kind === 'tree' ? index : -1).filter((index) => index >= 0);
+  santa.visitedToilets = config.TOILETS.map((toilet) => toilet.floor);
+  santa.age = config.TUNING.holidayVisitSeconds + 500;
+  santa.knockoutT = 0.1;
+  santa.knockoutCause = 'crew';
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(s.incidents.includes(santa));
+  assert.equal(santa.knockoutT, undefined);
+  const start = { floor: santa.floor, x: santa.x };
+  advance(s, 12);
+  assert.ok(s.incidents.includes(santa));
+  assert.ok(santa.floor !== start.floor || santa.x !== start.x);
+  sim.nextDay(s);
+  assert.ok(s.incidents.includes(santa));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('knocked-out children stop crying and recover after 30 seconds or a medic revives them', () => {
+  for (const revive of [false, true]) {
+    const s = sim.createState(236);
+    const grinch = sim.addIncident(s, 'grinch', 4, 250);
+    const children = { floor: 4, x: 250, remaining: 12, shpT: 4,
+      state: 'scuffling', scuffleT: 0.05, scuffleGrinch: grinch.id, scuffleWin: false, stairsT: 0, stairsDir: 0 };
+    s.cryingChildren.push(children);
+    advance(s, 0.05);
+    assert.equal(children.state, 'knockedOut');
+    assert.equal(children.knockoutT, 30);
+    assert.equal(children.remaining, 12);
+    const shp = s.shp;
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 5);
+    advance(loaded, 5);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+    assert.equal(s.shp, shp);
+    assert.equal(children.remaining, 12);
+    if (revive) {
+      const medic = s.crew.find((worker) => worker.role === 'medic');
+      Object.assign(medic, { floor: 4, x: 220, state: 'idle' });
+      const action = sim.crewActions(s, medic.id, 4, 250).find((item) => item.intent?.type === 'reviveChildren');
+      assert.ok(action);
+      assert.equal(sim.performAction(s, s.crew.find((worker) => worker.role === 'manager').id, action), false);
+      const xp = medic.xp;
+      assert.equal(sim.performAction(s, medic.id, action), true);
+      assert.equal(children.state, 'knockedOut', 'revival requires physical contact');
+      const enRoute = sim.deserialize(sim.serialize(s));
+      advance(s, 2);
+      advance(enRoute, 2);
+      assert.equal(sim.serialize(enRoute), sim.serialize(s));
+      assert.equal(children.state, 'crying');
+      assert.equal(children.knockoutT, undefined);
+      assert.equal(children.koId, undefined);
+      assert.ok(medic.xp > xp);
+    } else {
+      advance(s, 24.9);
+      assert.equal(children.state, 'knockedOut');
+      advance(s, 0.1);
+      assert.equal(children.state, 'crying');
+      assert.ok(s.cryingChildren.includes(children));
+      assert.equal(children.remaining, 12);
+      assert.equal(children.knockoutT, undefined);
+    }
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('children recovering naturally cancel an en-route revival, and malformed KO saves are rejected', () => {
+  const s = sim.createState(238);
+  const grinch = sim.addIncident(s, 'grinch', 4, 250);
+  const children = { floor: 4, x: 250, remaining: 10, shpT: 0,
+    state: 'scuffling', scuffleT: 0.05, scuffleGrinch: grinch.id, scuffleWin: false, stairsT: 0, stairsDir: 0 };
+  s.cryingChildren.push(children);
+  advance(s, 0.05);
+  children.knockoutT = 0.1;
+  const medic = s.crew.find((worker) => worker.role === 'medic');
+  Object.assign(medic, { floor: 0, x: 100, state: 'idle' });
+  const action = sim.crewActions(s, medic.id, 4, 250).find((item) => item.intent?.type === 'reviveChildren');
+  assert.equal(sim.performAction(s, medic.id, action), true);
+  const saved = JSON.parse(sim.serialize(s));
+  saved.cryingChildren[0].knockoutT = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(saved)));
+  advance(s, 0.1);
+  assert.equal(children.state, 'crying');
+  assert.equal(medic.goal, null);
+});
+
+test('old knocked-out children saves migrate their recovery and persist across shifts', () => {
+  const s = sim.createState(237);
+  s.cryingChildren.push({ floor: 4, x: 250, remaining: 13, shpT: 2, state: 'knockedOut', stairsT: 0, stairsDir: 0 });
+  const old = sim.deserialize(sim.serialize(s));
+  const children = old.cryingChildren[0];
+  assert.equal(children.knockoutT, 13);
+  assert.equal(children.remaining, config.TUNING.childrenCrySeconds);
+  assert.equal(old.seed, s.seed);
+  sim.nextDay(old);
+  assert.equal(old.cryingChildren[0], children);
+  advance(old, 13);
+  assert.equal(children.state, 'crying');
+  assert.ok(old.cryingChildren.includes(children));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(old)));
 });
 
 test('Santa occupies a WC, leaves visible cleanable dirt, and resumes identically after saving', () => {

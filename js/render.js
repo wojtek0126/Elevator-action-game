@@ -1574,7 +1574,7 @@
           const y = feetY(children.floor + (children.stairsDir || 0) * (children.stairsT || 0) / T.stairsSecondsPerFloor);
           const sob = Math.floor(t * 5 + i) % 2;
           if (children.state === 'knockedOut') {
-            const age = T.danielKnockoutSeconds - children.remaining;
+            const age = T.danielKnockoutSeconds - children.knockoutT;
             drawFalling(w, x, y, age, () => {
               px(w, -3, -10, 7, 6, i ? '#e7819f' : '#6a97dd');
               px(w, -2, -16, 5, 6, '#efc39a');
@@ -1585,7 +1585,7 @@
               px(w, x + 3, y - 5, 5, 4, '#efc39a');
             });
             drawKnockoutImpact(w, x, y, age);
-            px(w, x + 1 + sob, y - 9, 2, 2, '#fff17a');
+            drawKnockoutStars(w, x, y, t);
             continue;
           }
           const run = children.state === 'chasing' ? Math.floor(t * 10 + i) % 2 : 0;

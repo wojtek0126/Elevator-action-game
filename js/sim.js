@@ -2887,10 +2887,6 @@
       return;
     }
     const toilets = C.TOILETS.filter((toilet) => !inc.visitedToilets.includes(toilet.floor) && toiletAvailable(s, toilet.floor));
-    if (!remaining.length && !toilets.length && inc.age >= T.holidayVisitSeconds - 1e-7) {
-      resolveIncident(s, inc, 'left after three minutes');
-      return;
-    }
     if (inc.mode !== 'stairs') {
       inc.giftT += dt;
       if (inc.giftT >= T.santaGiftSeconds - 1e-7) {
@@ -3101,8 +3097,26 @@
     emit(s, 'good', 'The Grinch dropped all his stolen presents!', { floor: inc.floor, x: inc.x });
   }
 
+  function recoverChildren(s, children, medic) {
+    children.state = 'crying';
+    const id = children.koId;
+    delete children.koId;
+    delete children.knockoutT;
+    for (const worker of s.crew) {
+      if (worker.goal?.intent?.type === 'reviveChildren' && worker.goal.intent.id === id) clearCrewGoal(worker);
+    }
+    if (medic) awardCrewXp(s, medic);
+    emit(s, 'good', medic ? medic.name + ' revived the children.' : 'The children recovered from the knockout.',
+      { floor: children.floor, x: children.x });
+  }
+
   function updateCryingChildren(s, dt) {
     for (const children of s.cryingChildren) {
+      if (children.state === 'knockedOut') {
+        children.knockoutT = Math.max(0, children.knockoutT - dt);
+        if (children.knockoutT < 1e-7) recoverChildren(s, children);
+        continue;
+      }
       const active = children.state === 'scuffling' ? dt : Math.min(dt, children.remaining);
       if (children.state !== 'scuffling') children.remaining = Math.max(0, children.remaining - dt);
       children.shpT += active;
@@ -3138,7 +3152,8 @@
           emit(s, 'good', 'The children knocked out the Grinch!', { floor: grinch.floor, x: grinch.x });
         } else {
           children.state = 'knockedOut';
-          children.remaining = T.danielKnockoutSeconds;
+          children.koId = s.nextId++;
+          children.knockoutT = T.danielKnockoutSeconds;
           emit(s, 'alarm', 'The children knocked themselves out chasing the Grinch!', { floor: children.floor, x: children.x });
         }
         continue;
@@ -3580,10 +3595,7 @@
           }
         }
         if ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
-            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7) ||
-            (inc.type === 'santa' && inc.age >= T.holidayVisitSeconds - 1e-7 &&
-              s.furniture.every((tree, index) => tree.kind !== 'tree' || inc.visitedTrees.includes(index)) &&
-              C.TOILETS.every((toilet) => inc.visitedToilets.includes(toilet.floor) || !toiletAvailable(s, toilet.floor)))) {
+            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7)) {
           resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' : 'left after three minutes');
         } else {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
@@ -4782,6 +4794,13 @@
     }
     c.goal = null;
     c.state = 'idle';
+    if (g?.intent?.type === 'reviveChildren') {
+      const children = s.cryingChildren.find((group) => group.koId === g.intent.id && group.state === 'knockedOut');
+      if (c.role === 'medic' && children && children.floor === c.floor && Math.abs(children.x - c.x) <= 18) {
+        recoverChildren(s, children, c);
+      } else emit(s, 'info', 'The children no longer need revival.');
+      return;
+    }
     if (g?.intent?.type === 'openGift') openReindeerGift(s, c, g.intent.id);
     if (g?.intent?.type === 'openTreeGift') openTreeGift(s, c, g.intent.index);
     if (g?.intent?.type === 'knockout') {
@@ -5347,6 +5366,11 @@
       out.push({ icon: '🚪', label: 'Hide in staff quarters until released', floor, x: C.STAFF_HIDEOUT_X, intent: { type: 'hide' }, useful: true });
     }
     if (c.role === 'medic') {
+      s.cryingChildren.filter((children) => children.state === 'knockedOut' &&
+        children.floor === floor && Math.abs(children.x - x) < 40).forEach((children) => {
+        out.push({ icon: '🩹', label: 'Revive knocked-out children', floor, x: children.x,
+          intent: { type: 'reviveChildren', id: children.koId }, useful: true });
+      });
       s.crew.forEach((k) => {
         if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= crewMax(k) || k.state === 'dead' || k.state === 'hidden' || k.state === 'hospital' || k.state === 'down') return;
         out.push({ icon: '💉', label: 'Heal ' + k.name + ' (' + Math.round(k.hp) + ' HP)', floor, x: k.x + 6, intent: { type: 'heal', crew: k.id }, useful: true });
@@ -5401,6 +5425,15 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'reviveChildren') {
+      const children = s.cryingChildren.find((group) => group.koId === action.intent.id && group.state === 'knockedOut');
+      if (s.over || s.won || s.dayEnded || c.role !== 'medic' || !children) {
+        emit(s, 'alarm', 'A medic and knocked-out children are needed for revival.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, children.floor, children.x, action.intent);
+    }
     if (action.intent?.type === 'knockout') {
       const inc = s.incidents.find((target) => target.id === action.intent.id);
       if (s.over || s.won || s.dayEnded || !inc || !canKnockout(c, inc) || c.stamina < T.knockoutStamina) {
@@ -6290,7 +6323,7 @@
     s.dayEnded = false;
     s.summary = null;
     s.furniture = C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false }));
-    s.cryingChildren = [];
+    s.cryingChildren = s.cryingChildren.filter((children) => children.state === 'knockedOut');
     s.stats.deliveredDay = 0;
     s.stats.joyDay = 0;
     s.stats.moneyDay = 0;
@@ -6590,6 +6623,11 @@
       if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
         if (object(children) && children.state === undefined) {
           Object.assign(children, { state: 'crying', stairsT: 0, stairsDir: 0 });
+        }
+        if (object(children) && children.state === 'knockedOut' && children.knockoutT === undefined && children.koId === undefined) {
+          children.knockoutT = children.remaining;
+          children.remaining = T.childrenCrySeconds;
+          children.koId = s.nextId++;
         }
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
@@ -6970,6 +7008,11 @@
         (Array.isArray(s.people) && Array.isArray(s.crew) && Array.isArray(s.incidents) && Array.isArray(s.responders) &&
           s.reindeerGifts.some((gift) => [...s.people, ...s.crew, ...s.incidents, ...s.responders].some((a) => a?.id === gift.id))) ||
         !Array.isArray(s.cryingChildren) ||
+        new Set(s.cryingChildren.filter((children) => children?.koId !== undefined).map((children) => children.koId)).size !==
+          s.cryingChildren.filter((children) => children?.koId !== undefined).length ||
+        (Array.isArray(s.people) && Array.isArray(s.crew) && Array.isArray(s.incidents) && Array.isArray(s.responders) &&
+          s.cryingChildren.some((children) => children?.koId !== undefined &&
+            [...s.people, ...s.crew, ...s.incidents, ...s.responders, ...s.reindeerGifts].some((a) => a?.id === children.koId))) ||
         !s.cryingChildren.every((children) => position(children) && Number.isInteger(children.floor) &&
           children.floor >= 0 && children.floor < C.FLOORS &&
           validSlip(children) &&
@@ -6977,6 +7020,10 @@
           children.remaining > 0 && children.remaining <= T.childrenCrySeconds &&
           Number.isFinite(children.shpT) && children.shpT >= 0 && children.shpT < 5 &&
           ['crying', 'chasing', 'scuffling', 'knockedOut'].includes(children.state) &&
+          (children.state === 'knockedOut' ?
+            Number.isInteger(children.koId) && children.koId > 0 && children.koId < s.nextId &&
+            Number.isFinite(children.knockoutT) && children.knockoutT > 0 && children.knockoutT <= T.danielKnockoutSeconds :
+            children.koId === undefined && children.knockoutT === undefined) &&
           (children.state === 'scuffling' ?
             Number.isFinite(children.scuffleT) && children.scuffleT > 0 && children.scuffleT <= T.childrenScuffleSeconds &&
             Number.isInteger(children.scuffleGrinch) && children.scuffleGrinch > 0 && children.scuffleGrinch < s.nextId &&
@@ -7095,6 +7142,7 @@
       const maintGoal = intent && (intent.type === 'maint' || (intent.type === 'use' && c.item && c.item.type === 'toolbox'));
       const healGoal = intent && (intent.type === 'heal' || (intent.type === 'use' && c.item && c.item.type === 'medkit'));
       if (intent && ((['incident', 'revive', 'knockout'].includes(intent.type) && !activeIncident(intent.id)) ||
+          (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
           (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
             s.furniture[intent.index].kind !== 'present' || s.furniture[intent.index].stolen)) ||
