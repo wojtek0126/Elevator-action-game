@@ -222,9 +222,9 @@ test('stains render on visitors, animals, special NPCs, children and cabin rider
     const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
     renderer.draw(s, 0, 0);
     const y = render.feetY(4);
-    for (const [x, animal] of [[180, false], [220, true], [300, false], [350, false]]) {
-      assert.ok(rectangles.some((r) => r.color === '#fdd835' && r.x === x - 2 && r.y === y - (animal ? 2 : 3)));
-      assert.ok(rectangles.some((r) => r.color === '#91a34e' && r.x === x - 1 && r.y === y - (animal ? 4 : 7)));
+    for (const [x, animal, child] of [[180, false, false], [220, true, false], [300, false, false], [350, false, true]]) {
+      assert.ok(rectangles.some((r) => r.color === '#fdd835' && r.x === x - 2 && r.y === y - (animal || child ? 2 : 3)));
+      assert.ok(rectangles.some((r) => r.color === '#91a34e' && r.x === x - 1 && r.y === y - (animal ? 4 : child ? 6 : 7)));
     }
     const hx = config.SHAFT_X0 + 6;
     const hy = config.ROOF_H + (config.FLOORS - 1) * config.FLOOR_H + 10;

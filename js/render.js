@@ -471,12 +471,17 @@
     const shirtShadow = lerpColor(shirt, outline, 0.3);
     const skinShadow = lerpColor(skin, '#70442f', 0.3);
     if (opts.lying) {
-      px(ctx, x - 6, y - 3, 13, 4, outline);
-      px(ctx, x - 5, y - 2, 3, 2, skin);
-      px(ctx, x - 2, y - 2, 5, 2, shirt);
-      px(ctx, x + 3, y - 2, 3, 2, pants);
-      px(ctx, x - 5, y - 2, 1, 1, hair);
-      px(ctx, x - 4, y - 2, 1, 1, outline);
+      px(ctx, x - 7, y - 5, 5, 5, outline);
+      px(ctx, x - 2, y - 4, 7, 4, outline);
+      px(ctx, x + 4, y - 3, 4, 3, outline);
+      px(ctx, x - 6, y - 4, 3, 3, skin);
+      px(ctx, x - 6, y - 4, 3, 1, opts.cap || hair);
+      px(ctx, x - 5, y - 2, 2, 1, outline);
+      px(ctx, x - 1, y - 3, 5, 2, shirt);
+      px(ctx, x - 1, y - 3, 3, 1, lerpColor(shirt, '#ffffff', 0.2));
+      px(ctx, x, y - 1, 3, 1, skin);
+      px(ctx, x + 4, y - 2, 3, 1, pants);
+      px(ctx, x + 7, y - 2, 2, 2, outline);
       return;
     }
     const legH = opts.sitting ? 1 : 3 + big;
@@ -606,6 +611,9 @@
       ctx.rotate(-Math.PI / 2);
       drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, mode: 'down', antic: null, strikeT: 0 });
       ctx.restore();
+      px(ctx, x - 6, y - 3, 3, 1, santa ? '#fff0d6' : '#81c34a');
+      px(ctx, x - 2, y - 1, 4, 1, santa ? '#e5b094' : '#81c34a');
+      px(ctx, x + 2, y - 1, 3, 1, '#20232a');
       return;
     }
     if (!inc.scaled) {
@@ -891,6 +899,36 @@
       px(ctx, x - 1, y - (lying ? 2 : animal ? 4 : 7), 3, 2, '#91a34e');
       px(ctx, x + 1, y - (lying ? 3 : animal ? 5 : 8), 1, 1, '#b7ba65');
     }
+  }
+
+  function drawChild(ctx, x, y, index, opts) {
+    const outline = '#171c28';
+    const shirt = index ? '#e7819f' : '#6a97dd';
+    const hair = index ? '#654438' : '#855835';
+    if (opts.lying) {
+      px(ctx, x - 7, y - 4, 5, 4, outline);
+      px(ctx, x - 2, y - 4, 6, 4, outline);
+      px(ctx, x + 3, y - 3, 3, 3, outline);
+      px(ctx, x - 6, y - 3, 3, 2, '#efc39a');
+      px(ctx, x - 6, y - 3, 3, 1, hair);
+      px(ctx, x - 5, y - 2, 2, 1, outline);
+      px(ctx, x - 1, y - 3, 4, 2, shirt);
+      px(ctx, x, y - 1, 2, 1, '#efc39a');
+      px(ctx, x + 3, y - 2, 2, 1, '#343447');
+      drawStains(ctx, x, y, opts.stains, false, true);
+      return;
+    }
+    const run = opts.run || 0;
+    px(ctx, x - 2 - run, y - 2, 2, 2, outline);
+    px(ctx, x + 1 + run, y - 2, 2, 2, outline);
+    px(ctx, x - 3, y - 6, 7, 4, outline);
+    px(ctx, x - 2, y - 5, 5, 2, shirt);
+    px(ctx, x - 3, y - 10, 6, 5, outline);
+    px(ctx, x - 2, y - 9, 4, 1, hair);
+    px(ctx, x - 2, y - 8, 4, 2, '#efc39a');
+    px(ctx, x - 2, y - 7, 1, 1, outline);
+    px(ctx, x + 1, y - 7, 1, 1, outline);
+    drawStains(ctx, x, y + 1, opts.stains);
   }
 
   function drawPanicArms(ctx, x, y, t, seed) {
@@ -1651,15 +1689,9 @@
           if (children.state === 'knockedOut') {
             const age = T.danielKnockoutSeconds - children.knockoutT;
             drawFalling(w, x, y, age, () => {
-              px(w, -3, -10, 7, 6, i ? '#e7819f' : '#6a97dd');
-              px(w, -2, -16, 5, 6, '#efc39a');
-              px(w, -2, -5, 2, 5, '#343447');
-              px(w, 1, -5, 2, 5, '#343447');
-              drawStains(w, 0, 0, children.childStains?.[i]);
+              drawChild(w, 0, 0, i, { stains: children.childStains?.[i] });
             }, () => {
-              px(w, x - 5, y - 4, 9, 3, i ? '#e7819f' : '#6a97dd');
-              px(w, x + 3, y - 5, 5, 4, '#efc39a');
-              drawStains(w, x, y, children.childStains?.[i], false, true);
+              drawChild(w, x, y, i, { lying: true, stains: children.childStains?.[i] });
             });
             drawKnockoutImpact(w, x, y, age);
             drawKnockoutStars(w, x, y, t);
@@ -1667,27 +1699,21 @@
           }
           const run = children.state === 'chasing' ? Math.floor(t * 10 + i) % 2 : 0;
           drawSlip(w, x, y, children.slipAnim, () => {
-            px(w, x - 2 - run, y - 5, 2, 5, '#343447');
-            px(w, x + 1 + run, y - 5, 2, 5, '#343447');
-            px(w, x - 3, y - 10, 7, 6, i ? '#e7819f' : '#6a97dd');
-            px(w, x - 2, y - 16 + sob, 5, 6, '#efc39a');
-            px(w, x - 2, y - 17 + sob, 5, 2, i ? '#654438' : '#855835');
-            drawStains(w, x, y, children.childStains?.[i]);
-            px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
-            px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
-            px(w, x, y - 11 + sob, 2, 1, '#8e3853');
+            drawChild(w, x, y, i, { run, stains: children.childStains?.[i] });
             if (fighting) {
               const swing = Math.floor(t * 10 + i) % 2;
               const direction = grinch ? Math.sign(grinch.x - x) || 1 : 1;
               const reach = 4 + swing * 3;
-              px(w, x + direction * 3 - (direction < 0 ? reach : 0), y - 10 - swing * 2, reach, 2, '#efc39a');
-              px(w, x + direction * (3 + reach) - (direction < 0 ? 2 : 0), y - 11 - swing * 2, 3, 3, '#ffe0af');
-              px(w, x - direction * 5, y - 4 - (1 - swing) * 2, 4, 2, '#343447');
+              const armX = x + direction * 3 - (direction < 0 ? reach : 0);
+              px(w, armX, y - 7 - swing, reach, 3, '#171c28');
+              px(w, armX, y - 6 - swing, reach, 1, '#efc39a');
+              px(w, x + direction * (3 + reach) - (direction < 0 ? 2 : 0), y - 7 - swing, 2, 2, '#ffe0af');
+              px(w, x - direction * 5, y - 3 - (1 - swing), 4, 2, '#171c28');
               return;
             }
-            px(w, x - 2, y - 11 + sob * 3, 1, 2, '#79dfff');
-            px(w, x + 3, y - 10 + sob * 3, 1, 2, '#79dfff');
-            text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 24, '#8edfff');
+            px(w, x - 3, y - 6 + sob, 1, 2, '#79dfff');
+            px(w, x + 3, y - 6 + sob, 1, 2, '#79dfff');
+            text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 18, '#8edfff');
           });
         }
         if (children.state === 'scuffling') drawScuffle(w, children.x, feetY(children.floor), t);
@@ -2104,8 +2130,11 @@
           const ghost = C.GHOST_TIERS[inc.tier];
           drawFalling(g, x, y, age, () => drawGhost(g, 0, 0, t, 1, inc.tier), () => {
             px(g, x - Math.floor(ghost.width / 2), y - 4, ghost.width, 3, ghost.color);
-            px(g, x - 2, y - 3, 1, 1, '#283342');
-            px(g, x + 2, y - 3, 1, 1, '#283342');
+            px(g, x - Math.floor(ghost.width / 2) + 1, y - 5, ghost.width - 2, 1, ghost.shade);
+            px(g, x - 3, y - 3, 2, 1, '#283342');
+            px(g, x + 1, y - 3, 2, 1, '#283342');
+            px(g, x - 1, y - 2, 2, 1, '#283342');
+            px(g, x + Math.floor(ghost.width / 2) - 1, y - 1, 2, 1, ghost.color);
           });
         } else {
           if (['santa', 'grinch'].includes(inc.type)) {

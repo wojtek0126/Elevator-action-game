@@ -663,6 +663,46 @@ test('children and Grinch scuffle visibly and a knocked-out child falls over', (
   }
 });
 
+test('children have shorter outlined sprites and fallen children and visitors retain detailed poses', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(227);
+    const p = sim.spawnPerson(s, 4, 0, 'regular');
+    Object.assign(p, { x: 200, state: 'knockedOut', knockoutState: 'waiting', knockoutT: 25 });
+    const child = { floor: 4, x: 300, remaining: 20, shpT: 0, state: 'crying', stairsT: 0, stairsDir: 0 };
+    s.cryingChildren.push(child);
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const y = render.feetY(4);
+    renderer.draw(s, 0, 0);
+    assert.ok(rectangles.some((r) => r.color === '#171c28' && r.x === 297 && r.y === y - 10 && r.height === 5));
+    assert.ok(rectangles.some((r) => r.color === '#171c28' && r.x === 297 && r.y === y - 6 && r.height === 4));
+    assert.ok(rectangles.some((r) => r.color === '#171c28' && r.x === 193 && r.y === y - 5 && r.width === 5));
+    const skin = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524'][p.look[0] % 4];
+    assert.ok(rectangles.some((r) => r.color === skin && r.x === 200 && r.y === y - 1));
+
+    Object.assign(child, { state: 'knockedOut', knockoutT: 25, koId: s.nextId++,
+      childStains: [{ pee: true, vomit: true }, { pee: true, vomit: true }] });
+    rectangles.length = 0;
+    renderer.draw(s, 1, 0);
+    for (const x of [300, 288]) {
+      assert.ok(rectangles.some((r) => r.color === '#171c28' && r.x === x - 7 && r.y === y - 4 && r.width === 5));
+      assert.ok(rectangles.some((r) => r.color === '#efc39a' && r.x === x && r.y === y - 1));
+      assert.ok(rectangles.some((r) => r.color === '#fdd835' && r.x === x - 2 && r.y === y - 2));
+      assert.ok(rectangles.some((r) => r.color === '#91a34e' && r.x === x - 1 && r.y === y - 2));
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('Santa leaves occasional manager-only cash presents and saves his gift timer', () => {
   const s = sim.createState(110);
   const santa = sim.addIncident(s, 'santa', 4, 200);
