@@ -2319,6 +2319,9 @@
       rates.scumbag = s.incidents.filter((i) => i.type === 'scumbag').length < 2 ? r / 400 : 0;
       rates.marauder = !s.incidents.some((i) => i.type === 'marauder') ? r / 800 : 0;
     }
+    if (C.TOILETS.some((toilet) => !dirtyToilet(s, toilet.floor))) {
+      rates.dirtyToilet = r / T.dirtyToiletAccidentSeconds;
+    }
     for (const type in rates) {
       if (rnd(s) >= rates[type] * dt) continue;
       spawnRandomIncident(s, type);
@@ -2398,6 +2401,13 @@
   }
 
   function spawnRandomIncident(s, type) {
+    if (type === 'dirtyToilet') {
+      const clean = C.TOILETS.filter((toilet) => !dirtyToilet(s, toilet.floor));
+      if (!clean.length) return null;
+      const toilet = pick(s, clean);
+      soilToilet(s, toilet.floor, true);
+      return dirtyToilet(s, toilet.floor);
+    }
     const def = C.INCIDENTS[type];
     if (HARASSER_TYPES.includes(type)) {
       if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return null;

@@ -129,6 +129,41 @@ test('slipping visibly tilts ordinary visitors, special NPCs and children', () =
   }
 });
 
+test('dirty toilets can spawn randomly on clean WC floors and use normal cleanup rules', () => {
+  const seconds = config.TUNING.dirtyToiletAccidentSeconds;
+  config.TUNING.dirtyToiletAccidentSeconds = 0.001;
+  try {
+    let s;
+    for (let seed = 0; seed < 100; seed++) {
+      const candidate = setup(seed);
+      candidate.minutes = 60;
+      candidate.holidayRollDay = candidate.day;
+      sim.advance(candidate, 0.05, { noPeople: true });
+      if (candidate.incidents.some((inc) => inc.kind === 'dirty toilet')) {
+        s = candidate;
+        break;
+      }
+    }
+    assert.ok(s, 'random incident spawning can produce a dirty toilet without visitors');
+    const first = s.incidents.find((inc) => inc.kind === 'dirty toilet');
+    assert.ok(config.TOILETS.some((toilet) => toilet.floor === first.floor && toilet.x === first.x));
+    assert.ok(Object.values(first.dirt).some((amount) => amount > 50));
+    assert.equal(first.foul, true);
+    assert.ok(s.events.some((event) => event.text === 'The WC is dirty. Send a janitor to clean it!'));
+    for (let i = 1; i < config.TOILETS.length; i++) assert.ok(sim.spawnRandomIncident(s, 'dirtyToilet'));
+    assert.equal(sim.spawnRandomIncident(s, 'dirtyToilet'), null);
+    assert.equal(new Set(s.incidents.filter((inc) => inc.kind === 'dirty toilet').map((inc) => inc.floor)).size, config.TOILETS.length);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    const janitor = s.crew.find((c) => c.role === 'janitor');
+    Object.assign(janitor, { state: 'idle', floor: first.floor, x: first.x });
+    advance(s, config.INCIDENTS.mess.work + 0.1);
+    assert.ok(!s.incidents.includes(first));
+    assert.equal(sim.spawnRandomIncident(s, 'dirtyToilet').floor, first.floor);
+  } finally {
+    config.TUNING.dirtyToiletAccidentSeconds = seconds;
+  }
+});
+
 test('WC use can leave persistent dirt, upsetting visitors and causing vomit until a janitor cleans it', () => {
   const { dirtyChance, vomitChance, skidChance } = config.WC;
   const jamChance = config.CANTEEN.jamChance;
@@ -813,9 +848,11 @@ test('pee and poo animations show on floors and in lifts, survive saves and expi
 test('vomiting is animated on the floor and in elevators, and stops when the timer expires', () => {
   const previous = globalThis.document;
   const rectangles = [];
+  const scales = [];
   function context() {
     return new Proxy({
       fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      scale(x, y) { scales.push([x, y]); },
       createRadialGradient: () => ({ addColorStop() {} }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
   }
@@ -837,11 +874,12 @@ test('vomiting is animated on the floor and in elevators, and stops when the tim
       return rectangles.filter((r) => r.color === '#91a34e');
     };
     const y = render.feetY(p.floor);
-    const floorDrops = (t) => drops(t).filter((r) => r.x >= p.x + 3 && r.x <= p.x + 6 &&
-      r.y >= y - 10 && r.y <= y - 3 && r.width === 2);
+    const floorDrops = (t) => drops(t).filter((r) => r.x >= p.x + 3 && r.x <= p.x + 8 &&
+      r.y >= y - 9 && r.y <= y - 3 && r.width === 1 && r.height === 1);
     p.face = 1;
-    assert.equal(floorDrops(0).length, 4);
-    assert.notDeepEqual(floorDrops(0), floorDrops(0.1));
+    assert.equal(floorDrops(0).length, 6);
+    assert.ok(scales.some(([x, y]) => x === 1 && y === 0.8), 'vomiting visitors visibly bend');
+    assert.notDeepEqual(floorDrops(0), floorDrops(0.15));
     const cab = s.elevators[0];
     Object.assign(cab, { pos: 4, riders: [p.id] });
     p.state = 'riding';
@@ -876,6 +914,57 @@ test('vomiting animation timers survive saves and reject invalid values', () => 
   delete p.vomitT;
   loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.people.find((person) => person.id === p.id).vomitT, undefined);
+});
+
+test('vomiting visitors, animals and troublemakers show smaller animated streams than Santa', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    let transform = { x: 0, y: 0, sx: 1, sy: 1 };
+    const stack = [];
+    return new Proxy({
+      save() { stack.push({ ...transform }); },
+      restore() { transform = stack.pop(); },
+      translate(x, y) { transform.x += x * transform.sx; transform.y += y * transform.sy; },
+      scale(x, y) { transform.sx *= x; transform.sy *= y; },
+      fillRect(x, y, width, height) {
+        rectangles.push({ x: transform.x + x * transform.sx, y: transform.y + y * transform.sy,
+          width: width * transform.sx, height: height * transform.sy, color: this.fillStyle });
+      },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup();
+    const santa = sim.addIncident(s, 'santa', 4, 50, { antic: 'vomit', anticT: 3 });
+    const visitor = sim.spawnPerson(s, 4, 0, 'regular');
+    const dog = sim.spawnPerson(s, 4, 0, 'dog');
+    Object.assign(visitor, { x: 150, face: 1, vomitT: 0.8 });
+    Object.assign(dog, { x: 225, face: 1, vomitT: 0.8 });
+    const disruptor = sim.addIncident(s, 'disruptor', 4, 300, { bodilyT: 1, bodilyKind: 'vomit', face: 1 });
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const streams = (t) => {
+      rectangles.length = 0;
+      const before = sim.serialize(s);
+      renderer.draw(s, t, 0);
+      assert.equal(sim.serialize(s), before);
+      const y = render.feetY(4);
+      return rectangles.filter((r) => r.color === '#91a34e' && r.y >= y - 20 && r.y <= y + 1);
+    };
+    const first = streams(0);
+    const at = (list, x) => list.filter((r) => r.x >= x + 3 && r.x <= x + 12);
+    const santaDrops = at(first, santa.x);
+    assert.equal(santaDrops.length, 8);
+    for (const actor of [visitor, dog, disruptor]) {
+      const drops = at(first, actor.x);
+      assert.equal(drops.length, 6);
+      assert.ok(drops.every((drop) => drop.width < santaDrops[0].width && drop.height < santaDrops[0].height));
+      assert.notDeepEqual(at(streams(0.15), actor.x), drops);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('canteen journeys use stairs rather than ending the game when every passenger lift is unavailable', () => {

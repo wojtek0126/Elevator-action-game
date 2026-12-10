@@ -760,10 +760,11 @@
   }
 
   function drawVomit(ctx, x, y, face, t) {
-    const phase = Math.floor(t * 12) % 2;
-    for (let drop = 0; drop < 4; drop++) {
-      px(ctx, x + face * (3 + drop), y - 10 + drop * 2 + phase, 2, 2, '#91a34e');
+    const phase = Math.floor(t * 8) % 2;
+    for (let drop = 0; drop < 6; drop++) {
+      px(ctx, x + face * (3 + drop), y - 9 + drop + phase, 1, 1, '#91a34e');
     }
+    text(ctx, 'URK!', x + (face > 0 ? 8 : -24), y - 19, '#c7e472');
   }
 
   function drawBodilyAction(ctx, x, y, face, kind, t, animal) {
@@ -1620,8 +1621,10 @@
         const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'santa'].includes(inc.type) &&
           inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
+        const vomiting = p.state !== 'knockedOut' && (p.vomitT > 0 ||
+          (p.dining?.sick && !p.dining.vomitNext && p.dining.messT > 4.4));
         drawSlip(w, p.x, feetY(pf), p.slipAnim, () =>
-          drawBodilyPose(w, p.x, feetY(pf), p.bodilyT > 0 && p.state !== 'knockedOut',
+          drawBodilyPose(w, p.x, feetY(pf), (p.bodilyT > 0 || vomiting) && p.state !== 'knockedOut',
             () => drawPerson(w, p, feetY(pf), t, harasser)));
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
           drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
@@ -1636,11 +1639,10 @@
           px(w, p.x + 3, feetY(p.floor) - 9 - bite * 2, 4, 1, '#e6d4ac');
           text(w, 'YUM', p.x - 4, feetY(p.floor) - 23, '#e3e7ad');
         }
-        if (p.dining?.sick) {
+        if (p.dining?.sick && !vomiting) {
           text(w, 'URK!', p.x - 5, feetY(pf) - 23, '#b9df73');
         }
-        if (p.state !== 'knockedOut' && (p.vomitT > 0 ||
-            (p.dining?.sick && !p.dining.vomitNext && p.dining.messT > 4.4))) {
+        if (vomiting) {
           drawVomit(w, p.x, feetY(pf), p.face || 1, t);
         }
         if (s.lovers && s.lovers.ids.includes(p.id)) {
@@ -2261,10 +2263,12 @@
           break;
         case 'disruptor': {
           const sway = Math.round(Math.sin(t * 2));
-          const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { time: t, seed: inc.id, big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
-          px(g, x - 1 + sway, headY - 1, 3, 1, '#deb18b');
-          px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
-          px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
+          drawBodilyPose(g, x, y, inc.bodilyT > 0 && !inc.escortedBy, () => {
+            const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { time: t, seed: inc.id, big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
+            px(g, x - 1 + sway, headY - 1, 3, 1, '#deb18b');
+            px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
+            px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
+          });
           for (let i = 0; i < 3; i++) px(g, x - 8 + i * 7, y - 13 - (Math.floor(t * 4) + i) % 5, 1, 2, '#a8bd59');
           if (inc.bodilyT > 0 && !inc.escortedBy) drawBodilyAction(g, x, y, inc.face || 1, inc.bodilyKind, t, false);
           break;

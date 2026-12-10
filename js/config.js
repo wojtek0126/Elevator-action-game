@@ -334,6 +334,7 @@
     holidayVisitSeconds: 180,
     santaMischiefSeconds: 14,
     santaGiftSeconds: 45,
+    dirtyToiletAccidentSeconds: 300,
     santaKnockoutChance: 0.2,
     knockoutStamina: 25,
     grinchStealSeconds: 3,
