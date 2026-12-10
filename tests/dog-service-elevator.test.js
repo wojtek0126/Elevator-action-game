@@ -60,6 +60,8 @@ test('dogs can leave pee, poo or vomit in a service cab, which a janitor can cle
       advance(s, 0.05);
       if (!['pee', 'poo', 'vomit'].includes(lift.soiled)) continue;
       assert.equal(dog.vomitT, lift.soiled === 'vomit' ? config.TUNING.vomitAnimationSeconds : undefined);
+      assert.equal(dog.bodilyKind, lift.soiled === 'vomit' ? undefined : lift.soiled);
+      assert.equal(dog.bodilyT, lift.soiled === 'vomit' ? undefined : config.TUNING.bodilyAnimationSeconds);
       found.add(lift.soiled);
       assert.ok(lift.dirt >= 30);
       assert.match(s.events.find((event) => event.kind === 'alarm').text, /service elevator S/);
@@ -157,6 +159,10 @@ test('all dog breeds use the normal accident behavior and have distinct sprites'
     advance(s, 0.05);
     for (let i = 0; i < breeds.length; i++) {
       assert.ok(s.incidents.some((inc) => inc.type === 'mess' && inc.animal && inc.floor === 4 + i));
+      const dog = s.people.find((person) => person.kind === 'dog' && person.breed === breeds[i]);
+      const mess = s.incidents.find((inc) => inc.type === 'mess' && inc.animal && inc.floor === 4 + i);
+      assert.equal(dog.bodilyKind, mess.kind.includes('pee') ? 'pee' : 'poo');
+      assert.equal(dog.bodilyT, config.TUNING.bodilyAnimationSeconds);
     }
     const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
     renderer.draw(s, 0, 0);

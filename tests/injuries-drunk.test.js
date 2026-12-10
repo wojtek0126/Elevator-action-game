@@ -186,6 +186,7 @@ test('drunks can vomit, shove and scuffle with an animal', () => {
       if (expected === 'fight') {
         assert.ok(!s.people.includes(dog));
         assert.ok(s.incidents.some((i) => i.type === 'injury' && i.victim.includes(dog.name)));
+        assert.ok(s.events.some((event) => event.kind === 'scuffle' && event.floor === 5 && event.x === 325));
       }
     }
   } finally {

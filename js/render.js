@@ -678,6 +678,9 @@
       px(ctx, armX + f * gesture, y - 12, 7, 2, skin);
       px(ctx, armX + f * 5, y - 10 + gesture, 5, 5, '#d44a56');
       text(ctx, 'SNATCH!', x - 12, santa ? headY - 12 : y - 18, '#ffe480');
+    } else if (inc.mode === 'scuffling') {
+      px(ctx, armX, y - 15 - gesture, 6 + gesture * 2, 2, skin);
+      px(ctx, armX + f * (6 + gesture * 2), y - 16 - gesture, 3, 3, '#ffe07a');
     } else {
       px(ctx, armX, y - 14 + stride, 2, 5, skin);
       if (santa) {
@@ -743,11 +746,47 @@
     px(ctx, x - 2, y - 7 - spread, 1, 2, '#fff3a0');
   }
 
+  function drawScuffle(ctx, x, y, t) {
+    const phase = Math.floor(t * 9) % 4;
+    for (let i = 0; i < 4; i++) {
+      const dx = [-12, 9, -8, 11][i] + (phase % 2 ? 2 : -2);
+      const dy = [-7, -10, -14, -5][i] + (phase + i) % 3;
+      px(ctx, x + dx, y + dy, 3, 2, i % 2 ? '#f5dc9a' : '#d8d0bc');
+    }
+    const sx = x + (phase % 2 ? 4 : -5);
+    const sy = y - 12 - phase % 2;
+    px(ctx, sx - 3, sy, 7, 2, '#fff17a');
+    px(ctx, sx, sy - 3, 2, 7, '#ffb357');
+  }
+
   function drawVomit(ctx, x, y, face, t) {
     const phase = Math.floor(t * 12) % 2;
     for (let drop = 0; drop < 4; drop++) {
       px(ctx, x + face * (3 + drop), y - 10 + drop * 2 + phase, 2, 2, '#91a34e');
     }
+  }
+
+  function drawBodilyAction(ctx, x, y, face, kind, t, animal) {
+    if (kind === 'vomit') {
+      drawVomit(ctx, x, y, face, t);
+      return;
+    }
+    const phase = Math.floor(t * 8) % 2;
+    const direction = animal ? -face : face;
+    const color = kind === 'pee' ? '#fdd835' : '#6d4c41';
+    for (let drop = 0; drop < 3; drop++) {
+      px(ctx, x + direction * (3 + drop), y - 5 + drop * 2 + phase, 2, 2, color);
+    }
+  }
+
+  function drawBodilyPose(ctx, x, y, active, draw) {
+    if (!active) return draw();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.8);
+    ctx.translate(-x, -y);
+    draw();
+    ctx.restore();
   }
 
   function drawSlip(ctx, x, y, remaining, draw) {
@@ -1050,7 +1089,7 @@
     dark.height = C.WORLD_H;
     const dctx = dark.getContext('2d');
 
-    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [] };
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [], scuffles: [] };
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -1124,6 +1163,22 @@
 
     function addCrossover(ev) {
       view.crossovers.push({ x: ev.x, y: feetY(ev.floor) - 10, age: 0 });
+    }
+
+    function addScuffle(ev) {
+      view.scuffles.push({ x: ev.x, y: feetY(ev.floor), age: 0 });
+    }
+
+    function drawScuffles(g, dt) {
+      for (let i = view.scuffles.length - 1; i >= 0; i--) {
+        const effect = view.scuffles[i];
+        effect.age += dt;
+        if (effect.age >= 1.2) {
+          view.scuffles.splice(i, 1);
+          continue;
+        }
+        drawScuffle(g, effect.x, effect.y, effect.age);
+      }
     }
 
     function drawCrossovers(g, dt) {
@@ -1464,8 +1519,15 @@
       }
 
       // incidents (ground layer)
-      s.incidents.forEach((inc) => drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim,
-        () => drawIncidentGround(w, s, inc, t)));
+      s.incidents.forEach((inc) => {
+        const fighting = KOE.sim.battleWorkers(s, inc).length > 0;
+        if (fighting) {
+          w.save();
+          w.translate(Math.floor(t * 9) % 2 ? 1 : -1, 0);
+        }
+        drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim, () => drawIncidentGround(w, s, inc, t));
+        if (fighting) w.restore();
+      });
 
       for (const furniture of s.furniture) {
         if (furniture.stolen) continue;
@@ -1507,12 +1569,22 @@
       }
       for (const children of s.cryingChildren) {
         for (let i = 0; i < 2; i++) {
-          const x = children.x - i * 12;
+          const fighting = children.state === 'scuffling';
+          const x = children.x - i * 12 + (fighting ? (Math.floor(t * 10 + i) % 2 ? 3 : -3) : 0);
           const y = feetY(children.floor + (children.stairsDir || 0) * (children.stairsT || 0) / T.stairsSecondsPerFloor);
           const sob = Math.floor(t * 5 + i) % 2;
           if (children.state === 'knockedOut') {
-            px(w, x - 5, y - 4, 9, 3, i ? '#e7819f' : '#6a97dd');
-            px(w, x + 3, y - 5, 5, 4, '#efc39a');
+            const age = T.danielKnockoutSeconds - children.remaining;
+            drawFalling(w, x, y, age, () => {
+              px(w, -3, -10, 7, 6, i ? '#e7819f' : '#6a97dd');
+              px(w, -2, -16, 5, 6, '#efc39a');
+              px(w, -2, -5, 2, 5, '#343447');
+              px(w, 1, -5, 2, 5, '#343447');
+            }, () => {
+              px(w, x - 5, y - 4, 9, 3, i ? '#e7819f' : '#6a97dd');
+              px(w, x + 3, y - 5, 5, 4, '#efc39a');
+            });
+            drawKnockoutImpact(w, x, y, age);
             px(w, x + 1 + sob, y - 9, 2, 2, '#fff17a');
             continue;
           }
@@ -1525,11 +1597,17 @@
             px(w, x - 1, y - 13 + sob, 1, 1, '#342839');
             px(w, x + 2, y - 13 + sob, 1, 1, '#342839');
             px(w, x, y - 11 + sob, 2, 1, '#8e3853');
+            if (fighting) {
+              const swing = Math.floor(t * 10 + i) % 2;
+              px(w, x + 3, y - 10 - swing, 4 + swing * 2, 2, '#efc39a');
+              return;
+            }
             px(w, x - 2, y - 11 + sob * 3, 1, 2, '#79dfff');
             px(w, x + 3, y - 10 + sob * 3, 1, 2, '#79dfff');
             text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 24, '#8edfff');
           });
         }
+        if (children.state === 'scuffling') drawScuffle(w, children.x, feetY(children.floor), t);
       }
 
       // people
@@ -1542,7 +1620,12 @@
         const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'santa'].includes(inc.type) &&
           inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
-        drawSlip(w, p.x, feetY(pf), p.slipAnim, () => drawPerson(w, p, feetY(pf), t, harasser));
+        drawSlip(w, p.x, feetY(pf), p.slipAnim, () =>
+          drawBodilyPose(w, p.x, feetY(pf), p.bodilyT > 0 && p.state !== 'knockedOut',
+            () => drawPerson(w, p, feetY(pf), t, harasser)));
+        if (p.bodilyT > 0 && p.state !== 'knockedOut') {
+          drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
+        }
         if (p.hitT > 0) {
           px(w, p.x - 4, feetY(pf) - 13, 9, 2, '#fff3a0');
           px(w, p.x - 1, feetY(pf) - 16, 3, 8, '#ff7043');
@@ -1589,8 +1672,20 @@
         }
         if (c.state === 'chatting' && KOE.sim.hasChatPartner(s, c)) text(w, Math.floor(t * 2) % 2 ? 'HA!' : '...', c.x - 4, y - 22, '#d8fff0');
       }
+      for (const inc of s.incidents) {
+        const workers = KOE.sim.battleWorkers(s, inc);
+        if (!workers.length) continue;
+        const y = feetY(inc.floor);
+        for (const worker of workers) {
+          const face = Math.sign(inc.x - worker.x) || worker.face || 1;
+          const swing = Math.floor(t * 9 + worker.id) % 2;
+          px(w, worker.x + face * 4 - (face < 0 ? 5 + swing * 2 : 0), y - 12 - swing, 5 + swing * 2, 2, '#efc39a');
+        }
+        drawScuffle(w, inc.x, y, t);
+      }
       drawAnimalCatches(w, dt);
       drawCrossovers(w, dt);
+      drawScuffles(w, dt);
       drawGore(w, dt);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
@@ -1802,6 +1897,10 @@
         if (a && (a.vomitT > 0 || (a.dining?.sick && !a.dining.vomitNext && a.dining.messT > 4.4))) {
           px(g, Math.min(cx + 15, hx + 2), hy + 2 + Math.floor(t * 12) % 2, 1, 2, '#91a34e');
         }
+        if (a?.bodilyT > 0) {
+          const color = a.bodilyKind === 'pee' ? '#fdd835' : '#6d4c41';
+          px(g, Math.min(cx + 15, hx + 2), hy + 4 + Math.floor(t * 8) % 2, 1, 2, color);
+        }
         if (a && a.kind === 'ghostbusters') {
           px(g, hx + 1, hy + 5, 2, 2, a.phase === 'box' ? C.GHOST_TIERS[a.boxTier].color : '#d7bd75');
         }
@@ -1873,6 +1972,7 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       let y = feetY(inc.floor);
       let x = inc.x;
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
@@ -1923,7 +2023,9 @@
       switch (inc.type) {
         case 'santa':
         case 'grinch':
-          drawHolidayCharacter(g, inc.type, x, y, t, inc);
+          if (inc.type === 'grinch' && s.cryingChildren.some((c) => c.state === 'scuffling' && c.scuffleGrinch === inc.id)) {
+            drawHolidayCharacter(g, inc.type, x + (Math.floor(t * 10) % 2 ? 2 : -2), y, t, { ...inc, mode: 'scuffling' });
+          } else drawHolidayCharacter(g, inc.type, x, y, t, inc);
           break;
         case 'corpse':
           drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
@@ -1996,20 +2098,23 @@
         }
         case 'scumbag': {
           const sway = Math.round(Math.sin(t * 3 + inc.id) * 1);
-          const headY = drawHuman(g, x + sway, y, [2, 7, 5], 'm', {
-            time: t, seed: inc.id,
-            big: true, skin: '#c98e6b', shirt: '#6f3547', pants: '#292b3d',
-            hair: '#27232b', walk: inc.mode === 'stealing' ? 0 : t * 9,
+          drawBodilyPose(g, x, y, inc.bodilyT > 0, () => {
+            const headY = drawHuman(g, x + sway, y, [2, 7, 5], 'm', {
+              time: t, seed: inc.id,
+              big: true, skin: '#c98e6b', shirt: '#6f3547', pants: '#292b3d',
+              hair: '#27232b', walk: inc.mode === 'stealing' ? 0 : t * 9,
+            });
+            px(g, x - 5 + sway, headY + 1, 10, 2, '#4c2938');
+            px(g, x - 5 + sway, headY + 2, 2, 1, '#c98e6b');
+            px(g, x + 4 + sway, y - 7, 3, 4, '#282b34');
+            px(g, x + 5 + sway, y - 9, 2, 2, '#ad8051');
+            if (inc.loot > 0) {
+              px(g, x + 7 + sway, y - 8, 5, 5, '#8a633e');
+              px(g, x + 8 + sway, y - 7, 3, 1, '#d6b36a');
+              px(g, x + 9 + sway, y - 9, 1, 2, '#d6b36a');
+            }
           });
-          px(g, x - 5 + sway, headY + 1, 10, 2, '#4c2938');
-          px(g, x - 5 + sway, headY + 2, 2, 1, '#c98e6b');
-          px(g, x + 4 + sway, y - 7, 3, 4, '#282b34');
-          px(g, x + 5 + sway, y - 9, 2, 2, '#ad8051');
-          if (inc.loot > 0) {
-            px(g, x + 7 + sway, y - 8, 5, 5, '#8a633e');
-            px(g, x + 8 + sway, y - 7, 3, 1, '#d6b36a');
-            px(g, x + 9 + sway, y - 9, 1, 2, '#d6b36a');
-          }
+          if (inc.bodilyT > 0 && !inc.escortedBy) drawBodilyAction(g, x, y, inc.face || 1, inc.bodilyKind, t, false);
           break;
         }
         case 'blobfish':
@@ -2161,6 +2266,7 @@
           px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
           px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
           for (let i = 0; i < 3; i++) px(g, x - 8 + i * 7, y - 13 - (Math.floor(t * 4) + i) % 5, 1, 2, '#a8bd59');
+          if (inc.bodilyT > 0 && !inc.escortedBy) drawBodilyAction(g, x, y, inc.face || 1, inc.bodilyKind, t, false);
           break;
         }
         case 'overheat':
@@ -2172,6 +2278,7 @@
 
     function drawIncidentTop(g, s, inc, t) {
       if (inc.hidden || inc.escortedBy || inc.type === 'roofdamage') return;
+      if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       if (inc.type === 'grinch') return;
       const def = C.INCIDENTS[inc.type];
       const harasser = inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa';
@@ -2294,6 +2401,7 @@
         px(g, r.x + 5, y - 13, 5 + flash * 2, 2, '#fff17a');
         px(g, r.x + 7, y - 15, 2, 6, '#ff8b56');
         text(g, 'POW!', r.x + 9, y - 20, '#ffef80');
+        drawScuffle(g, r.x + 7, y, t);
       }
       if (r.phase === 'escort') {
         px(g, r.dragging ? r.x - (r.face || 1) * 7 : r.x + 3, y - (r.dragging ? 3 : 7), 7, 1, '#b0bec5');
@@ -2363,7 +2471,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

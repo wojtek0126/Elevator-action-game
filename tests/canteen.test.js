@@ -657,6 +657,8 @@ test('blocked-toilet visitors enter nearby passenger or service cabs, soil them 
       assert.ok(cab.riders.includes(p.id));
       assert.equal(p.state, 'riding');
       assert.ok(['pee', 'poo'].includes(cab.soiled));
+      assert.equal(p.bodilyKind, cab.soiled);
+      assert.ok(p.bodilyT > 0);
       found.add(cab.soiled);
       assert.ok(cab.dirt >= 30);
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
@@ -752,6 +754,59 @@ test('poisoned diners visit toilets and leave the building while leaving both ki
     assert.equal(s.stats.delivered, 0, 'a sick evacuation does not award a happy completed trip');
   } finally {
     config.CANTEEN.jamChance = jamChance;
+  }
+});
+
+test('pee and poo animations show on floors and in lifts, survive saves and expire', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = setup();
+    const p = diner(s);
+    Object.assign(p.dining, { sick: true, phase: 'toilet', toilet: 0, messT: 0, vomitNext: false });
+    Object.assign(p, { floor: 4, x: 230, state: 'waiting', face: 1 });
+    advance(s, 0.05);
+    assert.equal(p.bodilyKind, 'poo');
+    assert.equal(p.bodilyT, config.TUNING.bodilyAnimationSeconds);
+    const loaded = sim.deserialize(sim.serialize(s));
+    const malformed = JSON.parse(sim.serialize(s));
+    malformed.people.find((person) => person.id === p.id).bodilyKind = 'invalid';
+    assert.throws(() => sim.deserialize(JSON.stringify(malformed)));
+    p.dining.sick = false;
+    loaded.people.find((person) => person.id === p.id).dining.sick = false;
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    for (const [kind, color] of [['pee', '#fdd835'], ['poo', '#6d4c41']]) {
+      p.bodilyKind = kind;
+      rectangles.length = 0;
+      renderer.draw(s, 0, 0);
+      const y = render.feetY(p.floor);
+      assert.equal(rectangles.filter((r) => r.color === color && r.width === 2 && r.height === 2 &&
+        r.x >= p.x + 3 && r.x <= p.x + 5 && r.y >= y - 5 && r.y <= y - 1).length, 3);
+      const cab = s.elevators[0];
+      const state = p.state;
+      cab.riders.push(p.id);
+      p.state = 'riding';
+      rectangles.length = 0;
+      renderer.draw(s, 0, 0);
+      assert.ok(rectangles.some((r) => r.color === color && r.width === 1 && r.height === 2));
+      cab.riders.pop();
+      p.state = state;
+    }
+    p.bodilyKind = 'poo';
+    advance(s, config.TUNING.bodilyAnimationSeconds);
+    advance(loaded, config.TUNING.bodilyAnimationSeconds);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+    assert.equal(p.bodilyT, undefined);
+    assert.equal(p.bodilyKind, undefined);
+  } finally {
+    globalThis.document = previous;
   }
 });
 

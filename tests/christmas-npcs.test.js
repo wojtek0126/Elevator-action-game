@@ -557,6 +557,18 @@ test('children pursue the Grinch and either KO him or themselves, preserving the
     child.x = grinch.x;
     s.seed = seedFor((rnd) => (rnd() < 0.25) === succeeds);
     advance(s, 0.05);
+    assert.equal(child.state, 'scuffling');
+    assert.equal(child.scuffleWin, succeeds);
+    const grinchX = grinch.x;
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 1);
+    advance(loaded, 1);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    assert.equal(child.state, 'scuffling');
+    assert.equal(grinch.x, grinchX, 'Grinch remains in contact during the scuffle');
+    advance(s, 1);
+    advance(loaded, 1);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
     assert.equal(child.state, succeeds ? 'crying' : 'knockedOut');
     if (succeeds) {
       assert.equal(grinch.knockoutCause, 'children');
@@ -566,7 +578,6 @@ test('children pursue the Grinch and either KO him or themselves, preserving the
       assert.equal(child.remaining, 30);
       assert.equal(grinch.loot, 1);
     }
-    const loaded = sim.deserialize(sim.serialize(s));
     advance(s, 2);
     advance(loaded, 2);
     assert.equal(sim.serialize(s), sim.serialize(loaded));
@@ -586,6 +597,70 @@ test('children follow the Grinch up stairs instead of teleporting to another flo
   advance(loaded, config.TUNING.stairsSecondsPerFloor + 0.1);
   assert.equal(sim.serialize(s), sim.serialize(loaded));
   assert.equal(child.floor, 5);
+});
+
+test('a scuffle can be interrupted and never starts after the children stop crying', () => {
+  const s = sim.createState(225);
+  const grinch = sim.addIncident(s, 'grinch', 4, 250);
+  s.reindeerGifts.push({ id: s.nextId++, floor: 4, x: 250, money: 25 });
+  const child = { floor: 4, x: 250, remaining: 0.01, shpT: 0, state: 'chasing', stairsT: 0, stairsDir: 0 };
+  s.cryingChildren.push(child);
+  advance(s, 0.05);
+  assert.equal(s.cryingChildren.length, 0);
+  assert.equal(grinch.knockoutT, undefined);
+  Object.assign(child, { remaining: 10, x: grinch.x });
+  s.cryingChildren.push(child);
+  advance(s, 0.05);
+  assert.equal(child.state, 'scuffling');
+  grinch.knockoutT = 30;
+  grinch.knockoutCause = 'crew';
+  advance(s, 0.05);
+  assert.equal(child.state, 'crying');
+  assert.equal(child.scuffleT, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('children and Grinch scuffle visibly and a knocked-out child falls over', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  const rotations = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      rotate(angle) { rotations.push(angle); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(226);
+    const grinch = sim.addIncident(s, 'grinch', 4, 250);
+    s.reindeerGifts.push({ id: s.nextId++, floor: 4, x: 250, money: 25 });
+    const child = { floor: 4, x: 250, remaining: 10, shpT: 0, state: 'chasing', stairsT: 0, stairsDir: 0 };
+    s.cryingChildren.push(child);
+    s.seed = seedFor((rnd) => rnd() >= 0.25);
+    advance(s, 0.05);
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const before = sim.serialize(s);
+    const y = render.feetY(4);
+    const snapshot = (time) => {
+      rectangles.length = 0;
+      renderer.draw(s, time, 0);
+      return rectangles.filter((r) => r.x >= 225 && r.x <= 270 && r.y >= y - 18 && r.y <= y);
+    };
+    const first = snapshot(0);
+    const second = snapshot(0.13);
+    assert.ok(first.some((r) => r.color === '#ffb357'), 'a visible impact appears between them');
+    assert.notDeepEqual(first, second, 'the scuffle changes pose');
+    assert.equal(sim.serialize(s), before);
+    advance(s, 2.2);
+    assert.equal(child.state, 'knockedOut');
+    rotations.length = 0;
+    renderer.draw(s, 1, 0);
+    assert.ok(rotations.some((angle) => angle < -0.1 && angle > -Math.PI / 2), 'children visibly fall');
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('Santa leaves occasional manager-only cash presents and saves his gift timer', () => {
@@ -628,6 +703,7 @@ test('Santa physically visits every tree, leaves a present there and resumes his
     assert.equal(sim.serialize(loaded), sim.serialize(s));
   }
   assert.deepEqual(new Set(santa.visitedTrees), new Set(trees.map(({ index }) => index)));
+  assert.deepEqual(new Set(santa.visitedToilets), new Set(config.TOILETS.map((toilet) => toilet.floor)));
   const deliveries = s.events.filter((e) => e.text === 'Drunken Santa left a present by a Christmas tree!');
   assert.equal(deliveries.length, trees.length);
   for (const { tree } of trees) {
@@ -639,6 +715,92 @@ test('Santa physically visits every tree, leaves a present there and resumes his
   assert.ok(!s.incidents.includes(santa), 'Santa leaves after completing the route and the minimum visit');
 });
 
+test('Santa occupies a WC, leaves visible cleanable dirt, and resumes identically after saving', () => {
+  const s = sim.createState(230);
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  const santa = sim.addIncident(s, 'santa', toilet.floor, toilet.x);
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  advance(s, 0.05);
+  assert.equal(santa.santaWcT, config.WC.seconds);
+  assert.equal(sim.toiletOccupancy(s, toilet.floor), 1);
+  advance(s, 4);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 11);
+  advance(loaded, 11);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.equal(sim.toiletOccupancy(s, toilet.floor), 0);
+  assert.deepEqual(santa.visitedToilets, [toilet.floor]);
+  const mess = s.incidents.find((inc) => inc.kind === 'dirty toilet' && inc.floor === toilet.floor);
+  assert.ok(mess && Object.values(mess.dirt).some((amount) => amount > 50));
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { state: 'idle', floor: toilet.floor, x: toilet.x });
+  advance(s, config.INCIDENTS.mess.work + 0.1);
+  assert.ok(!s.incidents.includes(mess));
+});
+
+test('Santa skips unavailable WCs and interruptions release occupancy without leaving dirt', () => {
+  for (const interruption of ['jam', 'knockout', 'security']) {
+    const s = sim.createState(231);
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    const santa = sim.addIncident(s, 'santa', toilet.floor, toilet.x);
+    advance(s, 0.05);
+    assert.equal(santa.santaWcT, config.WC.seconds);
+    if (interruption === 'jam') sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+    if (interruption === 'knockout') {
+      santa.knockoutT = 10;
+      santa.knockoutCause = 'crew';
+    }
+    if (interruption === 'security') {
+      s.day = 20;
+      s.money = 100000;
+      s.upgrades.cctv = true;
+      s.upgrades.securityBooth = true;
+      const guard = sim.hire(s, 'security').crew;
+      Object.assign(guard, { floor: toilet.floor, x: toilet.x, patrol: false, state: 'idle' });
+    }
+    advance(s, 0.05);
+    assert.equal(santa.santaWcT, 0, interruption);
+    assert.equal(sim.toiletOccupancy(s, toilet.floor), 0, interruption);
+    assert.deepEqual(santa.visitedToilets, []);
+    assert.ok(!s.incidents.some((inc) => inc.kind === 'dirty toilet'));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  const s = sim.createState(232);
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+  const santa = sim.addIncident(s, 'santa', toilet.floor, toilet.x);
+  advance(s, 0.05);
+  assert.equal(santa.santaWcT, 0);
+  const full = sim.createState(233);
+  for (let i = 0; i < config.WC.capacity; i++) {
+    const person = sim.spawnPerson(full, 2, 8, 'regular');
+    assert.equal(sim.visitCanteen(full, person), true);
+    Object.assign(person, { floor: toilet.floor, x: toilet.x, state: 'dining' });
+    Object.assign(person.dining, { phase: 'using', toilet: toilet.floor, timer: 10 });
+  }
+  const waitingSanta = sim.addIncident(full, 'santa', toilet.floor, toilet.x);
+  advance(full, 0.05);
+  assert.equal(waitingSanta.santaWcT, 0);
+  assert.equal(sim.toiletOccupancy(full, toilet.floor), config.WC.capacity);
+});
+
+test('police interrupt Santa inside the WC as soon as they make contact', () => {
+  const s = sim.createState(234);
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  const santa = sim.addIncident(s, 'santa', toilet.floor, toilet.x);
+  advance(s, 0.05);
+  assert.equal(santa.santaWcT, config.WC.seconds);
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const police = s.responders[0];
+  Object.assign(police, { phase: 'travel', floor: toilet.floor, x: toilet.x, state: 'idle' });
+  advance(s, 0.05);
+  assert.equal(police.phase, 'work');
+  assert.equal(santa.santaWcT, 0);
+  assert.equal(sim.toiletOccupancy(s, toilet.floor), 0);
+  assert.deepEqual(santa.visitedToilets, []);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('Santa resumes his tree mission after a knockout and old saves migrate route state', () => {
   const s = sim.createState(216);
   const santa = sim.addIncident(s, 'santa', 0, 368);
@@ -646,10 +808,14 @@ test('Santa resumes his tree mission after a knockout and old saves migrate rout
   assert.equal(santa.visitedTrees.length, 1);
   const saved = JSON.parse(sim.serialize(s));
   delete saved.incidents.find((i) => i.id === santa.id).visitedTrees;
+  delete saved.incidents.find((i) => i.id === santa.id).visitedToilets;
+  delete saved.incidents.find((i) => i.id === santa.id).santaWcT;
   delete saved.incidents.find((i) => i.id === santa.id).ignoredVictim;
   const old = sim.deserialize(JSON.stringify(saved));
   assert.equal(old.seed, s.seed);
   assert.deepEqual(old.incidents.find((i) => i.id === santa.id).visitedTrees, []);
+  assert.deepEqual(old.incidents.find((i) => i.id === santa.id).visitedToilets, []);
+  assert.equal(old.incidents.find((i) => i.id === santa.id).santaWcT, 0);
   santa.age = config.TUNING.holidayVisitSeconds;
   santa.knockoutT = 0.1;
   advance(s, 0.15);

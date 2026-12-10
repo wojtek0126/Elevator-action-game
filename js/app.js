@@ -114,6 +114,7 @@
       }
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
+      if (ev.kind === 'scuffle') renderer.addScuffle(ev);
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
       if (ev.kind === 'enginePanel') showEnginePanel(ev);
@@ -428,7 +429,7 @@
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
-        inc.type === 'santa' ? ' · ' + (inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
+        inc.type === 'santa' ? ' · ' + (inc.santaWcT > 0 ? locale.t('Using WC') : inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
           inc.visitedTrees.length + '/' + state.furniture.filter((item) => item.kind === 'tree').length :
         inc.type === 'blobfish' || inc.type === 'dick' ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
           ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
@@ -965,6 +966,7 @@
       renderer.view.gorePop = [];
       renderer.view.animalCatches = [];
       renderer.view.crossovers = [];
+      renderer.view.scuffles = [];
       renderer.view.shake = 0;
       renderer.view.zoom = 3 * (renderer.view.dpr || 1);
       renderer.focusFloor(0);

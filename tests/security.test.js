@@ -2,7 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim, config } = globalThis.KOE;
+require('../js/locale.js');
+require('../js/render.js');
+const { sim, config, render } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 
 function setup(seed = 810) {
@@ -159,6 +161,9 @@ test('scumbags visibly steal, reduce joy, leave recurring-SHP poo and start stag
   assert.equal(s.stats.joyDay, 480);
   const poo = s.incidents.find((i) => i.type === 'mess' && i.foul);
   assert.ok(poo);
+  assert.equal(inc.bodilyKind, 'poo');
+  assert.ok(inc.bodilyT > 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   const fire = s.incidents.find((i) => i.type === 'fire');
   assert.equal(fire.source, 'arson');
   assert.equal(fire.intensity, 1);
@@ -226,6 +231,72 @@ test('guard stamina battles can fail safely or succeed faster with experience an
   assert.equal(guard.xp, 10);
   assert.equal(second.xp, 10);
   assert.ok(guard.stamina > 0 && second.stamina > 0);
+});
+
+test('security and Daniel battles visibly animate while fighters are in contact', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    for (const type of ['marauder', 'daniel', 'scumbag']) {
+      const { s, guard } = setup(850);
+      Object.assign(guard, { floor: 4, x: 200, state: 'idle' });
+      const inc = sim.addIncident(s, type, 4, 205, { targetFloor: 4, targetX: 205 });
+      advance(s, 0.1);
+      assert.ok(sim.battleWorkers(s, inc).includes(guard));
+      const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+      const before = sim.serialize(s);
+      const y = render.feetY(4);
+      const snapshot = (time) => {
+        rectangles.length = 0;
+        renderer.draw(s, time, 0);
+        return rectangles.filter((r) => r.x >= 190 && r.x <= 220 && r.y >= y - 18 && r.y <= y);
+      };
+      const first = snapshot(0);
+      const second = snapshot(0.13);
+      assert.ok(first.some((r) => r.color === '#ffb357'), type + ' shows an impact');
+      assert.notDeepEqual(first, second, type + ' shows animated action');
+      assert.equal(sim.serialize(s), before);
+      guard.x = 100;
+      assert.equal(sim.battleWorkers(s, inc).length, 0);
+      assert.ok(!snapshot(0).some((r) => r.color === '#ffb357'), 'effect ends after separation');
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('brief scuffle effects animate and disappear without changing simulation state', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(851);
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const before = sim.serialize(s);
+    renderer.addScuffle({ floor: 4, x: 200 });
+    renderer.draw(s, 0, 0);
+    assert.ok(rectangles.some((r) => r.color === '#ffb357' && r.x >= 190 && r.x <= 210));
+    rectangles.length = 0;
+    renderer.draw(s, 1.3, 1.3);
+    assert.equal(renderer.view.scuffles.length, 0);
+    assert.ok(!rectangles.some((r) => r.color === '#ffb357' && r.x >= 190 && r.x <= 210));
+    assert.equal(sim.serialize(s), before);
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('guards remove ordinary bad guys with stamina instead of the manager HP penalty', () => {
