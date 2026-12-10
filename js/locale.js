@@ -571,6 +571,8 @@
     'The WC is dirty. Send a janitor to clean it!': 'Toaleta jest brudna. Wyślij sprzątacza!',
     'Only the manager can open an available nearby Christmas present.': 'Tylko kierownik może otworzyć dostępny pobliski prezent świąteczny.',
     'Drunken Santa left a present. The manager can open it!': 'Pijany Mikołaj zostawił prezent. Kierownik może go otworzyć!',
+    'Drunken Santa left a present by a Christmas tree!': 'Pijany Mikołaj zostawił prezent przy choince!',
+    'Trees visited': 'Odwiedzone choinki',
     'The Grinch dropped all his stolen presents!': 'Grinch upuścił wszystkie skradzione prezenty!',
     'The children knocked out the Grinch!': 'Dzieci znokautowały Grincha!',
     'The children knocked themselves out chasing the Grinch!': 'Dzieci same się znokautowały, goniąc Grincha!',

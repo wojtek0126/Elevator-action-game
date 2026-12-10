@@ -611,7 +611,7 @@
     if (!inc.scaled) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(santa ? 0.7 : 0.75, santa ? 0.7 : 0.75);
+      ctx.scale(santa ? 0.64 : 0.75, santa ? 0.64 : 0.75);
       drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, scaled: true });
       ctx.restore();
       return;
@@ -2223,7 +2223,12 @@
         const labelW = Math.max(18, textW(def.name));
         const labelX = x + labelW + 14 < C.WORLD_W ? x + 12 : Math.max(2, x - labelW - 12);
         text(g, def.name, labelX, y - 1 + bob, '#ffd180');
-        bar(g, labelX, y + 7, 16, 1 - inc.age / T.harasserVisitSeconds, '#ffb74d', '#382615');
+        if (inc.type === 'santa') {
+          const santaX = inc.mode === 'stairs' ? 8 : inc.x;
+          const santaFeet = y + 14;
+          const treeCount = s.furniture.filter((item) => item.kind === 'tree').length;
+          bar(g, santaX - 8, santaFeet - 21, 16, treeCount ? inc.visitedTrees.length / treeCount : 1, '#ffb74d', '#382615');
+        } else bar(g, labelX, y + 7, 16, 1 - inc.age / T.harasserVisitSeconds, '#ffb74d', '#382615');
         if (inc.progress > 0) bar(g, labelX, y + 11, 16, inc.progress / def.work, '#4caf50', '#0a2a0a');
       }
       if (inc.responder !== null) {

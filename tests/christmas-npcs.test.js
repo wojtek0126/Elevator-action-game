@@ -607,3 +607,85 @@ test('Santa leaves occasional manager-only cash presents and saves his gift time
   advance(s, 0.05);
   assert.equal(s.money, before + gift.money);
 });
+
+test('Santa physically visits every tree, leaves a present there and resumes his route after saving', () => {
+  const s = sim.createState(215);
+  const santa = sim.addIncident(s, 'santa', 0, 30);
+  const trees = s.furniture.map((tree, index) => ({ tree, index })).filter(({ tree }) => tree.kind === 'tree');
+  for (let i = 0; i < 20; i++) {
+    s.reindeerGifts.push({ id: s.nextId++, floor: 3, x: 100 + i, money: 25 });
+  }
+  advance(s, 90);
+  assert.ok(santa.visitedTrees.length > 0 && santa.visitedTrees.length < trees.length);
+  const loaded = sim.deserialize(sim.serialize(s));
+  for (let elapsed = 90; elapsed < 750 && santa.visitedTrees.length < trees.length; elapsed++) {
+    if (s.dayEnded) {
+      sim.nextDay(s);
+      sim.nextDay(loaded);
+    }
+    advance(s, 1);
+    advance(loaded, 1);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+  }
+  assert.deepEqual(new Set(santa.visitedTrees), new Set(trees.map(({ index }) => index)));
+  const deliveries = s.events.filter((e) => e.text === 'Drunken Santa left a present by a Christmas tree!');
+  assert.equal(deliveries.length, trees.length);
+  for (const { tree } of trees) {
+    assert.equal(deliveries.filter((e) => e.floor === tree.floor && e.x === tree.x).length, 1);
+    assert.ok(s.reindeerGifts.some((gift) => gift.source === 'santa' && gift.floor === tree.floor && gift.x === tree.x &&
+      gift.money >= 10 && gift.money <= 100));
+  }
+  advance(s, 0.05);
+  assert.ok(!s.incidents.includes(santa), 'Santa leaves after completing the route and the minimum visit');
+});
+
+test('Santa resumes his tree mission after a knockout and old saves migrate route state', () => {
+  const s = sim.createState(216);
+  const santa = sim.addIncident(s, 'santa', 0, 368);
+  advance(s, 0.05);
+  assert.equal(santa.visitedTrees.length, 1);
+  const saved = JSON.parse(sim.serialize(s));
+  delete saved.incidents.find((i) => i.id === santa.id).visitedTrees;
+  delete saved.incidents.find((i) => i.id === santa.id).ignoredVictim;
+  const old = sim.deserialize(JSON.stringify(saved));
+  assert.equal(old.seed, s.seed);
+  assert.deepEqual(old.incidents.find((i) => i.id === santa.id).visitedTrees, []);
+  santa.age = config.TUNING.holidayVisitSeconds;
+  santa.knockoutT = 0.1;
+  advance(s, 0.15);
+  assert.ok(s.incidents.includes(santa), 'the three-minute timeout does not cancel an unfinished route');
+  assert.equal(santa.knockoutT, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.incidents.find((i) => i.id === santa.id).visitedTrees.push(santa.visitedTrees[0]);
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
+test('Santa tree-progress bar follows directly above his head on floors and stairs', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const s = sim.createState(217);
+    const santa = sim.addIncident(s, 'santa', 4, 200);
+    santa.visitedTrees = [s.furniture.findIndex((f) => f.kind === 'tree')];
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    for (const stairs of [false, true]) {
+      if (stairs) Object.assign(santa, { mode: 'stairs', targetFloor: 5, stairsT: 1.1 });
+      rectangles.length = 0;
+      renderer.draw(s, 0, 0);
+      const x = stairs ? 8 : santa.x;
+      const y = render.feetY(4) - (stairs ? 12 : 0);
+      assert.ok(rectangles.some((r) => r.color === '#382615' && r.x === x - 8 && r.y === y - 21 && r.width === 16));
+      assert.ok(rectangles.some((r) => r.color === '#ffb74d' && r.x === x - 8 && r.y === y - 21 && r.width === 2));
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});

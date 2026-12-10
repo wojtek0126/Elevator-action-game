@@ -226,20 +226,14 @@
     return true;
   }
 
-  const HOUR_W = (() => {
-    const w = [];
-    for (let h = 0; h < 24; h++) {
-      let v = 1;
-      if (h >= 7 && h <= 9) v = 1.9;
-      else if (h >= 12 && h <= 13) v = 1.5;
-      else if (h >= 17 && h <= 19) v = 1.9;
-      else if (h >= 22 || h < 5) v = 0.3;
-      else if (h === 5 || h === 6 || h === 21) v = 0.6;
-      w.push(v);
-    }
-    const avg = w.reduce((a, b) => a + b, 0) / 24;
-    return w.map((v) => v / avg);
-  })();
+  const HOUR_W = Array.from({ length: 24 }, (_, h) => {
+    if (h === 8 || h === 17) return 3;
+    if (h === 7 || h === 18 || h === 19) return 1.9;
+    if (h >= 9 && h < 17) return 1.8;
+    if (h >= 22 || h < 5) return 0.3;
+    if (h === 5 || h === 6 || h === 21) return 0.6;
+    return 1;
+  });
 
   // ---------- state creation ----------
   function newElevator(s, def, idx) {
@@ -520,12 +514,12 @@
     };
     let from, to;
     if (h >= 7 && h <= 9) {
-      if (r < 0.5) (from = 0), (to = randomFloorOfType(s, ['office']));
-      else if (r < 0.85) (from = randomFloorOfType(s, ['apartment'])), (to = 0);
+      if (r < (h === 8 ? 0.75 : 0.5)) (from = 0), (to = randomFloorOfType(s, ['office']));
+      else if (r < (h === 8 ? 0.9 : 0.85)) (from = randomFloorOfType(s, ['apartment'])), (to = 0);
       else (from = any()), (to = any());
     } else if (h >= 17 && h <= 19) {
-      if (r < 0.45) (from = randomFloorOfType(s, ['office'])), (to = 0);
-      else if (r < 0.85) (from = 0), (to = randomFloorOfType(s, ['apartment']));
+      if (r < (h === 17 ? 0.75 : 0.45)) (from = randomFloorOfType(s, ['office'])), (to = 0);
+      else if (r < (h === 17 ? 0.9 : 0.85)) (from = 0), (to = randomFloorOfType(s, ['apartment']));
       else (from = any()), (to = any());
     } else if (h >= 12 && h <= 13) {
       if (r < 0.35) (from = randomFloorOfType(s, ['office'])), (to = 0);
@@ -2055,7 +2049,8 @@
         Object.assign(inc, { routine: 'waiting', routineT: 0, wcFloor: null }, data || {});
         s.harassersSpawned = true;
       }
-      else Object.assign(inc, { mischiefT: 0, giftT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1 }, data || {});
+      else Object.assign(inc, { mischiefT: 0, giftT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1,
+        visitedTrees: [], ignoredVictim: null }, data || {});
     }
     if (type === 'grinch') {
       Object.assign(inc, {
@@ -2840,7 +2835,9 @@
 
   function updateSanta(s, inc, dt) {
     inc.strikeT = Math.max(0, inc.strikeT - dt);
-    if (inc.age >= T.holidayVisitSeconds - 1e-7) {
+    const remaining = s.furniture.map((tree, index) => ({ tree, index }))
+      .filter(({ tree, index }) => tree.kind === 'tree' && !inc.visitedTrees.includes(index));
+    if (!remaining.length && inc.age >= T.holidayVisitSeconds - 1e-7) {
       resolveIncident(s, inc, 'left after three minutes');
       return;
     }
@@ -2881,8 +2878,46 @@
         return;
       }
     }
+    const ignored = s.people.find((p) => p.id === inc.ignoredVictim);
+    if (!ignored || ignored.floor !== inc.floor || Math.abs(ignored.x - inc.x) > 30) inc.ignoredVictim = null;
+    const nearby = inc.mode !== 'stairs' && s.people.find((p) => p.id !== inc.ignoredVictim &&
+      !C.PERSON_KINDS[p.kind].animal && !p.abandoned && !p.frozenBy && !p.escortedBy &&
+      !policeHoldingPerson(s, p) && p.floor === inc.floor && Math.abs(p.x - inc.x) <= 22 &&
+      ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat'].includes(p.state));
     const before = inc.harassed;
-    updateHarasser(s, inc, dt);
+    if (nearby || !remaining.length) {
+      if (nearby) inc.target = nearby.id;
+      updateHarasser(s, inc, dt);
+    } else if (inc.mode === 'stairs') {
+      inc.stairsT += dt * 0.7;
+      if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+        inc.stairsT = 0;
+        inc.floor += Math.sign(inc.targetFloor - inc.floor);
+        if (inc.floor === inc.targetFloor) inc.mode = 'roaming';
+      }
+    } else {
+      inc.mode = 'roaming';
+      inc.harassT = 0;
+      inc.target = null;
+      const available = remaining.filter(({ tree }) => !tree.flight);
+      available.sort((a, b) => Math.abs(a.tree.floor - inc.floor) * C.FLOOR_H + Math.abs(a.tree.x - inc.x) -
+        Math.abs(b.tree.floor - inc.floor) * C.FLOOR_H - Math.abs(b.tree.x - inc.x));
+      const next = available[0];
+      if (next) {
+        inc.targetFloor = next.tree.floor;
+        inc.targetX = inc.floor === next.tree.floor ? next.tree.x : STAIRS_CX;
+        if (walk(inc, inc.targetX, T.walkSpeed * 0.7, dt, s)) {
+          if (inc.floor !== next.tree.floor) inc.mode = 'stairs';
+          else {
+            inc.visitedTrees.push(next.index);
+            s.reindeerGifts.push({ id: s.nextId++, floor: inc.floor, x: next.tree.x,
+              money: rint(s, 10, 100), source: 'santa' });
+            emit(s, 'good', 'Drunken Santa left a present by a Christmas tree!', { floor: inc.floor, x: next.tree.x });
+          }
+        }
+      }
+    }
+    if (inc.harassed !== before) inc.ignoredVictim = inc.target;
     if (inc.harassed === before || rnd(s) >= T.santaKnockoutChance) return;
     const victim = s.people.find((p) => p.id === inc.target);
     if (!victim || victim.escortedBy || policeHoldingPerson(s, victim)) return;
@@ -3136,7 +3171,7 @@
   }
 
   function updateHarasser(s, inc, dt) {
-    if (inc.age >= T.harasserVisitSeconds - 1e-7) {
+    if (inc.type !== 'santa' && inc.age >= T.harasserVisitSeconds - 1e-7) {
       resolveIncident(s, inc, 'left after three minutes');
       return;
     }
@@ -3473,7 +3508,9 @@
           }
         }
         if ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
-            ((HARASSER_TYPES.includes(inc.type) || inc.type === 'santa') && inc.age >= T.harasserVisitSeconds - 1e-7)) {
+            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7) ||
+            (inc.type === 'santa' && inc.age >= T.holidayVisitSeconds - 1e-7 &&
+              s.furniture.every((tree, index) => tree.kind !== 'tree' || inc.visitedTrees.includes(index)))) {
           resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' : 'left after three minutes');
         } else {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
@@ -6482,6 +6519,8 @@
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (!object(inc)) return;
         if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
+        if (inc.type === 'santa' && inc.visitedTrees === undefined) inc.visitedTrees = [];
+        if (inc.type === 'santa' && inc.ignoredVictim === undefined) inc.ignoredVictim = null;
         if (HARASSER_TYPES.includes(inc.type) && inc.routine === undefined) {
           Object.assign(inc, { routine: 'waiting', routineT: 0, wcFloor: null });
         }
@@ -6713,7 +6752,8 @@
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
-        (i.target === null || Number.isInteger(i.target)) && i.age >= 0 && i.age < T.harasserVisitSeconds &&
+        (i.target === null || Number.isInteger(i.target)) && i.age >= 0 &&
+        (i.type === 'santa' || i.age < T.harasserVisitSeconds) &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
       (!HARASSER_TYPES.includes(i.type) || (['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) &&
@@ -6722,6 +6762,9 @@
         (i.wcFloor === null || C.TOILETS.some((spot) => spot.floor === i.wcFloor)) &&
         (i.routine !== 'using' || i.wcFloor === i.floor))) &&
       (i.type !== 'santa' || (numbers(i, ['mischiefT', 'giftT', 'anticT', 'strikeT', 'strikeFace']) &&
+        Array.isArray(i.visitedTrees) && new Set(i.visitedTrees).size === i.visitedTrees.length &&
+        i.visitedTrees.every((index) => Number.isInteger(index) && C.FURNITURE[index]?.kind === 'tree') &&
+        (i.ignoredVictim === null || Number.isInteger(i.ignoredVictim)) &&
         i.giftT >= 0 && i.giftT < T.santaGiftSeconds &&
         i.mischiefT >= 0 && i.mischiefT < T.santaMischiefSeconds && i.anticT >= 0 && i.anticT <= 3 &&
         (i.anticT === 0 ? i.antic === null : ['pee', 'vomit'].includes(i.antic)) &&

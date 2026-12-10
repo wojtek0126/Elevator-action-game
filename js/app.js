@@ -428,7 +428,9 @@
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
-        inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa' ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
+        inc.type === 'santa' ? ' · ' + (inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
+          inc.visitedTrees.length + '/' + state.furniture.filter((item) => item.kind === 'tree').length :
+        inc.type === 'blobfish' || inc.type === 'dick' ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
           ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
         inc.type === 'grinch' ? ' · ' + inc.mode + ' · Loot: ' + inc.loot :
         inc.type === 'daniel' ? ' · ' + inc.mode + ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.danielVisitSeconds - inc.age)) + 's left' :
