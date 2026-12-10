@@ -19,6 +19,7 @@ function encounter(existingOutage = false) {
   sim.advance(s, 0.05, { noPeople: true });
   assert.ok(s.towerEncounter);
   assert.equal(s.achievements.unlocked['event:tower'], true);
+  assert.ok(s.events.some((event) => event.towerSceneFocus && event.floor === 23));
   return s;
 }
 
@@ -49,6 +50,47 @@ test('a technician can repair the scripted blackout without interrupting the enc
   assert.ok(!s.incidents.includes(outage));
   assert.equal(sim.powerOut(s), false);
   assert.ok(s.towerEncounter);
+});
+
+test('gunfire can injure crew and tenants, knock out special visitors, and never targets animals', () => {
+  const s = encounter();
+  s.upgrades.emergencyLighting = true;
+  const worker = s.crew.find((c) => c.role === 'technician');
+  Object.assign(worker, { state: 'idle', floor: 23, x: 180, hp: 100, goal: null, task: null });
+  s.crew.filter((c) => c !== worker).forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  const person = sim.spawnPerson(s, 23, 0, 'regular');
+  Object.assign(person, { state: 'sitting', floor: 23, x: 170, elev: null, dest: 23 });
+  const dog = sim.spawnPerson(s, 23, 0, 'dog');
+  Object.assign(dog, { state: 'waiting', floor: 23, x: 160, elev: null, dest: 0 });
+  const special = sim.addIncident(s, 'robber', 23, 150);
+  advance(s, 12.1);
+  assert.ok(worker.hp < 100);
+  assert.ok(s.incidents.some((inc) => inc.type === 'injury' && inc.personVictim === person.id &&
+    ['medium', 'serious'].includes(inc.severity)));
+  assert.equal(dog.state, 'waiting');
+  assert.equal(dog.injury, undefined);
+  assert.ok(special.knockoutT > 0);
+  assert.equal(special.knockoutCause, 'towerShootout');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('ghost contact kills the saboteur and sends the engineer downstairs to leave', () => {
+  const s = encounter();
+  const bad = s.incidents.find((inc) => inc.type === 'towerSaboteur');
+  const good = s.incidents.find((inc) => inc.type === 'towerEngineer');
+  const ghost = sim.addIncident(s, 'ghost', 23, good.x - 20, { tier: 1 });
+  advance(s, 0.05);
+  assert.equal(bad.type, 'corpse');
+  assert.equal(bad.floor, 23);
+  assert.equal(bad.sceneVictim, true);
+  assert.equal(s.towerEncounter.outcome, 'ghost');
+  assert.ok(s.events.some((event) => event.text?.includes('Call the coroner')));
+  assert.ok(s.events.some((event) => event.text?.includes('Marcus: Call someone.')));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 2000 && s.towerEncounter; i++) advance(s, 0.05);
+  assert.equal(s.towerEncounter, null);
+  assert.ok(!s.incidents.includes(good));
+  assert.ok(s.incidents.includes(bad));
 });
 
 test('opposite entrances, ten-second shootout, stair chase and five-second fight follow the new timeline', () => {
@@ -129,6 +171,9 @@ test('chase, five-second fight, falling scream and corpse survive saves and coro
   const invalid = JSON.parse(sim.serialize(s));
   invalid.towerEncounter.saboteur = 999999;
   assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
+  const old = JSON.parse(sim.serialize(s));
+  delete old.towerEncounter.shots;
+  assert.doesNotThrow(() => sim.deserialize(JSON.stringify(old)));
   advance(s, 9.9);
   advance(loaded, 9.9);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
@@ -146,7 +191,8 @@ test('chase, five-second fight, falling scream and corpse survive saves and coro
   assert.equal(corpse.floor, -2);
   assert.equal(corpse.x, sim.doorX(config.ELEVATORS.findIndex((e) => e.service)));
   assert.equal(corpse.sceneVictim, true);
-  assert.equal(s.towerEncounter, null);
+  assert.equal(s.towerEncounter.outcome, 'completed');
+  assert.ok(s.incidents.some((inc) => inc.id === s.towerEncounter.engineer && inc.type === 'towerEngineer'));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   const crewIds = s.crew.map((c) => c.id);
   s.money = 10000;
@@ -159,6 +205,9 @@ test('chase, five-second fight, falling scream and corpse survive saves and coro
   advance(s, 0.05);
   assert.ok(!s.incidents.some((inc) => inc.id === villainId));
   assert.deepEqual(s.crew.map((c) => c.id), crewIds);
+  for (let i = 0; i < 2000 && s.towerEncounter; i++) advance(s, 0.05);
+  assert.equal(s.towerEncounter, null);
+  assert.ok(!s.incidents.some((inc) => inc.type === 'towerEngineer'));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

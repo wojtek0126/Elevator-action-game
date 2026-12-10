@@ -139,6 +139,7 @@
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
+    vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
   };
 
   const GHOST_TIERS = {
@@ -179,6 +180,9 @@
     staffing3: { name: 'Staff Expansion III', price: 9600, unlock: 32, icon: '👥', desc: 'Add one more hiring slot each for janitors, medics and technicians. Hiring costs extra.' },
     refreshments: { name: 'Staff Refreshment Corner', price: 1050, unlock: 7, icon: '☕', desc: 'Hidden staff regain 10 stamina per game hour in the floor 1 hideout.' },
     recovery: { name: 'Staff Recovery Cots', price: 1800, unlock: 13, icon: '🛏️', desc: 'Hidden staff regain 6 HP per game hour in the floor 1 hideout.' },
+    hideoutUpgrade: { name: 'Improved Staff Hideout', price: 2400, unlock: 10, icon: '🏠', desc: 'Hidden staff regain 10 extra stamina and 6 extra HP per game hour, in addition to existing hideout upgrades.' },
+    restEquipment: { name: 'Rest Room Equipment', price: 1800, unlock: 8, icon: '🛏️', desc: 'Staff resting in the lobby recover stamina 50% faster and regain 12 HP per game hour.' },
+    vendingSync: { name: 'Vending Service Sync', price: 1200, icon: '📦', desc: 'A manager can call a vending technician to refill depleted machines in 5 seconds each.' },
     spectralCrew2: { name: 'Spectral Crew II', price: 1200, icon: '👻', desc: 'Future spectral cleanup calls bring two fighters in one vehicle.' },
     spectralCrew3: { name: 'Spectral Crew III', price: 2400, requires: 'spectralCrew2', icon: '👻', desc: 'Future spectral cleanup calls bring three fighters in one vehicle.' },
     spectralCrew4: { name: 'Spectral Crew IV', price: 3600, requires: 'spectralCrew3', icon: '👻', desc: 'Future spectral cleanup calls bring four fighters in one vehicle.' },
@@ -373,6 +377,10 @@
     ghostFearSeconds: 10,
     hideoutStaminaPerHour: 10,
     hideoutHealthPerHour: 6,
+    improvedHideoutStaminaPerHour: 10,
+    improvedHideoutHealthPerHour: 6,
+    restEquipmentSpeed: 1.5,
+    restEquipmentHealthPerHour: 12,
     corpseRotSeconds: 30,
     corpseShpSeconds: 10,
     roofStrikeShift: 25,

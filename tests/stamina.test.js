@@ -106,6 +106,33 @@ test('staff may voluntarily rest at any stamina level with the same recovery rat
   }
 });
 
+test('rest room equipment accelerates sleeping and restores health at the advertised rates', () => {
+  const s = sim.createState(46);
+  s.day = 8;
+  s.money = 10000;
+  const c = s.crew[0];
+  Object.assign(c, { floor: 0, x: config.STAFF_QUARTERS_X, hp: 40, stamina: 40 });
+  const cost = sim.improvementPrice(s, config.UPGRADES.restEquipment.price);
+  const before = s.money;
+  assert.equal(sim.buyUpgrade(s, 'restEquipment').ok, true);
+  assert.equal(s.money, before - cost + 100);
+  assert.equal(s.achievements.unlocked['upgrade:restEquipment'], true);
+  const action = sim.crewActions(s, c.id, 0, config.STAFF_QUARTERS_X)
+    .find((option) => option.intent?.type === 'sleep');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, c.id, action), true);
+  advance(s, 0.05);
+  assert.equal(c.state, 'sleeping');
+  advance(s, 20);
+  assert.ok(Math.abs(c.sleepRemaining - 150) < 0.02);
+  assert.ok(Math.abs(c.stamina - 77.5) < 0.02);
+  assert.ok(Math.abs(c.hp - 52) < 0.1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 4);
+  advance(loaded, 4);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
 test('voluntary rest cancels a maintenance job and can be redirected before arrival', () => {
   const s = sim.createState(45);
   const c = s.crew.find((person) => person.role === 'technician');

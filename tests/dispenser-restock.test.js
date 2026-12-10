@@ -180,6 +180,56 @@ test('only one route per supply type is permitted, including after saving and ac
   }
 });
 
+test('vending service requires its sync upgrade, charges once and refills a machine after five work seconds', () => {
+  const { s, worker: manager } = setup();
+  const machine = s.dispensers[0];
+  machine.stock.coffee = 0;
+  Object.assign(manager, { state: 'idle', floor: config.STAFF_STORE.floor, x: config.STAFF_STORE.x });
+  assert.equal(sim.callVendingService(s, manager.id).ok, false);
+  s.upgrades.vendingSync = true;
+  const before = s.money;
+  assert.equal(sim.callVendingService(s, manager.id).ok, true);
+  assert.equal(s.money, before - sim.servicePrice(s, 'vending') + 50);
+  assert.equal(s.achievements.unlocked['service:vending'], true);
+  assert.equal(sim.callVendingService(s, manager.id).ok, false);
+  const responder = s.responders.find((r) => r.kind === 'vending');
+  for (let i = 0; i < 1200 && responder.phase !== 'work'; i++) advance(s, 0.05);
+  assert.equal(responder.phase, 'work');
+  assert.equal(responder.floor, machine.floor);
+  advance(s, 4.9);
+  assert.equal(machine.stock.coffee, 0);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 0.05);
+  advance(loaded, 0.05);
+  assert.equal(machine.stock.coffee, 1);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('vending technician fear cancels current work progress but resumes the same machine after recovery', () => {
+  const { s, worker: manager } = setup();
+  const machine = s.dispensers[0];
+  machine.stock.coffee = 0;
+  Object.assign(manager, { state: 'idle', floor: config.STAFF_STORE.floor, x: config.STAFF_STORE.x });
+  s.upgrades.vendingSync = true;
+  assert.equal(sim.callVendingService(s, manager.id).ok, true);
+  const responder = s.responders.find((r) => r.kind === 'vending');
+  for (let i = 0; i < 1200 && responder.phase !== 'work'; i++) advance(s, 0.05);
+  advance(s, 2);
+  assert.ok(responder.work >= 1.99);
+  responder.terror = { remaining: 1, fleeing: false, destination: responder.x };
+  advance(s, 0.5);
+  assert.equal(responder.work, 0);
+  assert.equal(machine.stock.coffee, 0);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 0.5);
+  advance(loaded, 0.5);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  for (let i = 0; i < 120 && responder.work < 4.9; i++) advance(s, 0.05);
+  assert.equal(machine.stock.coffee, 0);
+  advance(s, 0.1);
+  assert.equal(machine.stock.coffee, 1);
+});
+
 test('completion releases a restocking slot for another location', () => {
   const { s, worker } = setup();
   s.dispensers[0].stock.coffee = 0;

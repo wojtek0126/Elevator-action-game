@@ -88,7 +88,7 @@ test('hideout upgrades unlock after levels 6 and 12 and restore stamina and heal
   s.day = 7;
   const price = sim.improvementPrice(s, config.UPGRADES.refreshments.price);
   assert.equal(sim.buyUpgrade(s, 'refreshments').ok, true);
-  assert.equal(s.money, money - price);
+  assert.equal(s.money, money - price + 100);
   advance(s, 20);
   assert.ok(Math.abs(c.stamina - stamina - 10) < 1e-8);
   assert.equal(c.hp, hp);
@@ -128,4 +128,26 @@ test('hidden crew and recovery upgrades survive shifts and saves, and pause betw
   const malformed = JSON.parse(sim.serialize(s));
   malformed.crew[0].floor = 0;
   assert.throws(() => sim.deserialize(JSON.stringify(malformed)), /Invalid or incompatible/);
+});
+
+test('improved hideout stacks its measured recovery with both existing hideout upgrades', () => {
+  const s = sim.createState(6);
+  s.day = 10;
+  s.money = 10000;
+  Object.assign(s.upgrades, { refreshments: true, recovery: true });
+  const c = s.crew[0];
+  Object.assign(c, { hp: 40, stamina: 40 });
+  hide(s, c);
+  const cost = sim.improvementPrice(s, config.UPGRADES.hideoutUpgrade.price);
+  const before = s.money;
+  assert.equal(sim.buyUpgrade(s, 'hideoutUpgrade').ok, true);
+  assert.equal(s.money, before - cost + 100);
+  assert.equal(s.achievements.unlocked['upgrade:hideoutUpgrade'], true);
+  advance(s, 20);
+  assert.ok(Math.abs(c.stamina - 60) < 0.02);
+  assert.ok(Math.abs(c.hp - 52) < 0.1);
+  Object.assign(c, { hp: 99, stamina: 99 });
+  advance(s, 20);
+  assert.equal(c.hp, 100);
+  assert.equal(c.stamina, 100);
 });

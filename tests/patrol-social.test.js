@@ -13,7 +13,7 @@ test('patrol is a cheap crew-level-gated purchase and is opt-in per active worke
   veteran(s, 'janitor');
   const money = s.money;
   assert.equal(sim.buyUpgrade(s, 'patrol').ok, true);
-  assert.equal(s.money, money - 450);
+  assert.equal(s.money, money - 450 + 100);
   assert.equal(sim.setCrewPatrol(s, s.crew[0].id, true).ok, false);
   assert.equal(sim.setCrewPatrol(s, janitor.id, true).ok, true);
   assert.ok(s.crew.filter((c) => c !== janitor).every((c) => !c.patrol));

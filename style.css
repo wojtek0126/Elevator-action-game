@@ -31,7 +31,10 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .status-label { display: block; margin-bottom: 4px; color: var(--muted); font: 10px ui-monospace, monospace; }
 .status-strip strong { display: block; overflow-wrap: anywhere; font: 500 14px ui-monospace, monospace; }
 #money { color: var(--mint); } #shp { color: var(--red); }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; align-items: start; gap: 14px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: min-content 1fr; align-items: start; gap: 14px; }
+.layout > .world-panel { grid-column: 1; grid-row: 1; }
+.layout > .sidebar { grid-column: 2; grid-row: 1 / span 2; }
+.layout > .achievements-panel { grid-column: 1; grid-row: 2; margin-top: 0; }
 .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(160deg, #1a222b, #171e26); box-shadow: 0 10px 24px #0002; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; }
 .world-heading { border-bottom: 1px solid var(--line); }
@@ -159,7 +162,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .tower-mode .world-panel { position: fixed; inset: 0; border: 0; border-radius: 0; }
   .tower-mode .canvas-wrap { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
   .tower-mode .topbar { position: fixed; z-index: 5; top: 12px; left: 12px; margin: 0; pointer-events: none; }
-  .tower-mode .brand, .tower-mode .sidebar, .tower-mode .game > .event-panel, .tower-mode .game > .achievements-panel, .tower-mode .game > footer,
+  .tower-mode .brand, .tower-mode .sidebar, .tower-mode .game > .event-panel, .tower-mode .layout > .achievements-panel, .tower-mode .game > footer,
   .tower-mode .legend, .tower-mode .world-heading > div:first-child { display: none; }
   .tower-mode .status-strip { gap: 5px; }
   .tower-mode .status-strip > div { min-width: 66px; padding: 7px 10px; background: #111b26eb; box-shadow: 0 4px 16px #0005; }
@@ -196,8 +199,10 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
 @media (max-width: 760px) {
   .desktop-only { display: none; }
   .game { display: flex; flex-direction: column; padding: 12px; }
-  .game > .achievements-panel { order: 1; }
-  .game > footer { order: 2; }
+  .layout > .achievements-panel { order: 1; margin-top: 14px; }
+  .layout > .sidebar { order: 2; }
+  .game > .event-panel { order: 3; }
+  .game > footer { order: 4; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
   .status-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
   .status-strip > div { min-width: 0; }
@@ -209,7 +214,8 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .world-panel, .sidebar .panel, .event-panel, .achievements-panel { scroll-margin-top: 64px; }
   #world { touch-action: pan-y; }
   #world.tower-pan-enabled { touch-action: none; }
-  .layout { grid-template-columns: 1fr; }
+  .layout { display: contents; }
+  .layout > .sidebar { margin-top: 14px; }
   .canvas-wrap { height: min(62vh, 620px); min-height: 360px; }
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-panel { grid-row: span 2; }

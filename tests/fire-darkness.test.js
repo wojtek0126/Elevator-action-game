@@ -175,3 +175,21 @@ test('a technician can reach and repair a full blackout using the stairs', () =>
   assert.equal(sim.powerOut(s), false);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
 });
+
+test('waiting human passengers take the stairs to the lobby during an outage', () => {
+  const s = sim.createState(128);
+  s.upgrades.emergencyLighting = true;
+  const person = sim.spawnPerson(s, 5, 0, 'regular');
+  Object.assign(person, { state: 'waiting', floor: 5, dest: 9, x: sim.STAIRS_CX, tx: 10, elev: null });
+  s.blackout = 60;
+  advance(s, 0.05);
+  assert.equal(person.state, 'stairs');
+  assert.equal(person.dest, 0);
+  assert.equal(person.stairsDir, -1);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 2000 && person.floor > 0; i++) advance(s, 0.05);
+  assert.equal(person.floor, 0);
+  assert.equal(person.state, 'walkOut');
+  for (let i = 0; i < 100 && s.people.includes(person); i++) advance(s, 0.05);
+  assert.ok(!s.people.includes(person));
+});

@@ -26,9 +26,11 @@ function until(s, predicate, limit = 180) {
   assert.ok(predicate(), 'expected the visitor to finish the current activity');
 }
 
-function seedForSlip(succeeds) {
+function seedForSlip(succeeds, extraRolls = 0) {
   for (let seed = 0; seed < 10000; seed++) {
-    if ((sim._rnd({ seed }) < 0.1) === succeeds) return seed;
+    const state = { seed };
+    for (let i = 0; i < extraRolls; i++) sim._rnd(state);
+    if ((sim._rnd(state) < 0.1) === succeeds) return seed;
   }
   throw new Error('No matching seed');
 }
@@ -40,7 +42,8 @@ test('bodily-fluid messes roll 10% once per contact for ordinary and special NPC
       const p = sim.spawnPerson(s, 4, 0, 'regular');
       Object.assign(p, { floor: 4, x: 250, state: 'waiting', replan: 100, patience: 100 });
       const mess = sim.addIncident(s, 'mess', 4, 250, { kind });
-      s.seed = seedForSlip(succeeds);
+      const santaFluid = /^Santa (pee|vomit)$/.test(kind);
+      s.seed = seedForSlip(succeeds, santaFluid ? 1 : 0);
       const shp = s.shp;
       advance(s, 0.05);
       assert.equal(!!p.slipAnim, succeeds, kind);
@@ -57,7 +60,7 @@ test('bodily-fluid messes roll 10% once per contact for ordinary and special NPC
       advance(s, 0.05);
       assert.equal(p.slipContacts, undefined);
       p.x = 250;
-      s.seed = seedForSlip(true);
+      s.seed = seedForSlip(true, santaFluid ? 1 : 0);
       advance(s, 0.05);
       assert.equal(s.shp, after + 3, 're-entry is a new contact');
     }
@@ -132,6 +135,62 @@ test('pee and vomit leave persistent separate stains on NPCs, animals and indivi
   const invalid = JSON.parse(sim.serialize(s));
   invalid.people.find((p) => p.id === visitor.id).stains.vomit = false;
   assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
+});
+
+test('Santa puddles have a one-in-ten stain chance per contact and preserve that contact across saves', () => {
+  for (const succeeds of [true, false]) {
+    const s = setup(196);
+    const p = sim.spawnPerson(s, 4, 8, 'regular');
+    Object.assign(p, { floor: 4, x: 250, state: 'waiting', replan: 100, patience: 100 });
+    const puddle = sim.addIncident(s, 'mess', 4, 250, { kind: 'Santa vomit', foul: true });
+    s.seed = seedForSlip(succeeds);
+    advance(s, 0.05);
+    assert.equal(!!p.stains, succeeds);
+    assert.deepEqual(p.stainContacts, ['m:' + puddle.id]);
+    const loaded = sim.deserialize(sim.serialize(s));
+    s.seed = loaded.seed = seedForSlip(true);
+    advance(s, 0.05);
+    advance(loaded, 0.05);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+    if (!succeeds) assert.equal(p.stains, undefined, 'standing in the same puddle does not reroll');
+  }
+});
+
+test('stained human NPCs queue for the nearest working WC and wash off only after using it', () => {
+  const s = setup(197);
+  const p = sim.spawnPerson(s, 4, 8, 'ceo');
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  Object.assign(p, { floor: 4, x: toilet.x });
+  const occupants = Array.from({ length: config.WC.capacity }, () => {
+    const visitor = sim.spawnPerson(s, toilet.floor, 8, 'regular');
+    Object.assign(visitor, {
+      floor: toilet.floor,
+      dest: toilet.floor,
+      x: toilet.x,
+      state: 'dining',
+      dining: { phase: 'using', returnDest: 8, toilet: toilet.floor, cab: null, timer: 15,
+        sick: false, messT: 0, vomitNext: true, triedToilets: [] },
+    });
+    return visitor;
+  });
+  Object.assign(p, { floor: 4, x: toilet.x - 50, state: 'waiting', replan: 100, patience: 100 });
+  sim.addIncident(s, 'mess', p.floor, p.x, { kind: 'vomit', foul: true });
+  advance(s, 0.05);
+  assert.deepEqual(p.stains, { vomit: true });
+  assert.equal(p.dining?.washing, true);
+  assert.equal(p.dining.toilet, toilet.floor);
+  for (let i = 0; i < 50 && p.dining.phase !== 'queue'; i++) advance(s, 0.05);
+  assert.equal(p.dining.phase, 'queue');
+  assert.equal(sim.toiletOccupancy(s, toilet.floor), config.WC.capacity);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.people.find((person) => person.id === p.id).dining.washing, true);
+  occupants[0].state = 'waiting';
+  advance(s, 0.05);
+  assert.equal(p.dining.phase, 'using');
+  assert.equal(sim.toiletOccupancy(s, toilet.floor), config.WC.capacity);
+  for (let i = 0; i < 400 && p.stains; i++) advance(s, 0.05);
+  assert.equal(p.stains, undefined);
+  assert.equal(p.dining, null);
 });
 
 test('stains track visible dirty-toilet fluids and soiled cab occupants without affecting other messes', () => {
@@ -832,9 +891,10 @@ test('blocked-toilet visitors enter nearby passenger or service cabs, soil them 
       found.add(cab.soiled);
       assert.ok(cab.dirt >= 30);
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
-      until(s, () => p.dining === null, 50);
+      until(s, () => !cab.riders.includes(p.id) &&
+        (p.dining === null || p.dining.washing && p.dining.returnDest === 8), 50);
       assert.ok(!cab.riders.includes(p.id));
-      assert.equal(p.dest, 8);
+      assert.equal(p.dining?.returnDest ?? p.dest, 8);
     }
   }
   assert.deepEqual([...found].sort(), ['pee', 'poo']);
@@ -892,7 +952,7 @@ test('poisoning rolls once at each exact 500 SHP milestone, with both determinis
     assert.equal(b.dining.sick, poisoned);
     assert.equal(offsite.dining, undefined);
     assert.equal(animal.dining, undefined);
-    assert.equal(special.dining, undefined);
+    assert.equal(!!special.dining?.washing, poisoned);
     const reports = () => s.events.filter((event) => /^Canteen (inspection|food poisoning) at /.test(event.text));
     assert.equal(reports().length, 1);
     advance(s, 0.1);

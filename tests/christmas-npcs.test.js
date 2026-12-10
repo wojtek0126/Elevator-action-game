@@ -85,6 +85,22 @@ test('Santa leaves pee and vomit with a three-second animation and deterministic
   }
 });
 
+test('Santa spray stains anyone in his tile or the tile ahead, never someone behind him', () => {
+  const { s, santa, victim } = santaEncounter();
+  const ahead = sim.spawnPerson(s, 4, 0, 'regular');
+  const behind = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(victim, { floor: 4, x: santa.x, state: 'waiting' });
+  Object.assign(ahead, { floor: 4, x: santa.x + 16, state: 'waiting' });
+  Object.assign(behind, { floor: 4, x: santa.x - 16, state: 'waiting' });
+  santa.face = 1;
+  santa.mischiefT = config.TUNING.santaMischiefSeconds - 0.05;
+  advance(s, 0.05);
+  assert.ok(victim.stains?.pee || victim.stains?.vomit);
+  assert.ok(ahead.stains?.pee || ahead.stains?.vomit);
+  assert.equal(behind.stains, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('Santa harasses and punches nearby humans into a 30-second KO without HP loss', () => {
   const { s, santa, victim } = santaEncounter();
   santa.harassT = config.TUNING.harassmentSeconds - 0.05;

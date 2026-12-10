@@ -290,6 +290,7 @@ test('NPCs retreat from new flames and clear their flames and exposure once safe
 
 test('every external service avoids a flame barrier except the Fire Brigade', () => {
   for (const kind of Object.keys(C.SERVICES)) {
+    if (kind === 'vending') continue;
     const s = sim.createState(125);
     s.money = 10000;
     const type = C.SERVICES[kind].handles[0];

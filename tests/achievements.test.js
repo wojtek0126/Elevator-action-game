@@ -99,7 +99,7 @@ test('old saves start fresh and malformed achievement data is rejected', () => {
   const original = JSON.parse(sim.serialize(sim.createState(25)));
   delete original.achievements;
   const loaded = sim.deserialize(JSON.stringify(original));
-  assert.deepEqual(loaded.achievements, { unlocked: {}, toilets: 0, presents: 0 });
+  assert.deepEqual(loaded.achievements, { unlocked: {}, toilets: 0, presents: 0, upgradesIndexed: true });
   assert.equal(loaded.money, original.money);
   for (const achievements of [
     { unlocked: { fake: true }, toilets: 0, presents: 0 },

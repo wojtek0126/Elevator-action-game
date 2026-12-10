@@ -1468,6 +1468,21 @@
       }
 
       drawRoofDamage(w, s);
+      if (s.upgrades.hideoutUpgrade) {
+        const x = C.STAFF_HIDEOUT_X;
+        const y = floorTop(C.STAFF_HIDEOUT_FLOOR);
+        px(w, x - 6, y + 6, 12, 1, '#e1c776');
+        px(w, x - 6, y + 7, 1, 14, '#e1c776');
+        px(w, x + 5, y + 7, 1, 14, '#e1c776');
+        px(w, x - 2, y + 10, 4, 4, '#a5e3bc');
+      }
+      if (s.upgrades.restEquipment) {
+        const x = C.STAFF_QUARTERS_X;
+        const y = floorTop(C.STAFF_QUARTERS_FLOOR);
+        px(w, x - 7, y + 6, 14, 1, '#d7bd75');
+        px(w, x - 4, y + 11, 8, 2, '#c6e4da');
+        px(w, x - 4, y + 13, 8, 1, '#6daba1');
+      }
       if (s.upgrades.engineRoom || s.fireLockdown) {
         const x = C.ENGINE_PANEL.x;
         const y = floorTop(C.ENGINE_PANEL.floor);
@@ -2559,6 +2574,7 @@
         firebrigade: { shirt: '#ff6d00', pants: '#3e2723', cap: '#ffd600' },
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
+        vending: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
       }[r.kind];
       if (r.phase === 'knockedOut') {
         const age = T.danielKnockoutSeconds - r.knockoutT;
@@ -2590,7 +2606,14 @@
         }
       }
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
-        walk: r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
+        walk: r.terror?.fleeing ? r.x : r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
+      if (r.terror) {
+        if (r.terror.kind === 'panic') drawPanicArms(g, r.x, y, t, r.id);
+        text(g, '!!', r.x - 3, y - 25, '#ff5252');
+      }
+      if (r.vomitT > 0) drawVomit(g, r.x, y, r.face || 1, t);
+      if (r.bodilyT > 0) drawBodilyAction(g, r.x, y, r.face || 1, r.bodilyKind, t, false);
+      if (r.kind === 'vending' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / 5, '#4caf50', '#0a2a0a');
       if (r.kind === 'firebrigade') {
         px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
         px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');

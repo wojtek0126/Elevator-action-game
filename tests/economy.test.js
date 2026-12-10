@@ -46,7 +46,7 @@ test('money displays whole dollars while purchases keep fractional precision', (
 test('purchases charge the current shift price and reject insufficient funds', () => {
   const actions = [
     { base: config.HIRE_PRICE.janitor, buy: (s) => sim.hire(s, 'janitor') },
-    { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak') },
+    { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak'), reward: 100 },
     { base: config.MODELS.steady.price, price: sim.improvementPrice, buy: (s) => sim.buyModel(s, 'steady', 0) },
     { base: config.ITEMS.coffee.price, buy: (s) => {
       Object.assign(s.crew[0], { floor: 0, x: config.DISPENSER_X });
@@ -147,7 +147,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 9);
+  assert.equal(starters.length, 10);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);

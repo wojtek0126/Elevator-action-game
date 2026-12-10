@@ -122,6 +122,13 @@
         $('canvas-hint').textContent = 'Following Silas Voss down the service shaft.';
         canvas.scrollIntoView({ block: 'nearest' });
       }
+      if (ev.towerSceneFocus && !state.over) {
+        trackedCrew = null;
+        trackedElevator = null;
+        trackedCctv = null;
+        renderer.focusFloor(ev.floor, ev.x);
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'scuffle') renderer.addScuffle(ev);
@@ -261,6 +268,9 @@
     $('canteen-crew').title = 'Sit in the floor 2 canteen for 20 seconds to restore full HP, once per shift.';
     $('restock-all').disabled = !!state.over || state.dayEnded || state.won;
     $('restock-all').title = 'A free janitor or manager collects supplies from B1, then checks every dispenser.';
+    $('call-vending').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
+      !state.upgrades.vendingSync || state.responders.some((r) => r.kind === 'vending');
+    $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('restock-extinguishers').disabled = !!state.over || state.dayEnded || state.won;
     $('restock-extinguishers').title = 'A free janitor or manager collects supplies from B1, then checks every extinguisher cabinet.';
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
@@ -1118,6 +1128,11 @@
     });
     $('restock-all').addEventListener('click', () => {
       const result = sim.dispatchRestock(state, 'dispenser');
+      showToast(result.msg);
+      updateUi();
+    });
+    $('call-vending').addEventListener('click', () => {
+      const result = sim.callVendingService(state, selectedCrew);
       showToast(result.msg);
       updateUi();
     });
