@@ -487,10 +487,38 @@
       state.money < cleaningPrice || !!state.over || state.won || state.dayEnded ||
       state.responders.some((r) => r.kind === 'cleaning');
     list.innerHTML = '';
-    if (!state.incidents.length) {
+    const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => a.state !== 'dead' && a.state !== 'arrested') : [];
+    if (!state.incidents.length && !aliens.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
       return;
     }
+    aliens.forEach((a) => {
+      const name = a.type === 'curvinox' ? 'Curvinox' : 'Scoorvol';
+      const status = a.state === 'ko' ? 'Knocked out · ' + Math.ceil(a.koT) + 's · arrest it!' :
+        a.mode === 'party' ? 'Partying in the canteen' : a.mode === 'flee' ? 'Fleeing to the roof' : a.mode === 'drop' ? 'Dropping in' : 'Harassing · HP ' + Math.max(0, a.hp);
+      const row = document.createElement('div');
+      row.className = 'incident-card';
+      row.innerHTML = '<span class="incident-icon">👽</span><span class="incident-copy"><strong>' + name + '</strong><small>' + escapeHtml(sim.floorLabel(Math.round(a.floor))) + ' · Alien</small><small class="incident-status">' + escapeHtml(status) + '</small></span><span class="incident-actions"><button type="button" class="alien-police">POLICE</button><button type="button" class="focus-incident">FOCUS</button></span>';
+      const policeBtn = row.querySelector('.alien-police');
+      policeBtn.disabled = !!state.invasion.police || !!state.over || state.won || state.dayEnded;
+      policeBtn.title = 'Send two police officers to knock out and arrest aliens.';
+      policeBtn.addEventListener('click', () => {
+        showToast(sim.callAlienPolice(state).msg);
+        updateUi();
+      });
+      row.querySelector('.focus-incident').addEventListener('click', () => {
+        trackedCctv = null;
+        trackedCrew = null;
+        trackedElevator = null;
+        updateCrew();
+        updateElevators();
+        if (state.over) return;
+        renderer.focusFloor(a.floor, a.x);
+        $('canvas-hint').textContent = name + ' on ' + sim.floorLabel(Math.round(a.floor));
+        canvas.scrollIntoView({ block: 'nearest' });
+      });
+      list.appendChild(row);
+    });
     state.incidents.slice().sort((a, b) => (a.deadline || Infinity) - (b.deadline || Infinity)).forEach((inc) => {
       const def = C.INCIDENTS[inc.type];
       const floorName = sim.floorLabel(Math.round(inc.floor));

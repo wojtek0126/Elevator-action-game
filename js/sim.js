@@ -7899,6 +7899,7 @@
       id: s.nextId++, type, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: T.alienHp, state: 'active',
       mode: 'drop', dropT: 1.5 + i * 0.4, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
+      ragT: 0, ragDir: 1, flip: 0, fallen: false, cornered: false,
     }));
     s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0, aliens, patrol: null, police: null };
     emit(s, 'alarm', '🛸 ALIEN INVASION! A cringy craft is landing on the roof!', { floor: TOP_FLOOR, x: INVASION_SHIP_X });
@@ -7929,7 +7930,7 @@
   }
 
   function alienShoot(s, a, targetX, floor) {
-    a.beam = { x: targetX, floor, t: 0.35 };
+    a.beam = { x: targetX, ox: a.x, floor, t: 0.35, d: 0.35 };
     emit(s, 'scuffle', null, { floor: a.floor, x: a.x });
   }
 
@@ -7957,6 +7958,7 @@
       if (Math.abs(t.x - a.x) > 25 || a.seen.includes(t.id)) continue;
       a.seen.push(t.id);
       const crew = s.crew.includes(t);
+      if (crew && t.role !== 'manager' && crewArrestAlien(s, a, t)) return;
       if (crew && t.role === 'manager' && rnd(s) < 0.5) {
         // the manager tries to knock the alien out
         if (rnd(s) < 0.8) knockOutAlien(s, a, t.name + ' knocked out ' + ALIEN_NAMES[a.type] + '!');
@@ -7995,7 +7997,7 @@
   }
 
   function alienMove(s, a, floor, x, dt) {
-    const speed = T.walkSpeed * 1.4;
+    const speed = T.walkSpeed * (a.mode === 'flee' ? 1.2 : 1.4);
     if (a.floor !== floor) {
       if (walk(a, STAIRS_CX, speed, dt)) {
         a.stairsT += dt;
@@ -8007,6 +8009,33 @@
       return false;
     }
     return walk(a, x, speed, dt);
+  }
+
+  function fleeX() {
+    return STAIRS_CX < C.WORLD_W / 2 ? C.WORLD_W - 24 : 24;
+  }
+
+  function crewArrestAlien(s, a, c) {
+    if (!a.tried) a.tried = [];
+    if (a.tried.includes(c.id)) return false;
+    a.tried.push(c.id);
+    if (rnd(s) >= T.crewArrestChance) return false;
+    if (a.state === 'ko') {
+      a.state = 'arrested';
+      a.beam = null;
+      emit(s, 'good', c.name + ' arrested the knocked-out ' + ALIEN_NAMES[a.type] + '.', { floor: a.floor, x: a.x });
+      return true;
+    }
+    if (rnd(s) < 0.4) {
+      knockOutAlien(s, a, c.name + ' tackled ' + ALIEN_NAMES[a.type] + ' and knocked it out!');
+      return true;
+    }
+    alienShoot(s, a, c.x, a.floor);
+    if (rnd(s) < 0.5) {
+      c.hp = Math.max(0, c.hp - T.alienLaserDamage);
+      emit(s, 'alarm', ALIEN_NAMES[a.type] + ' shot ' + c.name + ' while resisting arrest: -' + T.alienLaserDamage + ' HP.', { floor: c.floor, x: c.x });
+    } else emit(s, 'info', c.name + ' tried to arrest ' + ALIEN_NAMES[a.type] + ' but it got away.', { floor: c.floor, x: c.x });
+    return true;
   }
 
   function randomAlienWaypoint(s, from) {
@@ -8022,7 +8051,15 @@
       a.beam.t -= dt;
       if (a.beam.t <= 0) a.beam = null;
     }
+    if (a.flip > 0) a.flip = Math.max(0, a.flip - dt);
+    if (a.ragT > 0) {
+      a.ragT = Math.max(0, a.ragT - dt);
+      if (a.state === 'active') return;
+    }
     if (a.state === 'ko') {
+      const cop = s.crew.find((c) => c.role !== 'manager' && c.hp > 0 && !c.exhausted && c.floor === a.floor &&
+        ['idle', 'walk'].includes(c.state) && Math.abs(c.x - a.x) <= 16);
+      if (cop && crewArrestAlien(s, a, cop)) return;
       a.koT -= dt;
       if (a.koT <= 0) {
         a.state = 'active';
@@ -8031,7 +8068,7 @@
       }
       return;
     }
-    if (a.state !== 'active') return;
+    if (a.state !== 'active' || a.fallen) return;
     if (a.mode === 'drop') {
       a.dropT -= dt;
       if (a.dropT <= 0) {
@@ -8040,6 +8077,10 @@
         a.tf = wp.floor;
         a.tx = wp.x;
       }
+      return;
+    }
+    if (a.mode === 'flee') {
+      if (alienMove(s, a, TOP_FLOOR, fleeX(), dt)) a.cornered = true;
       return;
     }
     if (inv.phase !== 'brawl') {
@@ -8129,6 +8170,115 @@
     }
   }
 
+  function patrolMoveTo(m, floor, x, dt) {
+    if (m.floor !== floor) {
+      if (walk(m, STAIRS_CX, T.walkSpeed * 1.8, dt)) {
+        m.stairsT = (m.stairsT || 0) + dt;
+        if (m.stairsT >= T.stairsSecondsPerFloor * 0.55) {
+          m.stairsT = 0;
+          m.floor += Math.sign(floor - m.floor);
+        }
+      }
+      return false;
+    }
+    return walk(m, x, T.walkSpeed * 1.8, dt);
+  }
+
+  // Auto-fire from every patrol member; each shot has patrolHitChance to hit and a hit ragdolls the alien.
+  function patrolFire(s, p, target, dt) {
+    for (const m of p.members) {
+      m.firing = true;
+      m.face = Math.sign(target.x - m.x) || m.face || 1;
+      m.fireT = (m.fireT || 0) - dt;
+      if (m.fireT > 0) continue;
+      m.fireT = 0.3 + rnd(s) * 0.1;
+      m.recoil = 0.1;
+      const hit = rnd(s) < T.patrolHitChance;
+      const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
+      m.beam = { x: hit ? target.x : missX, ox: m.x, floor: target.floor, t: 0.18, d: 0.18, hit };
+      if (!hit) continue;
+      target.hp -= T.patrolDamage;
+      target.ragT = 0.8;
+      target.ragDir = Math.sign(target.x - m.x) || 1;
+      target.x = clamp(target.x + target.ragDir * 3, 6, C.WORLD_W - 6);
+      alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
+      if (target.hp <= 0) {
+        killAlien(s, target, 'was gunned down by the Star Patrol');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function patrolKillCelebration(p, line) {
+    const cap = p.members[0];
+    cap.spitT = 1.3;
+    cap.say = line;
+    cap.sayT = 2;
+    p.members.forEach((m) => { m.firing = false; });
+    p.pauseT = 2;
+    p.target = null;
+  }
+
+  function updateFinale(s, p, dt) {
+    const inv = s.invasion;
+    const f = p.finale;
+    const a = inv.aliens.find((al) => al.id === f.id);
+    if (!a || !aliveAlien(a) || (a.state !== 'active' && f.stage === 'chase')) {
+      p.finale = null;
+      p.target = null;
+      p.members.forEach((m) => { m.firing = false; });
+      return;
+    }
+    f.t += dt;
+    const dir = Math.sign(STAIRS_CX - a.x) || 1;
+    const cap = p.members[0];
+    const go = (stage) => { f.stage = stage; f.t = 0; };
+    const speak = (m, text, secs) => { m.say = text; m.sayT = secs; };
+    p.members.forEach((m) => {
+      if (f.stage !== 'shoot') m.firing = false;
+      if (f.stage !== 'chase') m.face = -dir;
+    });
+    if (f.stage === 'chase') {
+      let arrived = true;
+      p.members.forEach((m, i) => {
+        if (!patrolMoveTo(m, TOP_FLOOR, a.x + dir * (28 + i * 13), dt)) arrived = false;
+      });
+      if (arrived && a.cornered) {
+        a.face = dir;
+        alienSay(a, 'please dont shoot me', 2.6);
+        go('plead');
+      }
+    } else if (f.stage === 'plead') {
+      if (f.t >= 2.8) {
+        speak(cap, 'do alien trick', 2);
+        go('trick');
+      }
+    } else if (f.stage === 'trick') {
+      if (f.t >= 2.2) {
+        a.flip = 1;
+        go('flip');
+      }
+    } else if (f.stage === 'flip') {
+      if (f.t >= 1) {
+        a.fallen = true;
+        speak(cap, 'crappy', 1.6);
+        go('crappy');
+      }
+    } else if (f.stage === 'crappy') {
+      if (f.t >= 1.8) {
+        p.members.forEach((m) => speak(m, 'Napier..', 1.2));
+        go('aim');
+      }
+    } else if (f.stage === 'aim') {
+      if (f.t >= 1.3) go('shoot');
+    } else if (patrolFire(s, p, a, dt)) {
+      patrolKillCelebration(p, 'tepy ch...');
+      p.pauseT = 2.4;
+      p.finale = null;
+    }
+  }
+
   function updatePatrolMember(s, m, dt) {
     if (m.sayT > 0) m.sayT = Math.max(0, m.sayT - dt);
     if (m.spitT > 0) m.spitT = Math.max(0, m.spitT - dt);
@@ -8157,6 +8307,10 @@
         p.pauseT -= dt;
         return;
       }
+      if (p.finale) {
+        updateFinale(s, p, dt);
+        return;
+      }
       let target = inv.aliens.find((a) => a.id === p.target && aliveAlien(a));
       if (!target) {
         const live = liveAliens(s);
@@ -8172,6 +8326,14 @@
         p.shootT = 0;
       }
       let ready = true;
+      if (target.state === 'active' && target.mode !== 'flee' && liveAliens(s).length === 1) {
+        p.finale = { stage: 'chase', t: 0, id: target.id };
+        target.mode = 'flee';
+        target.cornered = false;
+        alienSay(target, 'AAAH!', 2);
+        p.members.forEach((m) => { m.say = null; m.sayT = 0; m.firing = false; });
+        return;
+      }
       p.members.forEach((m, i) => {
         const dx = target.x + (i - 1) * 16 - m.x;
         m.firing = false;
@@ -8192,25 +8354,7 @@
       if (!ready) return;
       if (p.shootT === 0) p.members.forEach((m) => { m.say = 'Napier..'; m.sayT = 1.2; });
       p.shootT += dt;
-      if (p.shootT > 1.2) {
-        p.members.forEach((m) => {
-          m.firing = true;
-          if (Math.floor(p.shootT * 10) !== Math.floor((p.shootT - dt) * 10)) {
-            m.recoil = 0.1;
-            m.beam = { x: target.x, floor: target.floor, t: 0.12 };
-          }
-        });
-      }
-      if (p.shootT >= 2.6) {
-        killAlien(s, target, 'was gunned down by the Star Patrol');
-        const cap = p.members[0];
-        cap.spitT = 1.3;
-        cap.say = 'tepy chooj';
-        cap.sayT = 1.8;
-        p.members.forEach((m) => { m.firing = false; });
-        p.pauseT = 1.8;
-        p.target = null;
-      }
+      if (p.shootT > 1.2 && patrolFire(s, p, target, dt)) patrolKillCelebration(p, 'tepy chooj');
       return;
     }
     if (p.phase === 'leaving') {
@@ -8398,11 +8542,11 @@
     } else if (inv.phase === 'party') {
       inv.partyT += dt;
       inv.chatterT += dt;
-      if (inv.chatterT >= 8) {
+      if (inv.chatterT >= 5) {
         inv.chatterT = 0;
         const a = pick(s, live.filter((al) => al.mode === 'party'));
         if (a) {
-          alienSay(a, pick(s, ['BLEEP BLORP!', 'ZZZ-HA-HA!', 'KRRRT!']), 2);
+          alienSay(a, pick(s, ['BLEEP BLORP!', 'ZZZ-HA-HA!', 'KRRRT!', '4 x vodkao x 4', 'where hores at', 'I want sniff line of shit']), 2.5);
           if (s.incidents.filter((i) => i.type === 'mess' && i.floor === C.CANTEEN.floor).length < 4) {
             addIncident(s, 'mess', C.CANTEEN.floor, C.CANTEEN.x + rint(s, -30, 30),
               { kind: rnd(s) < 0.5 ? 'canteen poo' : 'panic pee', foul: true });
@@ -9472,7 +9616,7 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
-    commandCrew, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callCleaningCrew,
+    commandCrew, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,

@@ -2013,21 +2013,61 @@
     }
 
     function drawAlien(g, a, t) {
+      const f = a.face || 1;
+      const fy = feetY(a.floor);
+      if (a.flip > 0) {
+        const prog = 1 - a.flip;
+        g.save();
+        g.translate(Math.round(a.x), fy - 8);
+        g.rotate(-f * Math.PI * 2 * prog);
+        g.translate(-Math.round(a.x), -(fy - 8) - Math.round(Math.sin(prog * Math.PI) * 14));
+        drawAlienBody(g, a, t);
+        g.restore();
+      } else if (a.ragT > 0 && a.state === 'active') {
+        const prog = 1 - a.ragT / 0.8;
+        const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * 1.5;
+        g.save();
+        g.translate(Math.round(a.x), fy - 6);
+        g.rotate(tilt);
+        g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 6));
+        drawAlienBody(g, a, t);
+        g.restore();
+      } else drawAlienBody(g, a, t);
+    }
+
+    function drawBolt(g, floor, ox, tx, prog, t, colors, len, yOff) {
+      const y = feetY(floor) - yOff;
+      const dir = Math.sign(tx - ox) || 1;
+      const head = ox + (tx - ox) * Math.min(1, prog);
+      const tail = Math.abs(head - ox) < len ? ox : head - dir * len;
+      const lo = Math.round(Math.min(head, tail));
+      const w = Math.max(2, Math.round(Math.abs(head - tail)));
+      px(g, lo, y - 1, w, 3, colors[0]);
+      px(g, lo, y, w, 1, colors[1]);
+      px(g, Math.round(head) - (dir > 0 ? 2 : 0), y - 1, 3, 3, colors[2]);
+      if (Math.floor(t * 30) % 2) px(g, Math.round(head) - 1, y - 3, 2, 7, colors[1]);
+      if (prog < 0.3) {
+        px(g, Math.round(ox) + dir * 2 - 2, y - 2, 4, 5, colors[1]);
+        px(g, Math.round(ox) + dir * 2 - 1, y - 1, 2, 3, colors[2]);
+      }
+    }
+
+    function drawAlienBody(g, a, t) {
       const x = Math.round(a.x);
       const f = a.face || 1;
       let y = feetY(a.floor);
       if (a.mode === 'drop') y -= Math.round(Math.max(0, a.dropT) * 12);
       const hop = Math.floor((t + a.id) * 6) % 2;
-      const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop';
+      const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop' && !a.fallen;
       if (a.type === 'curvinox') {
         const col = ['#3a6fd0', '#d8c030', '#2d6a3a'][a.look % 3];
         const shade = lerpColor(col, '#000000', 0.35);
-        if (a.state === 'ko') {
+        if (a.state === 'ko' || a.fallen) {
           px(g, x - 9, y - 4, 16, 4, shade);
           px(g, x - 8, y - 4, 14, 3, col);
           px(g, x + 6, y - 5, 4, 4, col);
           px(g, x + 8, y - 4, 1, 1, '#000');
-          drawKnockoutStars(g, x, y - 4, t);
+          if (a.state === 'ko') drawKnockoutStars(g, x, y - 4, t);
           return;
         }
         const st = moving ? hop : 0;
@@ -2037,11 +2077,11 @@
         px(g, x + 1 - st, y - 6, 2, 6, shade);
         px(g, x - 4 + st, y - 1, 3, 1, '#111');
         px(g, x + 1 - st, y - 1, 3, 1, '#111');
-        px(g, x - 4, y - 12, 8, 7, shade);
-        px(g, x - 3, y - 11, 6, 5, col);
-        px(g, x - 2, y - 9, 4, 1, lerpColor(col, '#ffffff', 0.3));
-        px(g, x - 6, y - 11 + st, 2, 5, shade);
-        px(g, x + 4, y - 11 - st, 2, 5, shade);
+        px(g, x - 2, y - 12, 4, 7, shade);
+        px(g, x - 1, y - 11, 2, 5, col);
+        px(g, x - 1, y - 9, 2, 1, lerpColor(col, '#ffffff', 0.3));
+        px(g, x - 4, y - 11 + st, 1, 6, shade);
+        px(g, x + 3, y - 11 - st, 1, 6, shade);
         px(g, x - 5, y - 17, 10, 6, shade);
         px(g, x - 4, y - 16, 8, 5, col);
         px(g, x - 4, y - 15, 3, 3, '#000');
@@ -2059,15 +2099,15 @@
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
         }
       } else {
-        const fur = ['#8a5bbf', '#a86a3c', '#d9772e'][a.look % 3];
-        const dark = lerpColor(fur, '#000000', 0.35);
-        const light = lerpColor(fur, '#ffffff', 0.25);
-        if (a.state === 'ko') {
+        const fur = '#16141a';
+        const dark = '#000000';
+        const light = '#34303c';
+        if (a.state === 'ko' || a.fallen) {
           px(g, x - 8, y - 5, 16, 5, dark);
           px(g, x - 7, y - 5, 14, 4, fur);
-          px(g, x - 1, y - 2, 1, 1, '#000');
-          px(g, x + 3, y - 2, 1, 1, '#000');
-          drawKnockoutStars(g, x, y - 5, t);
+          px(g, x - 1, y - 2, 1, 1, '#fff');
+          px(g, x + 3, y - 2, 1, 1, '#fff');
+          if (a.state === 'ko') drawKnockoutStars(g, x, y - 5, t);
           return;
         }
         const st = moving ? hop : 0;
@@ -2100,37 +2140,50 @@
       const x = Math.round(m.x);
       const y = feetY(m.floor);
       const captain = m.role === 'captain';
-      const big = m.role === 'fat';
+      const wide = m.role === 'fat' ? 1 : 0;
       const suit = captain ? '#f4f4f8' : '#4f8f3a';
       const dark = captain ? '#9aa0ad' : '#2f5f26';
+      const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
       const f = m.face || 1;
       const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
-        skin: suit, hair: suit, shirt: suit, pants: dark, big, time: t, seed: m.id,
+        skin: face, hair: suit, shirt: suit, pants: dark, time: t, seed: m.id,
         walk: m.firing ? 0 : Math.floor(t * 10),
       });
-      const b = big ? 1 : 0;
-      px(g, x - 3 - b, headY - 2, 7 + b * 2, 6 + b, suit);
+      if (wide) {
+        px(g, x - 3, y - 7, 7, 4, suit);
+        px(g, x - 3, y - 7, 1, 4, lerpColor(suit, '#ffffff', 0.25));
+        px(g, x + 3, y - 6, 1, 3, dark);
+        px(g, x - 2, y - 4, 5, 1, dark);
+      }
+      const b = wide;
+      // open-faced helmet: dome and visor on top, cheek guards, face visible below
+      px(g, x - 3 - b, headY - 2, 7 + b * 2, 4, suit);
       px(g, x - 3 - b, headY - 2, 7 + b * 2, 1, lerpColor(suit, '#ffffff', 0.4));
-      px(g, x - 2 - b, headY, 5 + b * 2, 2, '#10131a');
+      px(g, x - 2 - b, headY, 5 + b * 2, 1, '#10131a');
       px(g, x - 2 - b, headY, 5 + b * 2, 1, '#3c6bb5');
-      px(g, x - 2 - b, headY + 2, 5 + b * 2, 1 + b, captain ? '#c8ccd6' : '#3a6f2c');
+      px(g, x - 3 - b, headY + 2, 1, 2, suit);
+      px(g, x + 3 + b, headY + 2, 1, 2, suit);
+      px(g, x - 2 - b, headY + 2, 5 + b * 2, 2, face);
+      px(g, x - 1, headY + 3, 3, 1, '#8a4a3a');
+      px(g, x - 2 - b, headY + 1, 1, 1, '#111');
+      px(g, x + 2 + b, headY + 1, 1, 1, '#111');
       const recoil = m.recoil > 0 ? 2 : 0;
       const gx = x + f * (3 + b) - f * recoil;
       px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
       px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
       px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
-      if (m.firing && m.recoil > 0) {
-        px(g, gx + f * 6 - (f < 0 ? 2 : 0), y - 7, 3, 3, '#ffeb3b');
-        px(g, gx + f * 8 - (f < 0 ? 2 : 0), y - 6, 2, 1, '#ff9800');
+      if (m.recoil > 0) {
+        const mx = gx + f * 6 - (f < 0 ? 4 : 0);
+        const big = Math.floor(t * 40) % 2;
+        px(g, mx, y - 8 - big, 4, 5 + big * 2, '#ff9800');
+        px(g, mx - (f > 0 ? 0 : 2), y - 7, 6, 3, '#ffeb3b');
+        px(g, mx + 1, y - 6, 2, 1, '#ffffff');
+        px(g, gx + f * 5 - (f < 0 ? 1 : 0), y - 9 - big, 1, 2, '#c8a64a');
       }
       if (m.spitT > 0) {
         const p = 1 - m.spitT / 1.3;
         px(g, x + f * (4 + Math.round(p * 12)), headY + 3 + Math.round(p * p * 10), 2, 2, '#d7f2a0');
         px(g, x + f * (3 + Math.round(p * 6)), headY + 3 + Math.round(p * 3), 1, 1, '#d7f2a0');
-      }
-      if (m.beam) {
-        const dx = m.beam.x - x;
-        px(g, Math.min(x, m.beam.x), y - 5, Math.abs(dx), 1, '#ff9d2e');
       }
     }
 
@@ -2159,10 +2212,8 @@
         if (a.state === 'dead' || a.state === 'arrested') continue;
         drawAlien(g, a, t);
         if (a.beam && a.beam.floor === a.floor) {
-          const y = feetY(a.floor) - 7;
-          const dx = a.beam.x - a.x;
-          px(g, Math.min(a.x, a.beam.x), y, Math.abs(dx), 1, '#ff3040');
-          px(g, a.beam.x - 1, y - 1, 3, 3, '#ffd0d6');
+          const d = a.beam.d || 0.35;
+          drawBolt(g, a.floor, a.beam.ox ?? a.x, a.beam.x, 1 - a.beam.t / d, t, ['#8a1020', '#ff5060', '#ffe0e4'], 9, 7);
         }
         if (a.sayT > 0 && a.say) alienBubble(g, a.x, feetY(a.floor) - 34, a.say);
         if (inv.phase === 'argue' && a.mode === 'party') alienBubble(g, a.x, feetY(a.floor) - 34, '!#@%', '#b71c1c');
@@ -2174,8 +2225,10 @@
           if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, m.say, m.role === 'captain' ? '#1b5e20' : '#33691e');
         }
         for (const m of p.members) {
-          if (m.beam && m.beam.floor === m.floor && Math.abs(m.beam.x - m.x) > 20) {
-            px(g, Math.min(m.x, m.beam.x), feetY(m.floor) - 5, Math.abs(m.beam.x - m.x), 1, '#ffd740');
+          if (m.beam && m.beam.floor === m.floor) {
+            const d = m.beam.d || 0.18;
+            const far = m.beam.hit ? m.beam.x : m.beam.x + Math.sign(m.beam.x - m.beam.ox || 1) * 24;
+            drawBolt(g, m.floor, m.beam.ox ?? m.x, far, 1 - m.beam.t / d, t, ['#a86a00', '#ffe27a', '#ffffff'], 7, 5);
           }
         }
       }

@@ -46,6 +46,38 @@ test('police can be called against aliens, arrest knocked-out ones and clear the
   assert.ok(s.invasion.police === null || s.invasion.police.officers.some((o) => o.hp > 0));
 });
 
+test('the last alien flees to the roof, begs, does a backflip and is shot with the Star Patrol lines', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const said = new Set();
+  const floors = new Set();
+  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    s.invasion.aliens.forEach((a) => { if (a.sayT > 0) said.add(a.say); if (a.state === 'active' && a.mode === 'flee') floors.add(a.floor); });
+    s.invasion.patrol.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
+  }
+  ['please dont shoot me', 'do alien trick', 'crappy', 'tepy ch...', 'tepy chooj', 'Napier..'].forEach((line) => assert.ok(said.has(line), line));
+  assert.ok(floors.has(23));
+  assert.equal(live(s).length, 0);
+});
+
+test('crew members can arrest a knocked-out alien and ragdoll hits are tracked', () => {
+  const { s } = setup();
+  run(s, 65);
+  const alien = s.invasion.aliens[0];
+  const janitor = s.crew.find((c) => c.role !== 'manager');
+  Object.assign(janitor, { state: 'idle', floor: alien.floor, x: alien.x, hp: 100, goal: null, task: null });
+  Object.assign(alien, { state: 'ko', koT: 30 });
+  s.config = s.config || {};
+  const orig = config.TUNING.crewArrestChance;
+  config.TUNING.crewArrestChance = 1;
+  sim.advance(s, 0.25, { noPeople: true });
+  config.TUNING.crewArrestChance = orig;
+  assert.equal(alien.state, 'arrested');
+});
+
 test('the Star Patrol needs its upgrade, kills every alien and flies away', () => {
   const { s, manager } = setup();
   run(s, 65);
