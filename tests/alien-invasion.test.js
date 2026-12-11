@@ -91,3 +91,30 @@ test('the Star Patrol needs its upgrade, kills every alien and flies away', () =
   assert.equal(s.invasion.patrol.phase, 'gone');
   assert.ok(sim.deserialize(sim.serialize(s)));
 });
+
+test('the alien craft lands before any alien drops out of it', () => {
+  const { s } = setup();
+  run(s, 62);
+  const inv = s.invasion;
+  assert.ok(inv.t < 4);
+  assert.ok(inv.aliens.every((a) => a.mode === 'drop' && a.dropT > 1));
+  const t0 = inv.t;
+  for (let i = 0; i < 40; i++) sim.advance(s, 0.25, { noPeople: true });
+  assert.ok(inv.t - t0 >= 9);
+  assert.ok(inv.aliens.some((a) => a.mode !== 'drop'));
+});
+
+test('aliens and the Star Patrol ride elevators for long trips', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  let rode = false;
+  for (let i = 0; i < 300 * 4 && s.invasion.phase !== 'done'; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    for (const e of s.elevators) {
+      for (const id of e.riders) if (s.invasion.aliens.some((a) => a.id === id) || s.invasion.patrol?.members.some((m) => m.id === id)) rode = true;
+    }
+  }
+  assert.ok(rode);
+});

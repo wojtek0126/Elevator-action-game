@@ -2056,7 +2056,7 @@
       const x = Math.round(a.x);
       const f = a.face || 1;
       let y = feetY(a.floor);
-      if (a.mode === 'drop') y -= Math.round(Math.max(0, a.dropT) * 12);
+      if (a.mode === 'drop') y -= Math.round(Math.min(1, Math.max(0, a.dropT)) * 12);
       const hop = Math.floor((t + a.id) * 6) % 2;
       const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop' && !a.fallen;
       if (a.type === 'curvinox') {
@@ -2090,10 +2090,16 @@
         px(g, x + 2, y - 14, 1, 1, '#fff');
         px(g, x - 2, y - 12, 1, 1, '#000');
         px(g, x + 1, y - 12, 1, 1, '#000');
-        px(g, x - 4, y - 20, 1, 4, shade);
-        px(g, x + 3, y - 20, 1, 4, shade);
-        px(g, x - 5, y - 21, 2, 1, '#ff4081');
-        px(g, x + 3, y - 21, 2, 1, '#ff4081');
+        px(g, x - 4, y - 19, 1, 3, '#e8e0c8');
+        px(g, x - 5, y - 21, 1, 3, '#e8e0c8');
+        px(g, x - 4, y - 21, 1, 1, '#b8ad8c');
+        px(g, x + 3, y - 19, 1, 3, '#e8e0c8');
+        px(g, x + 4, y - 21, 1, 3, '#e8e0c8');
+        px(g, x + 3, y - 21, 1, 1, '#b8ad8c');
+        px(g, x - 4, y - 12, 1, 3, '#e8e0c8');
+        px(g, x - 3, y - 10, 1, 1, '#e8e0c8');
+        px(g, x + 3, y - 12, 1, 3, '#e8e0c8');
+        px(g, x + 2, y - 10, 1, 1, '#e8e0c8');
         if (a.smell) {
           px(g, x + f * 6, y - 14, 1, 2, '#9ccc65');
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
@@ -2139,8 +2145,8 @@
     function drawPatrolMember(g, s, m, t) {
       const x = Math.round(m.x);
       const y = feetY(m.floor);
-      const captain = m.role === 'captain';
-      const wide = m.role === 'fat' ? 1 : 0;
+      const captain = m.rank === 'captain';
+      const wide = m.rank === 'fat' ? 1 : 0;
       const suit = captain ? '#f4f4f8' : '#4f8f3a';
       const dark = captain ? '#9aa0ad' : '#2f5f26';
       const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
@@ -2195,7 +2201,7 @@
       const pol = inv.police;
       if (pol && pol.phase === 'hunt') {
         for (const o of pol.officers) {
-          if (o.hp <= 0) continue;
+          if (o.hp <= 0 || o.lift?.phase === 'riding') continue;
           const y = feetY(o.floor);
           const headY = drawHuman(g, o.x, y, [0, 0, 0], 'm', { shirt: '#2b4a8a', pants: '#1b2a4a', cap: '#1b2a4a', time: t, seed: o.id, walk: Math.floor(t * 10) });
           px(g, o.x + (o.face || 1) * 3, y - 6, 4, 1, '#222');
@@ -2209,7 +2215,7 @@
         drawEagle5(g, 305, lift, t);
       }
       for (const a of inv.aliens) {
-        if (a.state === 'dead' || a.state === 'arrested') continue;
+        if (a.state === 'dead' || a.state === 'arrested' || a.lift?.phase === 'riding' || (a.mode === 'drop' && a.dropT > 1)) continue;
         drawAlien(g, a, t);
         if (a.beam && a.beam.floor === a.floor) {
           const d = a.beam.d || 0.35;
@@ -2220,9 +2226,9 @@
       }
       if (p) {
         for (const m of p.members) {
-          if (p.phase === 'landing') continue;
+          if (p.phase === 'landing' || m.lift?.phase === 'riding') continue;
           drawPatrolMember(g, s, m, t);
-          if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, m.say, m.role === 'captain' ? '#1b5e20' : '#33691e');
+          if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, m.say, m.rank === 'captain' ? '#1b5e20' : '#33691e');
         }
         for (const m of p.members) {
           if (m.beam && m.beam.floor === m.floor) {
@@ -2325,13 +2331,15 @@
         else if (a && a.kind === 'bigot') col = '#e57373';
         else if (a && a.type === 'blobfish') col = '#f1d36d';
         else if (a && a.type === 'dick') col = '#101017';
+        else if (a && a.actor) col = a.type === 'scoorvol' ? '#111' : a.type === 'curvinox' ? '#2e7d4f' : a.rank ? '#e8f5e9' : '#2b4a8a';
+        const shirtCol = a && Array.isArray(a.look) ? SHIRT[a.look[2] % SHIRT.length] : a?.actor ? col : '#555';
         if (a?.slipAnim > 0) {
           px(g, hx - 1, hy + 5, 2, 2, col);
-          px(g, hx + 1, hy + 5, 5, 2, a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+          px(g, hx + 1, hy + 5, 5, 2, shirtCol);
           px(g, hx + 2, hy + 1, 2, 2, '#ffec80');
         } else {
           px(g, hx, hy, 2, 2, col);
-          px(g, hx, hy + 2, 2, 5, a && a.look ? SHIRT[a.look[2] % SHIRT.length] : '#555');
+          px(g, hx, hy + 2, 2, 5, shirtCol);
         }
         if (a?.stains?.pee) px(g, hx, hy + 6, 2, 1, '#fdd835');
         if (a?.stains?.vomit) px(g, hx, hy + 4, 2, 1, '#91a34e');

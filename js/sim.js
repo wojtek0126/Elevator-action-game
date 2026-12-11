@@ -515,6 +515,11 @@
     for (let i = 0; i < s.people.length; i++) if (s.people[i].id === id) return s.people[i];
     for (let i = 0; i < s.crew.length; i++) if (s.crew[i].id === id) return s.crew[i];
     for (const r of s.responders) if (r.id === id) return r;
+    if (s.invasion) {
+      for (const a of s.invasion.aliens) if (a.id === id) return a;
+      for (const m of s.invasion.patrol?.members || []) if (m.id === id) return m;
+      for (const o of s.invasion.police?.officers || []) if (o.id === id) return o;
+    }
     return s.incidents.find((inc) => inc.id === id && (inc.escortedBy || inc.lift?.phase === 'riding')) || null;
   }
 
@@ -1949,6 +1954,14 @@
         }
       } else if (a.escortedBy) {
         continue;
+      } else if (a.actor && a.lift?.phase === 'riding') {
+        if (a.lift.leg === f) {
+          e.riders.splice(i, 1);
+          a.floor = f;
+          a.x = doorX(e.idx);
+          delete a.lift;
+          moved = true;
+        }
       } else if (a.lift?.phase === 'riding') {
         if (a.lift.leg === f) {
           e.riders.splice(i, 1);
@@ -2034,6 +2047,15 @@
         return true;
       }
       if (!e.service && date && date.phase === 'seeking' && date.lift === e.id && f === 0) return moved;
+      for (const a of invasionActors(s)) {
+        if (e.riders.length >= cap) break;
+        if (a.lift?.phase !== 'waiting' || a.lift.id !== e.id || a.floor !== f || fireActive(s) || !usable(e) || e.manualStop) continue;
+        a.lift.phase = 'riding';
+        a.beam = null;
+        e.riders.push(a.id);
+        addStop(e, a.lift.leg);
+        moved = true;
+      }
       for (const inc of s.incidents) {
         if (e.riders.length >= cap) break;
         if (inc.lift?.phase !== 'waiting' || inc.lift.id !== e.id || inc.floor !== f ||
@@ -7896,13 +7918,13 @@
   function startInvasion(s) {
     s.alienInvasionTriggered = true;
     const aliens = ['curvinox', 'curvinox', 'scoorvol', 'scoorvol'].map((type, i) => ({
-      id: s.nextId++, type, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: T.alienHp, state: 'active',
-      mode: 'drop', dropT: 1.5 + i * 0.4, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
+      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: T.alienHp, state: 'active',
+      mode: 'drop', dropT: 4.6 + i * 0.8, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
       ragT: 0, ragDir: 1, flip: 0, fallen: false, cornered: false,
     }));
     s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0, aliens, patrol: null, police: null };
-    emit(s, 'alarm', '🛸 ALIEN INVASION! A cringy craft is landing on the roof!', { floor: TOP_FLOOR, x: INVASION_SHIP_X });
+    emit(s, 'alarm', '🛸 ALIEN INVASION! A cringy craft is landing on the roof!', { floor: TOP_FLOOR, x: INVASION_SHIP_X, towerSceneFocus: true });
   }
 
   function alienSay(a, text, secs) {
@@ -7996,19 +8018,68 @@
     knockOutAlien(s, a, 'Daniel S. knocked out ' + ALIEN_NAMES[a.type] + ' in a clash!');
   }
 
-  function alienMove(s, a, floor, x, dt) {
-    const speed = T.walkSpeed * (a.mode === 'flee' ? 1.2 : 1.4);
-    if (a.floor !== floor) {
-      if (walk(a, STAIRS_CX, speed, dt)) {
-        a.stairsT += dt;
-        if (a.stairsT >= T.stairsSecondsPerFloor * 0.5) {
-          a.stairsT = 0;
-          a.floor += Math.sign(floor - a.floor);
-        }
-      }
-      return false;
+  const invasionActors = (s) => s.invasion ?
+    [...s.invasion.aliens, ...(s.invasion.patrol?.members || []), ...(s.invasion.police?.officers || [])] : [];
+
+  // Moves an invasion actor toward a floor/x, using an elevator for longer trips and the stairs otherwise.
+  function actorMove(s, a, floor, x, dt, speed, stairsSecs) {
+    if (a.floor === floor) return walk(a, x, speed, dt);
+    if (a.lift?.phase === 'riding') return false;
+    if (a.liftCool > 0) a.liftCool = Math.max(0, a.liftCool - dt);
+    const blocked = fireActive(s) || s.fireLockdown || powerOut(s);
+    if (!a.lift && !a.liftCool && !blocked && Math.abs(floor - a.floor) >= 3) {
+      const route = planRoute(s, a.floor, floor);
+      const e = route && route.leg === floor ? elevById(s, route.elev) : null;
+      if (e && !e.manualStop && e.riders.length < capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
+      else a.liftCool = 6;
     }
-    return walk(a, x, speed, dt);
+    if (a.lift) {
+      const e = elevById(s, a.lift.id);
+      if (!e || !usable(e) || e.manualStop || blocked || a.lift.wait >= 14 || a.lift.leg !== floor) {
+        delete a.lift;
+        a.liftCool = 15;
+      } else {
+        if (a.lift.phase === 'walking' && walk(a, doorX(e.idx), speed, dt)) {
+          a.lift.phase = 'waiting';
+          crewHallCall(e, a.floor);
+        } else if (a.lift.phase === 'waiting') {
+          a.lift.wait += dt;
+          crewHallCall(e, a.floor);
+        }
+        return false;
+      }
+    }
+    if (walk(a, STAIRS_CX, speed, dt)) {
+      a.stairsT = (a.stairsT || 0) + dt;
+      if (a.stairsT >= stairsSecs) {
+        a.stairsT = 0;
+        a.floor += Math.sign(floor - a.floor);
+      }
+    }
+    return false;
+  }
+
+  // While riding the actor is frozen; a broken cab frees them after a while.
+  function actorRiding(s, a, dt) {
+    if (a.lift?.phase !== 'riding') return false;
+    const e = elevById(s, a.lift.id);
+    if (!e || !usable(e)) {
+      a.lift.stuck = (a.lift.stuck || 0) + dt;
+      if (a.lift.stuck > 8) {
+        if (e) {
+          e.riders = e.riders.filter((id) => id !== a.id);
+          a.floor = Math.round(e.pos);
+          a.x = doorX(e.idx);
+        }
+        delete a.lift;
+        a.liftCool = 15;
+      }
+    }
+    return true;
+  }
+
+  function alienMove(s, a, floor, x, dt) {
+    return actorMove(s, a, floor, x, dt, T.walkSpeed * (a.mode === 'flee' ? 1.2 : 1.4), T.stairsSecondsPerFloor * 0.5);
   }
 
   function fleeX() {
@@ -8052,6 +8123,7 @@
       if (a.beam.t <= 0) a.beam = null;
     }
     if (a.flip > 0) a.flip = Math.max(0, a.flip - dt);
+    if (actorRiding(s, a, dt)) return;
     if (a.ragT > 0) {
       a.ragT = Math.max(0, a.ragT - dt);
       if (a.state === 'active') return;
@@ -8170,18 +8242,8 @@
     }
   }
 
-  function patrolMoveTo(m, floor, x, dt) {
-    if (m.floor !== floor) {
-      if (walk(m, STAIRS_CX, T.walkSpeed * 1.8, dt)) {
-        m.stairsT = (m.stairsT || 0) + dt;
-        if (m.stairsT >= T.stairsSecondsPerFloor * 0.55) {
-          m.stairsT = 0;
-          m.floor += Math.sign(floor - m.floor);
-        }
-      }
-      return false;
-    }
-    return walk(m, x, T.walkSpeed * 1.8, dt);
+  function patrolMoveTo(s, m, floor, x, dt) {
+    return actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
   }
 
   // Auto-fire from every patrol member; each shot has patrolHitChance to hit and a hit ragdolls the alien.
@@ -8242,7 +8304,7 @@
     if (f.stage === 'chase') {
       let arrived = true;
       p.members.forEach((m, i) => {
-        if (!patrolMoveTo(m, TOP_FLOOR, a.x + dir * (28 + i * 13), dt)) arrived = false;
+        if (!patrolMoveTo(s, m, TOP_FLOOR, a.x + dir * (28 + i * 13), dt)) arrived = false;
       });
       if (arrived && a.cornered) {
         a.face = dir;
@@ -8293,7 +8355,10 @@
     const inv = s.invasion;
     const p = inv.patrol;
     p.t += dt;
-    p.members.forEach((m) => updatePatrolMember(s, m, dt));
+    p.members.forEach((m) => {
+      updatePatrolMember(s, m, dt);
+      actorRiding(s, m, dt);
+    });
     if (p.phase === 'landing') {
       if (p.t >= 4) {
         p.phase = 'hunt';
@@ -8337,17 +8402,11 @@
       p.members.forEach((m, i) => {
         const dx = target.x + (i - 1) * 16 - m.x;
         m.firing = false;
-        if (m.floor !== target.floor) {
-          if (walk(m, STAIRS_CX, T.walkSpeed * 1.6, dt)) {
-            m.stairsT = (m.stairsT || 0) + dt;
-            if (m.stairsT >= T.stairsSecondsPerFloor * 0.7) {
-              m.stairsT = 0;
-              m.floor += Math.sign(target.floor - m.floor);
-            }
-          }
+        if (m.floor !== target.floor || m.lift) {
+          patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
           ready = false;
         } else if (Math.abs(dx) > 30) {
-          walk(m, target.x + (i - 1) * 16, T.walkSpeed * 1.6, dt);
+          patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
           ready = false;
         } else m.face = Math.sign(target.x - m.x) || m.face || 1;
       });
@@ -8361,16 +8420,7 @@
       let home = true;
       for (const m of p.members) {
         m.firing = false;
-        if (m.floor !== TOP_FLOOR) {
-          if (walk(m, STAIRS_CX, T.walkSpeed * 1.6, dt)) {
-            m.stairsT = (m.stairsT || 0) + dt;
-            if (m.stairsT >= T.stairsSecondsPerFloor * 0.7) {
-              m.stairsT = 0;
-              m.floor++;
-            }
-          }
-          home = false;
-        } else if (!walk(m, EAGLE_X, T.walkSpeed * 1.6, dt)) home = false;
+        if (!patrolMoveTo(s, m, TOP_FLOOR, EAGLE_X, dt)) home = false;
       }
       if (home && p.t > 0) {
         p.phase = 'takeoff';
@@ -8399,8 +8449,8 @@
     s.money -= T.starPatrolCost;
     s.invasion.patrol = {
       phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0,
-      members: ['captain', 'slim', 'fat'].map((role) => ({
-        id: s.nextId++, role, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
+      members: ['captain', 'slim', 'fat'].map((rank) => ({
+        id: s.nextId++, rank, actor: true, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
         spitT: 0, recoil: 0, firing: false,
       })),
     };
@@ -8416,7 +8466,7 @@
     s.money -= cost;
     inv.police = {
       phase: 'arriving', t: C.SERVICES.police.delay * (s.upgrades.contract ? 0.6 : 1), target: null, tickT: 0, arrestT: 0,
-      officers: [0, 1].map((i) => ({ id: s.nextId++, x: 40 + i * 12, floor: 0, hp: 50, face: 1, stairsT: 0, beam: null })),
+      officers: [0, 1].map((i) => ({ id: s.nextId++, actor: true, x: 40 + i * 12, floor: 0, hp: 50, face: 1, stairsT: 0, beam: null })),
     };
     emit(s, 'info', C.SERVICES.police.icon + ' Police are on the way to deal with the aliens.');
     emit(s, 'sfx', null, { sfx: 'phone' });
@@ -8456,14 +8506,10 @@
     }
     let ready = true;
     officers.forEach((o, i) => {
-      if (o.floor !== target.floor) {
-        if (walk(o, STAIRS_CX, T.walkSpeed * 1.3, dt)) {
-          o.stairsT += dt;
-          if (o.stairsT >= T.stairsSecondsPerFloor * 0.6) {
-            o.stairsT = 0;
-            o.floor += Math.sign(target.floor - o.floor);
-          }
-        }
+      if (actorRiding(s, o, dt)) {
+        ready = false;
+      } else if (o.floor !== target.floor || o.lift) {
+        actorMove(s, o, target.floor, target.x, dt, T.walkSpeed * 1.3, T.stairsSecondsPerFloor * 0.6);
         ready = false;
       } else if (Math.abs(target.x - o.x) > 22) {
         walk(o, target.x - Math.sign(target.x - o.x) * (14 + i * 6), T.walkSpeed * 1.3, dt);
