@@ -682,6 +682,7 @@
     'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.': 'Zielony złodziej prezentów ma jedną 50% szansę wejścia na zmianę. Kradnie prezenty, wywołując płacz dzieci i PK, a potem ucieka przed policją. Wyślij ochronę lub użyj nokautu kierownikiem na poziomie 5 albo ochroniarzem na poziomie 3.',
   };
   const rules = [
+    [/^(.*) waited too long and is looking for another elevator\. -\$(\d+(?:\.\d+)?), -(\d+(?:\.\d+)?) joy\.$/, '$1 czeka zbyt długo i szuka innej windy. -$$$2, -$3 radości.'],
     [/^-(\d+) SHP$/, '-$1 PK'],
     [/^(.*) found 3 XP in the present!$/, '$1 znajduje 3 PD w prezencie!'],
     [/^The cleaning crew cleaned elevator (.+)\.$/, 'Ekipa sprzątająca wyczyściła windę $1.'],

@@ -857,7 +857,8 @@
     }
     const moving = p.terror?.fleeing || ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
-      lying: p.state === 'knockedOut', sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' };
+      lying: p.state === 'knockedOut', sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating',
+      angry: p.mood <= 0 };
     if (p.dining?.sick) o.skin = '#b7c889';
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';

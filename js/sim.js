@@ -530,13 +530,13 @@
     return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed * engineMultiplier(s)) + e.stops.length * 1.6 + load * 1.1 + full;
   }
 
-  function planRoute(s, from, to, responder = false) {
+  function planRoute(s, from, to, responder = false, avoidFirst = null) {
     const pass = s.elevators.filter((e) => (responder || !e.service) && usable(e) &&
       (!responder || (!e.held && !e.manualStop)));
     let best = null;
     let bestScore = Infinity;
     for (const e of pass) {
-      if (!serves(e, from) || !serves(e, to)) continue;
+      if (e.id === avoidFirst || !serves(e, from) || !serves(e, to)) continue;
       const score = legCost(s, e, from, to) + rnd(s) * 0.5;
       if (score < bestScore) {
         bestScore = score;
@@ -544,6 +544,7 @@
       }
     }
     for (const e1 of pass) {
+      if (e1.id === avoidFirst) continue;
       if (!serves(e1, from)) continue;
       for (const e2 of pass) {
         if (e2 === e1 || !serves(e2, to)) continue;
@@ -667,7 +668,7 @@
   }
 
   function assignRoute(s, p) {
-    const r = planRoute(s, p.floor, p.dest);
+    const r = planRoute(s, p.floor, p.dest, false, p.avoidedElev);
     if (r) {
       p.elev = r.elev;
       p.leg = r.leg;
@@ -1638,8 +1639,19 @@
         }
         if (p.patience <= 0 && (p.kind === 'drunk' || p.kind === 'drugvisitor')) p.patience = 60;
         if (p.patience <= 0) {
-          gameOver(s, 'stranded', p.name + ' waited forever on floor ' + floorLabel(p.floor) + ' and never reached floor ' + floorLabel(p.dest) + '. Tenants revolt. The board fires you!', { x: p.x, floor: p.floor });
-          return;
+          const fine = Math.min(1000, Math.max(0, s.money));
+          const joy = Math.min(1000, Math.max(0, s.joyTotal));
+          s.money -= fine;
+          s.joyTotal -= joy;
+          s.stats.joyDay = Math.max(0, s.stats.joyDay - joy);
+          p.patience = 100;
+          p.waited = 0;
+          p.replan = 0;
+          p.mood = 0;
+          if (e) p.avoidedElev = e.id;
+          assignRoute(s, p);
+          emit(s, 'alarm', p.name + ' waited too long and is looking for another elevator. -$' + fine + ', -' + joy + ' joy.',
+            { floor: p.floor, x: p.x, tenantRevolt: p.id });
         }
         continue;
       }
@@ -2035,6 +2047,7 @@
         if (e.riders.length >= cap) break;
         if (!p.terror && !p.escortedBy && p.state === 'waiting' && !p.frozenBy && p.elev === e.id && p.floor === f) {
           p.state = 'riding';
+          delete p.avoidedElev;
           p.lastModel = e.model;
           p.lastElev = e.id;
           p.patience = Math.min(100, p.patience + 10);
@@ -8152,6 +8165,7 @@
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.avoidedElev === undefined || C.ELEVATORS.some((e) => !e.service && e.id === p.avoidedElev)) &&
       (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
       (p.invasionEntry === undefined ? p.invasionDelay === undefined :
         ['dog', 'chicken', 'duck', 'goose'].includes(p.kind) &&

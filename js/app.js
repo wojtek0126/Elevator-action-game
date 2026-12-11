@@ -25,6 +25,7 @@
   let dragging = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
+  let tenantFocus = null;
   let achievementSnapshot = '';
 
   const $ = (id) => document.getElementById(id);
@@ -97,10 +98,11 @@
     item.append(time, document.createTextNode(ev.text));
     list.prepend(item);
     while (list.children.length > 18) list.lastElementChild.remove();
-    if (Number.isFinite(ev.floor) && Number.isFinite(ev.x)) renderer.addFloat(ev);
+    if (Number.isFinite(ev.floor) && Number.isFinite(ev.x) && !ev.tenantRevolt) renderer.addFloat(ev);
   }
 
   function collectEvents() {
+    let revoltMessage = null;
     for (const ev of state.events) {
       addLog(ev);
       if (ev.roofStrike && !state.over) {
@@ -129,6 +131,14 @@
         renderer.focusFloor(ev.floor, ev.x);
         canvas.scrollIntoView({ block: 'nearest' });
       }
+      if (ev.tenantRevolt && !state.over) {
+        const previous = tenantFocus ? tenantFocus.previous : {
+          cx: renderer.view.cx, cy: renderer.view.cy, zoom: renderer.view.zoom,
+        };
+        tenantFocus = { id: ev.tenantRevolt, until: elapsed + 3, previous };
+        revoltMessage = ev.text;
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'scuffle') renderer.addScuffle(ev);
@@ -139,6 +149,7 @@
         if (ev.text) showToast(ev.text);
       }
     }
+    if (revoltMessage) showToast(revoltMessage);
     state.events.length = 0;
   }
 
@@ -666,6 +677,7 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState();
+        tenantFocus = null;
         trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
@@ -904,6 +916,7 @@
     renderer.view.selected = selectedCrew;
     renderer.focusFloor(0);
     canvas.addEventListener('pointerdown', (event) => {
+      tenantFocus = null;
       if (event.button !== 0) return;
       if (event.pointerType === 'touch' && window.matchMedia('(max-width: 760px)').matches && !canvas.classList.contains('tower-pan-enabled')) return;
       dragging = { x: event.clientX, y: event.clientY, cx: renderer.view.cx, cy: renderer.view.cy, moved: false };
@@ -935,6 +948,7 @@
     });
     canvas.addEventListener('pointercancel', () => { dragging = null; });
     canvas.addEventListener('wheel', (event) => {
+      tenantFocus = null;
       event.preventDefault();
       renderer.view.zoom *= event.deltaY < 0 ? 1.12 : 0.89;
       renderer.clampView();
@@ -1007,6 +1021,7 @@
       }
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
       state = loaded;
+      tenantFocus = null;
       trackedCctv = null;
       trackedCrew = null;
       trackedElevator = null;
@@ -1429,6 +1444,19 @@
         trackedElevator = null;
         $('canvas-hint').textContent = 'Tracking stopped · elevator location unavailable.';
         updateElevators();
+      }
+    }
+    if (tenantFocus) {
+      const person = state.people.find((p) => p.id === tenantFocus.id);
+      if (state.over || elapsed >= tenantFocus.until || !person) {
+        if (!state.over) {
+          Object.assign(renderer.view, tenantFocus.previous);
+          renderer.clampView();
+        }
+        tenantFocus = null;
+      } else {
+        renderer.view.zoom = Math.max(renderer.view.zoom, 3 * (renderer.view.dpr || 1));
+        renderer.focusCrew(state, person);
       }
     }
     renderer.draw(state, elapsed, dt);

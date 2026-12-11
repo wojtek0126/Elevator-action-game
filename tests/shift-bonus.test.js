@@ -74,8 +74,9 @@ test('exactly one shift of elapsed time completes the campaign on the final shif
 test('game over does not award a completion bonus', () => {
   const state = sim.createState(1);
   state.stats.joyDay = 100;
-  const person = sim.spawnPerson(state, 8, 0, 'regular');
-  Object.assign(person, { state: 'waiting', patience: 0, replan: 10 });
+  const elevator = state.elevators[0];
+  sim.startFall(state, elevator);
+  Object.assign(elevator, { pos: config.MIN_FLOOR - 1.99, fallV: 10 });
   finishShift(state);
   assert.ok(state.over);
   assert.equal(state.summary, null);
