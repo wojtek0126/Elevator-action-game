@@ -503,15 +503,28 @@ test('defeated cleaners physically descend and exit without automatically retryi
   assert.ok(s.incidents.includes(ghost));
 });
 
-test('ghost tiers keep holy water and exorcists effective', () => {
-  for (const tier of [1, 2, 3, 4]) {
-    const { s, ghost, cleaner } = encounter(tier);
-    const manager = s.crew[0];
-    Object.assign(manager, { state: 'idle', floor: 4, x: 200, item: { type: 'holywater', uses: 1 } });
+function calmWithHolyWater(s, manager, ghost) {
+  for (let i = 0; i < 200 && !(ghost.calmT > 0); i++) {
+    manager.item = { type: 'holywater', uses: 1 };
     assert.equal(sim.applyItem(s, manager, { inc: ghost.id }), true);
-    assert.ok(!s.incidents.includes(ghost));
-    advance(s, 0.05);
-    assert.equal(cleaner.phase, 'leaving');
+  }
+  assert.ok(ghost.calmT > 0);
+}
+
+test('holy water calms ghosts by tier, exorcists still banish them and spectral crews catch calmed ghosts', () => {
+  for (const tier of [1, 2, 3, 4]) {
+    const { s, ghost } = encounter(tier);
+    const manager = s.crew[0];
+    Object.assign(manager, { state: 'idle', floor: 4, x: 200 });
+    calmWithHolyWater(s, manager, ghost);
+    assert.ok(s.incidents.includes(ghost));
+    assert.ok(ghost.calmT > 0 && ghost.calmT <= config.TUNING.ghostCalmSeconds);
+    if (tier <= 2) {
+      const first = encounter(tier);
+      Object.assign(first.s.crew[0], { state: 'idle', floor: 4, x: 200, item: { type: 'holywater', uses: 1 } });
+      assert.equal(sim.applyItem(first.s, first.s.crew[0], { inc: first.ghost.id }), true);
+      assert.ok(first.ghost.calmT > 0, 'tier ' + tier + ' holy water is always successful');
+    }
     const other = sim.addIncident(s, 'ghost', 4, 200, { tier });
     assert.equal(sim.callService(s, 'exorcist').ok, true);
     const exorcist = s.responders.find((r) => r.kind === 'exorcist');
@@ -519,6 +532,47 @@ test('ghost tiers keep holy water and exorcists effective', () => {
     advance(s, 4.1);
     assert.ok(!s.incidents.includes(other));
   }
+  assert.deepEqual([1, 2, 3, 4].map((tier) => config.GHOST_TIERS[tier].holyWaterChance), [1, 1, 0.75, 0.55]);
+  assert.deepEqual([1, 2, 3, 4].map((tier) => config.GHOST_TIERS[tier].managerCalmChance), [0.5, 0.25, 0.1, 0.03]);
+});
+
+test('calmed ghosts are harmless, drift to B1, are trapped without a fight and roam again after three minutes', () => {
+  const { s, ghost } = encounter(4);
+  s.crew.forEach((c) => Object.assign(c, { state: 'idle', floor: 4, x: 200 }));
+  s.responders.length = 0;
+  ghost.responder = null;
+  const manager = s.crew[0];
+  calmWithHolyWater(s, manager, ghost);
+  assert.equal(sim.canHelp(manager, ghost), false);
+  advance(s, 30);
+  assert.equal(ghost.floor, -1);
+  assert.ok(Math.abs(ghost.calmT - (config.TUNING.ghostCalmSeconds - 30)) < 1e-6);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(s, 2);
+  advance(restored, 2);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  advance(s, config.TUNING.ghostCalmSeconds);
+  assert.equal(ghost.calmT, undefined);
+  assert.equal(ghost.floor, 4);
+
+  const trapped = encounter(1);
+  const holder = trapped.s.crew[0];
+  Object.assign(holder, { state: 'idle', floor: 4, x: 200, item: { type: 'ghosttrap', uses: 1 } });
+  assert.equal(sim.applyItem(trapped.s, holder, { inc: trapped.ghost.id }), false);
+  assert.ok(trapped.s.incidents.includes(trapped.ghost));
+  Object.assign(trapped.ghost, { calmT: 100, calmStepT: 0, calmFrom: { floor: 4, x: 200, hidden: false } });
+  holder.item = { type: 'ghosttrap', uses: 1 };
+  assert.equal(sim.applyItem(trapped.s, holder, { inc: trapped.ghost.id }), true);
+  assert.ok(!trapped.s.incidents.includes(trapped.ghost));
+});
+
+test('spectral crews catch calmed ghosts without a fight', () => {
+  const { s, ghost, cleaner } = encounter(4);
+  Object.assign(ghost, { calmT: 100, calmStepT: 0, calmFrom: { floor: 4, x: 200, hidden: false } });
+  for (let i = 0; i < 100 && s.incidents.includes(ghost); i++) advance(s, 1);
+  assert.ok(!s.incidents.includes(ghost));
+  assert.equal(cleaner.scared, undefined);
 });
 
 test('ghosts have distinct silhouettes, palettes and faces, and knocked-out ghosts retain their colors', () => {

@@ -30,6 +30,8 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .status-strip > div { min-width: 74px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: #151c23; }
 .status-label { display: block; margin-bottom: 4px; color: var(--muted); font: 10px ui-monospace, monospace; }
 .status-strip strong { display: block; overflow-wrap: anywhere; font: 500 14px ui-monospace, monospace; }
+.super-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: #0c1116; overflow: hidden; }
+.super-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffd166, #ff6fb5); transition: width .2s; }
 #money { color: var(--mint); } #shp { color: var(--red); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: min-content 1fr; align-items: start; gap: 14px; }
 .layout > .world-panel { grid-column: 1; grid-row: 1; }
@@ -210,7 +212,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .game > .event-panel { order: 3; }
   .game > footer { order: 4; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .status-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+  .status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
   .status-strip > div { min-width: 0; }
   .mobile-nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; margin-bottom: 12px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 14px #0005; }
   .mobile-nav label { color: var(--muted); font: 9px ui-monospace, monospace; white-space: nowrap; }

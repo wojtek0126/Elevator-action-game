@@ -390,7 +390,7 @@ test('premium spectral cleanup clears multiple ghosts for the displayed price', 
   assert.equal(p.frozenBy, null);
 });
 
-test('premium cleanup continues if its first ghost is banished before arrival', () => {
+test('premium cleanup continues if its first ghost is trapped before arrival', () => {
   const s = sim.createState(11);
   s.day = 16;
   s.money = 10000;
@@ -400,6 +400,10 @@ test('premium cleanup continues if its first ghost is banished before arrival', 
   const manager = s.crew[0];
   Object.assign(manager, { floor: first.floor, x: first.x, item: { type: 'holywater', uses: 1 } });
   assert.equal(sim.applyItem(s, manager, { inc: first.id }), true);
+  assert.ok(first.calmT > 0);
+  manager.item = { type: 'ghosttrap', uses: 1 };
+  assert.equal(sim.applyItem(s, manager, { inc: first.id }), true);
+  assert.ok(!s.incidents.includes(first));
   advance(s, 0.05);
   const responder = s.responders[0];
   assert.equal(responder.inc, second.id);

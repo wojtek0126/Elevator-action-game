@@ -127,7 +127,8 @@
     torch: { name: 'Emergency Torch', price: 20, icon: '🔦', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, wearable: true, desc: 'Wear independently of carried items. Its light removes the 15% movement and work penalty in darkness.' },
     toolbox: { name: 'Pro Toolbox', price: 25, icon: '🧰', roles: ['manager', 'technician'], uses: 2, stock: 1, desc: 'Fix broken elevators or hot servers, or maintain a stopped empty cab (spare parts cost extra).' },
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 1, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
-    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Banish a ghost, the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
+    holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Calm a ghost for 3 minutes (100% on tiers 1-2, 75% on tier 3, 55% on tier 4), banish the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
+    ghosttrap: { name: 'Ghost Trap', price: 50, icon: '🪤', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Catch a calmed ghost without a fight. It only works on ghosts that were calmed first.' },
   };
 
   // Emergency services on the phone.
@@ -145,10 +146,10 @@
   };
 
   const GHOST_TIERS = {
-    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 0.9, minShift: 1, minShp: 0 },
-    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.8, minShift: 4, minShp: 0 },
-    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.65, minShift: 8, minShp: 2000 },
-    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3, minShift: 12, minShp: 2000 },
+    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 0.9, managerCalmChance: 0.5, holyWaterChance: 1, minShift: 1, minShp: 0 },
+    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.8, managerCalmChance: 0.25, holyWaterChance: 1, minShift: 4, minShp: 0 },
+    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.65, managerCalmChance: 0.1, holyWaterChance: 0.75, minShift: 8, minShp: 2000 },
+    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3, managerCalmChance: 0.03, holyWaterChance: 0.55, minShift: 12, minShp: 2000 },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350, security: 500 };
@@ -244,7 +245,7 @@
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     lightsout: { shp: 8, name: 'Lights out', icon: '💡', role: 'technician', work: 6, desc: 'The lights have failed. Send a technician to the B1 engine room to restore them.' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
-    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers calm ordinary ghosts; basement ghosts need holy water, an exorcist or spectral cleanup. A janitor can sweep away a knocked-out tier 1 or 2 ghost.', horror: true },
+    ghost: { shp: 10, name: 'Ghost', icon: '👻', role: 'manager', work: 8, desc: 'Seeing ghosts drains stamina. Managers may calm ordinary ghosts (50/25/10/3% by tier) and holy water calms them for 3 minutes; calmed ghosts drift to B1 and can be caught with a Ghost Trap or spectral cleanup. Basement ghosts need holy water, an exorcist or spectral cleanup. A janitor can sweep away a knocked-out tier 1 or 2 ghost.', horror: true },
     shadow: { shp: 30, name: 'The Shadow', icon: '👤', role: null, work: 0, deadline: 120, desc: 'It drains crew life. Holy water or the exorcist only!', horror: true },
     possessed: { shp: 30, name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
     robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
@@ -254,8 +255,8 @@
     roofdamage: { shp: 0, name: 'Damaged building', icon: '🏚️', role: null, work: 0, desc: 'Damage accumulates, raises SHP and fire risk, and limits elevator durability. Book repairs for shift end.' },
     fire: { shp: 30, name: 'Building fire', icon: '🔥', role: null, work: 0, deadline: 90, desc: 'Flames grow and spread; crossing them burns people. Use foam, sprinklers or the Fire Brigade. Two burning floors lock all elevators and cut the power; switch on B1 emergency lights. Uncontrolled fire closes the tower.' },
     disruptor: { shp: 20, name: 'Dirty receding bastard', icon: '🤨', role: 'manager', work: 6, desc: 'Slow, intoxicated troublemaker. The manager can tackle him for 50 HP, or security can escort him out using stamina. Other staff flee to the lobby and need new orders. Appears at most once per shift after every elevator exceeds 50% dirt, with a single 50% chance.' },
-    scumbag: { shp: 12, name: 'Scumbag', icon: '🎒', role: 'security', work: 4, desc: 'From shift 20, a young adult vandal enters offices and steals equipment, costing joy and adding SHP. Leaves foul messes and starts small fires. Send security or call police.' },
-    marauder: { shp: 20, name: 'Mammoth Marauder', icon: '👜', role: 'security', work: 100, desc: 'A huge, slow fictional thief. Steals office supplies, reduces joy and adds SHP. Leaves after five simulation minutes. Police cannot remove this visitor: only security can win a stamina battle.' },
+    scumbag: { shp: 12, name: 'Scumbag', icon: '🎒', role: 'security', work: 4, desc: 'From 2,000 SHP, groups of young adult vandals (1-2 at first, up to 2-4 from shift 15) enter offices and steal equipment, costing joy and adding SHP. They leave foul messes and start small fires. Send security or call police.' },
+    marauder: { shp: 20, name: 'Mammoth Marauder', icon: '👜', role: 'security', work: 100, desc: 'A huge, slow fictional thief with a 30% chance to show up at every 1,333 SHP. Steals office supplies, reduces joy and adds SHP. Leaves after five simulation minutes. Police cannot remove this visitor: only security can win a stamina battle.' },
     daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 3000 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
@@ -334,7 +335,12 @@
     securityMaleChance: 0.8,
     securityStaminaPerSecond: 5,
     marauderStaminaPerSecond: 10,
-    troublemakerShift: 20,
+    ghostCalmSeconds: 180,
+    ghostFloatSeconds: 0.4,
+    scumbagShp: 2000,
+    scumbagGroupMax: 4,
+    marauderMilestone: 1333,
+    marauderChance: 0.3,
     marauderVisitSeconds: 300,
     danielMilestone: 3000,
     danielVisitSeconds: 180,

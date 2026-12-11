@@ -442,6 +442,7 @@
       birdInvasionSpawned: false,
       poisoningMilestone: 0,
       danielMilestone: 0,
+      marauderMilestone: 0,
       milestoneRulesV2: true,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
@@ -2635,10 +2636,7 @@
     if (!s.incidents.some((inc) => inc.type === 'fire')) {
       rates.fire = Math.min(3, (s.roofScars || []).length) / T.fireSeconds + (s.day >= 10 ? r / T.funnyFireSeconds : 0);
     }
-    if (s.day >= T.troublemakerShift) {
-      rates.scumbag = s.incidents.filter((i) => i.type === 'scumbag').length < 2 ? r / 400 : 0;
-      rates.marauder = !s.incidents.some((i) => i.type === 'marauder') ? r / 800 : 0;
-    }
+    if (s.shp >= T.scumbagShp && !s.incidents.some((i) => i.type === 'scumbag')) rates.scumbag = r / 400;
     if (C.TOILETS.some((toilet) => !dirtyToilet(s, toilet.floor))) {
       rates.dirtyToilet = r / T.dirtyToiletAccidentSeconds;
     }
@@ -2740,9 +2738,18 @@
       trySpawnHarassers(s);
       return s.incidents.find((inc) => inc.type === type);
     }
-    if (type === 'scumbag' || type === 'marauder') {
-      if (s.day < T.troublemakerShift ||
-          s.incidents.filter((inc) => inc.type === type).length >= (type === 'scumbag' ? 2 : 1)) return null;
+    if (type === 'scumbag') {
+      if (s.shp < T.scumbagShp || s.incidents.some((inc) => inc.type === 'scumbag')) return null;
+      const size = s.day >= 15 ? rint(s, 2, T.scumbagGroupMax) : s.day >= 11 ? rint(s, 1, 3) : rint(s, 1, 2);
+      let first = null;
+      for (let n = 0; n < size; n++) {
+        const inc = addIncident(s, 'scumbag', 0, 30 + n * 10, { targetFloor: 4, targetX: STAIRS_CX });
+        first = first || inc;
+      }
+      return first;
+    }
+    if (type === 'marauder') {
+      if (s.incidents.some((inc) => inc.type === 'marauder')) return null;
       return addIncident(s, type, 0, 30, { targetFloor: 4, targetX: STAIRS_CX });
     }
     if (type === 'fire') {
@@ -3032,6 +3039,54 @@
     emit(s, 'alarm', 'Daniel S. arrived at the ' + s.danielMilestone * T.danielMilestone + ' SHP milestone.');
   }
 
+  const CALM_ROOST_FLOOR = -1;
+
+  function calmGhost(s, inc) {
+    Object.assign(inc, {
+      calmT: T.ghostCalmSeconds, calmStepT: 0, calmFrom: { floor: inc.floor, x: inc.x, hidden: !!inc.hidden },
+      hidden: false, progress: 0,
+    });
+    if (inc.basement) Object.assign(inc, { mode: 'idle', moveT: 30 });
+    clearIncidentAssignments(s, inc);
+    s.people.forEach((p) => {
+      if (p.frozenBy === inc.id) Object.assign(p, { frozenBy: null, freezeT: 0, scared: 0 });
+    });
+    emit(s, 'good', '🕊️ The ' + C.GHOST_TIERS[inc.tier].name + ' calmed down for ' + Math.round(T.ghostCalmSeconds / 60) +
+      ' minutes and drifts to B1. Catch it with a Ghost Trap or the Spectral Crew.', { floor: inc.floor, x: inc.x });
+  }
+
+  function updateCalmedGhost(s, inc, dt) {
+    inc.calmT = Math.max(0, inc.calmT - dt);
+    if (inc.calmT < 1e-7) {
+      const from = inc.calmFrom;
+      delete inc.calmT;
+      delete inc.calmStepT;
+      delete inc.calmFrom;
+      Object.assign(inc, { floor: from.floor, x: from.x, home: from.x, phase: 0, seenCrew: [] });
+      if (inc.basement) Object.assign(inc, { hidden: from.hidden, mode: from.hidden ? 'hidden' : 'idle', moveT: 3 });
+      emit(s, 'alarm', '👻 The calmed ' + C.GHOST_TIERS[inc.tier].name + ' is roaming again!', { floor: inc.floor, x: inc.x });
+      return;
+    }
+    const roostX = doorX(1);
+    if (inc.floor !== CALM_ROOST_FLOOR) {
+      inc.calmStepT += dt;
+      while (inc.calmStepT >= T.ghostFloatSeconds && inc.floor !== CALM_ROOST_FLOOR) {
+        inc.calmStepT -= T.ghostFloatSeconds;
+        inc.floor += Math.sign(CALM_ROOST_FLOOR - inc.floor);
+      }
+    }
+    walk(inc, roostX, T.walkSpeed, dt, s);
+  }
+
+  function trySpawnMarauder(s) {
+    const milestone = Math.floor(s.shp / T.marauderMilestone);
+    if (s.marauderMilestone >= milestone) return;
+    s.marauderMilestone = milestone;
+    if (rnd(s) >= T.marauderChance || s.incidents.some((inc) => inc.type === 'marauder')) return;
+    addIncident(s, 'marauder', 0, 30, { targetFloor: 4, targetX: STAIRS_CX });
+    emit(s, 'alarm', 'A Mammoth Marauder arrived at the ' + milestone * T.marauderMilestone + ' SHP milestone.');
+  }
+
   function updateDaniel(s, inc, dt) {
     if (inc.age >= T.danielVisitSeconds - 1e-7) {
       resolveIncident(s, inc, 'left after three minutes');
@@ -3064,7 +3119,7 @@
       return;
     }
     for (const ghost of s.incidents) {
-      if (ghost.type !== 'ghost' || ghost.hidden || ghost.knockoutT > 0 ||
+      if (ghost.type !== 'ghost' || ghost.hidden || ghost.knockoutT > 0 || ghost.calmT > 0 ||
           !nearby(ghost) || inc.seenSpecial.includes(ghost.id)) continue;
       inc.seenSpecial.push(ghost.id);
       if (rnd(s) < T.danielGhostFleeChance) {
@@ -4312,6 +4367,11 @@
           if (floors.length) startFire(s, 'spread', pick(s, floors), inc.x);
         }
       }
+      // calmed ghosts drift to B1 and are harmless until the calm runs out
+      if (inc.type === 'ghost' && inc.calmT > 0) {
+        updateCalmedGhost(s, inc, dt);
+        continue;
+      }
       // moving incidents
       if (inc.type === 'ghost' && inc.basement) {
         inc.moveT -= dt;
@@ -4478,6 +4538,16 @@
           if (inc.type === 'cat') {
             unlockAchievement(s, 'catch:cat');
             emit(s, 'animalCaught', null, { animal: 'cat', floor: inc.floor, x: inc.x, face: 1 });
+          }
+          if (inc.type === 'ghost') {
+            if (rnd(s) >= C.GHOST_TIERS[inc.tier].managerCalmChance) {
+              inc.progress = 0;
+              emit(s, 'info', '👔 ' + workers.map((c) => c.name).join(' & ') + ' failed to calm the ' + C.GHOST_TIERS[inc.tier].name + '. Try again!', { floor: inc.floor, x: inc.x });
+              continue;
+            }
+            workers.forEach((c) => awardCrewXp(s, c));
+            calmGhost(s, inc);
+            continue;
           }
           workers.forEach((c) => awardCrewXp(s, c));
           if (inc.type === 'overheat' && rnd(s) < 0.15) {
@@ -5339,7 +5409,7 @@
           emit(s, 'alarm', 'Crossed trapping rays caused a flash and summoned a tier ' + tier + ' ghost on the top floor.',
             { crossover: true, floor: inc.floor, x: inc.x });
         }
-        const chance = spectralChance(s, inc.tier, fighters.length);
+        const chance = inc.calmT > 0 ? 1 : spectralChance(s, inc.tier, fighters.length);
         if (chance < 1 && rnd(s) >= chance) {
           inc.responder = null;
           fighters.forEach((fighter) => Object.assign(fighter, { phase: 'leaving', scared: true, work: 0, state: 'idle', goal: null }));
@@ -5900,7 +5970,7 @@
       case 'toiletjam':
         return c.role === 'janitor';
       case 'ghost':
-        return inc.knockoutT > 0 ? inc.tier <= 2 && c.role === 'janitor' : c.role === 'manager' && !inc.basement;
+        return inc.knockoutT > 0 ? inc.tier <= 2 && c.role === 'janitor' : c.role === 'manager' && !inc.basement && !(inc.calmT > 0);
       case 'cat':
         return c.role === 'janitor' || c.role === 'manager';
       case 'intruder':
@@ -5969,6 +6039,7 @@
     toolbox: ['malfunction', 'overheat'],
     mop: ['mess'],
     holywater: ['ghost', 'shadow', 'possessed'],
+    ghosttrap: ['ghost'],
   };
 
   function advancedMedkitTarget(s, inc) {
@@ -6031,6 +6102,8 @@
         .forEach((inc) => {
           if (k === 'medkit' && (inc.stabilized || inc.carAccident)) return;
           if (k === 'advancedMedkit' && !advancedMedkitTarget(s, inc)) return;
+          if (k === 'ghosttrap' && !(inc.calmT > 0)) return;
+          if (k === 'holywater' && inc.type === 'ghost' && inc.calmT > 0) return;
           const def = C.INCIDENTS[inc.type];
           out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
@@ -6121,6 +6194,23 @@
           return false;
         }
         resolveIncident(s, inc, 'revived with an Advanced Medikit by ' + c.name, true);
+        ok = true;
+      } else if (inc.type === 'ghost' && c.item.type === 'holywater') {
+        if (inc.calmT > 0) {
+          emit(s, 'info', 'That ghost is already calm. Use a Ghost Trap to catch it.');
+          return false;
+        }
+        if (rnd(s) < C.GHOST_TIERS[inc.tier].holyWaterChance) calmGhost(s, inc);
+        else emit(s, 'alarm', '💧 The ' + C.GHOST_TIERS[inc.tier].name + ' shrugged off the holy water!', { floor: inc.floor, x: inc.x });
+        ok = true;
+      } else if (c.item.type === 'ghosttrap') {
+        if (!(inc.calmT > 0)) {
+          emit(s, 'info', 'The Ghost Trap only works on calmed ghosts. Calm it first.');
+          return false;
+        }
+        unlockAchievement(s, 'catch:ghost');
+        if (inc.tier >= 3) unlockAchievement(s, 'catch:highGhost');
+        resolveIncident(s, inc, 'caught in a Ghost Trap by ' + c.name + '!');
         ok = true;
       } else if (inc.type === 'possessed') {
         const e = elevById(s, inc.elev);
@@ -7370,6 +7460,7 @@
     s.divineShpOffset += s.shp;
     s.shp = 0;
     s.danielMilestone = 0;
+    s.marauderMilestone = 0;
     s.divineResetDay = s.day;
     unlockAchievement(s, 'event:divineReset');
     return { ok: true, msg: c.name + ' activated Divine Reset: SHP reset to zero for 20,000 joy.' };
@@ -7537,7 +7628,7 @@
     }
     for (const ghost of s.incidents) {
       if (ghost.type !== 'ghost' || ghost.tier < 2 || ghost.hidden || ghost.escortedBy || ghost.detained ||
-          policeHolding(s, ghost) || ghost.knockoutT > 0 ||
+          policeHolding(s, ghost) || ghost.knockoutT > 0 || ghost.calmT > 0 ||
           Math.floor((ghost.age + 1e-7) / T.furnitureThrowSeconds) <=
           Math.floor((ghost.age - dt + 1e-7) / T.furnitureThrowSeconds)) continue;
       const target = s.people.filter((p) => exposed(p) && p.floor === ghost.floor && Math.abs(p.x - ghost.x) <= 100)
@@ -7899,6 +7990,7 @@
     if (!opts.noIncidents) {
       trySpawnIncidents(s, dt);
       trySpawnHolidayVisitors(s);
+      trySpawnMarauder(s);
     }
     updatePoisoning(s);
     trySpawnDaniel(s);
@@ -8068,6 +8160,7 @@
       if (s.emergencyLightsActive === undefined) s.emergencyLightsActive = false;
       if (s.poisoningMilestone === undefined) s.poisoningMilestone = Math.floor(s.shp / 500);
       if (s.danielMilestone === undefined) s.danielMilestone = Math.floor(s.shp / T.danielMilestone);
+      if (s.marauderMilestone === undefined) s.marauderMilestone = Math.floor(s.shp / T.marauderMilestone);
       if (s.milestoneRulesV2 === undefined) {
         s.danielMilestone = Math.min(s.danielMilestone, Math.floor(s.shp / T.danielMilestone));
         s.milestoneRulesV2 = true;
@@ -8091,6 +8184,7 @@
         if (object(d) && object(d.stock) && d.stock.donut === undefined) d.stock.donut = C.ITEMS.donut.stock;
         if (object(d) && object(d.stock) && d.stock.advancedMedkit === undefined) d.stock.advancedMedkit = C.ITEMS.advancedMedkit.stock;
         if (object(d) && object(d.stock) && d.stock.torch === undefined) d.stock.torch = C.ITEMS.torch.stock;
+        if (object(d) && object(d.stock) && d.stock.ghosttrap === undefined) d.stock.ghosttrap = C.ITEMS.ghosttrap.stock;
         if (object(d) && object(d.stock)) Object.keys(C.ITEMS).forEach((key) => {
           if (Number.isFinite(d.stock[key]) && d.stock[key] >= 0) d.stock[key] = Math.min(d.stock[key], C.ITEMS[key].stock);
         });
@@ -8385,7 +8479,7 @@
         Array.isArray(i.presents) && i.presents.length === i.loot &&
         i.presents.every((money) => Number.isInteger(money) && money >= 10 && money <= 100) &&
         i.fleeT >= 0 && i.fleeT <= 5 && i.age >= 0)) &&
-      (!['scumbag', 'marauder'].includes(i.type) || (s.day >= T.troublemakerShift &&
+      (!['scumbag', 'marauder'].includes(i.type) || (
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'shpT', 'theftT', 'messT', 'fireT', 'stamina']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'stealing', 'stairs'].includes(i.mode) &&
@@ -8411,6 +8505,11 @@
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
       (i.type !== 'ghost' || (Number.isInteger(i.tier) && i.tier >= 1 && i.tier <= 4 &&
+        (i.calmT === undefined || (Number.isFinite(i.calmT) && i.calmT > 0 && i.calmT <= T.ghostCalmSeconds &&
+          Number.isFinite(i.calmStepT) && i.calmStepT >= 0 && i.calmStepT < T.ghostFloatSeconds + 1e-6 &&
+          object(i.calmFrom) && Number.isInteger(i.calmFrom.floor) && i.calmFrom.floor >= 0 && i.calmFrom.floor < C.FLOORS &&
+          Number.isFinite(i.calmFrom.x) && typeof i.calmFrom.hidden === 'boolean' && !i.hidden &&
+          Number.isInteger(i.floor) && i.floor >= CALM_ROOST_FLOOR && i.floor < C.FLOORS)) &&
         (i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
         (i.basement === undefined || (i.basement === true && s.day >= T.basementShift && typeof i.hidden === 'boolean' &&
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
@@ -8562,6 +8661,8 @@
         !Number.isInteger(s.poisoningMilestone) || s.poisoningMilestone < 0 || s.poisoningMilestone > Math.floor((s.shp + s.divineShpOffset) / 500) ||
         s.milestoneRulesV2 !== true ||
         !Number.isInteger(s.danielMilestone) || s.danielMilestone < 0 || s.danielMilestone > Math.floor((s.shp + s.divineShpOffset) / 700) ||
+        !Number.isInteger(s.marauderMilestone) || s.marauderMilestone < 0 || s.marauderMilestone > Math.floor((s.shp + s.divineShpOffset) / T.marauderMilestone) ||
+        (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'scumbag').length > T.scumbagGroupMax) ||
         (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'daniel').length > 1) ||
         typeof s.fireLockdown !== 'boolean' || typeof s.emergencyLightsActive !== 'boolean' ||
         (s.emergencyLightsActive && !s.fireLockdown) || !Number.isInteger(s.sprinklerDay) || s.sprinklerDay < 0 || s.sprinklerDay > s.day ||

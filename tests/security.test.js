@@ -123,27 +123,54 @@ test('CCTV patrol works from guard level 1, avoids duplicate jobs and respects m
   assert.equal(guard.goal.intent, null);
 });
 
-test('new troublemakers unlock on shift 20, respect population limits and naturally spawn', () => {
+test('scumbag groups unlock at 2,000 SHP with shift-based sizes and marauders roll 30% per 1,333 SHP', () => {
   const s = sim.createState(813);
-  s.day = 19;
   assert.equal(sim.spawnRandomIncident(s, 'scumbag'), null);
-  assert.equal(sim.spawnRandomIncident(s, 'marauder'), null);
-  s.day = 20;
-  assert.ok(sim.spawnRandomIncident(s, 'scumbag'));
-  assert.ok(sim.spawnRandomIncident(s, 'scumbag'));
-  assert.equal(sim.spawnRandomIncident(s, 'scumbag'), null);
+  s.shp = 2000;
+  for (const [day, min, max] of [[1, 1, 2], [10, 1, 2], [11, 1, 3], [14, 1, 3], [15, 2, 4], [30, 2, 4]]) {
+    const sizes = new Set();
+    for (let seed = 0; seed < 200; seed++) {
+      const world = sim.createState(seed);
+      Object.assign(world, { day, shp: 2000 });
+      assert.ok(sim.spawnRandomIncident(world, 'scumbag'));
+      sizes.add(world.incidents.filter((inc) => inc.type === 'scumbag').length);
+      assert.equal(sim.spawnRandomIncident(world, 'scumbag'), null);
+    }
+    assert.equal(Math.min(...sizes), min, 'shift ' + day);
+    assert.equal(Math.max(...sizes), max, 'shift ' + day);
+  }
   assert.ok(sim.spawnRandomIncident(s, 'marauder'));
   assert.equal(sim.spawnRandomIncident(s, 'marauder'), null);
-  for (const type of ['scumbag', 'marauder']) {
-    let spawned = false;
-    for (let seed = 0; seed < 50000 && !spawned; seed++) {
-      const world = sim.createState(seed);
-      world.day = 20;
-      sim.advance(world, 0.05, { noPeople: true });
-      spawned = world.incidents.some((inc) => inc.type === type);
-    }
-    assert.equal(spawned, true, type + ' must participate in normal incident spawning');
+  let spawned = false;
+  for (let seed = 0; seed < 50000 && !spawned; seed++) {
+    const world = sim.createState(seed);
+    world.shp = 2000;
+    world.day = 2;
+    sim.advance(world, 0.05, { noPeople: true });
+    spawned = world.incidents.some((inc) => inc.type === 'scumbag');
   }
+  assert.equal(spawned, true, 'scumbags must participate in normal incident spawning');
+  let rolls = 0;
+  let arrivals = 0;
+  for (let seed = 0; seed < 400; seed++) {
+    const world = sim.createState(seed);
+    world.shp = 1332;
+    sim.advance(world, 0.05, { noPeople: true });
+    assert.equal(world.marauderMilestone, 0);
+    assert.ok(!world.incidents.some((inc) => inc.type === 'marauder'));
+    world.shp = 1333;
+    sim.advance(world, 0.05, { noPeople: true });
+    assert.equal(world.marauderMilestone, 1);
+    rolls++;
+    if (world.incidents.some((inc) => inc.type === 'marauder')) arrivals++;
+    world.incidents = world.incidents.filter((inc) => inc.type !== 'marauder');
+    sim.advance(world, 0.05, { noPeople: true });
+    assert.ok(!world.incidents.some((inc) => inc.type === 'marauder'), 'one roll per milestone');
+    world.shp = 2666;
+    sim.advance(world, 0.05, { noPeople: true });
+    assert.equal(world.marauderMilestone, 2);
+  }
+  assert.ok(arrivals / rolls > 0.2 && arrivals / rolls < 0.4, 'arrival rate ' + arrivals / rolls);
 });
 
 test('scumbags visibly steal, reduce joy, leave recurring-SHP poo and start stage-one fires', () => {
