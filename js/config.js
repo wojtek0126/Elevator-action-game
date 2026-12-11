@@ -171,6 +171,7 @@
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
     securityBooth: { name: 'Security Booth', price: 450, unlock: 3, requires: 'cctv', icon: '🛡️', desc: 'Unlock heavyset security guards from shift 3. Guards patrol CCTV sightings without Auto-Patrol, remove troublemakers and gain four levels of speed and power.' },
     animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs, chickens and reindeer across the tower and catch them. Manual orders take priority.' },
+    floorCare: { name: 'Floor Care', price: 600, unlock: 1, icon: '🧽', desc: 'Order any staff member to look after one floor. They go there and handle the jobs they can do: janitors clean messes and jammed toilets, medics treat the injured, technicians fix lights and machines, and guards remove troublemakers. Manual orders take priority.' },
     contract: { name: 'Hospital Contract', price: 1350, unlock: 4, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
     blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
     muzak: { name: 'Elevator Muzak', price: 900, icon: '🎵', desc: '+15% joy from every trip.' },

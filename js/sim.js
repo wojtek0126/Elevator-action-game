@@ -380,6 +380,7 @@
       exorcismDay: 0,
       patrol: role === 'security',
       animalWatch: false,
+      careFloor: null,
       patrolTimer: 0,
       socialRemaining: 0,
       seat: null,
@@ -3203,6 +3204,7 @@
       c.task = null;
       c.patrol = false;
       c.animalWatch = false;
+      c.careFloor = null;
       commandCrew(s, c.id, C.STAFF_HIDEOUT_FLOOR, C.STAFF_HIDEOUT_X, { type: 'hide' });
       emit(s, 'alarm', c.name + ' lost half their stamina to Daniel S. and fled to the staff hideout.');
     }
@@ -4020,6 +4022,7 @@
       releaseCrewService(s, c, c.task);
       c.patrol = false;
       c.animalWatch = false;
+      c.careFloor = null;
       commandCrew(s, c.id, 0, 30, { type: 'flee' });
       if (c.floor > 0) {
         c.via = 'stairs';
@@ -4085,6 +4088,7 @@
       victim.follow = null;
       victim.patrol = false;
       victim.animalWatch = false;
+      victim.careFloor = null;
       victim.state = 'idle';
       victim.terrified = T.ghostFearSeconds;
     }
@@ -5568,6 +5572,7 @@
     releaseCrewService(s, c, c.task);
     c.patrol = false;
     c.animalWatch = false;
+    c.careFloor = null;
     c.preferredLift = e.id;
     commandCrew(s, c.id, c.floor, doorX(e.idx), { type: 'board', elev: e.id });
     return { ok: true, msg: 'Boarding for shelter. New orders or LEAVE ELEVATOR end the stay.' };
@@ -7230,6 +7235,50 @@
     }
   }
 
+  const FLOOR_CARE_TYPES = ['mess', 'toiletjam', 'injury', 'cat', 'malfunction', 'overheat', 'lightsout'];
+
+  function setFloorCare(s, crewId, floor) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c) return { ok: false, msg: 'Select a staff member.' };
+    if (floor === null) {
+      c.careFloor = null;
+      return { ok: true, msg: c.name + ' stopped floor care.' };
+    }
+    if (!s.upgrades.floorCare) return { ok: false, msg: 'Buy Floor Care first.' };
+    if (!Number.isInteger(floor) || floor < C.MIN_FLOOR || floor >= C.FLOORS || floor === C.STAFF_HIDEOUT_FLOOR) {
+      return { ok: false, msg: 'Choose a floor to look after.' };
+    }
+    if (s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
+      ['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state)) {
+      return { ok: false, msg: 'Only active staff can take care of a floor.' };
+    }
+    c.careFloor = floor;
+    c.patrol = false;
+    c.awaitingOrders = false;
+    c.patrolTimer = 0;
+    return { ok: true, msg: c.name + ' will look after floor ' + floorLabel(floor) + '. Manual orders still take priority.' };
+  }
+
+  function updateFloorCare(s) {
+    if (!s.upgrades.floorCare) return;
+    for (const c of s.crew) {
+      if (c.careFloor === null || c.careFloor === undefined || c.awaitingOrders || c.autoRecovery || c.hp <= 0 || c.exhausted ||
+          (c.role === 'security' && c.terrified > 0) || !['idle', 'walk', 'chatting'].includes(c.state) || c.task) continue;
+      if (c.follow && s.incidents.some((inc) => inc.id === c.follow)) continue;
+      const intent = c.goal && c.goal.intent;
+      if (c.goal && (!intent || !['patrol', 'social'].includes(intent.type))) continue;
+      const jobs = s.incidents.filter((inc) => Math.round(inc.floor) === c.careFloor &&
+        (FLOOR_CARE_TYPES.includes(inc.type) || (c.role === 'security' && SECURITY_TARGETS.includes(inc.type))) &&
+        canHelp(c, inc) && !(inc.type === 'injury' && inc.stabilized) &&
+        !s.crew.some((other) => other !== c && ((other.goal && other.goal.intent && other.goal.intent.id === inc.id) || other.follow === inc.id)));
+      jobs.sort((a, b) => Math.abs(c.x - a.x) - Math.abs(c.x - b.x));
+      if (jobs.length) {
+        commandCrew(s, c.id, jobs[0].floor, jobs[0].x, { type: 'incident', id: jobs[0].id });
+      } else if (Math.round(c.floor) !== c.careFloor && (!c.goal || c.goal.floor !== c.careFloor)) {
+        commandCrew(s, c.id, c.careFloor, wingX(s), { type: 'patrol' });
+      }
+    }
+  }
   function updatePatrol(s, dt) {
     for (const c of s.crew) {
       const security = c.role === 'security';
@@ -8022,6 +8071,7 @@
       trySpawnBirdInvasion(s);
     }
     updateAnimalWatch(s);
+    updateFloorCare(s);
     updatePatrol(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
@@ -8073,6 +8123,7 @@
       if (c.patrol === undefined) c.patrol = false;
       if (c.torch === undefined) c.torch = false;
       if (c.animalWatch === undefined) c.animalWatch = false;
+      if (c.careFloor === undefined) c.careFloor = null;
       if (c.donutT === undefined) c.donutT = 0;
       if (c.wcRemaining === undefined) c.wcRemaining = 0;
       if (c.mealRemaining === undefined) c.mealRemaining = 0;
@@ -8276,6 +8327,7 @@
       typeof c.awaitingOrders === 'boolean' && typeof c.fleeing === 'boolean' &&
       typeof c.patrol === 'boolean' && Number.isFinite(c.patrolTimer) && c.patrolTimer >= 0 && c.patrolTimer <= T.patrolPauseSeconds &&
       typeof c.animalWatch === 'boolean' && (!c.animalWatch || c.role === 'janitor') &&
+      (c.careFloor === null || (Number.isInteger(c.careFloor) && c.careFloor >= C.MIN_FLOOR && c.careFloor < C.FLOORS && c.careFloor !== C.STAFF_HIDEOUT_FLOOR)) &&
       Number.isFinite(c.socialRemaining) && c.socialRemaining >= 0 && c.socialRemaining <= 8 && validSeat(c.seat) &&
       (c.state !== 'chatting' || (c.seat && c.floor === c.seat.floor && c.x === c.seat.x && c.socialRemaining > 0)) &&
       (c.state !== 'seated' || (c.seat && c.floor === c.seat.floor && c.x === c.seat.x &&
@@ -8848,7 +8900,7 @@
     commandCrew, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
-    setCrewPatrol, setAnimalWatch, loungeSafe, startFire, hasChatPartner, battleWorkers,
+    setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,

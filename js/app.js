@@ -246,7 +246,8 @@
     $('crew-detail').textContent = c ? crewStatus(c) + '. ' + C.ROLES[c.role].skills +
       (c.role === 'security' ? ' Battle power: ' + sim.securityPower(c) + '.' : '') +
       (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') +
-      (c.torch ? ' Wearing an emergency torch.' : '') : 'Select a crew member to issue orders.';
+      (c.torch ? ' Wearing an emergency torch.' : '') +
+      (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
     const liftPicker = $('crew-elevator');
     if (!liftPicker.options.length) state.elevators.forEach((e) => {
@@ -272,6 +273,24 @@
     $('animal-watch-crew').disabled = !c || c.role !== 'janitor' || !!state.over || state.dayEnded || state.won ||
       (!c.animalWatch && (unavailable || !state.upgrades.cctv || !state.upgrades.animalWatch));
     $('animal-watch-crew').title = 'Requires CCTV Cameras and Animal Watch. Janitors watch the whole tower; manual orders take priority.';
+    const carePicker = $('care-floor');
+    if (!carePicker.options.length) for (let f = C.FLOORS - 1; f >= C.MIN_FLOOR; f--) {
+      if (f === C.STAFF_HIDEOUT_FLOOR) continue;
+      const option = document.createElement('option');
+      option.value = String(f);
+      option.textContent = sim.floorLabel(f);
+      carePicker.appendChild(option);
+    }
+    if (document.activeElement !== carePicker) {
+      const caring = c && c.careFloor !== null && c.careFloor !== undefined;
+      carePicker.value = String(caring ? c.careFloor : c && c.floor !== C.STAFF_HIDEOUT_FLOOR ? Math.round(c.floor) : carePicker.value);
+    }
+    const caring = !!c && c.careFloor !== null && c.careFloor !== undefined;
+    $('care-floor-crew').textContent = caring ? 'STOP FLOOR CARE' : 'FLOOR CARE';
+    $('care-floor-crew').setAttribute('aria-pressed', String(caring));
+    $('care-floor-crew').disabled = !c || !!state.over || state.dayEnded || state.won || (!caring && (unavailable || !state.upgrades.floorCare));
+    carePicker.disabled = !c || !!state.over || state.dayEnded || state.won || !state.upgrades.floorCare;
+    $('care-floor-crew').title = 'Requires Floor Care. The selected staff member patrols the chosen floor and handles the jobs their role can do. Manual orders take priority.';
     $('sit-crew').textContent = c && c.state === 'seated' ? 'STAND UP' : 'SIT AND RECOVER';
     $('sit-crew').disabled = unavailable;
     $('wc-crew').disabled = unavailable || !!state.over || state.dayEnded || state.won ||
@@ -1214,6 +1233,18 @@
     $('animal-watch-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       const result = sim.setAnimalWatch(state, selectedCrew, c ? !c.animalWatch : true);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('care-floor').addEventListener('change', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      if (c && c.careFloor !== null && c.careFloor !== undefined) showToast(sim.setFloorCare(state, selectedCrew, Number($('care-floor').value)).msg);
+      updateUi();
+    });
+    $('care-floor-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      const caring = !!c && c.careFloor !== null && c.careFloor !== undefined;
+      const result = sim.setFloorCare(state, selectedCrew, caring ? null : Number($('care-floor').value));
       showToast(result.msg);
       updateUi();
     });
