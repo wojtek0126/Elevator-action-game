@@ -404,8 +404,7 @@
     }
     const action = sim.crewActions(state, c.id, inc.floor, inc.x).find((item) =>
       item.useful && item.intent && ['incident', 'knockout'].includes(item.intent.type) && item.intent.id === inc.id);
-    if (action) {
-      sim.performAction(state, c.id, action);
+    if (action && sim.performAction(state, c.id, action)) {
       if (trackedElevator !== null || trackedCctv !== null) {
         trackedCctv = null;
         trackedElevator = null;
@@ -418,6 +417,35 @@
       showToast('Unable to dispatch ' + c.name + ' to this incident.');
     }
     updateUi();
+  }
+
+  function chooseIncidentAssignment(incidentId, crewId, actionType) {
+    const result = sim.dispatchIncident(state, incidentId, crewId, actionType);
+    if (result.ok) {
+      trackedCctv = null;
+      trackedElevator = null;
+      selectedCrew = result.crew;
+      renderer.view.selected = result.crew;
+    }
+    showToast(result.msg);
+    updateUi();
+  }
+
+  function openIncidentAssignments(event, incidentId) {
+    const choices = sim.incidentAssignments(state, incidentId);
+    if (choices.length < 2) {
+      showToast('Incident assignment options have changed. Please try again.');
+      updateUi();
+      return;
+    }
+    const options = [{ label: 'Assign nearest eligible staff member', run: () => chooseIncidentAssignment(incidentId) }];
+    options.push(...choices.map((choice) => ({
+      crewId: choice.crewId,
+      label: choice.label,
+      run: () => chooseIncidentAssignment(incidentId, choice.crewId, choice.intent.type),
+    })));
+    const rect = event.currentTarget.getBoundingClientRect();
+    openMenu(rect.left, rect.bottom, options);
   }
 
   function updateIncidents() {
@@ -443,7 +471,8 @@
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
         inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : def.name;
       const assigned = state.crew.filter((c) =>
-        (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === inc.id) ||
+        (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
+          (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
         c.follow === inc.id || (c.task === inc.id && sim.canHelp(c, inc)));
       const progress = def.work > 0 && inc.progress > 0 ? Math.min(100, Math.floor(inc.progress / def.work * 100)) : null;
       const responder = inc.responder !== null ? state.responders.find((r) => r.id === inc.responder) : null;
@@ -483,8 +512,9 @@
         detail = ' · Ghost tier ' + inc.tier + ' · Cleanup success: ' +
           Math.round(sim.spectralChance(state, inc.tier, Math.max(1, fighters)) * 100) + '%' + detail;
       }
-      const action = incidentActionLabel(inc);
-      const actionDisabled = incidentActionDisabled(inc);
+      const multipleAssignments = state.upgrades.managementIntelligence && sim.incidentAssignments(state, inc.id).length > 1;
+      const action = multipleAssignments ? 'ASSIGN ▾' : incidentActionLabel(inc);
+      const actionDisabled = multipleAssignments ? '' : incidentActionDisabled(inc);
       const row = document.createElement('div');
       row.className = 'incident-card';
       row.innerHTML = '<span class="incident-icon">' + def.icon + '</span><span class="incident-copy"><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(floorName) + (inc.elev ? ' · Cab ' + escapeHtml(inc.elev) : '') + escapeHtml(detail) + '</small><small class="incident-status">' + escapeHtml(status) + '</small></span><span class="incident-actions"><button type="button">' + action + '</button><button type="button" class="focus-incident">FOCUS</button></span>';
@@ -496,7 +526,20 @@
         row.querySelector('button').textContent = inc.type === 'roofdamage' ? 'BOOKED' : 'ON WAY';
       }
       if (deadline) row.querySelector('.incident-copy').insertAdjacentHTML('beforeend', deadline);
-      row.querySelector('button').addEventListener('click', () => respondTo(inc));
+      row.querySelector('button').addEventListener('click', (event) => {
+        if (multipleAssignments) openIncidentAssignments(event, inc.id);
+        else respondTo(inc);
+      });
+      if (multipleAssignments && emergencyServiceFor(inc)) {
+        const serviceButton = document.createElement('button');
+        serviceButton.type = 'button';
+        serviceButton.textContent = incidentActionLabel(inc);
+        const reason = incidentActionDisabled(inc);
+        serviceButton.disabled = !!reason;
+        serviceButton.title = reason;
+        serviceButton.addEventListener('click', () => respondTo(inc));
+        row.querySelector('.incident-actions').insertBefore(serviceButton, row.querySelector('.focus-incident'));
+      }
       const focus = () => {
         trackedCctv = ['towerEngineer', 'towerSaboteur'].includes(inc.type) || inc.sceneVictim ? 'incident:' + inc.id : null;
         trackedCrew = null;
@@ -827,7 +870,7 @@
     $('track-cctv').setAttribute('aria-pressed', String(trackedCctv !== null));
   }
 
-  function openMenu(clientX, clientY, options) {
+  function openMenu(clientX, clientY, options, context) {
     const menu = $('context-menu');
     menu.innerHTML = '';
     if (!options.length) {
@@ -839,13 +882,23 @@
     options.forEach((option) => {
       const button = document.createElement('button');
       button.className = 'action-option';
-      button.textContent = option.label;
+      const worker = option.crewId !== undefined && state.crew.find((person) => person.id === option.crewId);
+      if (worker) {
+        const name = document.createElement('span');
+        name.setAttribute('data-no-localize-name', '');
+        name.textContent = worker.name;
+        button.append(name, document.createTextNode(' · ' + option.label));
+      } else button.textContent = option.label;
       button.disabled = option.useful === false;
       button.addEventListener('click', () => {
-        if (option.run) option.run();
-        else if (option.restockKind) showToast(sim.dispatchRestock(state, option.restockKind, option.restockIndex).msg);
+        const available = !context || option.crewId === undefined ||
+          sim.crewContextActions(state, context.floor, context.x, context.selectedId, context.clickedCrewId)
+            .some((candidate) => JSON.stringify(candidate) === JSON.stringify(option));
+        if (!available) showToast('That action is no longer available.');
+        else if (option.run) option.run();
+        else if (option.restockKind) showToast(sim.dispatchRestock(state, option.restockKind, option.restockIndex, option.crewId).msg);
         else {
-          const c = state.crew.find((person) => person.id === selectedCrew);
+          const c = state.crew.find((person) => person.id === (option.crewId === undefined ? selectedCrew : option.crewId));
           if (c) {
             if (option.boardElev) showToast(sim.occupyCrewElevator(state, c.id, option.boardElev).msg);
             else if (sim.performAction(state, c.id, option)) showToast(option.label);
@@ -878,37 +931,27 @@
     const cabinetClick = state.fireExtinguishers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
     const victim = state.crew.find((c) => c.state === 'down' && c.floor === floor &&
       Math.abs(c.x - point.x) < 9 && crewInjury(c));
-    if (victim) {
-      openMenu(event.clientX, event.clientY, crewAidOptions(victim));
-      return;
-    }
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(divineClick && c.id === selectedCrew) &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
       c.floor === floor && Math.abs(c.x - point.x) < 9);
-    if (crew) {
-      trackedCctv = null;
-      selectedCrew = crew.id;
-      renderer.view.selected = crew.id;
-      $('canvas-hint').textContent = crew.name + ' selected · click a destination to issue an order.';
-      $('context-menu').hidden = true;
-      updateCrew();
-      return;
-    }
-    const selected = state.crew.find((c) => c.id === selectedCrew);
-    if (!selected || selected.hp <= 0 || selected.state === 'dead' || selected.state === 'hidden' || selected.state === 'down' || selected.state === 'hospital' || selected.state === 'sleeping' || selected.exhausted) {
-      const options = sim.restockActions(state, floor, point.x);
-      if (options.length) {
-        openMenu(event.clientX, event.clientY, options);
-        return;
-      }
-      showToast('Select an available crew member first.');
-      return;
-    }
-    const actions = sim.crewActions(state, selected.id, floor, point.x);
-    openMenu(event.clientX, event.clientY, actions);
-    $('canvas-hint').textContent = 'Choose an action for ' + selected.name + ' on floor ' + sim.floorLabel(floor) + '.';
+    const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };
+    const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
+    if (crew && !victim) actions.unshift({
+      label: 'Select ' + crew.name,
+      run: () => {
+        trackedCctv = null;
+        selectedCrew = crew.id;
+        renderer.view.selected = crew.id;
+        $('canvas-hint').textContent = crew.name + ' selected · click a destination to issue an order.';
+        updateCrew();
+      },
+    });
+    if (victim) actions.unshift(...crewAidOptions(victim));
+    actions.push(...sim.restockActions(state, floor, point.x));
+    openMenu(event.clientX, event.clientY, actions, context);
+    $('canvas-hint').textContent = 'Choose a staff member and action on floor ' + sim.floorLabel(floor) + '.';
   }
 
   function setupCanvas() {

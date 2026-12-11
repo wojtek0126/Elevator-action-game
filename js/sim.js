@@ -5550,7 +5550,19 @@
     return kind === 'dispenser' ? Object.keys(C.ITEMS).some((key) => target.stock[key] < C.ITEMS[key].stock) : target.stock === 0;
   }
 
-  function dispatchRestock(s, kind, index) {
+  function restockHelpers(s, kind, index) {
+    if (!['dispenser', 'extinguisher'].includes(kind) || s.over || s.won || s.dayEnded) return [];
+    const locations = restockTargets(s, kind);
+    if (index !== undefined && (!Number.isInteger(index) || !locations[index])) return [];
+    if (s.crew.some((c) => c.goal?.intent?.type === 'restockDispenser' && c.goal.intent.kind === kind)) return [];
+    const targets = index === undefined ? locations : [locations[index]];
+    if (!targets.some((target) => needsRestock(target, kind))) return [];
+    return s.crew.filter((c) => ['janitor', 'manager'].includes(c.role) && c.hp > 0 && c.stamina > 0 &&
+      !c.exhausted && !c.fleeing && c.state === 'idle' && !c.goal && !c.task &&
+      !(c.follow && s.incidents.some((inc) => inc.id === c.follow)));
+  }
+
+  function dispatchRestock(s, kind, index, crewId) {
     if (!['dispenser', 'extinguisher'].includes(kind)) return { ok: false, msg: 'Select a valid restocking job.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Restocking requires an active shift.' };
     const locations = restockTargets(s, kind);
@@ -5563,9 +5575,7 @@
     if (!targets.some((i) => needsRestock(locations[i], kind))) {
       return { ok: false, msg: index === undefined ? 'All selected supplies are already full.' : 'This location is already fully stocked.' };
     }
-    const available = s.crew.filter((c) => ['janitor', 'manager'].includes(c.role) && c.hp > 0 && c.stamina > 0 &&
-      !c.exhausted && !c.fleeing && c.state === 'idle' && !c.goal && !c.task &&
-      !(c.follow && s.incidents.some((inc) => inc.id === c.follow)));
+    const available = restockHelpers(s, kind, index).filter((c) => crewId === undefined || c.id === crewId);
     available.sort((a, b) => (a.role === b.role ? 0 : a.role === 'janitor' ? -1 : 1) ||
       (Math.abs(a.floor - C.STAFF_STORE.floor) * C.FLOOR_H + Math.abs(a.x - C.STAFF_STORE.x)) -
       (Math.abs(b.floor - C.STAFF_STORE.floor) * C.FLOOR_H + Math.abs(b.x - C.STAFF_STORE.x)));
@@ -6336,6 +6346,73 @@
     }
     out.push({ icon: '🚶', label: 'Walk here (floor ' + floorLabel(floor) + ')', floor, x, intent: null, useful: true });
     return out;
+  }
+
+  function crewContextActions(s, floor, x, selectedId, clickedCrewId) {
+    if (s.over || s.won || s.dayEnded) return [];
+    const actions = [];
+    for (const c of s.crew) {
+      for (const action of crewActions(s, c.id, floor, x)) {
+        if (action.restockKind !== undefined) continue;
+        const personal = action.drink || action.eat || action.calm || action.selfHeal || action.drop || action.torch !== undefined;
+        if (personal && c.id !== selectedId && c.id !== clickedCrewId) continue;
+        if (action.useful === false) continue;
+        if (['toilet', 'meal'].includes(action.intent?.type) && c.goal?.intent?.type === action.intent.type) continue;
+        if (action.intent?.type === 'use' && action.intent.inc !== undefined &&
+            s.incidents.some((inc) => inc.id === action.intent.inc && inc.hidden)) continue;
+        if (['clean', 'maint'].includes(action.intent?.type)) {
+          const e = elevById(s, action.intent.elev);
+          if (!e || e.broken || e.possessed || e.falling || s.fireLockdown) continue;
+        }
+        if (action.boardElev) {
+          const e = elevById(s, action.boardElev);
+          if (!e || fireActive(s) || !usable(e) || e.held || s.fireLockdown ||
+              !serves(e, c.floor) || e.riders.length >= capacity(e)) continue;
+        }
+        if (action.phone && s.money < servicePrice(s, action.phone)) continue;
+        actions.push({ ...action, crewId: c.id });
+      }
+    }
+    for (const action of restockActions(s, floor, x)) {
+      for (const c of restockHelpers(s, action.restockKind, action.restockIndex)) {
+        actions.push({ ...action, crewId: c.id });
+      }
+    }
+    return actions;
+  }
+
+  function incidentAssignments(s, incidentId) {
+    const inc = s.incidents.find((item) => item.id === incidentId);
+    if (!inc || inc.responder !== null || inc.hidden || s.over || s.won || s.dayEnded ||
+        ['towerEngineer', 'towerSaboteur'].includes(inc.type)) return [];
+    const actions = crewContextActions(s, inc.floor, inc.x, null);
+    return actions.filter((action) => {
+      const intent = action.intent;
+      if (!intent) return false;
+      if (intent.type === 'use') return intent.inc === inc.id;
+      if (!['incident', 'knockout'].includes(intent.type) || intent.id !== inc.id) return false;
+      return intent.type !== 'incident' || !actions.some((other) =>
+        other.crewId === action.crewId && other.intent?.type === 'knockout' && other.intent.id === inc.id);
+    });
+  }
+
+  function dispatchIncident(s, incidentId, crewId, actionType) {
+    const inc = s.incidents.find((item) => item.id === incidentId);
+    let choices = incidentAssignments(s, incidentId);
+    if (crewId !== undefined) choices = choices.filter((action) => action.crewId === crewId &&
+      (actionType === undefined || action.intent.type === actionType));
+    else if (inc) choices.sort((a, b) => {
+      const first = s.crew.find((c) => c.id === a.crewId);
+      const second = s.crew.find((c) => c.id === b.crewId);
+      return (Math.abs(first.floor - inc.floor) * C.FLOOR_H + Math.abs(first.x - inc.x)) -
+        (Math.abs(second.floor - inc.floor) * C.FLOOR_H + Math.abs(second.x - inc.x)) ||
+        (a.intent.type === 'use' ? 1 : 0) - (b.intent.type === 'use' ? 1 : 0);
+    });
+    const action = choices[0];
+    if (!action) return { ok: false, msg: 'No eligible staff member can handle that incident.' };
+    const c = s.crew.find((worker) => worker.id === action.crewId);
+    if (!performAction(s, c.id, action)) return { ok: false, msg: 'Unable to dispatch ' + c.name + ' to this incident.' };
+    return { ok: true, crew: c.id, msg: c.name + ' dispatched to ' + C.INCIDENTS[inc.type].name.toLowerCase() + '.' };
   }
 
   function performAction(s, crewId, action) {
@@ -8667,7 +8744,7 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
-    commandCrew, crewActions, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callCleaningCrew,
+    commandCrew, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, loungeSafe, startFire, hasChatPartner, battleWorkers,

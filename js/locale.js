@@ -5,6 +5,12 @@
   const pl = {
     'The King of Elevators': 'Król Wind',
     'Achievements': 'Osiągnięcia',
+    'Management Intelligence': 'Inteligencja zarządzania',
+    'Choose an eligible staff member or the nearest available worker when an incident has multiple assignment options.': 'Wybierz odpowiedniego pracownika lub najbliższą osobę, gdy incydent ma kilka możliwości przydziału.',
+    'ASSIGN ▾': 'PRZYDZIEL ▾',
+    'Assign nearest eligible staff member': 'Przydziel najbliższego odpowiedniego pracownika',
+    'Incident assignment options have changed. Please try again.': 'Możliwości przydziału uległy zmianie. Spróbuj ponownie.',
+    'No eligible staff member can handle that incident.': 'Żaden odpowiedni pracownik nie może zająć się tym incydentem.',
     'YOUR PROGRESS': 'TWOJE POSTĘPY',
     'Improved Staff Hideout': 'Ulepszona kryjówka pracowników',
     'Rest Room Equipment': 'Wyposażenie pokoju odpoczynku',
@@ -682,6 +688,7 @@
     'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.': 'Zielony złodziej prezentów ma jedną 50% szansę wejścia na zmianę. Kradnie prezenty, wywołując płacz dzieci i PK, a potem ucieka przed policją. Wyślij ochronę lub użyj nokautu kierownikiem na poziomie 5 albo ochroniarzem na poziomie 3.',
   };
   const rules = [
+    [/^Select (.+)$/, 'Wybierz: $1'],
     [/^(.*) waited too long and is looking for another elevator\. -\$(\d+(?:\.\d+)?), -(\d+(?:\.\d+)?) joy\.$/, '$1 czeka zbyt długo i szuka innej windy. -$$$2, -$3 radości.'],
     [/^-(\d+) SHP$/, '-$1 PK'],
     [/^(.*) found 3 XP in the present!$/, '$1 znajduje 3 PD w prezencie!'],

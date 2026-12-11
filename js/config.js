@@ -185,6 +185,7 @@
     hideoutUpgrade: { name: 'Improved Staff Hideout', price: 2400, unlock: 10, icon: '🏠', desc: 'Hidden staff regain 10 extra stamina and 6 extra HP per game hour, in addition to existing hideout upgrades.' },
     restEquipment: { name: 'Rest Room Equipment', price: 1800, unlock: 8, icon: '🛏️', desc: 'Staff resting in the lobby recover stamina 50% faster and regain 12 HP per game hour.' },
     autoRecovery: { name: 'Automatic Staff Recovery', price: 1200, unlock: 2, icon: '☕', desc: 'At 25% stamina, staff buy coffee, then use a recovery chair until at least 75% before resuming their orders.' },
+    managementIntelligence: { name: 'Management Intelligence', price: 300, unlock: 2, icon: '🧠', desc: 'Choose an eligible staff member or the nearest available worker when an incident has multiple assignment options.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },
