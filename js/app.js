@@ -305,6 +305,10 @@
     $('call-vending').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
       !state.upgrades.vendingSync || state.responders.some((r) => r.kind === 'vending');
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
+    $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
+      !state.upgrades.starPatrol || !state.invasion || state.invasion.phase === 'done' || !!state.invasion.patrol ||
+      state.money < C.TUNING.starPatrolCost;
+    $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and a running alien invasion. Costs $' + C.TUNING.starPatrolCost + '.';
     $('restock-extinguishers').disabled = !!state.over || state.dayEnded || state.won;
     $('restock-extinguishers').title = 'A free janitor or manager collects supplies from B1, then checks every extinguisher cabinet.';
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
@@ -1270,6 +1274,11 @@
     });
     $('call-vending').addEventListener('click', () => {
       const result = sim.callVendingService(state, selectedCrew);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('call-star-patrol').addEventListener('click', () => {
+      const result = sim.callStarPatrol(state, selectedCrew);
       showToast(result.msg);
       updateUi();
     });

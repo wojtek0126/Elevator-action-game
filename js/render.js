@@ -1840,6 +1840,7 @@
       drawCrossovers(w, dt);
       drawScuffles(w, dt);
       drawGore(w, dt);
+      drawInvasion(w, s, t);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
       // thought clouds
@@ -1958,6 +1959,214 @@
         ctx.fillText(sel.name, p.x * d + d, p.y * d + d);
         ctx.fillStyle = '#ffeb3b';
         ctx.fillText(sel.name, p.x * d, p.y * d);
+      }
+    }
+
+    function alienBubble(g, x, y, str, color) {
+      const w = str.length * 4 + 3;
+      const bx = Math.round(x - w / 2);
+      px(g, bx, y, w, 9, '#171717');
+      px(g, bx + 1, y + 1, w - 2, 7, '#fff8dc');
+      px(g, Math.round(x) - 1, y + 9, 3, 2, '#171717');
+      text(g, str, bx + 2, y + 2, color || '#7a2fa8');
+    }
+
+    function drawAlienCraft(g, x, lift, t) {
+      const y = C.ROOF_H - 7 - Math.round(lift);
+      px(g, x - 19, y - 5, 38, 4, '#2c1d3d');
+      px(g, x - 18, y - 6, 36, 3, '#7a4aa8');
+      px(g, x - 13, y - 9, 26, 4, '#5b3a7c');
+      px(g, x - 9, y - 16, 18, 8, '#1f4a47');
+      px(g, x - 8, y - 15, 16, 7, '#9fe6e0');
+      px(g, x - 5, y - 18, 10, 2, '#9fe6e0');
+      px(g, x - 5, y - 13, 3, 3, '#111');
+      px(g, x + 2, y - 13, 3, 3, '#111');
+      px(g, x - 4, y - 12, 1, 1, '#fff');
+      px(g, x + 3, y - 12, 1, 1, '#fff');
+      px(g, x - 2, y - 9, 4, 1, '#c24a7a');
+      px(g, x, y - 22, 1, 4, '#9fe6e0');
+      px(g, x - 1, y - 24, 3, 2, Math.floor(t * 4) % 2 ? '#ff4081' : '#76ff03');
+      for (let i = 0; i < 6; i++) px(g, x - 15 + i * 6, y - 5, 2, 1, (Math.floor(t * 5) + i) % 2 ? '#ffeb3b' : '#ff4081');
+      px(g, x - 13, y - 1, 2, 2, '#444');
+      px(g, x + 11, y - 1, 2, 2, '#444');
+      if (lift > 0) px(g, x - 4, y - 1, 8, 5, Math.floor(t * 12) % 2 ? '#ffb040' : '#ff7040');
+    }
+
+    function drawEagle5(g, x, lift, t) {
+      const y = C.ROOF_H - 7 - Math.round(lift);
+      px(g, x - 21, y - 10, 42, 8, '#4b5563');
+      px(g, x - 20, y - 9, 40, 6, '#e7ebf2');
+      px(g, x + 20, y - 8, 6, 5, '#e7ebf2');
+      px(g, x + 26, y - 7, 2, 3, '#4b5563');
+      px(g, x - 21, y - 16, 6, 7, '#4caf50');
+      px(g, x - 16, y - 14, 12, 4, '#9aa6b8');
+      px(g, x + 6, y - 14, 12, 4, '#1b2a3a');
+      px(g, x + 8, y - 13, 8, 1, '#7fd3ff');
+      px(g, x - 20, y - 5, 40, 1, '#4caf50');
+      text(g, 'EAGLE 5', x - 13, y - 8, '#1b2a3a');
+      px(g, x - 14, y - 2, 2, 2, '#444');
+      px(g, x + 12, y - 2, 2, 2, '#444');
+      if (lift > 0) {
+        px(g, x - 18, y - 1, 6, 6, Math.floor(t * 12) % 2 ? '#ffb040' : '#ff7040');
+        px(g, x + 8, y - 1, 6, 6, Math.floor(t * 12) % 2 ? '#ff7040' : '#ffb040');
+      }
+    }
+
+    function drawAlien(g, a, t) {
+      const x = Math.round(a.x);
+      const f = a.face || 1;
+      let y = feetY(a.floor);
+      if (a.mode === 'drop') y -= Math.round(Math.max(0, a.dropT) * 12);
+      const hop = Math.floor((t + a.id) * 6) % 2;
+      const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop';
+      if (a.type === 'curvinox') {
+        const col = ['#3a6fd0', '#d8c030', '#2d6a3a'][a.look % 3];
+        const shade = lerpColor(col, '#000000', 0.35);
+        if (a.state === 'ko') {
+          px(g, x - 9, y - 4, 16, 4, shade);
+          px(g, x - 8, y - 4, 14, 3, col);
+          px(g, x + 6, y - 5, 4, 4, col);
+          px(g, x + 8, y - 4, 1, 1, '#000');
+          drawKnockoutStars(g, x, y - 4, t);
+          return;
+        }
+        const st = moving ? hop : 0;
+        px(g, x - f * 6, y - 4, 4, 1, shade);
+        px(g, x - f * 8, y - 3, 3, 1, shade);
+        px(g, x - 3 + st, y - 6, 2, 6, shade);
+        px(g, x + 1 - st, y - 6, 2, 6, shade);
+        px(g, x - 4 + st, y - 1, 3, 1, '#111');
+        px(g, x + 1 - st, y - 1, 3, 1, '#111');
+        px(g, x - 4, y - 12, 8, 7, shade);
+        px(g, x - 3, y - 11, 6, 5, col);
+        px(g, x - 2, y - 9, 4, 1, lerpColor(col, '#ffffff', 0.3));
+        px(g, x - 6, y - 11 + st, 2, 5, shade);
+        px(g, x + 4, y - 11 - st, 2, 5, shade);
+        px(g, x - 5, y - 17, 10, 6, shade);
+        px(g, x - 4, y - 16, 8, 5, col);
+        px(g, x - 4, y - 15, 3, 3, '#000');
+        px(g, x + 1, y - 15, 3, 3, '#000');
+        px(g, x - 3, y - 14, 1, 1, '#fff');
+        px(g, x + 2, y - 14, 1, 1, '#fff');
+        px(g, x - 2, y - 12, 1, 1, '#000');
+        px(g, x + 1, y - 12, 1, 1, '#000');
+        px(g, x - 4, y - 20, 1, 4, shade);
+        px(g, x + 3, y - 20, 1, 4, shade);
+        px(g, x - 5, y - 21, 2, 1, '#ff4081');
+        px(g, x + 3, y - 21, 2, 1, '#ff4081');
+        if (a.smell) {
+          px(g, x + f * 6, y - 14, 1, 2, '#9ccc65');
+          px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
+        }
+      } else {
+        const fur = ['#8a5bbf', '#a86a3c', '#d9772e'][a.look % 3];
+        const dark = lerpColor(fur, '#000000', 0.35);
+        const light = lerpColor(fur, '#ffffff', 0.25);
+        if (a.state === 'ko') {
+          px(g, x - 8, y - 5, 16, 5, dark);
+          px(g, x - 7, y - 5, 14, 4, fur);
+          px(g, x - 1, y - 2, 1, 1, '#000');
+          px(g, x + 3, y - 2, 1, 1, '#000');
+          drawKnockoutStars(g, x, y - 5, t);
+          return;
+        }
+        const st = moving ? hop : 0;
+        const bob = a.mode === 'party' ? Math.floor(t * 6 + a.id) % 2 : 0;
+        px(g, x - 3 + st, y - 1, 2, 1, '#222');
+        px(g, x + 1 - st, y - 1, 2, 1, '#222');
+        px(g, x - 5, y - 6 - bob, 10, 5, dark);
+        px(g, x - 4, y - 7 - bob, 8, 6, fur);
+        px(g, x - 3, y - 6 - bob, 2, 1, light);
+        px(g, x - 4, y - 12 - bob, 8, 6, dark);
+        px(g, x - 3, y - 13 - bob, 6, 7, fur);
+        px(g, x - 2, y - 13 - bob, 3, 1, light);
+        px(g, x - 3, y - 10 - bob, 2, 2, '#fff');
+        px(g, x + 1, y - 10 - bob, 2, 2, '#fff');
+        px(g, x - 3 + (f > 0 ? 1 : 0), y - 9 - bob, 1, 1, '#000');
+        px(g, x + 1 + (f > 0 ? 1 : 0), y - 9 - bob, 1, 1, '#000');
+        px(g, x - 5 + (a.id % 2) * 8, y - 8 - bob, 1, 1, light);
+        if (a.cap === 1) {
+          px(g, x - 4, y - 15 - bob, 8, 3, '#c62828');
+          px(g, x - 4, y - 13 - bob, 8, 1, '#eee');
+          px(g, x - 1, y - 17 - bob, 3, 2, '#fff');
+        } else if (a.cap === 2) {
+          px(g, x - 4, y - 15 - bob, 8, 3, '#1565c0');
+          px(g, x + (f > 0 ? 3 : -8), y - 13 - bob, 5, 1, '#0d3c78');
+        }
+      }
+    }
+
+    function drawPatrolMember(g, s, m, t) {
+      const x = Math.round(m.x);
+      const y = feetY(m.floor);
+      const captain = m.role === 'captain';
+      const big = m.role === 'fat';
+      const suit = captain ? '#f4f4f8' : '#4f8f3a';
+      const dark = captain ? '#9aa0ad' : '#2f5f26';
+      const f = m.face || 1;
+      const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
+        skin: suit, hair: suit, shirt: suit, pants: dark, big, time: t, seed: m.id,
+        walk: m.firing ? 0 : Math.floor(t * 10),
+      });
+      const b = big ? 1 : 0;
+      px(g, x - 3 - b, headY - 2, 7 + b * 2, 6 + b, suit);
+      px(g, x - 3 - b, headY - 2, 7 + b * 2, 1, lerpColor(suit, '#ffffff', 0.4));
+      px(g, x - 2 - b, headY, 5 + b * 2, 2, '#10131a');
+      px(g, x - 2 - b, headY, 5 + b * 2, 1, '#3c6bb5');
+      px(g, x - 2 - b, headY + 2, 5 + b * 2, 1 + b, captain ? '#c8ccd6' : '#3a6f2c');
+      const recoil = m.recoil > 0 ? 2 : 0;
+      const gx = x + f * (3 + b) - f * recoil;
+      px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
+      px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
+      px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
+      if (m.firing && m.recoil > 0) {
+        px(g, gx + f * 6 - (f < 0 ? 2 : 0), y - 7, 3, 3, '#ffeb3b');
+        px(g, gx + f * 8 - (f < 0 ? 2 : 0), y - 6, 2, 1, '#ff9800');
+      }
+      if (m.spitT > 0) {
+        const p = 1 - m.spitT / 1.3;
+        px(g, x + f * (4 + Math.round(p * 12)), headY + 3 + Math.round(p * p * 10), 2, 2, '#d7f2a0');
+        px(g, x + f * (3 + Math.round(p * 6)), headY + 3 + Math.round(p * 3), 1, 1, '#d7f2a0');
+      }
+      if (m.beam) {
+        const dx = m.beam.x - x;
+        px(g, Math.min(x, m.beam.x), y - 5, Math.abs(dx), 1, '#ff9d2e');
+      }
+    }
+
+    function drawInvasion(g, s, t) {
+      const inv = s.invasion;
+      if (!inv || inv.phase === 'done' && !inv.patrol) return;
+      const alienShipLift = inv.t < 4 ? (1 - inv.t / 4) * 80 : inv.t < 8 ? 0 : inv.t < 12 ? (inv.t - 8) / 4 * 90 : -1;
+      if (alienShipLift >= 0) drawAlienCraft(g, 250, alienShipLift, t);
+      const p = inv.patrol;
+      if (p && p.phase !== 'gone') {
+        const lift = p.phase === 'landing' ? (1 - Math.min(1, p.t / 4)) * 80 : p.phase === 'takeoff' ? Math.min(1, p.t / 4) * 90 : 0;
+        drawEagle5(g, 305, lift, t);
+      }
+      for (const a of inv.aliens) {
+        if (a.state === 'dead' || a.state === 'arrested') continue;
+        drawAlien(g, a, t);
+        if (a.beam && a.beam.floor === a.floor) {
+          const y = feetY(a.floor) - 7;
+          const dx = a.beam.x - a.x;
+          px(g, Math.min(a.x, a.beam.x), y, Math.abs(dx), 1, '#ff3040');
+          px(g, a.beam.x - 1, y - 1, 3, 3, '#ffd0d6');
+        }
+        if (a.sayT > 0 && a.say) alienBubble(g, a.x, feetY(a.floor) - 34, a.say);
+        if (inv.phase === 'argue' && a.mode === 'party') alienBubble(g, a.x, feetY(a.floor) - 34, '!#@%', '#b71c1c');
+      }
+      if (p) {
+        for (const m of p.members) {
+          if (p.phase === 'landing') continue;
+          drawPatrolMember(g, s, m, t);
+          if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, m.say, m.role === 'captain' ? '#1b5e20' : '#33691e');
+        }
+        for (const m of p.members) {
+          if (m.beam && m.beam.floor === m.floor && Math.abs(m.beam.x - m.x) > 20) {
+            px(g, Math.min(m.x, m.beam.x), feetY(m.floor) - 5, Math.abs(m.beam.x - m.x), 1, '#ffd740');
+          }
+        }
       }
     }
 
@@ -2256,7 +2465,14 @@
           } else drawHolidayCharacter(g, inc.type, x, y, t, inc);
           break;
         case 'corpse':
-          drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
+          if (inc.victim === 'Curvinox' || inc.victim === 'Scoorvol') {
+            const furry = inc.victim === 'Scoorvol';
+            px(g, x - 9, y - 4, 16, 4, furry ? '#4a2f66' : '#1f4a2a');
+            px(g, x - 8, y - 4, 14, 3, furry ? '#8a5bbf' : '#2d6a3a');
+            px(g, x + 6, y - 5, 4, 4, furry ? '#8a5bbf' : '#2d6a3a');
+            px(g, x + 7, y - 4, 1, 1, '#000');
+            px(g, x - 3, y - 2, 1, 1, '#000');
+          } else drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
           if (inc.age >= T.corpseRotSeconds) {
             for (let i = 0; i < 3; i++) {
               const flyX = x + Math.round(Math.sin(t * 9 + i * 2) * 9);

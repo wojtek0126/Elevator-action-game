@@ -1,0 +1,49 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+
+function setup() {
+  const s = sim.createState(31);
+  s.day = 2;
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X, goal: null }));
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 60, hp: 100, stamina: 100, goal: null, task: null });
+  return { s, manager };
+}
+const run = (s, seconds) => { for (let i = 0; i < seconds * 4 && s.invasion?.phase !== 'done'; i++) sim.advance(s, 0.25, { noPeople: true }); };
+const live = (s) => s.invasion.aliens.filter((a) => a.state !== 'dead' && a.state !== 'arrested');
+
+test('the alien invasion starts one minute into shift 2 with two Curvinoxes and two Scoorvols', () => {
+  const { s } = setup();
+  run(s, 50);
+  assert.equal(s.invasion, null);
+  run(s, 15);
+  assert.ok(s.invasion);
+  assert.deepEqual(s.invasion.aliens.map((a) => a.type).sort(), ['curvinox', 'curvinox', 'scoorvol', 'scoorvol']);
+  assert.equal(sim.deserialize(sim.serialize(s)).invasion.aliens.length, 4);
+});
+
+test('aliens party in the canteen, then shoot each other until one is left', () => {
+  const { s } = setup();
+  run(s, 600);
+  assert.ok(['party', 'argue', 'brawl', 'roam'].includes(s.invasion.phase) || s.invasion.phase === 'done');
+  assert.ok(live(s).length <= 1);
+  assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.sceneVictim && /Curvinox|Scoorvol/.test(i.victim)));
+});
+
+test('the Star Patrol needs its upgrade, kills every alien and flies away', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  assert.equal(sim.callStarPatrol(s, manager.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'starPatrol').ok, true);
+  assert.equal(sim.callStarPatrol(s, manager.id).ok, true);
+  assert.equal(sim.callStarPatrol(s, manager.id).ok, false);
+  run(s, 400);
+  assert.equal(live(s).length, 0);
+  assert.equal(s.invasion.phase, 'done');
+  assert.equal(s.invasion.patrol.phase, 'gone');
+  assert.ok(sim.deserialize(sim.serialize(s)));
+});
