@@ -2052,6 +2052,26 @@
       }
     }
 
+    // Alien lasers fly off at a crooked angle to show how badly the aliens aim.
+    function drawWildBeam(g, a, prog, t) {
+      const b = a.beam;
+      const len = 90;
+      const ox = b.ox ?? a.x;
+      const oy = feetY(a.floor) - 7;
+      const head = Math.min(1, prog) * len;
+      const tail = Math.max(0, head - 16);
+      const cos = Math.cos(b.ang) * b.dir;
+      const sin = Math.sin(b.ang);
+      for (let d = tail; d <= head; d += 1) {
+        const x = Math.round(ox + cos * d);
+        const y = Math.round(oy + sin * d);
+        px(g, x, y - 1, 1, 3, '#8a1020');
+        px(g, x, y, 1, 1, d > head - 3 ? '#ffe0e4' : '#ff3040');
+      }
+      if (Math.floor(t * 30) % 2) px(g, Math.round(ox + cos * head) - 1, Math.round(oy + sin * head) - 2, 3, 5, '#ff5060');
+      if (prog < 0.3) px(g, Math.round(ox) + b.dir * 2 - 2, oy - 2, 4, 5, '#ff5060');
+    }
+
     function drawAlienBody(g, a, t) {
       const x = Math.round(a.x);
       const f = a.face || 1;
@@ -2100,7 +2120,7 @@
         px(g, x - 3, y - 10, 1, 1, '#e8e0c8');
         px(g, x + 3, y - 12, 1, 3, '#e8e0c8');
         px(g, x + 2, y - 10, 1, 1, '#e8e0c8');
-        if (a.smell) {
+        if (a.smell && a.sniffing) {
           px(g, x + f * 6, y - 14, 1, 2, '#9ccc65');
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
         }
@@ -2219,7 +2239,8 @@
         drawAlien(g, a, t);
         if (a.beam && a.beam.floor === a.floor) {
           const d = a.beam.d || 0.35;
-          drawBolt(g, a.floor, a.beam.ox ?? a.x, a.beam.x, 1 - a.beam.t / d, t, ['#8a1020', '#ff5060', '#ffe0e4'], 9, 7);
+          if (a.beam.ang !== undefined) drawWildBeam(g, a, 1 - a.beam.t / d, t);
+          else drawBolt(g, a.floor, a.beam.ox ?? a.x, a.beam.x, 1 - a.beam.t / d, t, ['#8a1020', '#ff5060', '#ffe0e4'], 9, 7);
         }
         if (a.sayT > 0 && a.say) alienBubble(g, a.x, feetY(a.floor) - 34, a.say);
         if (inv.phase === 'argue' && a.mode === 'party') alienBubble(g, a.x, feetY(a.floor) - 34, '!#@%', '#b71c1c');

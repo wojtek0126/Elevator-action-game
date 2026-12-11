@@ -7635,6 +7635,7 @@
       bonus,
       bestCombo: s.stats.bestCombo || 0,
     };
+    endInvasion(s);
     if (s.day >= T.lastDay) {
       s.won = true;
       emit(s, 'sfx', null, { sfx: 'win' });
@@ -7644,7 +7645,16 @@
     }
   }
 
+  // The invasion never outlives its shift: aliens, patrol and police vanish when the shift ends.
+  function endInvasion(s) {
+    if (!s.invasion) return;
+    const ids = new Set(invasionActors(s).map((a) => a.id));
+    s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => !ids.has(id)); });
+    s.invasion = null;
+  }
+
   function nextDay(s) {
+    endInvasion(s);
     s.day++;
     s.minutes = 0;
     s.dayEnded = false;
@@ -7947,12 +7957,20 @@
     a.state = 'ko';
     a.koT = T.danielKnockoutSeconds;
     a.smell = null;
+    a.sniffing = false;
     a.beam = null;
     emit(s, 'alarm', text, { floor: a.floor, x: a.x });
   }
 
+  // Alien aim is awful: the beam leaves at a random angle instead of going straight at the target.
+  function alienBeam(s, a, targetX, d) {
+    const dir = (Math.sign(targetX - a.x) || a.face || 1) * (rnd(s) < 0.15 ? -1 : 1);
+    const ang = (0.2 + rnd(s) * 0.9) * (rnd(s) < 0.5 ? -1 : 1);
+    a.beam = { x: targetX, ox: a.x, floor: a.floor, t: d, d, dir, ang };
+  }
+
   function alienShoot(s, a, targetX, floor) {
-    a.beam = { x: targetX, ox: a.x, floor, t: 0.35, d: 0.35 };
+    alienBeam(s, a, targetX, 0.35);
     emit(s, 'scuffle', null, { floor: a.floor, x: a.x });
   }
 
@@ -8172,18 +8190,30 @@
         if (!mess) a.smell = null;
         else if (a.floor === mess.floor && alienMove(s, a, mess.floor, mess.x, dt)) {
           a.smell.t -= dt;
+          a.sniffing = true;
+          if (!a.sniffSaid) {
+            a.sniffSaid = true;
+            alienSay(a, 'SNIFF...', 2.5);
+          }
           if (a.smell.t <= 0) {
-            if (rnd(s) < 0.35) a.smell.t = 3;
-            else {
+            if (rnd(s) < 0.35) {
+              a.smell.t = 3;
+              a.sniffSaid = false;
+            } else {
               a.smell = null;
+              a.sniffing = false;
               a.smellCool = 12;
             }
           }
           return;
         } else if (a.floor !== mess.floor) {
+          a.sniffing = false;
           alienMove(s, a, mess.floor, mess.x, dt);
           return;
-        } else return;
+        } else {
+          a.sniffing = false;
+          return;
+        }
       } else {
         a.smellCool -= dt;
         if (a.smellCool <= 0) {
@@ -8194,7 +8224,7 @@
             poo.sort((m, n) => Math.abs(m.floor - a.floor) * 100 + Math.abs(m.x - a.x) - Math.abs(n.floor - a.floor) * 100 - Math.abs(n.x - a.x));
             a.smell = { id: poo[0].id, t: 3 };
             a.smelled.push(poo[0].id);
-            alienSay(a, 'SNIFF...', 3);
+            a.sniffSaid = false;
             return;
           }
           if (rnd(s) < 0.12 && !s.incidents.some((i) => i.type === 'mess' && i.floor === a.floor && Math.abs(i.x - a.x) < 20)) {
@@ -8539,6 +8569,7 @@
           knockOutAlien(s, target, 'Police knocked out ' + ALIEN_NAMES[target.type] + '.');
         } else {
           target.beam = { x: o.x, floor: o.floor, t: 0.35 };
+          alienBeam(s, target, o.x, 0.35);
           if (rnd(s) < 0.5) {
             target.hp -= T.alienLaserDamage;
             if (target.hp <= 0) killAlien(s, target, 'shot itself dead while fighting the police');

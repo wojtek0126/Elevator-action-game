@@ -28,9 +28,15 @@ test('the alien invasion starts one minute into shift 2 with two Curvinoxes and 
 
 test('aliens party in the canteen, then shoot each other until one is left', () => {
   const { s } = setup();
-  run(s, 600);
-  assert.ok(['party', 'argue', 'brawl', 'roam'].includes(s.invasion.phase) || s.invasion.phase === 'done');
-  assert.ok(live(s).length <= 1);
+  run(s, 60);
+  let phases = new Set();
+  let minLive = 4;
+  for (let i = 0; i < 400 * 4 && s.invasion; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    if (s.invasion) { phases.add(s.invasion.phase); minLive = Math.min(minLive, live(s).length); }
+  }
+  assert.ok(phases.has('party'));
+  assert.ok(minLive <= 1);
   assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.sceneVictim && /Curvinox|Scoorvol/.test(i.victim)));
 });
 
@@ -117,4 +123,19 @@ test('aliens and the Star Patrol ride elevators for long trips', () => {
     }
   }
   assert.ok(rode);
+});
+
+test('the invasion ends with the shift and alien lasers leave at crooked angles', () => {
+  const { s } = setup();
+  run(s, 65);
+  assert.ok(s.invasion);
+  let wild = false;
+  for (let i = 0; i < 400 * 4 && s.invasion?.phase !== 'done' && !wild; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    wild = s.invasion.aliens.some((a) => a.beam && Math.abs(a.beam.ang) > 0.15);
+  }
+  s.minutes = 99999;
+  sim.advance(s, 0.25, { noPeople: true });
+  assert.equal(s.invasion, null);
+  assert.ok(wild);
 });
