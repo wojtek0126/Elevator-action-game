@@ -7937,6 +7937,7 @@
     a.state = 'dead';
     a.hp = 0;
     a.beam = null;
+    a.heldBy = null;
     addIncident(s, 'corpse', a.floor, a.x, { victim: ALIEN_NAMES[a.type], crewVictim: null, sceneVictim: true, timer: null });
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'alien corpse uncollected');
@@ -8137,6 +8138,7 @@
       if (a.state === 'active') return;
     }
     if (a.state === 'ko') {
+      if (a.heldBy) return;
       const cop = s.crew.find((c) => c.role !== 'manager' && c.hp > 0 && !c.exhausted && c.floor === a.floor &&
         ['idle', 'walk'].includes(c.state) && Math.abs(c.x - a.x) <= 16);
       if (cop && crewArrestAlien(s, a, cop)) return;
@@ -8280,9 +8282,10 @@
       m.beam = { x: hit ? target.x : missX, ox: m.x, floor: target.floor, t: 0.18, d: 0.18, hit };
       if (!hit) continue;
       target.hp -= T.patrolDamage;
-      target.ragT = 0.8;
+      target.ragT = 0.4;
       target.ragDir = Math.sign(target.x - m.x) || 1;
-      target.x = clamp(target.x + target.ragDir * 3, 6, C.WORLD_W - 6);
+      if (!target.heldBy) target.x = clamp(target.x + target.ragDir, 6, C.WORLD_W - 6);
+      emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: target.ragDir, big: target.hp <= 0 });
       alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
       if (target.hp <= 0) {
         killAlien(s, target, 'was gunned down by the Star Patrol');
@@ -8397,6 +8400,8 @@
         return;
       }
       let target = inv.aliens.find((a) => a.id === p.target && aliveAlien(a));
+      // knocked-out aliens are finished off before the patrol goes after anything still on its feet
+      if (target && target.state === 'active' && liveAliens(s).some((a) => a.state === 'ko')) target = null;
       if (!target) {
         const live = liveAliens(s);
         if (!live.length) {
@@ -8405,7 +8410,8 @@
           return;
         }
         const cap = p.members[0];
-        live.sort((a, b) => Math.abs(a.floor - cap.floor) * 100 + Math.abs(a.x - cap.x) - Math.abs(b.floor - cap.floor) * 100 - Math.abs(b.x - cap.x));
+        live.sort((a, b) => (b.state === 'ko') - (a.state === 'ko') ||
+          Math.abs(a.floor - cap.floor) * 100 + Math.abs(a.x - cap.x) - Math.abs(b.floor - cap.floor) * 100 - Math.abs(b.x - cap.x));
         target = live[0];
         p.target = target.id;
         p.shootT = 0;
@@ -8419,7 +8425,12 @@
         p.members.forEach((m) => { m.say = null; m.sayT = 0; m.firing = false; });
         return;
       }
-      p.members.forEach((m, i) => {
+      const holder = target.heldBy ? p.members.find((m) => m.id === target.heldBy) : null;
+      if (holder) {
+        target.floor = holder.floor;
+        target.x = holder.x + (holder.face || 1) * 9;
+        p.members.forEach((m) => { m.firing = false; });
+      } else p.members.forEach((m, i) => {
         const dx = target.x + (i - 1) * 16 - m.x;
         m.firing = false;
         if (m.floor !== target.floor || m.lift) {
@@ -8431,6 +8442,12 @@
         } else m.face = Math.sign(target.x - m.x) || m.face || 1;
       });
       if (!ready) return;
+      if (target.state === 'ko' && !target.heldBy) {
+        // the nearest soldier hoists the knocked-out alien onto his gun barrel
+        const lifter = p.members.reduce((best, m) => Math.abs(m.x - target.x) < Math.abs(best.x - target.x) ? m : best);
+        target.heldBy = lifter.id;
+        lifter.face = Math.sign(target.x - lifter.x) || lifter.face || 1;
+      }
       if (p.shootT === 0) p.members.forEach((m) => { m.say = 'Napier..'; m.sayT = 1.2; });
       p.shootT += dt;
       if (p.shootT > 1.2 && patrolFire(s, p, target, dt)) patrolKillCelebration(p, 'tepy chooj');

@@ -1356,6 +1356,27 @@
       view.shake = Math.max(view.shake, 0.25 * size);
     }
 
+    // Directional blood spray for patrol hits on aliens.
+    function addBlood(ev) {
+      const y = feetY(ev.floor) - 8;
+      const n = ev.big ? 36 : 16;
+      for (let i = 0; i < n; i++) {
+        const a = -Math.random() * Math.PI * 0.9 + (ev.dir > 0 ? 0.15 : -0.15);
+        const v = 25 + Math.random() * 55;
+        view.gore.push({
+          x: ev.x,
+          y,
+          vx: Math.cos(a) * v * (ev.dir || 1) * (Math.random() < 0.25 ? -0.5 : 1),
+          vy: Math.sin(a) * v,
+          c: ['#b71c1c', '#d50000', '#ff1744'][i % 3],
+          s: 1 + (Math.random() < 0.25 ? 1 : 0),
+          age: 0,
+        });
+      }
+      if (ev.big) view.splats.push({ x: ev.x, y: feetY(ev.floor), r: 6, age: 0 });
+      if (view.splats.length > 40) view.splats.shift();
+    }
+
     function drawGore(g, dt) {
       // floor splats (comic puddles with a shiny highlight) that slowly fade
       for (let i = view.splats.length - 1; i >= 0; i--) {
@@ -2024,12 +2045,17 @@
         drawAlienBody(g, a, t);
         g.restore();
       } else if (a.ragT > 0 && a.state === 'active') {
-        const prog = 1 - a.ragT / 0.8;
-        const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * 1.5;
+        const prog = 1 - a.ragT / 0.4;
+        const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * 0.22;
         g.save();
         g.translate(Math.round(a.x), fy - 6);
         g.rotate(tilt);
-        g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 6));
+        g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
+        drawAlienBody(g, a, t);
+        g.restore();
+      } else if (a.heldBy) {
+        g.save();
+        g.translate(0, -11);
         drawAlienBody(g, a, t);
         g.restore();
       } else drawAlienBody(g, a, t);
@@ -3058,7 +3084,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addBlood, clampView, feetY };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

@@ -143,6 +143,7 @@
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'scuffle') renderer.addScuffle(ev);
+      if (ev.kind === 'blood') renderer.addBlood(ev);
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
       if (ev.kind === 'enginePanel') showEnginePanel(ev);

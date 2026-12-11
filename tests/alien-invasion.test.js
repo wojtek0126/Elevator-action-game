@@ -139,3 +139,22 @@ test('the invasion survives the end of the shift and alien lasers leave at crook
   assert.ok(s.invasion);
   assert.ok(wild);
 });
+
+test('the Star Patrol hoists knocked-out aliens on a gun barrel and finishes them before the last one flees', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const ko = s.invasion.aliens[0];
+  let held = false;
+  let fledEarly = false;
+  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+    if (ko.state === 'active' && !held) Object.assign(ko, { state: 'ko', koT: 999 });
+    sim.advance(s, 0.25, { noPeople: true });
+    if (ko.heldBy) held = true;
+    if (ko.state !== 'dead' && s.invasion.patrol?.finale) fledEarly = true;
+  }
+  assert.ok(held);
+  assert.equal(ko.state, 'dead');
+  assert.equal(fledEarly, false);
+});
