@@ -2573,7 +2573,8 @@
       const bob = Math.round(Math.sin(t * 4 + inc.id) * 1.5);
       const pulse = inc.timer !== null && inc.timer < 20 && Math.floor(t * 6) % 2;
       if (pulse) px(g, x - 6, y - 6 + bob, 12, 12, '#ff1744');
-      g.drawImage(emoji(def.icon, 10), Math.round(x - 5), Math.round(y - 5 + bob));
+      const iconX = inc.type === 'marauder' ? x + 14 : x;
+      g.drawImage(emoji(def.icon, 10), Math.round(iconX - 5), Math.round(y - 5 + bob));
       if (inc.type === 'ghost') text(g, 'T' + inc.tier, x + 7, y - 2, C.GHOST_TIERS[inc.tier].color);
       // deadline loading bar (drains) and work progress bar (fills)
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
@@ -2586,12 +2587,11 @@
       }
       if (inc.type === 'scumbag' || inc.type === 'marauder') {
         if (inc.mode === 'stealing') {
-          const barsUp = inc.type === 'marauder' ? 8 : 0;
-          text(g, KOE.locale.t('THEFT'), x - 10, y - 13 - barsUp + bob, '#ffd54f');
-          if (inc.theftT > 0) bar(g, x - 8, inc.type === 'marauder' ? y - 15 : y + 14, 16, Math.min(1, inc.theftT / 3), '#ffca28', '#463716');
+          if (inc.type !== 'marauder') text(g, KOE.locale.t('THEFT'), x - 10, y - 13 + bob, '#ffd54f');
+          if (inc.theftT > 0) bar(g, x - 8, inc.type === 'marauder' ? y - 1 : y + 14, 16, Math.min(1, inc.theftT / 3), '#ffca28', '#463716');
         }
         if (inc.type === 'marauder' && Number.isFinite(inc.stamina)) {
-          bar(g, x - 9, y - 11, 18, Math.max(0, inc.stamina / 100), '#ef5350', '#321515');
+          bar(g, x - 9, y + 3, 18, Math.max(0, inc.stamina / 100), '#ef5350', '#321515');
         }
       }
       if (harasser) {
