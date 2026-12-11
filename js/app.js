@@ -27,6 +27,7 @@
   let focusedGameOver = null;
   let tenantFocus = null;
   let achievementSnapshot = '';
+  let achievementFocusId = null;
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -793,6 +794,8 @@
     const snapshot = locale.getLanguage() + JSON.stringify(state.achievements);
     if (snapshot === achievementSnapshot) return;
     achievementSnapshot = snapshot;
+    const focusedAchievement = document.activeElement.closest('.achievement-button');
+    const focusedId = focusedAchievement && focusedAchievement.dataset.achievement;
     const progress = state.achievements;
     $('achievement-count').textContent = Object.keys(progress.unlocked).length + ' / ' + sim.ACHIEVEMENTS.length;
     const groups = [...new Set(sim.ACHIEVEMENTS.map((achievement) => achievement.group))];
@@ -803,10 +806,15 @@
         if (achievement.number) label += ' ' + achievement.number;
         if (achievement.id === 'toilet:10') label += ' (' + progress.toilets + '/10)';
         if (achievement.id === 'presents:50') label += ' (' + progress.presents + '/50)';
-        return '<li class="' + (done ? 'done' : '') + '"><span class="achievement-mark" aria-label="' +
+        return '<li class="' + (done ? 'done' : '') + '"><button type="button" class="achievement-button" data-achievement="' + escapeHtml(achievement.id) + '"><span class="achievement-mark" aria-label="' +
           escapeHtml(locale.t(done ? 'Completed' : 'Not completed')) + '">' + (done ? '✓' : '○') + '</span><span>' +
-          escapeHtml(label) + '</span><span class="achievement-reward">+$' + achievement.reward + '</span></li>';
+          escapeHtml(label) + '</span><span class="achievement-reward">+$' + achievement.reward + '</span></button></li>';
       }).join('');
+      if (focusedId) {
+        const replacement = [...$('achievement-list').querySelectorAll('.achievement-button')]
+          .find((button) => button.dataset.achievement === focusedId);
+        if (replacement) replacement.focus();
+      }
       return '<div class="achievement-group"><h3>' + escapeHtml(locale.t(group)) + '</h3><ul>' + entries + '</ul></div>';
     }).join('');
   }
@@ -1004,6 +1012,29 @@
 
   function setupControls() {
     setupTowerMode();
+    $('achievement-list').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-achievement]');
+      if (!button) return;
+      const achievement = sim.ACHIEVEMENTS.find((item) => item.id === button.dataset.achievement);
+      if (!achievement) return;
+      achievementFocusId = achievement.id;
+      const title = (achievement.action ? locale.t(achievement.action) + ': ' : '') +
+        locale.t(achievement.label) + (achievement.number ? ' ' + achievement.number : '');
+      $('achievement-dialog-title').textContent = title;
+      $('achievement-dialog-description').textContent = locale.achievementDescription(achievement);
+      const done = !!state.achievements.unlocked[achievement.id];
+      let status = locale.t(done ? 'Completed' : 'Not completed') + ' · +$' + achievement.reward;
+      if (achievement.id === 'toilet:10') status += ' · ' + state.achievements.toilets + '/10';
+      if (achievement.id === 'presents:50') status += ' · ' + state.achievements.presents + '/50';
+      $('achievement-dialog-status').textContent = status;
+      $('achievement-dialog').showModal();
+    });
+    $('achievement-dialog').addEventListener('close', () => {
+      const button = [...$('achievement-list').querySelectorAll('.achievement-button')]
+        .find((item) => item.dataset.achievement === achievementFocusId);
+      if (button) button.focus();
+      achievementFocusId = null;
+    });
     $('switch-language').textContent = locale.getLanguage() === 'en' ? 'POLSKI' : 'ENGLISH';
     $('switch-language').addEventListener('click', () => {
       const next = locale.getLanguage() === 'en' ? 'pl' : 'en';
@@ -1295,7 +1326,9 @@
       if (!event.target.closest('.context-menu') && event.target.id !== 'hire') $('context-menu').hidden = true;
     });
     window.addEventListener('keydown', (event) => {
-      if (event.code === 'Space' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+      if ($('achievement-dialog').open) return;
+      if (event.code === 'Space' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) &&
+          !document.activeElement.classList.contains('achievement-button')) {
         event.preventDefault();
         paused = !paused;
         updateHeader();
@@ -1440,6 +1473,7 @@
     });
     window.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !document.body.classList.contains('tower-mode')) return;
+      if ($('achievement-dialog').open) return;
       if (!$('context-menu').hidden) return;
       if (activeSection) closeDrawer(true);
       else if (!document.fullscreenElement) leaveTowerMode();

@@ -6,6 +6,24 @@ require('../js/locale.js');
 const { sim, config, locale } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
+test('all achievement rules are available in both languages and describe key unlock conditions', () => {
+  for (const language of ['en', 'pl']) {
+    locale.setLanguage(language);
+    for (const achievement of sim.ACHIEVEMENTS) {
+      assert.ok(locale.achievementDescription(achievement).length > 15, achievement.id + ' ' + language);
+    }
+  }
+  locale.setLanguage('en');
+  const rule = (id) => locale.achievementDescription(sim.ACHIEVEMENTS.find((item) => item.id === id));
+  assert.match(rule('incident:robber'), /appear.*not required/i);
+  assert.match(rule('service:vending'), /Vending Service Sync.*manager.*refilling/i);
+  assert.match(rule('upgrade:cleaningCrew2'), /shift 9.*Cleaning Crew I/i);
+  assert.match(rule('event:poisoning'), /2,500 SHP.*one-time 50%/);
+  assert.match(rule('event:crewLove'), /emergency stop/);
+  assert.match(rule('catch:highGhost'), /box.*tier 3 or tier 4/);
+  assert.match(rule('shift:3'), /Complete shift 3/);
+});
+
 test('incidents, visitors and successful service calls pay only on their first occurrence', () => {
   const s = sim.createState(20);
   const money = s.money;

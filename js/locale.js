@@ -1032,5 +1032,71 @@
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
     return { refresh, disconnect: () => observer.disconnect() };
   }
-  K.locale = { t, setLanguage, getLanguage: () => language, createDomLocalizer };
+  function achievementDescription(achievement) {
+    const C = K.config;
+    const [group, key] = achievement.id.split(':');
+    const choose = (en, polish) => language === 'pl' ? polish : en;
+    const name = t(achievement.label);
+    if (group === 'incident') return choose(
+      `The ${name} incident must appear. Resolving it is not required.`,
+      `Musi pojawić się incydent: ${name}. Nie trzeba go rozwiązać.`) + '\n\n' + t(C.INCIDENTS[key].desc);
+    if (group === 'visitor') return choose(
+      `A ${name} must appear in the building. Available from shift ${C.PERSON_KINDS[key].unlock}; arrivals are random.`,
+      `W budynku musi pojawić się: ${name}. Dostępne od zmiany ${C.PERSON_KINDS[key].unlock}; przybycie jest losowe.`);
+    if (group === 'service') {
+      if (key === 'vending') return choose(
+        'Purchase Vending Service Sync, then have an available manager successfully call the service when a dispenser needs refilling.',
+        'Kup synchronizację serwisu automatów, a następnie wezwij serwis dostępnym kierownikiem, gdy automat wymaga uzupełnienia.');
+      if (key === 'cleaning') return choose(
+        'Purchase Cleaning Crew I and successfully call the cleaning crew during a shift, paying the call fee. It can be called once per shift.',
+        'Kup Ekipę sprzątającą I i skutecznie wezwij ekipę podczas zmiany, płacąc za wezwanie. Można to zrobić raz na zmianę.');
+      const handles = C.SERVICES[key].handles.map((id) => t(C.INCIDENTS[id].name)).join(', ');
+      let text = choose(
+        `Successfully call ${name} for an eligible unresolved incident: ${handles}.`,
+        `Skutecznie wezwij ${name} do odpowiedniego nierozwiązanego incydentu: ${handles}.`);
+      if (key === 'ambulance') text += choose(' An ambulance requires a serious injury.', ' Karetka wymaga poważnego urazu.');
+      return text;
+    }
+    if (group === 'upgrade') {
+      const def = C.UPGRADES[key];
+      let text = choose(`Purchase ${name} in Improvements.`, `Kup ulepszenie ${name}.`);
+      if (def.unlock) text += choose(` Available from shift ${def.unlock}.`, ` Dostępne od zmiany ${def.unlock}.`);
+      if (def.requires) text += choose(` Requires ${t(C.UPGRADES[def.requires].name)} first.`, ` Najpierw wymagane: ${t(C.UPGRADES[def.requires].name)}.`);
+      if (def.crewLevel) text += choose(` Requires a level ${def.crewLevel} crew member.`, ` Wymaga pracownika na poziomie ${def.crewLevel}.`);
+      return text;
+    }
+    if (group === 'super') return choose(
+      `Fill the SUPER bar with happy trips. ${name} must be randomly selected and triggered.`,
+      `Wypełnij pasek SUPER szczęśliwymi przejazdami. Losowo musi wystąpić wydarzenie ${name}.`);
+    if (group === 'roof') return choose(
+      `From shift 25, wait for the random ${name} roof strike to start. There must be room for three incidents.`,
+      `Od zmiany 25 poczekaj na losowe uderzenie w dach: ${name}. Musi być miejsce na trzy incydenty.`);
+    const special = {
+      'event:dogs': ['Reach 4,000 SHP and trigger the dog invasion.', 'Osiągnij 4000 SHP i wywołaj inwazję psów.'],
+      'event:birds': ['Reach 5,000 SHP and trigger the bird invasion.', 'Osiągnij 5000 SHP i wywołaj inwazję ptaków.'],
+      'event:divineReset': ['Purchase Engine Modifications and Divine Reset, then send a staff member to use the B1 engine-room switch for 20,000 joy.', 'Kup Modyfikacje maszynowni i Boski reset, a następnie wyślij pracownika do przełącznika w maszynowni na B1 i zapłać 20 000 radości.'],
+      'event:lovers': ['Wait for the adult couple to arrive randomly in the lobby.', 'Poczekaj na losowe przybycie dorosłej pary do lobby.'],
+      'event:date': ['The couple must reach their elevator destination together.', 'Para musi wspólnie dotrzeć windą do celu.'],
+      'event:crewLove': ['Two eligible crew members may randomly find romance on an upward ride to the top floor or during an emergency stop between floors.', 'Dwoje odpowiednich pracowników może losowo zakochać się podczas jazdy na najwyższe piętro lub awaryjnego zatrzymania między piętrami.'],
+      'event:poisoning': ['Reach 2,500 SHP. A one-time 50% roll determines whether a canteen food-poisoning outbreak occurs.', 'Osiągnij 2500 SHP. Jednorazowe losowanie z szansą 50% decyduje o wybuchu zatrucia w stołówce.'],
+      'event:tower': ['Reach shift 5 and wait about three minutes for the scripted blackout encounter.', 'Dotrzyj do zmiany 5 i poczekaj około trzech minut na zaplanowane spotkanie podczas awarii zasilania.'],
+      'event:bullies': ['Reach 1,000 SHP and wait for Blobfish and Dick to arrive together.', 'Osiągnij 1000 SHP i poczekaj na wspólne przybycie Blobfisha i Dicka.'],
+      'event:children': ['After the Grinch steals a present, let the crying children reach him and start a scuffle.', 'Gdy Grinch ukradnie prezent, pozwól płaczącym dzieciom dotrzeć do niego i rozpocząć bójkę.'],
+      'event:furniture': ['Wait for a tier 2 or higher ghost to throw furniture.', 'Poczekaj, aż duch co najmniej 2. poziomu rzuci meblem.'],
+      'event:crossedRays': ['Send at least two Spectral Cleanup fighters against the same ghost; their rays can cross randomly.', 'Wyślij co najmniej dwóch łowców duchów przeciw temu samemu duchowi; ich promienie mogą losowo się skrzyżować.'],
+      'catch:ghost': ['Have the Spectral Cleanup Crew successfully box a ghost.', 'Doprowadź do skutecznego schwytania ducha przez ekipę łowców duchów.'],
+      'catch:highGhost': ['Have the Spectral Cleanup Crew successfully box a tier 3 or tier 4 ghost.', 'Doprowadź do skutecznego schwytania ducha 3. lub 4. poziomu przez ekipę łowców duchów.'],
+      'catch:cat': ['Have a crew member catch the cat by resolving the cat incident.', 'Schwytaj kota pracownikiem, rozwiązując incydent z kotem.'],
+      'toilet:1': ['Clean one dirty toilet incident.', 'Wyczyść jedną brudną toaletę.'],
+      'toilet:10': ['Clean ten dirty toilet incidents.', 'Wyczyść dziesięć brudnych toalet.'],
+      'presents:50': ['Have the manager open 50 presents.', 'Otwórz 50 prezentów kierownikiem.'],
+    };
+    if (special[achievement.id]) return choose(...special[achievement.id]);
+    if (group === 'catch') return choose(
+      `Have the manager or a janitor catch a ${name}.`,
+      `Schwytaj zwierzę (${name}) kierownikiem lub sprzątaczem.`);
+    if (group === 'shift') return choose(`Complete shift ${key}.`, `Ukończ zmianę ${key}.`);
+    throw new Error('Missing achievement rules: ' + achievement.id);
+  }
+  K.locale = { t, setLanguage, getLanguage: () => language, createDomLocalizer, achievementDescription };
 })(typeof window !== 'undefined' ? window : globalThis);
