@@ -125,7 +125,7 @@ test('aliens and the Star Patrol ride elevators for long trips', () => {
   assert.ok(rode);
 });
 
-test('the invasion ends with the shift and alien lasers leave at crooked angles', () => {
+test('the invasion survives the end of the shift and alien lasers leave at crooked angles', () => {
   const { s } = setup();
   run(s, 65);
   assert.ok(s.invasion);
@@ -136,6 +136,6 @@ test('the invasion ends with the shift and alien lasers leave at crooked angles'
   }
   s.minutes = 99999;
   sim.advance(s, 0.25, { noPeople: true });
-  assert.equal(s.invasion, null);
+  assert.ok(s.invasion);
   assert.ok(wild);
 });

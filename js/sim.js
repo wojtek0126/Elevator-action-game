@@ -7635,7 +7635,6 @@
       bonus,
       bestCombo: s.stats.bestCombo || 0,
     };
-    endInvasion(s);
     if (s.day >= T.lastDay) {
       s.won = true;
       emit(s, 'sfx', null, { sfx: 'win' });
@@ -7645,16 +7644,7 @@
     }
   }
 
-  // The invasion never outlives its shift: aliens, patrol and police vanish when the shift ends.
-  function endInvasion(s) {
-    if (!s.invasion) return;
-    const ids = new Set(invasionActors(s).map((a) => a.id));
-    s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => !ids.has(id)); });
-    s.invasion = null;
-  }
-
   function nextDay(s) {
-    endInvasion(s);
     s.day++;
     s.minutes = 0;
     s.dayEnded = false;
@@ -8594,10 +8584,6 @@
     }
     const inv = s.invasion;
     if (!inv || inv.phase === 'done') return;
-    if (inv.day !== s.day) {
-      s.invasion = null;
-      return;
-    }
     inv.t += dt;
     for (const a of inv.aliens) updateAlien(s, a, dt);
     if (inv.police) updateAlienPolice(s, dt);
