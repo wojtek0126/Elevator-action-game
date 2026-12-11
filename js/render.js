@@ -2386,26 +2386,52 @@
         }
         case 'marauder': {
           const sway = Math.round(Math.sin(t * 1.2 + inc.id) * 1);
-          const headY = drawHuman(g, x + sway, y, [3, 5, 6], 'm', {
+          const mx = x + sway;
+          const skin = '#d9a77f';
+          const gold = '#ffd54f';
+          const headY = drawHuman(g, mx, y, [3, 5, 6], 'f', {
             time: t, seed: inc.id,
-            big: true, skin: '#d2a27d', shirt: '#65765c', pants: '#363a35',
-            hair: '#594638', walk: inc.mode === 'stealing' ? 0 : t * 2,
+            big: true, skin, shirt: '#f7f7f2', skirt: '#c62828', hair: '#0b0b10',
+            walk: inc.mode === 'stealing' ? 0 : t * 2,
           });
-          px(g, x - 8 + sway, y - 12, 16, 6, '#52644d');
-          px(g, x - 9 + sway, y - 11, 18, 3, '#66785b');
-          px(g, x - 4 + sway, headY - 1, 8, 2, '#d2a27d');
-          px(g, x - 7 + sway, y - 6, 14, 2, '#32392f');
-          px(g, x - 2 + sway, y - 5, 4, 2, '#ad8d58');
-          px(g, x + 7 + sway, y - 12, 4, 8, '#725b38');
-          px(g, x + 8 + sway, y - 14, 3, 3, '#ad8d58');
+          // wide white blouse
+          px(g, mx - 7, y - 11, 14, 6, '#171c28');
+          px(g, mx - 6, y - 10, 12, 4, '#f7f7f2');
+          px(g, mx - 6, y - 10, 2, 4, '#ffffff');
+          px(g, mx + 3, y - 9, 3, 3, '#d6d6cc');
+          // big red skirt
+          px(g, mx - 9, y - 7, 18, 6, '#171c28');
+          px(g, mx - 8, y - 6, 16, 4, '#c62828');
+          px(g, mx - 7, y - 6, 2, 4, '#e53935');
+          px(g, mx + 1, y - 6, 1, 4, '#8e0000');
+          px(g, mx + 5, y - 6, 1, 4, '#8e0000');
+          // black hair and round face
+          px(g, mx - 4, headY - 1, 8, 2, '#0b0b10');
+          px(g, mx - 4, headY, 1, 6, '#0b0b10');
+          px(g, mx + 3, headY, 1, 6, '#0b0b10');
+          px(g, mx - 3, headY + 3, 6, 2, skin);
+          px(g, mx - 1, headY + 3, 2, 1, '#b71c1c');
+          // jewellery: earrings, necklace with pendant, bracelets and ring
+          px(g, mx - 5, headY + 3, 1, 2, gold);
+          px(g, mx + 4, headY + 3, 1, 2, gold);
+          px(g, mx - 4, y - 11, 8, 1, gold);
+          px(g, mx - 3, y - 10, 1, 1, gold);
+          px(g, mx + 2, y - 10, 1, 1, gold);
+          px(g, mx - 1, y - 10, 2, 2, '#ff1744');
+          px(g, mx - 8, y - 7, 2, 1, gold);
+          px(g, mx + 6, y - 7, 2, 1, gold);
+          px(g, mx + 7, y - 6, 1, 1, '#80deea');
+          px(g, mx - 6, y - 8, 1, 1, skin);
+          px(g, mx + 5, y - 8, 1, 1, skin);
+          px(g, mx + 8, y - 13, 4, 8, '#725b38');
+          px(g, mx + 9, y - 15, 3, 3, '#ad8d58');
           if (inc.loot > 0) {
-            px(g, x + 11 + sway, y - 9, 6, 6, '#8a633e');
-            px(g, x + 12 + sway, y - 8, 4, 1, '#d6b36a');
-            px(g, x + 13 + sway, y - 10, 2, 2, '#d6b36a');
+            px(g, mx + 11, y - 9, 6, 6, '#8a633e');
+            px(g, mx + 12, y - 8, 4, 1, '#d6b36a');
+            px(g, mx + 13, y - 10, 2, 2, '#d6b36a');
           }
           break;
-        }
-        case 'daniel': {
+        }        case 'daniel': {
           const stride = [0, 1, 0, -1][Math.floor(t * 7) % 4];
           const attack = inc.strikeT > 0;
           const strikeFace = inc.strikeFace || inc.face || 1;
@@ -2560,11 +2586,12 @@
       }
       if (inc.type === 'scumbag' || inc.type === 'marauder') {
         if (inc.mode === 'stealing') {
-          text(g, KOE.locale.t('THEFT'), x - 10, y - 13 + bob, '#ffd54f');
-          if (inc.theftT > 0) bar(g, x - 8, y + 14, 16, Math.min(1, inc.theftT / 3), '#ffca28', '#463716');
+          const barsUp = inc.type === 'marauder' ? 8 : 0;
+          text(g, KOE.locale.t('THEFT'), x - 10, y - 13 - barsUp + bob, '#ffd54f');
+          if (inc.theftT > 0) bar(g, x - 8, inc.type === 'marauder' ? y - 15 : y + 14, 16, Math.min(1, inc.theftT / 3), '#ffca28', '#463716');
         }
         if (inc.type === 'marauder' && Number.isFinite(inc.stamina)) {
-          bar(g, x - 9, y + 15, 18, Math.max(0, inc.stamina / 100), '#ef5350', '#321515');
+          bar(g, x - 9, y - 11, 18, Math.max(0, inc.stamina / 100), '#ef5350', '#321515');
         }
       }
       if (harasser) {
