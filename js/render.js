@@ -2139,6 +2139,17 @@
       if (!inv || inv.phase === 'done' && !inv.patrol) return;
       const alienShipLift = inv.t < 4 ? (1 - inv.t / 4) * 80 : inv.t < 8 ? 0 : inv.t < 12 ? (inv.t - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) drawAlienCraft(g, 250, alienShipLift, t);
+      const pol = inv.police;
+      if (pol && pol.phase === 'hunt') {
+        for (const o of pol.officers) {
+          if (o.hp <= 0) continue;
+          const y = feetY(o.floor);
+          const headY = drawHuman(g, o.x, y, [0, 0, 0], 'm', { shirt: '#2b4a8a', pants: '#1b2a4a', cap: '#1b2a4a', time: t, seed: o.id, walk: Math.floor(t * 10) });
+          px(g, o.x + (o.face || 1) * 3, y - 6, 4, 1, '#222');
+          bar(g, o.x - 5, headY - 6, 10, o.hp / 50, healthColor(o.hp / 50));
+          if (o.beam && o.beam.floor === o.floor) px(g, Math.min(o.x, o.beam.x), y - 5, Math.abs(o.beam.x - o.x), 1, '#ffd740');
+        }
+      }
       const p = inv.patrol;
       if (p && p.phase !== 'gone') {
         const lift = p.phase === 'landing' ? (1 - Math.min(1, p.t / 4)) * 80 : p.phase === 'takeoff' ? Math.min(1, p.t / 4) * 90 : 0;

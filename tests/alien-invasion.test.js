@@ -34,6 +34,18 @@ test('aliens party in the canteen, then shoot each other until one is left', () 
   assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.sceneVictim && /Curvinox|Scoorvol/.test(i.victim)));
 });
 
+test('police can be called against aliens, arrest knocked-out ones and clear the invasion', () => {
+  const { s } = setup();
+  run(s, 65);
+  s.incidents = [];
+  assert.equal(sim.callService(s, 'police').ok, true);
+  assert.ok(s.invasion.police);
+  assert.equal(sim.callService(s, 'police').ok, false);
+  run(s, 400);
+  assert.ok(s.invasion.aliens.some((a) => a.state === 'arrested' || a.state === 'dead'));
+  assert.ok(s.invasion.police === null || s.invasion.police.officers.some((o) => o.hp > 0));
+});
+
 test('the Star Patrol needs its upgrade, kills every alien and flies away', () => {
   const { s, manager } = setup();
   run(s, 65);

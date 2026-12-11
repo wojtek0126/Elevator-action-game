@@ -4783,7 +4783,11 @@
       .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
-    if (!needs.length) return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
+    if (!needs.length) {
+      const alienCall = kind === 'police' && freeCrewId === undefined ? callAlienPolice(s) : null;
+      if (alienCall) return alienCall;
+      return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
+    }
     if (kind === 'ghostbusters' && s.responders.some((r) => r.kind === kind && !['leaving', 'departing'].includes(r.phase))) return { ok: false, msg: 'The spectral cleanup crew is already on its way.' };
     const price = caller ? 0 : servicePrice(s, kind);
     if (!caller && s.money < price) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(price) + ')' };
@@ -7896,7 +7900,7 @@
       mode: 'drop', dropT: 1.5 + i * 0.4, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
     }));
-    s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0, aliens, patrol: null };
+    s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0, aliens, patrol: null, police: null };
     emit(s, 'alarm', '🛸 ALIEN INVASION! A cringy craft is landing on the roof!', { floor: TOP_FLOOR, x: INVASION_SHIP_X });
   }
 
@@ -8260,6 +8264,109 @@
     return { ok: true, msg: 'Star Patrol called' };
   }
 
+  function callAlienPolice(s) {
+    const inv = s.invasion;
+    if (!inv || inv.phase === 'done' || !liveAliens(s).length || inv.police) return null;
+    const cost = servicePrice(s, 'police');
+    if (s.money < cost) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(cost) + ')' };
+    s.money -= cost;
+    inv.police = {
+      phase: 'arriving', t: C.SERVICES.police.delay * (s.upgrades.contract ? 0.6 : 1), target: null, tickT: 0, arrestT: 0,
+      officers: [0, 1].map((i) => ({ id: s.nextId++, x: 40 + i * 12, floor: 0, hp: 50, face: 1, stairsT: 0, beam: null })),
+    };
+    emit(s, 'info', C.SERVICES.police.icon + ' Police are on the way to deal with the aliens.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, msg: 'Police called' };
+  }
+
+  function updateAlienPolice(s, dt) {
+    const inv = s.invasion;
+    const pol = inv.police;
+    pol.officers.forEach((o) => {
+      if (o.beam && (o.beam.t -= dt) <= 0) o.beam = null;
+    });
+    if (pol.phase === 'arriving') {
+      pol.t -= dt;
+      if (pol.t <= 0) {
+        pol.phase = 'hunt';
+        emit(s, 'good', 'Police arrived and are heading for the aliens.');
+      }
+      return;
+    }
+    const officers = pol.officers.filter((o) => o.hp > 0);
+    const live = liveAliens(s);
+    if (!officers.length || !live.length) {
+      if (officers.length) emit(s, 'good', 'The police have cleared the aliens and are leaving.');
+      else emit(s, 'alarm', 'All the police officers were shot by aliens.');
+      inv.police = null;
+      return;
+    }
+    let target = live.find((a) => a.id === pol.target);
+    if (!target) {
+      const lead = officers[0];
+      live.sort((a, b) => (b.state === 'ko') - (a.state === 'ko') ||
+        Math.abs(a.floor - lead.floor) * 100 + Math.abs(a.x - lead.x) - Math.abs(b.floor - lead.floor) * 100 - Math.abs(b.x - lead.x));
+      target = live[0];
+      pol.target = target.id;
+      pol.arrestT = 0;
+    }
+    let ready = true;
+    officers.forEach((o, i) => {
+      if (o.floor !== target.floor) {
+        if (walk(o, STAIRS_CX, T.walkSpeed * 1.3, dt)) {
+          o.stairsT += dt;
+          if (o.stairsT >= T.stairsSecondsPerFloor * 0.6) {
+            o.stairsT = 0;
+            o.floor += Math.sign(target.floor - o.floor);
+          }
+        }
+        ready = false;
+      } else if (Math.abs(target.x - o.x) > 22) {
+        walk(o, target.x - Math.sign(target.x - o.x) * (14 + i * 6), T.walkSpeed * 1.3, dt);
+        ready = false;
+      } else o.face = Math.sign(target.x - o.x) || o.face;
+    });
+    if (!ready) return;
+    if (target.state === 'ko') {
+      pol.arrestT += dt;
+      if (pol.arrestT >= T.policeCatchSeconds) {
+        target.state = 'arrested';
+        target.beam = null;
+        pol.target = null;
+        emit(s, 'good', 'Police arrested the knocked-out ' + ALIEN_NAMES[target.type] + ' and took it away.', { floor: target.floor, x: target.x });
+      }
+      return;
+    }
+    pol.arrestT = 0;
+    pol.tickT += dt;
+    if (pol.tickT < 1) return;
+    pol.tickT = 0;
+    for (const o of officers) {
+      if (target.state !== 'active') break;
+      if (rnd(s) < 0.5) {
+        // officer tries a knockout; a failed attempt gets him shot at
+        if (rnd(s) < 0.6) {
+          knockOutAlien(s, target, 'Police knocked out ' + ALIEN_NAMES[target.type] + '.');
+        } else {
+          target.beam = { x: o.x, floor: o.floor, t: 0.35 };
+          if (rnd(s) < 0.5) {
+            target.hp -= T.alienLaserDamage;
+            if (target.hp <= 0) killAlien(s, target, 'shot itself dead while fighting the police');
+          } else if (rnd(s) < 0.1) {
+            o.hp -= T.alienLaserDamage;
+            emit(s, 'alarm', 'An alien laser hit a police officer: -' + T.alienLaserDamage + ' HP.', { floor: o.floor, x: o.x });
+          }
+        }
+      } else {
+        o.beam = { x: target.x, floor: target.floor, t: 0.3 };
+        if (rnd(s) < 0.5) {
+          target.hp -= T.alienLaserDamage;
+          if (target.hp <= 0) killAlien(s, target, 'was shot dead by the police');
+        }
+      }
+    }
+  }
+
   function updateInvasion(s, dt, opts) {
     if (!s.alienInvasionTriggered && s.day === 2 && s.minutes >= T.invasionStartSeconds * T.gameMinutesPerSecond && !opts.noIncidents) {
       startInvasion(s);
@@ -8272,6 +8379,7 @@
     }
     inv.t += dt;
     for (const a of inv.aliens) updateAlien(s, a, dt);
+    if (inv.police) updateAlienPolice(s, dt);
     const live = liveAliens(s);
     if (inv.patrol) {
       updateStarPatrol(s, dt);
@@ -9100,6 +9208,9 @@
         typeof s.alienInvasionTriggered !== 'boolean' ||
         (s.invasion !== null && (!object(s.invasion) || !s.alienInvasionTriggered || !Array.isArray(s.invasion.aliens) ||
           s.invasion.aliens.length !== 4 ||
+          (s.invasion.police !== undefined && s.invasion.police !== null && (!object(s.invasion.police) ||
+            !Array.isArray(s.invasion.police.officers) || !['arriving', 'hunt'].includes(s.invasion.police.phase) ||
+            !s.invasion.police.officers.every((o) => object(o) && Number.isInteger(o.floor) && Number.isFinite(o.x) && Number.isFinite(o.hp)))) ||
           !['landing', 'spread', 'party', 'argue', 'brawl', 'roam', 'done'].includes(s.invasion.phase) ||
           !s.invasion.aliens.every((a) => object(a) && ['curvinox', 'scoorvol'].includes(a.type) && Number.isInteger(a.id) &&
             Number.isInteger(a.floor) && a.floor >= C.MIN_FLOOR && a.floor < C.FLOORS && Number.isFinite(a.x) &&
