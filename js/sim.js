@@ -7949,6 +7949,7 @@
     a.koT = T.danielKnockoutSeconds;
     a.smell = null;
     a.sniffing = false;
+    a.searching = false;
     a.beam = null;
     emit(s, 'alarm', text, { floor: a.floor, x: a.x });
   }
@@ -8171,6 +8172,34 @@
       alienHarass(s, a);
       if (a.state !== 'active') return;
     }
+    if (a.mode === 'loot') {
+      const L = a.loot;
+      if (L.sitT > 0) {
+        L.sitT -= dt;
+        a.searching = L.sitT > 0;
+        if (L.sitT <= 0) {
+          L.done.push(L.id);
+          L.id = null;
+        }
+        return;
+      }
+      let body = inv.aliens.find((o) => o.id === L.id && o.state === 'ko');
+      if (!body) {
+        const cand = inv.aliens.filter((o) => o.state === 'ko' && !L.done.includes(o.id))
+          .sort((m, n) => Math.abs(m.floor - a.floor) * 100 + Math.abs(m.x - a.x) - Math.abs(n.floor - a.floor) * 100 - Math.abs(n.x - a.x));
+        body = cand[0];
+        L.id = body ? body.id : null;
+      }
+      if (body) {
+        if (alienMove(s, a, body.floor, body.x + 8, dt)) {
+          a.face = Math.sign(body.x - a.x) || a.face;
+          L.sitT = 3;
+          a.searching = true;
+          alienSay(a, 'all mine!', 3);
+        }
+      } else alienMove(s, a, C.CANTEEN.floor, C.CANTEEN.x + Math.sin(inv.t * 0.8 + a.id) * 20, dt);
+      return;
+    }
     if (a.mode === 'party') {
       a.x = clamp(C.CANTEEN.x + Math.sin(inv.t * 2 + a.id) * 18, 10, C.WORLD_W - 10);
       a.face = Math.cos(inv.t * 2 + a.id) > 0 ? 1 : -1;
@@ -8227,6 +8256,32 @@
       }
     }
     if (a.mode === 'canteen') {
+      if (a.type === 'curvinox' && !a.wcDone) {
+        // a dirty WC is paradise: visit it first, sniff, and walk out covered in poo
+        const wc = s.incidents.filter((i) => i.type === 'mess' && i.kind === 'dirty toilet')
+          .sort((m, n) => Math.abs(m.floor - a.floor) - Math.abs(n.floor - a.floor))[0];
+        if (!wc) a.wcDone = true;
+        else {
+          if (alienMove(s, a, wc.floor, wc.x, dt)) {
+            a.wcT = (a.wcT || 0) + dt;
+            if (!a.wcSaid) {
+              a.wcSaid = true;
+              alienSay(a, 'paradise', 2);
+            }
+            if (a.wcT > 2 && !a.wcSniffed) {
+              a.wcSniffed = true;
+              alienSay(a, 'SNIFF...', 3);
+            }
+            a.sniffing = a.wcT > 2;
+            if (a.wcT >= 5) {
+              a.stained = true;
+              a.wcDone = true;
+              a.sniffing = false;
+            }
+          }
+          return;
+        }
+      }
       if (alienMove(s, a, C.CANTEEN.floor, C.CANTEEN.x + (a.id % 5) * 6 - 12, dt)) a.mode = 'party';
       return;
     }
@@ -8647,18 +8702,39 @@
         emit(s, 'alarm', 'The aliens are shooting each other!', { floor: C.CANTEEN.floor, x: C.CANTEEN.x });
       }
     } else if (inv.phase === 'brawl') updateAlienBrawl(s, dt);
-    if (['spread', 'party', 'argue', 'brawl'].includes(inv.phase) && live.length <= 1 ||
-        inv.phase === 'brawl' && live.filter((a) => a.state === 'active').length <= 1) {
+    else if (inv.phase === 'loot' && live.filter((a) => a.state === 'active').length >= 2) {
+      inv.phase = 'brawl';
+      inv.tick = 0;
+      for (const a of live) {
+        if (a.mode === 'loot') {
+          a.mode = 'party';
+          a.searching = false;
+        }
+      }
+    }
+    if (['spread', 'party', 'argue', 'brawl', 'loot'].includes(inv.phase) && live.length <= 1) {
       inv.phase = 'roam';
       for (const a of live) {
-        if (a.mode === 'party' || a.mode === 'canteen') {
+        if (a.mode === 'party' || a.mode === 'canteen' || a.mode === 'loot') {
           a.mode = 'roam';
+          a.searching = false;
           const wp = randomAlienWaypoint(s, a.floor);
           a.tf = wp.floor;
           a.tx = wp.x;
         }
       }
       if (live.length) emit(s, 'alarm', 'The last alien is roaming the building and harassing everyone!');
+    } else if (inv.phase === 'brawl' && live.filter((a) => a.state === 'active').length <= 1) {
+      inv.phase = 'loot';
+      emit(s, 'alarm', 'Only one alien is left standing and it is robbing its knocked-out friends!', { floor: C.CANTEEN.floor, x: C.CANTEEN.x });
+    }
+    if (inv.phase === 'loot') {
+      // the lone survivor robs its knocked-out friends and stays in the canteen until they are really dead
+      const lone = live.filter((a) => a.state === 'active');
+      if (lone.length === 1 && lone[0].mode !== 'loot') {
+        lone[0].mode = 'loot';
+        lone[0].loot = { id: null, sitT: 0, done: [] };
+      }
     }
   }
 

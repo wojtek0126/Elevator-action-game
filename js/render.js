@@ -2053,6 +2053,16 @@
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
         drawAlienBody(g, a, t);
         g.restore();
+      } else if (a.searching && a.state === 'active') {
+        const bx = Math.round(a.x);
+        g.save();
+        g.translate(bx, fy);
+        g.scale(1, 0.72);
+        g.rotate(f * (0.2 + Math.sin(t * 9) * 0.07));
+        g.translate(-bx, -fy);
+        drawAlienBody(g, a, t);
+        g.restore();
+        if (Math.floor(t * 8) % 2) px(g, bx + f * 9, fy - 3, 2, 1, '#ffe082');
       } else if (a.heldBy) {
         g.save();
         g.translate(0, -11);
@@ -2146,7 +2156,13 @@
         px(g, x - 3, y - 10, 1, 1, '#e8e0c8');
         px(g, x + 3, y - 12, 1, 3, '#e8e0c8');
         px(g, x + 2, y - 10, 1, 1, '#e8e0c8');
-        if (a.smell && a.sniffing) {
+        if (a.stained) {
+          for (const [dx, dy, w, h] of [[-3, -16, 2, 2], [2, -14, 3, 2], [-1, -11, 3, 3], [-4, -8, 2, 2], [1, -7, 3, 2], [-3, -3, 2, 2], [2, -2, 2, 2]]) {
+            px(g, x + dx, y + dy, w, h, '#4e342e');
+            px(g, x + dx, y + dy, 1, 1, '#6d4c41');
+          }
+        }
+        if (a.sniffing) {
           px(g, x + f * 6, y - 14, 1, 2, '#9ccc65');
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
         }

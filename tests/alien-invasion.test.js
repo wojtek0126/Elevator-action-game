@@ -158,3 +158,42 @@ test('the Star Patrol hoists knocked-out aliens on a gun barrel and finishes the
   assert.equal(ko.state, 'dead');
   assert.equal(fledEarly, false);
 });
+
+test('the last alien standing robs its knocked-out friends and stays until they are really dead', () => {
+  const { s } = setup();
+  run(s, 62);
+  const inv = s.invasion;
+  inv.aliens.forEach((a) => Object.assign(a, { mode: 'party', dropT: 0, state: 'active', floor: config.CANTEEN.floor, x: config.CANTEEN.x }));
+  inv.phase = 'brawl';
+  const [lone, ...others] = inv.aliens;
+  others.forEach((a) => Object.assign(a, { state: 'ko', koT: 9999 }));
+  const said = new Set();
+  let searched = false;
+  for (let i = 0; i < 60 * 4; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    if (lone.sayT > 0) said.add(lone.say);
+    if (lone.searching) searched = true;
+  }
+  assert.equal(inv.phase, 'loot');
+  assert.equal(lone.floor, config.CANTEEN.floor);
+  assert.ok(said.has('all mine!') && searched);
+  others.forEach((a) => { a.state = 'dead'; });
+  sim.advance(s, 0.25, { noPeople: true });
+  assert.equal(inv.phase, 'roam');
+});
+
+test('Curvinoxes visit a dirty toilet first, say paradise and come out stained', () => {
+  const { s } = setup();
+  const wc = config.TOILETS[0];
+  s.incidents.push({ id: s.nextId++, type: 'mess', kind: 'dirty toilet', floor: wc.floor, x: wc.x, foul: true, dirt: { poo: 0, pee: 0, vomit: 0 }, age: 0 });
+  run(s, 62);
+  const cur = s.invasion.aliens.find((a) => a.type === 'curvinox');
+  Object.assign(cur, { mode: 'canteen', dropT: 0, state: 'active' });
+  const said = new Set();
+  for (let i = 0; i < 120 * 4; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    if (cur.sayT > 0) said.add(cur.say);
+  }
+  assert.ok(said.has('paradise'));
+  assert.equal(cur.stained, true);
+});
