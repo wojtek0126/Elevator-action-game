@@ -1013,6 +1013,23 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    const headHit = state.crew.find((c) => {
+      if (['hospital', 'hidden', 'sleeping', 'riding', 'toilet', 'dead', 'down'].includes(c.state) || c.floor !== floor) return false;
+      let feet = renderer.feetY(c.floor);
+      if (c.state === 'stairs') feet -= Math.round((c.stairsT / C.TUNING.stairsSecondsPerFloor) * C.FLOOR_H * (c.stairsDir || 0));
+      return Math.abs(c.x - point.x) <= 6 && point.y >= feet - 20 && point.y <= feet - 8;
+    });
+    if (headHit) {
+      trackedCctv = null;
+      extraSelected.clear();
+      renderer.view.selectedExtra = [];
+      selectedCrew = headHit.id;
+      renderer.view.selected = headHit.id;
+      $('context-menu').hidden = true;
+      $('canvas-hint').textContent = headHit.name + ' selected · click a destination to issue an order.';
+      updateCrew();
+      return;
+    }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
