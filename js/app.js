@@ -30,8 +30,10 @@
   let tenantFocus = null;
   let achievementSnapshot = '';
   let achievementFocusId = null;
+  let lastCrewClick = null;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3']);
-  const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair' };
+  const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
+    unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune', grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
   const tuningDescriptions = { speed: '+6% speed per tier', oxygen: 'Improves oxygen recovery', music: '+4% trip joy per tier',
     motor: '12% less normal motor wear per tier', cable: '12% less normal cable wear per tier',
@@ -107,7 +109,9 @@
     item.append(time, document.createTextNode(ev.text));
     list.prepend(item);
     while (list.children.length > 18) list.lastElementChild.remove();
-    if (Number.isFinite(ev.floor) && Number.isFinite(ev.x) && !ev.tenantRevolt) renderer.addFloat(ev);
+    if (Number.isFinite(ev.floor) && Number.isFinite(ev.x) && !ev.tenantRevolt) {
+      renderer.addFloat(ev.text === 'LEVEL UP!' ? { ...ev, text: locale.t(ev.text) } : ev);
+    }
   }
 
   function collectEvents() {
@@ -240,6 +244,7 @@
           updateElevators();
         }
         if (event.ctrlKey || event.shiftKey || event.metaKey) {
+          lastCrewClick = null;
           toggleCrewSelect(c.id);
           updateCrew();
           return;
@@ -249,6 +254,12 @@
         selectPatrol(null);
         selectedCrew = c.id;
         renderer.view.selected = c.id;
+        const doubleClick = !event.altKey && event.detail > 0 && lastCrewClick && lastCrewClick.id === c.id &&
+          event.timeStamp >= lastCrewClick.time && event.timeStamp - lastCrewClick.time <= 500 &&
+          Math.abs(event.clientX - lastCrewClick.x) <= 8 && Math.abs(event.clientY - lastCrewClick.y) <= 8;
+        lastCrewClick = !event.altKey && event.detail > 0 && !doubleClick ?
+          { id: c.id, time: event.timeStamp, x: event.clientX, y: event.clientY } : null;
+        if (doubleClick) focusCrewMember(c);
         updateCrew();
       });
       list.appendChild(button);
@@ -1237,6 +1248,29 @@
     updateUi();
   }
 
+  function focusCrewMember(c) {
+    if (state.over || ['dead', 'hidden', 'hospital'].includes(c.state) || !renderer.focusCrew(state, c)) {
+      showToast('Unable to locate that crew member.');
+      return;
+    }
+    tenantFocus = null;
+    trackedCrew = null;
+    trackedElevator = null;
+    trackedCctv = null;
+    $('canvas-hint').textContent = 'Focused on ' + c.name + ' · drag to pan the building.';
+    canvas.scrollIntoView({ block: 'nearest' });
+    updateElevators();
+  }
+
+  function crewHeadAt(point, floor) {
+    return state.crew.find((c) => {
+      if (['hospital', 'hidden', 'sleeping', 'riding', 'toilet', 'dead', 'down'].includes(c.state) || c.floor !== floor) return false;
+      let feet = renderer.feetY(c.floor);
+      if (c.state === 'stairs') feet -= Math.round((c.stairsT / C.TUNING.stairsSecondsPerFloor) * C.FLOOR_H * (c.stairsDir || 0));
+      return Math.abs(c.x - point.x) <= 6 && point.y >= feet - 20 && point.y <= feet - 8;
+    });
+  }
+
   function handleCanvasClick(event) {
     if (dragging && dragging.moved) return;
     const rect = canvas.getBoundingClientRect();
@@ -1251,12 +1285,7 @@
       updateCrew();
       return;
     }
-    const headHit = state.crew.find((c) => {
-      if (['hospital', 'hidden', 'sleeping', 'riding', 'toilet', 'dead', 'down'].includes(c.state) || c.floor !== floor) return false;
-      let feet = renderer.feetY(c.floor);
-      if (c.state === 'stairs') feet -= Math.round((c.stairsT / C.TUNING.stairsSecondsPerFloor) * C.FLOOR_H * (c.stairsDir || 0));
-      return Math.abs(c.x - point.x) <= 6 && point.y >= feet - 20 && point.y <= feet - 8;
-    });
+    const headHit = crewHeadAt(point, floor);
     if (headHit && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       toggleCrewSelect(headHit.id);
       $('context-menu').hidden = true;
@@ -1348,6 +1377,16 @@
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       sendSelectedCrewTo(event);
+    });
+    canvas.addEventListener('dblclick', (event) => {
+      if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+      const rect = canvas.getBoundingClientRect();
+      const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+      const c = crewHeadAt(point, renderer.floorAt(point.y));
+      if (c) {
+        focusCrewMember(c);
+        updateCrew();
+      }
     });
     canvas.addEventListener('pointercancel', () => { dragging = null; });
     canvas.addEventListener('wheel', (event) => {

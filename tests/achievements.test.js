@@ -29,16 +29,16 @@ test('incidents, visitors and successful service calls pay only on their first o
   const money = s.money;
   const seed = s.seed;
   sim.addIncident(s, 'robber', 5, 200);
-  assert.equal(s.money, money + 50);
+  assert.equal(s.money, money + 100);
   assert.equal(s.achievements.unlocked['incident:robber'], true);
   assert.equal(s.seed, seed);
   sim.addIncident(s, 'robber', 5, 220);
-  assert.equal(s.money, money + 50);
+  assert.equal(s.money, money + 100);
   sim.spawnPerson(s, 0, 4, 'dog');
   assert.equal(s.achievements.unlocked['visitor:dog'], true);
   const before = s.money;
   assert.equal(sim.callService(s, 'police').ok, true);
-  assert.equal(s.money, before - sim.servicePrice(s, 'police') + 50);
+  assert.equal(s.money, before - sim.servicePrice(s, 'police') + 100);
   assert.equal(s.achievements.unlocked['service:police'], true);
   assert.equal(sim.callService(s, 'rescue').ok, false);
   assert.equal(s.achievements.unlocked['service:rescue'], undefined);
@@ -46,6 +46,19 @@ test('incidents, visitors and successful service calls pay only on their first o
   const savedMoney = restored.money;
   sim.addIncident(restored, 'robber', 6, 200);
   assert.equal(restored.money, savedMoney);
+});
+
+test('special appearances and scripted events have larger one-time rewards, including after loading', () => {
+  const s = sim.createState(20);
+  sim.addIncident(s, 'santa', 0, 30);
+  assert.equal(s.money, config.TUNING.startMoney + 250);
+  s.day = config.TUNING.roofStrikeShift;
+  assert.equal(sim.startRoofStrike(s, 'missile'), true);
+  assert.equal(s.money, config.TUNING.startMoney + 250 + 1500);
+  const loaded = sim.deserialize(sim.serialize(s));
+  const before = loaded.money;
+  sim.addIncident(loaded, 'santa', 0, 30);
+  assert.equal(loaded.money, before);
 });
 
 test('toilet cleaning tracks the first and tenth cleanup, including across saves', () => {
@@ -61,7 +74,7 @@ test('toilet cleaning tracks the first and tenth cleanup, including across saves
     assert.ok(!s.incidents.includes(mess));
     assert.equal(s.divineShpOffset, 2 * n);
     assert.equal(s.achievements.toilets, Math.min(n, 10));
-    assert.equal(s.money - before, n === 1 ? 50 : n === 10 ? 100 : 0);
+    assert.equal(s.money - before, n === 1 ? 100 : n === 10 ? 200 : 0);
     if (n === 5) s = sim.deserialize(sim.serialize(s));
   }
   assert.equal(s.achievements.unlocked['toilet:1'], true);
@@ -95,7 +108,7 @@ test('opening 50 presents awards the special reward exactly once', () => {
     assert.equal(sim.performAction(s, manager.id, { intent: { type: 'openGift', id: gift.id } }), true);
     const before = s.money;
     advance(s, 0.05);
-    assert.equal(s.money - before, n === 50 ? 510 : 10);
+    assert.equal(s.money - before, n === 50 ? 1010 : 10);
     assert.equal(s.achievements.presents, Math.min(n, 50));
     if (n === 49) s = sim.deserialize(sim.serialize(s));
   }
@@ -117,7 +130,7 @@ test('a successful high-tier spectral capture awards both ghost milestones', () 
   assert.ok(!s.incidents.includes(ghost));
   assert.equal(s.achievements.unlocked['catch:ghost'], true);
   assert.equal(s.achievements.unlocked['catch:highGhost'], true);
-  assert.equal(s.money - before, 600);
+  assert.equal(s.money - before, 1200);
 });
 
 test('shift milestones reward completed shifts, not the start of one', () => {
@@ -127,9 +140,9 @@ test('shift milestones reward completed shifts, not the start of one', () => {
   s.minutes = config.TUNING.shiftMinutes - 0.01;
   advance(s, 0.05);
   assert.equal(s.achievements.unlocked['shift:3'], true);
-  assert.equal(s.money, before + 100);
+  assert.equal(s.money, before + 200);
   advance(s, 1);
-  assert.equal(s.money, before + 100);
+  assert.equal(s.money, before + 200);
 });
 
 test('old saves start fresh and malformed achievement data is rejected', () => {

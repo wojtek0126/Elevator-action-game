@@ -17,14 +17,17 @@ test('completed work earns increasing XP thresholds and levels improve health an
     assert.equal(c.level, i < 3 ? 1 : i < 8 ? 2 : i < 14 ? 3 : i < 21 ? 4 : 5);
   }
   assert.equal(sim.crewMax(c), 140);
-  assert.equal(c.hp, 120);
-  assert.equal(c.stamina, 110);
+  assert.equal(c.hp, 140);
+  assert.equal(c.stamina, 140);
+  assert.equal(s.events.filter((event) => event.text === 'LEVEL UP!' && event.crossover).length, 4);
   const loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.crew[0].level, 5);
   assert.equal(loaded.crew[0].xp, 210);
+  c.stamina = 110;
   c.item = { type: 'coffee', uses: 1 };
   assert.equal(sim.performAction(s, c.id, { drink: true }), true);
   assert.equal(c.stamina, 140);
+  c.hp = 120;
   c.item = { type: 'medkit', uses: 1 };
   assert.equal(sim.performAction(s, c.id, { selfHeal: true }), true);
   assert.equal(c.hp, 140);

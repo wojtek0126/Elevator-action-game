@@ -6,6 +6,9 @@
   const KOE = (G.KOE = G.KOE || {});
   const C = KOE.config;
   const T = C.TUNING;
+  const SPECIAL_ACHIEVEMENTS = new Set(['incident:disruptor', 'incident:marauder', 'incident:daniel',
+    'incident:blobfish', 'incident:dick', 'incident:santa', 'incident:grinch', 'incident:towerEngineer',
+    'incident:towerSaboteur', 'visitor:ceo']);
   const ACHIEVEMENTS = [
     ...Object.entries(C.INCIDENTS).map(([key, def]) => ({ id: 'incident:' + key, group: 'Incidents', label: def.name, reward: 50 })),
     ...Object.entries(C.PERSON_KINDS).filter(([key]) => !['regular', 'staff', 'drunk', 'drugvisitor'].includes(key))
@@ -36,7 +39,10 @@
       id: 'shift:' + ((i + 1) * 3), group: 'Milestones', label: 'Survive shift', number: (i + 1) * 3,
       reward: (i + 1) * 3 === T.lastDay ? 500 : 100,
     })),
-  ];
+  ].map((achievement) => ({
+    ...achievement,
+    reward: achievement.reward * (SPECIAL_ACHIEVEMENTS.has(achievement.id) ? 5 : achievement.group === 'Events' ? 3 : 2),
+  }));
   const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((achievement) => [achievement.id, achievement]));
   const newAchievements = () => ({ unlocked: {}, toilets: 0, presents: 0, upgradesIndexed: true });
 
@@ -129,9 +135,12 @@
     c.xp += amount === undefined ? T.crewXpPerJob : amount;
     while (c.level < crewLevelCap(c) && c.xp >= T.crewXpThresholds[c.level]) {
       c.level++;
-      c.hp = Math.min(crewMax(c), c.hp + crewLevelHealthGain(c));
-      c.stamina = Math.min(crewMax(c), c.stamina + crewLevelHealthGain(c));
+      c.hp = crewMax(c);
+      c.stamina = crewMax(c);
+      c.hurt = 0;
+      clearHealingAssignments(s, c);
       emit(s, 'good', '⭐ ' + c.name + ' reached crew level ' + c.level + '!');
+      emit(s, 'float', 'LEVEL UP!', { floor: c.floor, x: c.x, color: '#ffe082', crossover: true });
     }
   }
 
@@ -1960,7 +1969,7 @@
         startFall(s, e);
         return true;
       }
-      if (rnd(s) < T.overloadStuckChance * over) {
+      if (!e.abilities.includes('unjammable') && rnd(s) < T.overloadStuckChance * over) {
         emit(s, 'alarm', '⚖️ Overloaded elevator ' + e.id + ' got STUCK between floors!');
         breakdown(s, e, f - e.dir * 0.4);
         return true;
@@ -1969,7 +1978,7 @@
     const worn = 1 - minPart(e) / 100;
     let p = T.baseBreakChance * risk(s) * haunt(s, f) * model(e).breaks * (1 + 4 * worn * worn);
     if (e.service) p *= 0.5;
-    if (!e.possessed && rnd(s) < p) {
+    if (!e.possessed && !e.abilities.includes('unjammable') && rnd(s) < p) {
       breakdown(s, e, f - e.dir * 0.4);
       return true;
     }
@@ -2026,15 +2035,21 @@
     }
   }
 
+  function cabinProtects(e, p) {
+    return (p.kind === 'claustro' && e.abilities.includes('claustro')) ||
+      (p.name === 'Grandpa Edek' && e.abilities.includes('grandpa'));
+  }
+
   function updateCabin(s, e, dt) {
     const fans = s.upgrades.roofFans3 ? 45 : s.upgrades.roofFans2 ? 35 : s.upgrades.roofFans1 ? 25 : 0;
     const open = e.phase === 'open' || (e.oos && !e.riders.length && !e.broken);
     const consumption = e.broken ? 4 : powerOut(s) ? 1 : 0.045;
     const airRate = open ? 1 : 0.02 + e.tuning.oxygen * 0.025 - e.riders.length * consumption;
     e.oxygen = clamp(e.oxygen + (airRate + (e.abilities.includes('oxygen') ? 0.15 : 0)) * dt, fans, 100);
-    const wasFreezing = e.temperature <= 0;
+    const coldImmune = e.abilities.includes('cold');
+    const wasFreezing = !coldImmune && e.temperature <= 0;
     const fire = s.incidents.some((inc) => inc.type === 'fire' && inc.floor === Math.round(e.pos));
-    if (fire) e.temperature = Math.min(150, e.temperature + 1.2 * dt);
+    if (fire && !e.abilities.includes('fire')) e.temperature = Math.min(150, e.temperature + 1.2 * dt);
     else if (e.temperature > 30) {
       if (e.abilities.includes('temperature') || (e.oos && !e.riders.length)) e.temperature = Math.max(21, e.temperature - 2 * dt);
     } else {
@@ -2042,6 +2057,7 @@
       const rate = e.abilities.includes('temperature') ? 1 : target < 0 ? 0.2 : 0.1;
       e.temperature += clamp(target - e.temperature, -rate * dt, rate * dt);
     }
+    if (coldImmune) e.temperature = Math.max(1, e.temperature);
     if (e.abilities.includes('clean')) e.dirt = Math.max(0, e.dirt - 0.04 * dt);
     if (e.abilities.includes('repair') && !e.broken && !e.falling) {
       e.parts[e.repairPart] = Math.min(durabilityCap(s), e.parts[e.repairPart] + 0.025 * dt);
@@ -2054,7 +2070,7 @@
     }
     for (const id of e.riders) {
       const p = s.people.find((person) => person.id === id);
-      if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal) continue;
+      if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal || cabinProtects(e, p)) continue;
       if (e.oxygen <= 0) p.mood = Math.max(0, p.mood - dt);
       if (e.oxygen <= 0 && (p.kind === 'claustro' || p.name === 'Grandpa Edek')) {
         p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
@@ -2080,7 +2096,7 @@
       e.cabinHazardT -= 10;
       for (const id of e.riders) {
         const p = s.people.find((person) => person.id === id);
-        if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal) continue;
+        if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal || cabinProtects(e, p)) continue;
         if (e.oxygen <= 0 && (p.kind === 'claustro' || p.name === 'Grandpa Edek') && rnd(s) < 0.25) {
           p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
           p.cabinExposure.fainted = true;
@@ -3017,7 +3033,7 @@
       return addIncident(s, 'robber', d.floor, d.x + 10);
     }
     if (type === 'possessed') {
-      const cands = s.elevators.filter((e) => !e.service && usable(e) && !model(e).blessed);
+      const cands = s.elevators.filter((e) => !e.service && usable(e) && !model(e).blessed && !e.abilities.includes('seraphim'));
       if (!cands.length) return null;
       const e = pick(s, cands);
       e.possessed = true;
@@ -4813,7 +4829,7 @@
         if (e) {
           for (const id of e.riders) {
             const p = getAgent(s, id);
-            if (!p || p.role || isResponder(p) || p.escortedBy || p.lift?.phase === 'riding') continue;
+            if (!p || p.role || isResponder(p) || p.escortedBy || p.lift?.phase === 'riding' || cabinProtects(e, p)) continue;
             p.mood = Math.max(0, p.mood - 2.5 * dt);
             if (p.kind === 'claustro') {
               p.trappedT = (p.trappedT || 0) + dt;
@@ -4825,7 +4841,7 @@
           }
           if (!inc.fainted && inc.trappedT >= T.trappedFaintAfter && e.oxygen > 0) {
             inc.fainted = true;
-            const pid = e.riders.find((id) => s.people.some((p) => p.id === id && !p.escortedBy));
+            const pid = e.riders.find((id) => s.people.some((p) => p.id === id && !p.escortedBy && !cabinProtects(e, p)));
             if (pid !== undefined) {
               const p = getAgent(s, pid);
               e.riders.splice(e.riders.indexOf(pid), 1);
@@ -4926,7 +4942,7 @@
           e.possessed = false;
           e.parts.cable = Math.min(e.parts.cable, 8);
           e.pos = Math.round(e.pos);
-          breakdown(s, e, e.pos);
+          if (!e.abilities.includes('unjammable')) breakdown(s, e, e.pos);
           emit(s, 'horror', '😈 The demon left elevator ' + e.id + ' — its cable is almost torn! Repair it NOW.');
         }
         break;
@@ -7831,7 +7847,7 @@
     installElevatorModel(s, e, 'campaign' + tier);
     const roll = rnd(s);
     const count = roll < 0.05 ? 3 : roll < 0.25 ? 2 : 1;
-    const pool = C.CABIN_ABILITIES.slice();
+    const pool = (count === 1 ? C.RARE_CABIN_ABILITIES : C.CABIN_ABILITIES).slice();
     for (let i = 0; i < count; i++) e.abilities.push(pool.splice(Math.floor(rnd(s) * pool.length), 1)[0]);
     e.cabinTitle = pick(s, C.MYSTERY_NAMES[count]);
     e.repairPart = repairPart;

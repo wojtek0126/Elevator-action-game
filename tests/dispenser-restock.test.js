@@ -189,7 +189,7 @@ test('vending service requires its sync upgrade, charges once and refills a mach
   s.upgrades.vendingSync = true;
   const before = s.money;
   assert.equal(sim.callVendingService(s, manager.id).ok, true);
-  assert.equal(s.money, before - sim.servicePrice(s, 'vending') + 50);
+  assert.equal(s.money, before - sim.servicePrice(s, 'vending') + 100);
   assert.equal(s.achievements.unlocked['service:vending'], true);
   assert.equal(sim.callVendingService(s, manager.id).ok, false);
   const responder = s.responders.find((r) => r.kind === 'vending');
@@ -246,7 +246,7 @@ test('professional cleaning crews sweep their specialties, charge once and survi
     const cost = sim.servicePrice(s, 'cleaning');
     const before = s.money;
     assert.equal(sim.callCleaningCrew(s).ok, true);
-    assert.equal(s.money, before - cost + 50);
+    assert.equal(s.money, before - cost + 100);
     assert.equal(s.responders.filter((r) => r.kind === 'cleaning').length, tier);
     assert.equal(sim.callCleaningCrew(s).ok, false);
     const loaded = sim.deserialize(sim.serialize(s));

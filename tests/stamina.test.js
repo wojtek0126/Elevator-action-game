@@ -115,7 +115,7 @@ test('rest room equipment accelerates sleeping and restores health at the advert
   const cost = sim.improvementPrice(s, config.UPGRADES.restEquipment.price);
   const before = s.money;
   assert.equal(sim.buyUpgrade(s, 'restEquipment').ok, true);
-  assert.equal(s.money, before - cost + 100);
+  assert.equal(s.money, before - cost + 200);
   assert.equal(s.achievements.unlocked['upgrade:restEquipment'], true);
   const action = sim.crewActions(s, c.id, 0, config.STAFF_QUARTERS_X)
     .find((option) => option.intent?.type === 'sleep');

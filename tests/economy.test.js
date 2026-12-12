@@ -31,7 +31,7 @@ test('money displays whole dollars while purchases keep fractional precision', (
   assert.equal(sim.callService(s, 'ambulance').msg, 'Not enough money (price rounded for display: $86)');
   s.money = 86.1;
   assert.equal(sim.callService(s, 'ambulance').ok, true);
-  assert.equal(s.money, 50); // First ambulance call achievement.
+  assert.equal(s.money, 100); // First ambulance call achievement.
   s.money = 0;
 
   const cab = s.elevators[0];
@@ -46,14 +46,14 @@ test('money displays whole dollars while purchases keep fractional precision', (
 test('purchases charge the current shift price and reject insufficient funds', () => {
   const actions = [
     { base: config.HIRE_PRICE.janitor, buy: (s) => sim.hire(s, 'janitor') },
-    { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak'), reward: 100 },
+    { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak'), reward: 200 },
     { base: config.MODELS.steady.price, price: sim.improvementPrice, buy: (s) => sim.buyModel(s, 'steady', 0) },
     { base: config.ITEMS.coffee.price, buy: (s) => {
       Object.assign(s.crew[0], { floor: 0, x: config.DISPENSER_X });
       return sim.buyItem(s, s.crew[0].id, 0, 'coffee');
     } },
     { base: config.SERVICES.police.price, setup: (s) => sim.addIncident(s, 'robber', 5, 100),
-      buy: (s) => sim.callService(s, 'police'), reward: 50 },
+      buy: (s) => sim.callService(s, 'police'), reward: 100 },
   ];
   for (const action of actions) {
     const s = sim.createState(4);

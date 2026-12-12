@@ -165,6 +165,118 @@ test('mystery cabins improve the selected model and draw unique abilities at all
   }
 });
 
+test('new abilities are drawn only by ultra-rare and legendary cabins and persist across saves', () => {
+  const found = { 2: new Set(), 3: new Set() };
+  const extra = config.CABIN_ABILITIES.filter((ability) => !config.RARE_CABIN_ABILITIES.includes(ability));
+  for (let seed = 1; seed <= 4000; seed++) {
+    const s = sim.createState(seed);
+    s.money = 100000;
+    s.seed = seed;
+    assert.equal(sim.buyMysteryElevator(s, 0, 'motor').ok, true);
+    const e = s.elevators[0];
+    if (e.abilities.length === 1) assert.ok(e.abilities.every((ability) => config.RARE_CABIN_ABILITIES.includes(ability)));
+    else e.abilities.filter((ability) => extra.includes(ability)).forEach((ability) => found[e.abilities.length].add(ability));
+    if (e.abilities.some((ability) => extra.includes(ability))) {
+      assert.deepEqual(sim.deserialize(sim.serialize(s)).elevators[0].abilities, e.abilities);
+    }
+    if ([2, 3].every((rarity) => extra.every((ability) => found[rarity].has(ability)))) break;
+  }
+  for (const rarity of [2, 3]) for (const ability of extra) assert.ok(found[rarity].has(ability), rarity + ': ' + ability);
+});
+
+test('unjammable cabins avoid breakdowns but still wear and can fall if their cable fails', () => {
+  const original = config.TUNING.baseBreakChance;
+  try {
+    config.TUNING.baseBreakChance = 100;
+    const s = sim.createState(25);
+    const e = s.elevators[0];
+    e.abilities = ['unjammable'];
+    Object.assign(e, { pos: 0, dir: 1, phase: 'moving', stops: [5] });
+    const cable = e.parts.cable;
+    advance(s, 3);
+    assert.equal(e.broken, false);
+    assert.ok(e.parts.cable < cable);
+    e.parts.cable = 0.001;
+    Object.assign(e, { pos: 0.1, dir: 1, phase: 'moving', stops: [5] });
+    advance(s, 3);
+    assert.equal(e.falling, true);
+  } finally {
+    config.TUNING.baseBreakChance = original;
+  }
+});
+
+test('fire and cold immunity prevent temperature hazards without overriding fire lockdown', () => {
+  const s = sim.createState(26);
+  const e = s.elevators[0];
+  e.abilities = ['fire'];
+  e.pos = 5;
+  sim.startFire(s, 'spread', 5, 340);
+  advance(s, 10);
+  assert.ok(e.temperature <= 21);
+  sim.startFire(s, 'spread', 6, 340);
+  advance(s, 0.1);
+  assert.equal(s.fireLockdown, true);
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'fire');
+  e.abilities = ['cold'];
+  passenger(s, e);
+  sim.breakdown(s, e, 5);
+  e.temperature = 0;
+  advance(s, 10);
+  assert.ok(e.temperature > 0);
+  assert.equal(s.people.find((p) => p.name === 'Passenger').cabinExposure, undefined);
+});
+
+test('friendly cabins protect only their matching passengers from oxygen, freezing and entrapment', () => {
+  for (const [ability, name, kind] of [['grandpa', 'Grandpa Edek', 'regular'], ['claustro', 'Passenger', 'claustro']]) {
+    const s = sim.createState(27);
+    const e = s.elevators[0];
+    e.abilities = [ability];
+    const protectedPerson = passenger(s, e, name);
+    protectedPerson.kind = kind;
+    const other = passenger(s, e, ability === 'grandpa' ? 'Other' : 'Grandpa Edek');
+    const mood = protectedPerson.mood;
+    sim.breakdown(s, e, 5);
+    e.oxygen = 0;
+    e.temperature = 0;
+    advance(s, 40);
+    assert.equal(s.over, null);
+    assert.equal(protectedPerson.mood, mood);
+    assert.equal(protectedPerson.cabinExposure, undefined);
+    assert.ok(e.riders.includes(protectedPerson.id));
+    assert.ok(other.cabinExposure);
+    assert.ok(other.mood < mood);
+    const restored = sim.deserialize(sim.serialize(s));
+    assert.ok(restored.elevators[0].abilities.includes(ability));
+  }
+});
+
+test('friendly passengers are skipped by the general trapped-cabin faint event', () => {
+  const s = sim.createState(29);
+  const e = s.elevators[0];
+  e.abilities = ['grandpa'];
+  s.upgrades.roofFans1 = true;
+  const protectedPerson = passenger(s, e, 'Grandpa Edek');
+  const other = passenger(s, e, 'Other');
+  sim.breakdown(s, e, 5);
+  advance(s, config.TUNING.trappedFaintAfter + 1);
+  assert.ok(e.riders.includes(protectedPerson.id));
+  assert.ok(!e.riders.includes(other.id));
+  assert.ok(s.incidents.some((inc) => inc.type === 'injury' && inc.victim.includes('Other')));
+});
+
+test('seraphim model and mystery glass protect only the installed cabins from possession', () => {
+  const s = sim.createState(28);
+  s.day = 18;
+  s.money = 100000;
+  assert.equal(sim.buyModel(s, 'seraphim', 0).ok, true);
+  s.elevators[1].abilities = ['seraphim'];
+  for (const e of s.elevators.slice(3)) e.oos = true;
+  const inc = sim.spawnRandomIncident(s, 'possessed');
+  assert.equal(inc.elev, s.elevators[2].id);
+  assert.equal(s.elevators[0].possessed, false);
+  assert.equal(s.elevators[1].possessed, false);
+});
+
 test('old saves get cabin defaults and malformed new cabin fields are rejected', () => {
   const s = sim.createState(16);
   for (const e of s.elevators) for (const key of ['oxygen', 'temperature', 'cabinHazardT', 'tuning', 'abilities', 'cabinTitle', 'repairPart']) delete e[key];
