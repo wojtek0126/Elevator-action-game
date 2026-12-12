@@ -1073,13 +1073,13 @@
   }
 
   // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
-  function patrolOrderAt(point, floor, moveOnly) {
+  function patrolOrderAt(point, floor, stairs) {
     const p = state.invasion?.patrol;
     const members = (p?.members || []).filter((member) => selectedPatrol.has(member.id));
     if (!members.length) return false;
     const team = members.length > 1 ? members.map((member) => member.id) : null;
     const msgs = members.map((m, i) => sim.patrolCommand(state, m.id,
-      { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12, team }));
+      { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12, team, stairs: !!stairs }));
     showToast((msgs.find((r) => !r.ok) || msgs[0]).msg);
     updateCrew();
     return true;
@@ -1126,10 +1126,11 @@
   function patrolMoveMenu(event, point, floor) {
     const count = [...selectedPatrol].length;
     if (!count || state.invasion?.patrol?.phase !== 'hunt') return false;
-    openMenu(event.clientX, event.clientY, [{
-      label: count > 1 ? 'Move here (whole team)' : 'Move here',
-      run: () => patrolOrderAt(point, floor),
-    }], null);
+    const who = count > 1 ? ' (whole team)' : '';
+    openMenu(event.clientX, event.clientY, [
+      { label: 'Move here' + who, run: () => patrolOrderAt(point, floor) },
+      { label: 'Move here by stairs' + who, run: () => patrolOrderAt(point, floor, true) },
+    ], null);
     $('canvas-hint').textContent = 'Choose Move here, or right click a spot to move at once.';
     return true;
   }

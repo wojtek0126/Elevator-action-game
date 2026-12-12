@@ -361,3 +361,22 @@ test('Emergency Response auto-calls rescue for trapped people and sends idle med
   assert.ok(s.responders.some((r) => r.kind === 'rescue'));
   assert.ok(medic.goal || medic.task || medic.follow);
 });
+
+test('a patrol move order by stairs never boards an elevator', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  const m = p.members[1];
+  const from = m.floor;
+  sim.patrolCommand(s, m.id, { type: 'move', floor: from - 5, x: 100, stairs: true });
+  let moved = false;
+  for (let i = 0; i < 60 * 4; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    assert.ok(!m.lift);
+    if (m.floor < from) moved = true;
+  }
+  assert.ok(moved);
+});

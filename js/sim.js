@@ -8650,6 +8650,7 @@
       }
       if (o.type === 'move') {
         const before = m.x + m.floor * 1000;
+        if (o.stairs && m.floor !== o.floor && !m.lift) m.stairsOnly = true;
         if (patrolMoveTo(s, m, o.floor, o.x, dt)) m.order = null;
         if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
@@ -8755,7 +8756,7 @@
     if (cmd.type === 'move') {
       if (!Number.isFinite(cmd.floor) || !Number.isFinite(cmd.x)) return { ok: false, msg: 'Choose a place to go.' };
       patrolDropHeld(s, m);
-      m.order = { type: 'move', floor: cmd.floor, x: cmd.x };
+      m.order = { type: 'move', floor: cmd.floor, x: cmd.x, stairs: !!cmd.stairs };
       return { ok: true, msg: m.name + ' is on the way.' };
     }
     if (cmd.type === 'shoot' || cmd.type === 'finish') {
