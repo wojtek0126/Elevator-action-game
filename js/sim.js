@@ -8480,6 +8480,12 @@
       if (!target.heldBy) target.x = clamp(target.x + target.ragDir, 6, C.WORLD_W - 6);
       emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: target.ragDir, big: target.hp <= 0 });
       alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
+      if (target.hp <= 0 && s.invasion.patrol.finale?.stage === 'shoot') {
+        // the squad keeps pumping bullets into the corpse before it is finally counted dead
+        target.hp = 0;
+        s.invasion.patrol.finale.overkill = true;
+        continue;
+      }
       if (target.hp <= 0) {
         killAlien(s, target, 'was gunned down by the Star Patrol');
         killed = true;
@@ -8554,9 +8560,16 @@
       }
     } else if (f.stage === 'aim') {
       if (f.t >= 1.3) go('shoot');
-    } else if (patrolFire(s, p, a, dt)) {
-      patrolKillCelebration(p, 'tepy ch...');
-      p.finale = null;
+    } else {
+      patrolFire(s, p, a, dt);
+      if (f.overkill) {
+        f.deadT = (f.deadT || 0) + dt;
+        if (f.deadT >= 2.2) {
+          killAlien(s, a, 'was gunned down by the Star Patrol');
+          patrolKillCelebration(p, 'tepy ch...');
+          p.finale = null;
+        }
+      }
     }
   }
 
