@@ -16,6 +16,39 @@ function setup() {
 const run = (s, seconds) => { for (let i = 0; i < seconds * 4 && s.invasion?.phase !== 'done'; i++) sim.advance(s, 0.25, { noPeople: true }); };
 const live = (s) => s.invasion.aliens.filter((a) => a.state !== 'dead' && a.state !== 'arrested');
 
+// Plays the player's side: knocked-out aliens get finished, active ones shot, the captain asks the last one for a trick.
+function autoplay(s) {
+  const p = s.invasion?.patrol;
+  if (!p || p.phase !== 'hunt') return;
+  const left = live(s);
+  p.members.forEach((m) => {
+    if (m.stamina <= 0 && !(m.eatT > 0)) sim.patrolCommand(s, m.id, { type: 'burger' });
+  });
+  if (p.finale || !left.length) return;
+  if (p.holdFire) {
+    const cap = p.members[0];
+    sim.patrolCommand(s, cap.id, { type: 'move', floor: left[0].floor, x: left[0].x });
+    sim.patrolCommand(s, cap.id, { type: 'trick' });
+    return;
+  }
+  p.members.forEach((m) => {
+    if (m.order || m.eatT > 0 || m.stamina <= 0) return;
+    const ko = left.find((a) => a.state === 'ko' && !a.heldBy);
+    if (ko) sim.patrolCommand(s, m.id, { type: 'finish', target: ko.id });
+    else {
+      const a = left.filter((al) => al.state === 'active').sort((x, y) => Math.abs(x.floor - m.floor) - Math.abs(y.floor - m.floor))[0];
+      if (a) sim.patrolCommand(s, m.id, { type: 'shoot', target: a.id });
+    }
+  });
+}
+const play = (s, seconds, each) => {
+  for (let i = 0; i < seconds * 4 && s.invasion?.phase !== 'done'; i++) {
+    autoplay(s);
+    sim.advance(s, 0.25, { noPeople: true });
+    if (each) each();
+  }
+};
+
 test('the alien invasion starts one minute into shift 2 with two Curvinoxes and two Scoorvols', () => {
   const { s } = setup();
   run(s, 50);
@@ -58,14 +91,11 @@ test('the last alien flees to the roof, begs, does a backflip and is shot with t
   sim.buyUpgrade(s, 'starPatrol');
   sim.callStarPatrol(s, manager.id);
   const said = new Set();
-  const floors = new Set();
-  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
-    sim.advance(s, 0.25, { noPeople: true });
-    s.invasion.aliens.forEach((a) => { if (a.sayT > 0) said.add(a.say); if (a.state === 'active' && a.mode === 'flee') floors.add(a.floor); });
+  play(s, 500, () => {
+    s.invasion.aliens.forEach((a) => { if (a.sayT > 0) said.add(a.say); });
     s.invasion.patrol.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
-  }
-  ['please dont shoot me', 'do alien trick', 'crappy', 'tepy ch...', 'tepy chooj', 'Napier..'].forEach((line) => assert.ok(said.has(line), line));
-  assert.ok(floors.has(23));
+  });
+  ['wstrzymac ogien!', 'please dont shoot me', 'do alien trick', 'crappy', 'tepy ch...', 'tepy chooj', 'cleanup time', 'Napier..'].forEach((line) => assert.ok(said.has(line), line));
   assert.equal(live(s).length, 0);
 });
 
@@ -91,7 +121,7 @@ test('the Star Patrol needs its upgrade, kills every alien and flies away', () =
   assert.equal(sim.buyUpgrade(s, 'starPatrol').ok, true);
   assert.equal(sim.callStarPatrol(s, manager.id).ok, true);
   assert.equal(sim.callStarPatrol(s, manager.id).ok, false);
-  run(s, 400);
+  play(s, 500);
   assert.equal(live(s).length, 0);
   assert.equal(s.invasion.phase, 'done');
   assert.equal(s.invasion.patrol.phase, 'gone');
@@ -116,7 +146,8 @@ test('aliens and the Star Patrol ride elevators for long trips', () => {
   sim.buyUpgrade(s, 'starPatrol');
   sim.callStarPatrol(s, manager.id);
   let rode = false;
-  for (let i = 0; i < 300 * 4 && s.invasion.phase !== 'done'; i++) {
+  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+    autoplay(s);
     sim.advance(s, 0.25, { noPeople: true });
     for (const e of s.elevators) {
       for (const id of e.riders) if (s.invasion.aliens.some((a) => a.id === id) || s.invasion.patrol?.members.some((m) => m.id === id)) rode = true;
@@ -125,17 +156,23 @@ test('aliens and the Star Patrol ride elevators for long trips', () => {
   assert.ok(rode);
 });
 
-test('the Star Patrol only rides an elevator all together', () => {
+test('when grouped, the Star Patrol only rides an elevator all together', () => {
   const { s, manager } = setup();
   run(s, 65);
   sim.buyUpgrade(s, 'starPatrol');
   sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  p.members.forEach((m) => { m.waitMax = 300; });
   let rides = 0;
   for (let i = 0; i < 300 * 4 && s.invasion.phase !== 'done'; i++) {
     sim.advance(s, 0.25, { noPeople: true });
-    const riding = s.invasion.patrol.members.filter((m) => m.lift?.phase === 'riding').length;
+    if (p.phase === 'hunt' && !p.members.some((m) => m.order)) {
+      p.members.forEach((m) => { m.grouped = true; sim.patrolCommand(s, m.id, { type: 'move', floor: config.CANTEEN.floor, x: config.CANTEEN.x }); });
+    }
+    const riding = p.members.filter((m) => m.lift?.phase === 'riding').length;
     assert.ok(riding === 0 || riding === 3, 'riding ' + riding);
     if (riding) rides++;
+    if (p.members.every((m) => m.floor === config.CANTEEN.floor)) break;
   }
   assert.ok(rides > 0);
 });
@@ -162,16 +199,14 @@ test('the Star Patrol hoists knocked-out aliens on a gun barrel and finishes the
   sim.callStarPatrol(s, manager.id);
   const ko = s.invasion.aliens[0];
   let held = false;
-  let fledEarly = false;
-  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+  for (let i = 0; i < 500 * 4 && s.invasion.phase !== 'done'; i++) {
     if (ko.state === 'active' && !held) Object.assign(ko, { state: 'ko', koT: 999 });
+    autoplay(s);
     sim.advance(s, 0.25, { noPeople: true });
     if (ko.heldBy) held = true;
-    if (ko.state !== 'dead' && s.invasion.patrol?.finale) fledEarly = true;
   }
   assert.ok(held);
   assert.equal(ko.state, 'dead');
-  assert.equal(fledEarly, false);
 });
 
 test('the last alien standing robs its knocked-out friends and stays until they are really dead', () => {
@@ -213,21 +248,52 @@ test('Curvinoxes visit a dirty toilet first, say paradise and come out stained',
   assert.equal(cur.stained, true);
 });
 
-test('the patrol calls a cease fire, lets the last alien reach the roof first and a recruit mentions the icecream', () => {
+test('the patrol holds fire on the last alien; the trick needs the captain nearby and a recruit mentions the icecream', () => {
   const { s, manager } = setup();
   run(s, 65);
   sim.buyUpgrade(s, 'starPatrol');
   sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  const cap = p.members[0];
   const said = new Set();
-  let patrolOnRoofBeforeAlien = false;
-  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+  const [last, ...others] = s.invasion.aliens;
+  others.forEach((a) => { a.state = 'dead'; });
+  let refused = false;
+  let tried = false;
+  for (let i = 0; i < 500 * 4 && s.invasion.phase !== 'done'; i++) {
     sim.advance(s, 0.25, { noPeople: true });
-    s.invasion.patrol?.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
-    const f = s.invasion.patrol?.finale;
-    const alien = f && s.invasion.aliens.find((a) => a.id === f.id);
-    if (f && f.stage === 'chase' && alien.floor !== config.FLOORS - 1 && s.invasion.patrol.members.some((m) => m.floor === config.FLOORS - 1 && m.x < 300)) patrolOnRoofBeforeAlien = true;
+    p.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
+    if (p.phase !== 'hunt' || p.finale) continue;
+    if (p.holdFire && !tried && (cap.floor !== last.floor || Math.abs(cap.x - last.x) > 48)) {
+      tried = true;
+      refused = !sim.patrolCommand(s, cap.id, { type: 'trick' }).ok && !sim.patrolCommand(s, p.members[1].id, { type: 'shoot', target: last.id }).ok;
+    }
+    if (p.holdFire && tried) {
+      sim.patrolCommand(s, cap.id, { type: 'move', floor: last.floor, x: last.x });
+      sim.patrolCommand(s, cap.id, { type: 'trick' });
+    }
   }
-  assert.ok(said.has('cease fire'));
+  assert.ok(said.has('wstrzymac ogien!'));
   assert.ok(said.has('My sis steals alien icecream'));
-  assert.equal(patrolOnRoofBeforeAlien, false);
+  assert.ok(refused);
+  assert.equal(last.state, 'dead');
+});
+
+test('a patrol member at 0 stamina can eat a hamburger and the captain comments on recruits', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  assert.deepEqual(p.members.map((m) => [m.name, m.hp, m.stamina]), [['Tytus', 200, 200], ['Piotrek', 100, 100], ['Michal', 100, 100]]);
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  assert.equal(p.phase, 'hunt');
+  const recruit = p.members[1];
+  assert.equal(sim.patrolCommand(s, recruit.id, { type: 'burger' }).ok, false);
+  recruit.stamina = 0;
+  assert.equal(sim.patrolCommand(s, recruit.id, { type: 'burger' }).ok, true);
+  assert.equal(p.members[0].say, 'tluste chuje');
+  for (let i = 0; i < 30 * 4; i++) sim.advance(s, 0.25, { noPeople: true });
+  assert.ok(recruit.stamina >= 89 && recruit.stamina <= 91);
+  assert.equal(recruit.eatT, 0);
 });

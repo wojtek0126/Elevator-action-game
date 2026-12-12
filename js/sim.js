@@ -2051,7 +2051,7 @@
       for (const a of invasionActors(s)) {
         if (e.riders.length >= cap) break;
         if (a.lift?.phase !== 'waiting' || a.lift.id !== e.id || a.floor !== f || fireActive(s) || !usable(e) || e.manualStop) continue;
-        if (a.rank) {
+        if (a.grouped) {
           // Star Patrol boards together: everyone at the door and room for the whole squad
           const squad = s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding');
           if (!squad.every((m) => m.lift?.phase === 'waiting' && m.lift.id === e.id && m.floor === f)) continue;
@@ -8067,7 +8067,7 @@
     const blocked = fireActive(s) || s.fireLockdown || powerOut(s);
     const longTrip = Math.abs(floor - a.floor) >= 3;
     // the squad waits for a cab with room for all of them; after waitMax seconds it gives up and takes the stairs
-    if (a.rank && !a.lift && !a.stairsOnly && a.liftCool > 0 && !blocked && longTrip) {
+    if (a.grouped && !a.lift && !a.stairsOnly && a.liftCool > 0 && !blocked && longTrip) {
       a.busyWait = (a.busyWait || 0) + dt;
       if (a.busyWait >= (a.waitMax || 14)) {
         a.busyWait = 0;
@@ -8079,11 +8079,11 @@
     if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && longTrip) {
       const route = planRoute(s, a.floor, floor);
       const e = route && route.leg === floor ? elevById(s, route.elev) : null;
-      const need = a.rank ? s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding').length : 1;
+      const need = a.grouped ? s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding').length : 1;
       if (e && !e.manualStop && e.riders.length + need <= capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
       else {
         a.liftCool = 6;
-        if (e && a.rank) {
+        if (e && a.grouped) {
           const cap = s.invasion.patrol.members[0];
           if (!(cap.sayT > 0)) {
             cap.say = 'shite, busy';
@@ -8221,6 +8221,7 @@
       }
       return;
     }
+    if (a.mode === 'surrender') return;
     if (a.mode === 'flee') {
       if (alienMove(s, a, TOP_FLOOR, fleeX(), dt)) a.cornered = true;
       return;
@@ -8384,32 +8385,37 @@
     const res = actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
     const p = s.invasion?.patrol;
     if (p && m.liftFailed) {
-      // the whole squad gives up on the elevator together and takes the stairs
       m.liftFailed = false;
-      const cap = p.members[0];
-      if (!p.queued && !(cap.sayT > 0)) {
-        cap.say = 'dumb phucks';
-        cap.sayT = 2;
-        p.queued = { t: 2, text: 'lets use stairs' };
+      if (m.grouped) {
+        // the whole squad gives up on the elevator together and takes the stairs
+        const cap = p.members[0];
+        if (!p.queued && !(cap.sayT > 0)) {
+          cap.say = 'dumb phucks';
+          cap.sayT = 2;
+          p.queued = { t: 2, text: 'lets use stairs' };
+        }
+        p.members.forEach((o) => {
+          if (o.lift?.phase === 'riding') return;
+          delete o.lift;
+          o.stairsOnly = true;
+          o.liftCool = 15;
+        });
+      } else if (m.rank === 'captain') {
+        m.say = 'dumb phucks';
+        m.sayT = 2;
       }
-      p.members.forEach((o) => {
-        if (o.lift?.phase === 'riding') return;
-        delete o.lift;
-        o.stairsOnly = true;
-        o.liftCool = 15;
-      });
     }
     return res;
   }
 
-  // Auto-fire from every patrol member; each shot has patrolHitChance to hit and a hit ragdolls the alien.
-  function patrolFire(s, p, target, dt) {
-    for (const m of p.members) {
-      m.firing = true;
-      m.face = Math.sign(target.x - m.x) || m.face || 1;
-      m.fireT = (m.fireT || 0) - dt;
-      if (m.fireT > 0) continue;
-      m.fireT = 0.3 + rnd(s) * 0.1;
+  // One patrol member shoots at 5 bullets a second; each bullet has patrolHitChance to hit and a hit ragdolls the alien.
+  function patrolShootOne(s, m, target, dt) {
+    m.firing = true;
+    m.face = Math.sign(target.x - m.x) || m.face || 1;
+    m.fireT = (m.fireT || 0) - dt;
+    let killed = false;
+    while (m.fireT <= 0 && !killed) {
+      m.fireT += T.patrolFireInterval;
       m.recoil = 0.1;
       const hit = rnd(s) < T.patrolHitChance;
       const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
@@ -8423,10 +8429,17 @@
       alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
       if (target.hp <= 0) {
         killAlien(s, target, 'was gunned down by the Star Patrol');
-        return true;
+        killed = true;
       }
     }
-    return false;
+    return killed;
+  }
+
+  // Everyone fires at once (the scripted finale).
+  function patrolFire(s, p, target, dt) {
+    let killed = false;
+    for (const m of p.members) if (!killed && patrolShootOne(s, m, target, dt)) killed = true;
+    return killed;
   }
 
   function patrolKillCelebration(p, line) {
@@ -8435,45 +8448,26 @@
     cap.say = line;
     cap.sayT = 2;
     p.members.forEach((m) => { m.firing = false; });
-    p.pauseT = 2;
-    p.target = null;
   }
 
   function updateFinale(s, p, dt) {
     const inv = s.invasion;
     const f = p.finale;
     const a = inv.aliens.find((al) => al.id === f.id);
-    if (!a || !aliveAlien(a) || (a.state !== 'active' && (f.stage === 'chase' || f.stage === 'ceasefire'))) {
-      p.finale = null;
-      p.target = null;
+    if (!a || !aliveAlien(a) || (a.state !== 'active' && f.stage !== 'shoot')) {
       p.members.forEach((m) => { m.firing = false; });
       return;
     }
     f.t += dt;
-    const dir = Math.sign(STAIRS_CX - a.x) || 1;
+    const dir = Math.sign(a.x - p.members[0].x) || 1;
     const cap = p.members[0];
     const go = (stage) => { f.stage = stage; f.t = 0; };
     const speak = (m, text, secs) => { m.say = text; m.sayT = secs; };
     p.members.forEach((m) => {
       if (f.stage !== 'shoot') m.firing = false;
-      if (f.stage !== 'chase') m.face = -dir;
+      m.face = Math.sign(a.x - m.x) || -dir;
     });
-    if (f.stage === 'ceasefire') {
-      p.members.forEach((m) => { m.firing = false; });
-      if (f.t >= 1.8) go('chase');
-    } else if (f.stage === 'chase') {
-      // the alien must reach the roof first; the squad only advances once it is up there
-      if (a.floor !== TOP_FLOOR) return;
-      let arrived = true;
-      p.members.forEach((m, i) => {
-        if (!patrolMoveTo(s, m, TOP_FLOOR, a.x + dir * (28 + i * 13), dt)) arrived = false;
-      });
-      if (arrived && a.cornered) {
-        a.face = dir;
-        alienSay(a, 'please dont shoot me', 2.6);
-        go('plead');
-      }
-    } else if (f.stage === 'plead') {
+    if (f.stage === 'plead') {
       if (!p.icecream && f.t >= 0.4) {
         p.icecream = true;
         speak(p.members[1], 'My sis steals alien icecream', 2.4);
@@ -8502,12 +8496,15 @@
       if (f.t >= 1.3) go('shoot');
     } else if (patrolFire(s, p, a, dt)) {
       patrolKillCelebration(p, 'tepy ch...');
-      p.pauseT = 2.4;
       p.finale = null;
     }
   }
 
   function updatePatrolMember(s, m, dt) {
+    if (m.maxHp === undefined) {
+      const max = m.rank === 'captain' ? 200 : 100;
+      Object.assign(m, { name: m.name || ({ captain: 'Tytus', slim: 'Piotrek', fat: 'Michal' })[m.rank], hp: max, maxHp: max, stamina: max, maxStamina: max, eatT: 0, order: null });
+    }
     if (m.sayT > 0) m.sayT = Math.max(0, m.sayT - dt);
     if (m.spitT > 0) m.spitT = Math.max(0, m.spitT - dt);
     if (m.recoil > 0) m.recoil = Math.max(0, m.recoil - dt);
@@ -8515,6 +8512,140 @@
       m.beam.t -= dt;
       if (m.beam.t <= 0) m.beam = null;
     }
+  }
+
+  const patrolLone = (s) => {
+    const live = liveAliens(s);
+    return live.length === 1 && live[0].state === 'active' ? live[0] : null;
+  };
+
+  function patrolDropHeld(s, m) {
+    for (const a of s.invasion.aliens) if (a.heldBy === m.id) a.heldBy = null;
+  }
+
+  function updatePatrolOrders(s, p, dt) {
+    const inv = s.invasion;
+    const lone = patrolLone(s);
+    if (lone && !p.holdFire) {
+      p.holdFire = true;
+      lone.mode = 'flee';
+      lone.cornered = false;
+      alienSay(lone, 'AAAH!', 2);
+      p.members.forEach((m) => { m.firing = false; m.order = null; patrolDropHeld(s, m); });
+      p.members[0].say = 'wstrzymac ogien!';
+      p.members[0].sayT = 2.4;
+      emit(s, 'good', 'Last alien left! Tytus can now ask it for a trick when he is close enough.');
+    } else if (!lone && p.holdFire) p.holdFire = false;
+    p.members.forEach((m) => {
+      m.firing = false;
+      if (m.eatT > 0) {
+        m.eatT = Math.max(0, m.eatT - dt);
+        m.stamina = Math.min(m.maxStamina, m.stamina + T.patrolBurgerRate * dt);
+        return;
+      }
+      const o = m.order;
+      if (!o) return;
+      if (m.stamina <= 0) {
+        m.order = null;
+        patrolDropHeld(s, m);
+        emit(s, 'alarm', m.name + ' is out of stamina. Use a hamburger.');
+        return;
+      }
+      if (o.type === 'move') {
+        const before = m.x + m.floor * 1000;
+        if (patrolMoveTo(s, m, o.floor, o.x, dt)) m.order = null;
+        if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+        return;
+      }
+      const t = inv.aliens.find((a) => a.id === o.target);
+      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active')) {
+        m.order = null;
+        patrolDropHeld(s, m);
+        return;
+      }
+      if (o.type === 'finish' && t.state === 'active') o.type = 'shoot';
+      if (t.heldBy === m.id) {
+        t.floor = m.floor;
+        t.x = m.x + (m.face || 1) * 9;
+      }
+      const reach = o.type === 'finish' ? 14 : T.patrolRange;
+      if (m.floor !== t.floor || m.lift || Math.abs(t.x - m.x) > reach) {
+        const before = m.x + m.floor * 1000;
+        patrolMoveTo(s, m, t.floor, t.x + (m.x < t.x ? -1 : 1) * reach * 0.6, dt);
+        if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+        return;
+      }
+      if (o.type === 'finish' && t.state === 'ko' && !t.heldBy) {
+        // the soldier hoists the knocked-out alien onto his gun barrel
+        t.heldBy = m.id;
+        m.face = Math.sign(t.x - m.x) || m.face || 1;
+      }
+      m.stamina = Math.max(0, m.stamina - T.patrolFireStamina * dt);
+      if (patrolShootOne(s, m, t, dt)) {
+        m.order = null;
+        patrolKillCelebration(p, 'tepy chooj');
+      }
+    });
+  }
+
+  // Player orders for the Star Patrol: move, shoot, finish, burger (any member) and trick (captain).
+  function patrolCommand(s, id, cmd) {
+    const p = s.invasion?.patrol;
+    if (!p || p.phase !== 'hunt') return { ok: false, msg: 'The Star Patrol is not ready for orders.' };
+    const m = p.members.find((member) => member.id === id);
+    if (!m || !cmd) return { ok: false, msg: 'Select a Star Patrol member.' };
+    if (cmd.type === 'burger') {
+      if (m.stamina > 0 || m.eatT > 0) return { ok: false, msg: m.name + ' can only eat a hamburger at 0 stamina.' };
+      m.order = null;
+      patrolDropHeld(s, m);
+      m.eatT = T.patrolBurgerSeconds;
+      if (m.rank !== 'captain') {
+        p.members[0].say = 'tluste chuje';
+        p.members[0].sayT = 2.2;
+      }
+      return { ok: true, msg: m.name + ' is eating a hamburger.' };
+    }
+    if (p.finale) return { ok: false, msg: 'The squad is busy with the last alien.' };
+    if (m.eatT > 0) return { ok: false, msg: m.name + ' is eating.' };
+    if (cmd.type === 'trick') {
+      const a = patrolLone(s);
+      if (m.rank !== 'captain') return { ok: false, msg: 'Only Tytus can ask for a trick.' };
+      if (!p.holdFire || !a) return { ok: false, msg: 'There must be exactly one active alien left.' };
+      if (a.floor !== m.floor || Math.abs(a.x - m.x) > T.patrolTrickRange) return { ok: false, msg: 'Tytus must stand a few tiles from the alien.' };
+      m.order = null;
+      p.holdFire = false;
+      p.finale = { stage: 'plead', t: 0, id: a.id };
+      a.mode = 'surrender';
+      a.cornered = true;
+      a.face = Math.sign(m.x - a.x) || 1;
+      alienSay(a, 'please dont shoot me', 2.6);
+      // wherever the squad was, it gathers around the captain for the shootout
+      p.members.forEach((o, i) => {
+        o.order = null;
+        patrolDropHeld(s, o);
+        delete o.lift;
+        o.floor = m.floor;
+        if (o !== m) o.x = clamp(m.x + (m.x < a.x ? -1 : 1) * (i * 11), 6, C.WORLD_W - 6);
+      });
+      return { ok: true, msg: 'Tytus asks the alien for a trick.' };
+    }
+    if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
+    if (cmd.type === 'move') {
+      if (!Number.isFinite(cmd.floor) || !Number.isFinite(cmd.x)) return { ok: false, msg: 'Choose a place to go.' };
+      patrolDropHeld(s, m);
+      m.order = { type: 'move', floor: cmd.floor, x: cmd.x };
+      return { ok: true, msg: m.name + ' is on the way.' };
+    }
+    if (cmd.type === 'shoot' || cmd.type === 'finish') {
+      const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
+      if (!a) return { ok: false, msg: 'Choose a living alien.' };
+      if (cmd.type === 'shoot' && p.holdFire && a.state === 'active') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
+      if (cmd.type === 'finish' && a.state !== 'ko') return { ok: false, msg: 'Only knocked-out aliens can be finished off.' };
+      patrolDropHeld(s, m);
+      m.order = { type: cmd.type, target: a.id };
+      return { ok: true, msg: m.name + (cmd.type === 'shoot' ? ' opens fire.' : ' goes to finish the alien.') };
+    }
+    return { ok: false, msg: 'Unknown order.' };
   }
 
   function updateStarPatrol(s, dt) {
@@ -8532,92 +8663,38 @@
     }
     if (p.phase === 'landing') {
       if (p.t >= 4) {
-        p.phase = 'hunt';
+        p.phase = 'deploy';
         p.members.forEach((m, i) => { m.x = EAGLE_X - 14 + i * 14; m.floor = TOP_FLOOR; });
         emit(s, 'good', '🛸 Eagle 5 has landed. The Star Patrol drops into the tower!', { floor: TOP_FLOOR, x: EAGLE_X });
       }
       return;
     }
-    if (p.phase === 'hunt') {
-      if (p.pauseT > 0) {
-        p.pauseT -= dt;
-        return;
+    if (p.phase === 'deploy') {
+      // the squad walks to the elevator area by itself, then the player takes over
+      let arrived = true;
+      p.members.forEach((m, i) => {
+        if (!patrolMoveTo(s, m, TOP_FLOOR, doorX(0) + 8 + i * 12, dt)) arrived = false;
+      });
+      if (arrived) {
+        p.phase = 'hunt';
+        p.members[0].say = 'cleanup time';
+        p.members[0].sayT = 2.6;
+        emit(s, 'good', 'Tytus, Piotrek and Michal are ready. Select them in the crew list to give orders.', { floor: TOP_FLOOR, x: doorX(0) });
       }
+      return;
+    }
+    if (p.phase === 'hunt') {
       if (p.finale) {
         updateFinale(s, p, dt);
         return;
       }
-      let target = inv.aliens.find((a) => a.id === p.target && aliveAlien(a));
-      // knocked-out aliens are finished off before the patrol goes after anything still on its feet
-      if (target && target.state === 'active' && liveAliens(s).some((a) => a.state === 'ko')) target = null;
-      if (!target) {
-        const live = liveAliens(s);
-        if (!live.length) {
-          p.phase = 'leaving';
-          p.t = 0;
-          return;
-        }
-        const cap = p.members[0];
-        live.sort((a, b) => (b.state === 'ko') - (a.state === 'ko') ||
-          Math.abs(a.floor - cap.floor) * 100 + Math.abs(a.x - cap.x) - Math.abs(b.floor - cap.floor) * 100 - Math.abs(b.x - cap.x));
-        target = live[0];
-        p.target = target.id;
-        p.shootT = 0;
-      }
-      let ready = true;
-      if (target.state === 'active' && target.mode !== 'flee' && liveAliens(s).length === 1) {
-        p.finale = { stage: 'ceasefire', t: 0, id: target.id };
-        target.mode = 'flee';
-        target.cornered = false;
-        alienSay(target, 'AAAH!', 2);
-        p.members.forEach((m) => { m.say = null; m.sayT = 0; m.firing = false; });
-        p.members[0].say = 'cease fire';
-        p.members[0].sayT = 1.8;
+      if (!liveAliens(s).length) {
+        p.members.forEach((m) => { m.order = null; m.firing = false; m.grouped = true; m.eatT = 0; patrolDropHeld(s, m); });
+        p.phase = 'leaving';
+        p.t = 0;
         return;
       }
-      const holder = target.heldBy ? p.members.find((m) => m.id === target.heldBy) : null;
-      if (holder) {
-        target.floor = holder.floor;
-        target.x = holder.x + (holder.face || 1) * 9;
-        p.members.forEach((m) => { m.firing = false; });
-      } else if (target.state === 'active') {
-        // the squad stops as soon as the captain sees the alien, then everyone opens fire
-        const cap = p.members[0];
-        const seen = cap.floor === target.floor && !cap.lift && Math.abs(target.x - cap.x) <= PATROL_SIGHT;
-        if (seen) p.sightedId = target.id;
-        else if (cap.floor !== target.floor || Math.abs(target.x - cap.x) > PATROL_SIGHT * 1.6) p.sightedId = null;
-        p.members.forEach((m, i) => {
-          m.firing = false;
-          const onFloor = m.floor === target.floor && !m.lift;
-          if (!onFloor || (p.sightedId !== target.id && Math.abs(target.x + (i - 1) * 16 - m.x) > 30)) {
-            patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
-            ready = false;
-          } else m.face = Math.sign(target.x - m.x) || m.face || 1;
-        });
-      } else p.members.forEach((m, i) => {
-        const dx = target.x + (i - 1) * 16 - m.x;
-        m.firing = false;
-        if (m.floor !== target.floor || m.lift) {
-          patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
-          ready = false;
-        } else if (Math.abs(dx) > 30) {
-          patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
-          ready = false;
-        } else m.face = Math.sign(target.x - m.x) || m.face || 1;
-      });
-      if (!ready) return;
-      if (target.state === 'ko' && !target.heldBy) {
-        // the nearest soldier hoists the knocked-out alien onto his gun barrel
-        const lifter = p.members.reduce((best, m) => Math.abs(m.x - target.x) < Math.abs(best.x - target.x) ? m : best);
-        target.heldBy = lifter.id;
-        lifter.face = Math.sign(target.x - lifter.x) || lifter.face || 1;
-      }
-      if (p.shootT === 0) {
-        p.members[0].say = 'Napier..';
-        p.members[0].sayT = 1.2;
-      }
-      p.shootT += dt;
-      if (p.shootT > 1.2 && patrolFire(s, p, target, dt)) patrolKillCelebration(p, 'tepy chooj');
+      updatePatrolOrders(s, p, dt);
       return;
     }
     if (p.phase === 'leaving') {
@@ -8657,9 +8734,10 @@
     if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
     s.money -= T.starPatrolCost;
     s.invasion.patrol = {
-      phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0,
-      members: ['captain', 'slim', 'fat'].map((rank) => ({
-        id: s.nextId++, rank, actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
+      phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0, holdFire: false,
+      members: [['captain', 'Tytus', 200], ['slim', 'Piotrek', 100], ['fat', 'Michal', 100]].map(([rank, name, max]) => ({
+        id: s.nextId++, rank, name, hp: max, maxHp: max, stamina: max, maxStamina: max, eatT: 0, order: null,
+        actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
         spitT: 0, recoil: 0, firing: false,
       })),
     };
@@ -9633,7 +9711,7 @@
             Number.isInteger(a.floor) && a.floor >= C.MIN_FLOOR && a.floor < C.FLOORS && Number.isFinite(a.x) &&
             Number.isFinite(a.hp) && ['active', 'ko', 'dead', 'arrested'].includes(a.state) && Array.isArray(a.seen)) ||
           (s.invasion.patrol !== null && (!object(s.invasion.patrol) || !Array.isArray(s.invasion.patrol.members) ||
-            s.invasion.patrol.members.length !== 3 || !['landing', 'hunt', 'leaving', 'takeoff', 'gone'].includes(s.invasion.patrol.phase) ||
+            s.invasion.patrol.members.length !== 3 || !['landing', 'deploy', 'hunt', 'leaving', 'takeoff', 'gone'].includes(s.invasion.patrol.phase) ||
             !s.invasion.patrol.members.every((m) => object(m) && Number.isInteger(m.floor) && Number.isFinite(m.x)))))) ||
         (s.towerEncounter !== null && (!numbers(s.towerEncounter, ['elapsed', 'engineer', 'saboteur', 'shots']) ||
           !s.towerEncounterTriggered || s.day < 5 || s.towerEncounter.elapsed < 0 || s.towerEncounter.elapsed > 52 ||
@@ -9889,7 +9967,7 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
-    commandCrew, moveCrewTo, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    commandCrew, moveCrewTo, patrolCommand, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,

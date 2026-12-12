@@ -2204,6 +2204,8 @@
       }
     }
 
+    const patrolLine = (line) => line === 'cleanup time' && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'zrobic porzadek' : line;
+
     function drawPatrolMember(g, s, m, t) {
       const x = Math.round(m.x);
       const y = feetY(m.floor);
@@ -2253,6 +2255,22 @@
         px(g, x + f * (4 + Math.round(p * 12)), headY + 3 + Math.round(p * p * 10), 2, 2, '#d7f2a0');
         px(g, x + f * (3 + Math.round(p * 6)), headY + 3 + Math.round(p * 3), 1, 1, '#d7f2a0');
       }
+      if (m.eatT > 0) {
+        // hamburger being eaten
+        px(g, x - 3, headY - 8, 6, 1, '#c68642');
+        px(g, x - 3, headY - 7, 6, 1, '#4caf50');
+        px(g, x - 3, headY - 6, 6, 1, '#7b3f1d');
+        px(g, x - 3, headY - 5, 6, 1, '#c68642');
+      }
+      if (view.selectedPatrol === m.id) {
+        const bob = Math.floor(t * 4) % 2;
+        px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
+        px(g, x, headY - 11 - bob, 1, 1, '#ffeb3b');
+      }
+      if (m.maxHp && (view.selectedPatrol === m.id || m.hp < m.maxHp || m.stamina < m.maxStamina)) {
+        bar(g, x - 6, y - 2 - 20, 12, m.hp / m.maxHp, healthColor(m.hp / m.maxHp));
+        bar(g, x - 6, y - 2 - 18, 12, m.stamina / m.maxStamina, '#4fc3f7');
+      }
     }
 
     function drawInvasion(g, s, t) {
@@ -2291,7 +2309,7 @@
         for (const m of p.members) {
           if (p.phase === 'landing' || m.lift?.phase === 'riding') continue;
           drawPatrolMember(g, s, m, t);
-          if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, m.say, m.rank === 'captain' ? '#1b5e20' : '#33691e');
+          if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, patrolLine(m.say), m.rank === 'captain' ? '#1b5e20' : '#33691e');
         }
         for (const m of p.members) {
           if (m.beam && m.beam.floor === m.floor) {
