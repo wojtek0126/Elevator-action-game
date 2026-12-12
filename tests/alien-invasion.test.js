@@ -398,3 +398,23 @@ test('the last fleeing alien climbs the stairs and never takes a lift', () => {
   assert.equal(last.mode, 'flee');
   assert.ok(last.floor > 3);
 });
+
+test('every patrol member boards Eagle 5 before it takes off, even a straggler', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  s.invasion.aliens.forEach((a) => { a.state = 'dead'; });
+  Object.assign(p.members[2], { floor: 9, x: 60 });
+  let takeoff = false;
+  for (let i = 0; i < 400 * 4 && p.phase !== 'gone'; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    if (p.phase === 'takeoff' && !takeoff) {
+      takeoff = true;
+      assert.ok(p.members.every((m) => m.aboard && m.floor === config.FLOORS - 1));
+    }
+  }
+  assert.ok(takeoff);
+});

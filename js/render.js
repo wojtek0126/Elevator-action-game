@@ -2320,7 +2320,7 @@
       }
       if (p) {
         for (const m of p.members) {
-          if (p.phase === 'landing' || m.lift?.phase === 'riding') continue;
+          if (p.phase === 'landing' || m.aboard || m.lift?.phase === 'riding') continue;
           drawPatrolMember(g, s, m, t);
           if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, patrolLine(m.say), m.rank === 'captain' ? '#1b5e20' : '#33691e');
         }

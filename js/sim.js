@@ -8831,7 +8831,17 @@
       let home = true;
       for (const m of p.members) {
         m.firing = false;
-        if (!patrolMoveTo(s, m, TOP_FLOOR, EAGLE_X, dt)) home = false;
+        if (m.aboard) continue;
+        if (patrolMoveTo(s, m, TOP_FLOOR, EAGLE_X, dt)) m.aboard = true;
+        else if (p.t > 120) {
+          // a straggler that cannot get back in time is beamed up so Eagle 5 never leaves without him
+          delete m.lift;
+          s.elevators.forEach((e) => { if (e.riders.includes(m.id)) e.riders = e.riders.filter((id) => id !== m.id); });
+          m.floor = TOP_FLOOR;
+          m.x = EAGLE_X;
+          m.aboard = true;
+        }
+        if (!m.aboard) home = false;
       }
       if (home && p.t > 0) {
         p.phase = 'takeoff';
