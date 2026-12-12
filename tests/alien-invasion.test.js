@@ -471,4 +471,10 @@ test('aliens shooting each other say ZAP in English and "jeb z lasera" in Polish
     [...said].forEach((line) => assert.equal(renderer.alienLine(line), 'jeb z lasera'));
   } finally { locale.setLanguage(lang); }
   assert.ok(!['zapp', 'jeb z lasera'].includes(s.invasion.patrol?.members?.[0]?.say));
+  locale.setLanguage('pl');
+  try {
+    assert.equal(renderer.alienLine('AAAH!'), 'o kurwa');
+    assert.equal(renderer.alienLine('where hores at'), 'gdzie sa kurwy');
+    assert.equal(renderer.alienLine('I want sniff line of shit'), 'syp scieche z gowna');
+  } finally { locale.setLanguage(lang); }
 });

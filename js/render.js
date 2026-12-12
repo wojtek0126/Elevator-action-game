@@ -2219,7 +2219,14 @@
       if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;
       return PATROL_PL[line] || line;
     };
-    const alienLine = (line) => ((line === 'zapp' || line === 'ZAP!') && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'jeb z lasera' : line);
+    const ALIEN_PL = {
+      zapp: 'jeb z lasera',
+      'ZAP!': 'jeb z lasera',
+      'AAAH!': 'o kurwa',
+      'where hores at': 'gdzie sa kurwy',
+      'I want sniff line of shit': 'syp scieche z gowna',
+    };
+    const alienLine = (line) => (KOE.locale && KOE.locale.getLanguage() === 'pl' && ALIEN_PL[line]) || line;
 
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);
