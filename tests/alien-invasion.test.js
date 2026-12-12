@@ -418,3 +418,31 @@ test('every patrol member boards Eagle 5 before it takes off, even a straggler',
   }
   assert.ok(takeoff);
 });
+
+test('patrol members in a broken lift stay trapped until the rescue team frees them, then resume their order', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  s.invasion.aliens.forEach((a) => { a.state = 'ko'; a.x = -999; });
+  const [, a, b] = p.members;
+  const team = [a.id, b.id];
+  sim.patrolCommand(s, a.id, { type: 'move', floor: 0, x: 100, team });
+  sim.patrolCommand(s, b.id, { type: 'move', floor: 0, x: 112, team });
+  let e = null;
+  for (let i = 0; i < 120 * 4 && !e; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    if (a.lift?.phase === 'riding') e = s.elevators.find((el) => el.id === a.lift.id);
+  }
+  assert.ok(e);
+  sim.breakdown(s, e, e.pos);
+  for (let i = 0; i < 30 * 4; i++) sim.advance(s, 0.25, { noPeople: true });
+  assert.ok(e.riders.includes(a.id) && e.riders.includes(b.id));
+  assert.equal(a.lift?.phase, 'riding');
+  assert.equal(sim.callService(s, 'rescue').ok, true);
+  for (let i = 0; i < 400 * 4 && !(a.floor === 0 && b.floor === 0 && !a.lift && !b.lift); i++) sim.advance(s, 0.25, { noPeople: true });
+  assert.equal(a.floor, 0);
+  assert.equal(b.floor, 0);
+});

@@ -8181,7 +8181,10 @@
   function actorRiding(s, a, dt) {
     if (a.lift?.phase !== 'riding') return false;
     const e = elevById(s, a.lift.id);
-    if (!e || !usable(e)) {
+    // trapped in a broken cab: stay put until the rescue team frees everybody
+    const awaitingRescue = e && e.broken && s.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id);
+    if (awaitingRescue) a.lift.stuck = 0;
+    else if (!e || !usable(e)) {
       a.lift.stuck = (a.lift.stuck || 0) + dt;
       if (a.lift.stuck > 8) {
         if (e) {
