@@ -1065,19 +1065,46 @@
     }
   }
 
-  // Orders for the selected Star Patrol member: shoot/finish an alien under the cursor, else move.
-  function patrolOrderAt(point, floor) {
+  // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
+  function patrolOrderAt(point, floor, moveOnly) {
     const p = state.invasion?.patrol;
     const members = (p?.members || []).filter((member) => selectedPatrol.has(member.id));
     if (!members.length) return false;
-    const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && Math.abs(a.x - point.x) < 9 &&
-      a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
-    const msgs = members.map((m, i) => {
-      const cmd = alien ? { type: alien.state === 'ko' ? 'finish' : 'shoot', target: alien.id } : { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12 };
-      return sim.patrolCommand(state, m.id, cmd);
-    });
+    const msgs = members.map((m, i) => sim.patrolCommand(state, m.id,
+      { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12 }));
     showToast((msgs.find((r) => !r.ok) || msgs[0]).msg);
     updateCrew();
+    return true;
+  }
+
+  // Left click on an alien (also a knocked-out one) opens attack / trick / finish-off actions.
+  function patrolAlienMenu(event, point, floor) {
+    const p = state.invasion?.patrol;
+    if (p?.phase !== 'hunt') return false;
+    const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && Math.abs(a.x - point.x) < 9 &&
+      a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
+    if (!alien) return false;
+    const chosen = p.members.filter((m) => selectedPatrol.has(m.id));
+    const squad = chosen.length ? chosen : p.members;
+    const order = (type) => () => {
+      const msgs = squad.map((m) => sim.patrolCommand(state, m.id, { type, target: alien.id }));
+      showToast((msgs.find((r) => r.ok) || msgs[0]).msg);
+      updateCrew();
+    };
+    const options = [];
+    if (alien.state === 'ko') options.push({ label: 'Finish off KOed alien', run: order('finish') });
+    else options.push({ label: 'Attack alien', run: order('shoot') });
+    if (p.holdFire && !p.finale) {
+      options.push({
+        label: 'Ask for trick',
+        run: () => {
+          showToast(sim.patrolCommand(state, p.members[0].id, { type: 'trick' }).msg);
+          updateCrew();
+        },
+      });
+    }
+    openMenu(event.clientX, event.clientY, options, null);
+    $('canvas-hint').textContent = 'Choose an action for the Star Patrol.';
     return true;
   }
 
@@ -1140,6 +1167,7 @@
       return;
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
+    if (patrolAlienMenu(event, point, floor)) return;
     if (selectedPatrol.size && patrolOrderAt(point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
