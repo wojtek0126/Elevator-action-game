@@ -8164,7 +8164,7 @@
   }
 
   function fleeX() {
-    return STAIRS_CX < C.WORLD_W / 2 ? C.WORLD_W - 24 : 24;
+    return C.WORLD_W / 2;
   }
 
   function crewArrestAlien(s, a, c) {
