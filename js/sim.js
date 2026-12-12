@@ -1958,7 +1958,8 @@
         if (a.lift.leg === f) {
           e.riders.splice(i, 1);
           a.floor = f;
-          a.x = doorX(e.idx);
+          // squad members step out spread over several tiles
+          a.x = doorX(e.idx) + (a.rank ? (s.invasion.patrol.members.indexOf(a) - 1) * 12 : 0);
           delete a.lift;
           moved = true;
         }
@@ -8377,6 +8378,8 @@
     }
   }
 
+  const PATROL_SIGHT = 110;
+
   function patrolMoveTo(s, m, floor, x, dt) {
     const res = actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
     const p = s.invasion?.patrol;
@@ -8577,6 +8580,20 @@
         target.floor = holder.floor;
         target.x = holder.x + (holder.face || 1) * 9;
         p.members.forEach((m) => { m.firing = false; });
+      } else if (target.state === 'active') {
+        // the squad stops as soon as the captain sees the alien, then everyone opens fire
+        const cap = p.members[0];
+        const seen = cap.floor === target.floor && !cap.lift && Math.abs(target.x - cap.x) <= PATROL_SIGHT;
+        if (seen) p.sightedId = target.id;
+        else if (cap.floor !== target.floor || Math.abs(target.x - cap.x) > PATROL_SIGHT * 1.6) p.sightedId = null;
+        p.members.forEach((m, i) => {
+          m.firing = false;
+          const onFloor = m.floor === target.floor && !m.lift;
+          if (!onFloor || (p.sightedId !== target.id && Math.abs(target.x + (i - 1) * 16 - m.x) > 30)) {
+            patrolMoveTo(s, m, target.floor, target.x + (i - 1) * 16, dt);
+            ready = false;
+          } else m.face = Math.sign(target.x - m.x) || m.face || 1;
+        });
       } else p.members.forEach((m, i) => {
         const dx = target.x + (i - 1) * 16 - m.x;
         m.firing = false;
@@ -8595,7 +8612,10 @@
         target.heldBy = lifter.id;
         lifter.face = Math.sign(target.x - lifter.x) || lifter.face || 1;
       }
-      if (p.shootT === 0) p.members.forEach((m) => { m.say = 'Napier..'; m.sayT = 1.2; });
+      if (p.shootT === 0) {
+        p.members[0].say = 'Napier..';
+        p.members[0].sayT = 1.2;
+      }
       p.shootT += dt;
       if (p.shootT > 1.2 && patrolFire(s, p, target, dt)) patrolKillCelebration(p, 'tepy chooj');
       return;
