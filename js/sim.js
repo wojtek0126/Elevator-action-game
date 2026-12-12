@@ -2050,6 +2050,19 @@
       for (const a of invasionActors(s)) {
         if (e.riders.length >= cap) break;
         if (a.lift?.phase !== 'waiting' || a.lift.id !== e.id || a.floor !== f || fireActive(s) || !usable(e) || e.manualStop) continue;
+        if (a.rank) {
+          // Star Patrol boards together: everyone at the door and room for the whole squad
+          const squad = s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding');
+          if (!squad.every((m) => m.lift?.phase === 'waiting' && m.lift.id === e.id && m.floor === f)) continue;
+          if (e.riders.length + squad.length > cap) {
+            const captain = s.invasion.patrol.members[0];
+            if (!(captain.sayT > 0)) {
+              captain.say = 'shite, busy';
+              captain.sayT = 2;
+            }
+            continue;
+          }
+        }
         a.lift.phase = 'riding';
         a.beam = null;
         e.riders.push(a.id);
@@ -8045,16 +8058,38 @@
   function actorMove(s, a, floor, x, dt, speed, stairsSecs) {
     if (a.floor === floor) {
       a.stairsOnly = false;
+      a.busyWait = 0;
       return walk(a, x, speed, dt);
     }
     if (a.lift?.phase === 'riding') return false;
     if (a.liftCool > 0) a.liftCool = Math.max(0, a.liftCool - dt);
     const blocked = fireActive(s) || s.fireLockdown || powerOut(s);
-    if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && Math.abs(floor - a.floor) >= 3) {
+    const longTrip = Math.abs(floor - a.floor) >= 3;
+    // the squad waits for a cab with room for all of them; after waitMax seconds it gives up and takes the stairs
+    if (a.rank && !a.lift && !a.stairsOnly && a.liftCool > 0 && !blocked && longTrip) {
+      a.busyWait = (a.busyWait || 0) + dt;
+      if (a.busyWait >= (a.waitMax || 14)) {
+        a.busyWait = 0;
+        a.stairsOnly = true;
+        a.liftFailed = true;
+      }
+      return false;
+    }
+    if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && longTrip) {
       const route = planRoute(s, a.floor, floor);
       const e = route && route.leg === floor ? elevById(s, route.elev) : null;
-      if (e && !e.manualStop && e.riders.length < capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
-      else a.liftCool = 6;
+      const need = a.rank ? s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding').length : 1;
+      if (e && !e.manualStop && e.riders.length + need <= capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
+      else {
+        a.liftCool = 6;
+        if (e && a.rank) {
+          const cap = s.invasion.patrol.members[0];
+          if (!(cap.sayT > 0)) {
+            cap.say = 'shite, busy';
+            cap.sayT = 2;
+          }
+        }
+      }
     }
     if (a.lift) {
       const e = elevById(s, a.lift.id);

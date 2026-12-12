@@ -125,6 +125,21 @@ test('aliens and the Star Patrol ride elevators for long trips', () => {
   assert.ok(rode);
 });
 
+test('the Star Patrol only rides an elevator all together', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  let rides = 0;
+  for (let i = 0; i < 300 * 4 && s.invasion.phase !== 'done'; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    const riding = s.invasion.patrol.members.filter((m) => m.lift?.phase === 'riding').length;
+    assert.ok(riding === 0 || riding === 3, 'riding ' + riding);
+    if (riding) rides++;
+  }
+  assert.ok(rides > 0);
+});
+
 test('the invasion survives the end of the shift and alien lasers leave at crooked angles', () => {
   const { s } = setup();
   run(s, 65);
