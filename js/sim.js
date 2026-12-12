@@ -8101,6 +8101,8 @@
     return [a];
   }
 
+  const FINALE_LINES = new Set(['My sis steals', 'alien icecream', 'do alien trick', 'crappy', 'Napier..']);
+
   // A patrol member says several lines in a row.
   function patrolSpeak(m, lines) {
     m.say = lines[0][0];
@@ -8537,6 +8539,7 @@
       return;
     }
     f.t += dt;
+    if (a.sayT > 0 && !['please dont shoot me', 'i am a moron'].includes(a.say)) a.sayT = 0;
     const dir = Math.sign(a.x - p.members[0].x) || 1;
     const cap = p.members[0];
     const go = (stage) => { f.stage = stage; f.t = 0; };
@@ -8607,6 +8610,8 @@
       Object.assign(m, { name: m.name || ({ captain: 'Tytus', slim: 'Piotrek', fat: 'Michal' })[m.rank], hp: max, maxHp: max, stamina: max, maxStamina: max, eatT: 0, order: null });
     }
     if (m.sayT > 0) m.sayT = Math.max(0, m.sayT - dt);
+    // the trick scene is scripted: no other quotes from the squad
+    if (s.invasion?.patrol?.finale && m.sayT > 0 && !FINALE_LINES.has(m.say)) m.sayT = 0;
     if (!(m.sayT > 0) && m.sayQ?.length) {
       const [text, secs] = m.sayQ.shift();
       m.say = text;
