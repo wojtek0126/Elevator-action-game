@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim } = globalThis.KOE;
+const { sim, config } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
 function setup(tier = 1) {
@@ -122,4 +122,48 @@ test('pickup priority survives loading and ends when the manager receives anothe
   advance(loaded, 0.1);
   assert.equal(loaded.elevators[0].managerOverride, undefined);
   assert.ok(loaded.events.some((event) => event.text && event.text.includes('priority') && event.text.includes('ended')));
+});
+
+test('staff key requires the upgrade and level 4, independent of manager upgrades', () => {
+  const s = sim.createState(84);
+  const worker = s.crew[1];
+  assert.match(sim.requestStaffOverride(s, worker.id, 'A').msg, /Buy Staff Override/);
+  s.money = 100000;
+  assert.equal(sim.buyUpgrade(s, 'staffOverride').ok, true);
+  assert.match(sim.requestStaffOverride(s, worker.id, 'A').msg, /level 4/);
+  Object.assign(worker, { level: 4, xp: config.TUNING.crewXpThresholds[3] });
+  assert.equal(sim.requestStaffOverride(s, worker.id, 'A').ok, true);
+  assert.equal(s.upgrades.managerOverride1, undefined);
+  assert.equal(sim.requestStaffOverride(s, worker.id, 'A').ok, true);
+  assert.equal(s.elevators[0].managerOverride, undefined);
+});
+
+test('level 4 staff priority survives saves, preempts stops and ends on boarding even with manager tier 2', () => {
+  const { s, elevator } = setup(2);
+  assert.equal(sim.buyUpgrade(s, 'staffOverride').ok, true);
+  const worker = s.crew[1];
+  Object.assign(worker, { level: 4, xp: config.TUNING.crewXpThresholds[3], floor: 1, x: sim.doorX(elevator.idx) });
+  const passenger = ride(s, elevator, 8);
+  assert.equal(sim.requestStaffOverride(s, worker.id, elevator.id).ok, true);
+  const loaded = sim.deserialize(sim.serialize(s));
+  const lift = loaded.elevators[0];
+  const loadedWorker = loaded.crew[1];
+  until(loaded, () => loadedWorker.state === 'riding');
+  assert.equal(lift.pos, 1);
+  assert.equal(lift.managerOverride, undefined);
+  until(loaded, () => !lift.riders.includes(passenger.id));
+  assert.equal(loaded.people.find((p) => p.id === passenger.id).floor, 8);
+});
+
+test('staff cannot replace an existing manager priority request or bypass safety', () => {
+  const { s, manager, elevator } = setup(2);
+  assert.equal(sim.buyUpgrade(s, 'staffOverride').ok, true);
+  const worker = s.crew[1];
+  Object.assign(worker, { level: 4, xp: config.TUNING.crewXpThresholds[3], floor: 1, x: sim.doorX(elevator.idx) });
+  assert.equal(sim.requestManagerOverride(s, manager.id, elevator.id).ok, true);
+  assert.match(sim.requestStaffOverride(s, worker.id, elevator.id).msg, /already has a priority request/);
+  assert.equal(elevator.managerOverride.manager, manager.id);
+  assert.equal(sim.requestManagerOverride(s, manager.id, elevator.id).ok, true);
+  elevator.broken = true;
+  assert.equal(sim.requestStaffOverride(s, worker.id, elevator.id).ok, false);
 });

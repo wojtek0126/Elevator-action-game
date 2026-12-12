@@ -192,6 +192,7 @@
     managementIntelligence: { name: 'Management Intelligence', price: 300, unlock: 2, icon: '🧠', desc: 'Choose an eligible staff member or the nearest available worker when an incident has multiple assignment options.' },
     managerOverride1: { name: 'Manager Override Tier 1', price: 1200, icon: '🔑', desc: 'Request priority pickup for a selected manager from an elevator card. Other stops wait until the manager boards.' },
     managerOverride2: { name: 'Manager Override Tier 2', price: 2400, requires: 'managerOverride1', icon: '🔑', desc: 'Keep priority after pickup: the manager controls the elevator until leaving, then queued trips resume.' },
+    staffOverride: { name: 'Staff Override Key', price: 1800, icon: '🔑', desc: 'Level-4+ staff can request priority pickup from an elevator card. Other stops resume when they board.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },

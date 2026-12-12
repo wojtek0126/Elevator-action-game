@@ -729,13 +729,16 @@
         updateUi();
       });
       row.querySelector('.fleet-actions').appendChild(rename);
-      if (state.upgrades.managerOverride1) {
+      const selectedWorker = state.crew.find((c) => c.id === selectedCrew);
+      const staffPriority = selectedWorker && selectedWorker.role !== 'manager';
+      if (staffPriority ? state.upgrades.staffOverride : state.upgrades.managerOverride1) {
         const priority = document.createElement('button');
         priority.type = 'button';
-        priority.textContent = e.managerOverride ? 'CANCEL PRIORITY' : 'MANAGER PRIORITY';
-        priority.setAttribute('aria-label', (e.managerOverride ? 'Cancel manager priority for elevator ' : 'Request manager priority for elevator ') + e.id);
+        const cancelling = e.managerOverride?.manager === selectedCrew;
+        priority.textContent = cancelling ? 'CANCEL PRIORITY' : staffPriority ? 'STAFF PRIORITY' : 'MANAGER PRIORITY';
+        priority.setAttribute('aria-label', (cancelling ? 'Cancel priority for elevator ' : staffPriority ? 'Request staff priority for elevator ' : 'Request manager priority for elevator ') + e.id);
         priority.addEventListener('click', () => {
-          const result = sim.requestManagerOverride(state, selectedCrew, e.id);
+          const result = staffPriority ? sim.requestStaffOverride(state, selectedCrew, e.id) : sim.requestManagerOverride(state, selectedCrew, e.id);
           showToast(result.msg);
           updateUi();
         });

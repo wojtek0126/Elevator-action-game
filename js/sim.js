@@ -513,14 +513,14 @@
   function managerPriorityTarget(s, e) {
     const order = e.managerOverride;
     if (!order) return undefined;
-    const manager = s.crew.find((c) => c.id === order.manager && c.role === 'manager');
+    const manager = s.crew.find((c) => c.id === order.manager);
     const waiting = manager && ((manager.state === 'waitLift' && manager.liftId === e.id && !manager.goal) ||
       (manager.goal?.intent?.type === 'board' && manager.goal.intent.elev === e.id));
     const riding = manager && manager.state === 'riding' && e.riders.includes(manager.id);
     if (!manager || manager.hp <= 0 || manager.exhausted ||
         (order.stage === 'pickup' ? !waiting : !riding) || e.oos) {
       delete e.managerOverride;
-      emit(s, 'info', 'Manager priority for elevator ' + e.id + ' ended.');
+      emit(s, 'info', (manager?.role === 'manager' ? 'Manager' : 'Staff') + ' priority for elevator ' + e.id + ' ended.');
       return undefined;
     }
     const target = order.stage === 'ride' ? manager.liftTarget ?? order.destination : order.pickup;
@@ -530,7 +530,7 @@
         const exits = passengers.map((p) => p.leg).filter((floor) => Number.isInteger(floor) && floor >= 0 && serves(e, floor));
         if (exits.length) return exits.reduce((best, floor) => Math.abs(floor - e.pos) < Math.abs(best - e.pos) ? floor : best);
         delete e.managerOverride;
-        emit(s, 'alarm', 'Manager priority ended: passengers cannot travel underground.');
+        emit(s, 'alarm', manager.role === 'manager' ? 'Manager priority ended: passengers cannot travel underground.' : 'Staff priority ended: passengers cannot travel underground.');
         return undefined;
       }
     }
@@ -541,7 +541,7 @@
       .filter((floor) => floor !== null && (!regularRiders || floor >= 0));
     if (exits.length) return exits.reduce((best, floor) => Math.abs(floor - e.pos) < Math.abs(best - e.pos) ? floor : best);
     delete e.managerOverride;
-    emit(s, 'alarm', 'Manager priority ended: the full elevator has no passenger destination to free a space.');
+    emit(s, 'alarm', manager.role === 'manager' ? 'Manager priority ended: the full elevator has no passenger destination to free a space.' : 'Staff priority ended: the full elevator has no passenger destination to free a space.');
     return undefined;
   }
   function minPart(e) {
@@ -2095,7 +2095,7 @@
         c.state = 'riding';
         e.riders.push(c.id);
         if (e.managerOverride && c.id === e.managerOverride.manager) {
-          if (s.upgrades.managerOverride2) e.managerOverride.stage = 'ride';
+          if (c.role === 'manager' && s.upgrades.managerOverride2) e.managerOverride.stage = 'ride';
           else delete e.managerOverride;
         }
         if (c.liftTarget !== null) addStop(e, c.liftTarget);
@@ -5673,23 +5673,37 @@
   // ---------- crew ----------
   function requestManagerOverride(s, crewId, elevatorId) {
     const c = s.crew.find((person) => person.id === crewId && person.role === 'manager');
-    const e = elevById(s, elevatorId);
     if (!s.upgrades.managerOverride1) return { ok: false, msg: 'Buy Manager Override Tier 1 first.' };
-    if (!c || !e) return { ok: false, msg: 'Select a manager and an elevator.' };
+    if (!c || !elevById(s, elevatorId)) return { ok: false, msg: 'Select a manager and an elevator.' };
+    return requestCrewPriority(s, c, elevatorId);
+  }
+
+  function requestStaffOverride(s, crewId, elevatorId) {
+    if (!s.upgrades.staffOverride) return { ok: false, msg: 'Buy Staff Override Key first.' };
+    const c = s.crew.find((person) => person.id === crewId && person.role !== 'manager');
+    if (!c || !elevById(s, elevatorId)) return { ok: false, msg: 'Select a staff member and an elevator.' };
+    if (c.level < 4) return { ok: false, msg: 'Staff priority requires level 4 or higher.' };
+    return requestCrewPriority(s, c, elevatorId);
+  }
+
+  function requestCrewPriority(s, c, elevatorId) {
+    const e = elevById(s, elevatorId);
+    const manager = c.role === 'manager';
     if (e.managerOverride?.manager === c.id) {
       delete e.managerOverride;
-      return { ok: true, msg: 'Manager priority cancelled. Queued trips resume.' };
+      return { ok: true, msg: manager ? 'Manager priority cancelled. Queued trips resume.' : 'Staff priority cancelled. Queued trips resume.' };
     }
     if (s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
         ['dead', 'hidden', 'down', 'hospital', 'sleeping', 'stairs', 'riding'].includes(c.state)) {
-      return { ok: false, msg: 'Select an available manager outside an elevator.' };
+      return { ok: false, msg: manager ? 'Select an available manager outside an elevator.' : 'Select an available staff member outside an elevator.' };
     }
     if (fireActive(s) || s.fireLockdown || powerOut(s) || !usable(e) || e.held || e.manualStop || !serves(e, c.floor)) {
       return { ok: false, msg: 'That elevator cannot accept a priority pickup here.' };
     }
     if (s.elevators.some((lift) => lift.managerOverride?.manager === c.id)) {
-      return { ok: false, msg: 'Cancel the manager’s existing priority request first.' };
+      return { ok: false, msg: manager ? 'Cancel the manager’s existing priority request first.' : 'Cancel the staff member’s existing priority request first.' };
     }
+    if (e.managerOverride) return { ok: false, msg: 'This elevator already has a priority request.' };
     if (e.riders.length >= capacity(e) && !e.riders.some((id) => overrideRiderDestination(s, e, id) !== null)) {
       return { ok: false, msg: 'The full elevator has no passenger destination to free a space.' };
     }
@@ -5699,10 +5713,10 @@
     c.careFloor = null;
     c.preferredLift = e.id;
     if (!commandCrew(s, c.id, c.floor, doorX(e.idx), { type: 'board', elev: e.id })) {
-      return { ok: false, msg: 'Unable to send the manager to this elevator.' };
+      return { ok: false, msg: manager ? 'Unable to send the manager to this elevator.' : 'Unable to send the staff member to this elevator.' };
     }
     e.managerOverride = { manager: c.id, stage: 'pickup', pickup: c.floor, destination: null };
-    return { ok: true, msg: 'Manager priority pickup requested. Other trips will wait.' };
+    return { ok: true, msg: manager ? 'Manager priority pickup requested. Other trips will wait.' : 'Staff priority pickup requested. Other trips will wait.' };
   }
 
   function setCrewElevator(s, crewId, elevatorId) {
@@ -9608,8 +9622,9 @@
         Number.isInteger(e.managerOverride.manager) && ['pickup', 'ride'].includes(e.managerOverride.stage) &&
         Array.isArray(e.floors) && Number.isInteger(e.managerOverride.pickup) && e.floors.includes(e.managerOverride.pickup) &&
         (e.managerOverride.destination === null || (Number.isInteger(e.managerOverride.destination) && e.floors.includes(e.managerOverride.destination))) &&
-        Array.isArray(s.crew) && s.crew.some((c) => object(c) && c.id === e.managerOverride.manager && c.role === 'manager') &&
-        s.upgrades?.managerOverride1 && (e.managerOverride.stage !== 'ride' || s.upgrades.managerOverride2))) &&
+        Array.isArray(s.crew) && s.crew.some((c) => object(c) && c.id === e.managerOverride.manager &&
+          (c.role === 'manager' ? s.upgrades?.managerOverride1 && (e.managerOverride.stage !== 'ride' || s.upgrades.managerOverride2) :
+            s.upgrades?.staffOverride && c.level >= 4 && e.managerOverride.stage === 'pickup')))) &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
       Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.emergencyLoveSeconds && typeof e.manualStop === 'boolean' &&
       Array.isArray(e.lovePairs) && e.lovePairs.length <= 15 &&
@@ -10256,7 +10271,7 @@
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator,
-    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
