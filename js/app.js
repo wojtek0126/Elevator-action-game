@@ -1115,7 +1115,6 @@
       updateCrew();
       return;
     }
-    if (selectedPatrol.size && patrolOrderAt(point, floor)) return;
     const headHit = state.crew.find((c) => {
       if (['hospital', 'hidden', 'sleeping', 'riding', 'toilet', 'dead', 'down'].includes(c.state) || c.floor !== floor) return false;
       let feet = renderer.feetY(c.floor);
@@ -1141,6 +1140,7 @@
       return;
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
+    if (selectedPatrol.size && patrolOrderAt(point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
     const divineClick = state.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor &&
