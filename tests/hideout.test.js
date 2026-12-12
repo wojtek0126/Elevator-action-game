@@ -37,6 +37,17 @@ test('all staff stay hidden and unavailable past four hours until explicitly rel
   assert.ok(s.crew.slice(1).every((c) => c.state === 'hidden'));
 });
 
+test('moveCrewTo sends several staff to a spot and skips unavailable ones', () => {
+  const s = sim.createState(1);
+  const [a, b] = s.crew;
+  b.state = 'dead';
+  assert.equal(sim.moveCrewTo(s, a.id, 5, 300), true);
+  assert.equal(a.goal.floor, 5);
+  assert.equal(a.goal.x, 300);
+  assert.equal(sim.moveCrewTo(s, b.id, 5, 300), false);
+  assert.equal(sim.moveCrewTo(s, 'nobody', 5, 300), false);
+});
+
 test('crew walk to the hideout and release an abandoned maintenance reservation', () => {
   const s = sim.createState(2);
   const c = s.crew.find((person) => person.role === 'technician');

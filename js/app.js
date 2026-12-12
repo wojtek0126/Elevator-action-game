@@ -12,6 +12,7 @@
   const renderer = K.render.create(canvas);
   let state = sim.createState();
   let selectedCrew = state.crew[0].id;
+  const extraSelected = new Set();
   const crewFloorChoices = {};
   let trackedCrew = null;
   let trackedElevator = null;
@@ -208,7 +209,7 @@
     state.crew.forEach((c) => {
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
-      button.className = 'crew-card' + (c.id === selectedCrew ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
+      button.className = 'crew-card' + (c.id === selectedCrew || extraSelected.has(c.id) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
       const levelCap = sim.crewLevelCap(c);
       const maxLevel = c.level >= levelCap;
@@ -224,13 +225,23 @@
       button.innerHTML = '<span class="crew-icon">' + def.icon + '</span><span class="crew-copy"><strong>' + escapeHtml(c.name) + ' · LV ' + c.level + '</strong><small>' + escapeHtml(def.name) + ' · ' + escapeHtml(crewStatus(c)) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + earned + '" max="' + needed + '" aria-label="' + escapeHtml(c.name) + ' level progress: ' + xp + '"></progress>' +
         (restocking || spraying ? '<span class="restock-label">' + escapeHtml(restockLabel) + '</span><progress class="restock-progress" value="' + task.progress + '" max="' + workSeconds + '" aria-label="' + escapeHtml(restockLabel) + '"></progress>' : '') +
         (conditions ? '<span class="crew-conditions">' + conditions + '</span>' : '') + '</span><span class="crew-health">HP ' + Math.ceil(c.hp) + '/' + sim.crewMax(c) + '<br><span' + (c.stamina <= 25 && c.state !== 'sleeping' ? ' class="low-stamina"' : '') + '>STA ' + Math.ceil(c.stamina) + '/' + sim.crewMax(c) + '</span></span>';
-      button.addEventListener('click', () => {
+      button.addEventListener('click', (event) => {
         if (trackedElevator !== null || trackedCctv !== null) {
           trackedCctv = null;
           trackedElevator = null;
           $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
           updateElevators();
         }
+        if ((event.ctrlKey || event.shiftKey || event.metaKey) && c.id !== selectedCrew) {
+          // Ctrl/Shift+click adds or removes extra staff for the right-click "go there" order
+          if (extraSelected.has(c.id)) extraSelected.delete(c.id);
+          else extraSelected.add(c.id);
+          renderer.view.selectedExtra = [...extraSelected];
+          updateCrew();
+          return;
+        }
+        extraSelected.clear();
+        renderer.view.selectedExtra = [];
         selectedCrew = c.id;
         renderer.view.selected = c.id;
         updateCrew();
@@ -980,6 +991,23 @@
     menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, clientY)) + 'px';
   }
 
+  // Right click: every selected staff member walks to the clicked spot.
+  function sendSelectedCrewTo(event) {
+    const rect = canvas.getBoundingClientRect();
+    const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+    const floor = renderer.floorAt(point.y);
+    const ids = [selectedCrew, ...extraSelected].filter((id) => state.crew.some((c) => c.id === id));
+    const moved = ids.filter((id) => sim.moveCrewTo(state, id, floor, point.x));
+    $('context-menu').hidden = true;
+    if (!moved.length) {
+      showToast('Selected staff cannot move right now.');
+      return;
+    }
+    const names = moved.map((id) => state.crew.find((c) => c.id === id).name);
+    showToast(names.join(', ') + (names.length > 1 ? ' are' : ' is') + ' heading to floor ' + sim.floorLabel(floor) + '.');
+    updateUi();
+  }
+
   function handleCanvasClick(event) {
     if (dragging && dragging.moved) return;
     const rect = canvas.getBoundingClientRect();
@@ -1050,7 +1078,12 @@
     canvas.addEventListener('pointerup', (event) => {
       const wasDrag = dragging && dragging.moved;
       dragging = null;
+      if (event.button === 2) return;
       if (!wasDrag) handleCanvasClick(event);
+    });
+    canvas.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      sendSelectedCrewTo(event);
     });
     canvas.addEventListener('pointercancel', () => { dragging = null; });
     canvas.addEventListener('wheel', (event) => {

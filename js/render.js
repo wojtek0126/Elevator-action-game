@@ -3069,7 +3069,7 @@
       let y = feetY(c.floor);
       if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
       const x = Math.round(c.x);
-      const selected = c.id === view.selected;
+      const selected = c.id === view.selected || (view.selectedExtra || []).includes(c.id);
       if (c.state === 'sleeping') {
         text(g, 'Z', x - 1, y - 22, selected ? '#ffeb3b' : '#c6e7ff');
         return;

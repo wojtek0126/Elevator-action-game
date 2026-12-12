@@ -7,6 +7,7 @@ A pixel-art elevator-management game about keeping a 30-floor tower running thro
 Open `index.html` in a modern browser. The game uses classic browser scripts and needs no build step or dependencies.
 
 - Click a location or object in the tower to see available actions for each capable staff member; choose the named worker to issue that order. Click a staff member and choose **Select** to select them, or select them from the roster. Personal item actions remain available for the selected or clicked worker.
+- **Right-click** any spot in the tower to send the selected staff member there at once (no menu). Ctrl/Shift+click extra roster cards to add more staff; right-click then sends all of them.
 - **Management Intelligence** unlocks on shift 2 for a base $300. When an incident has multiple staff assignment options, its **ASSIGN** menu offers each eligible worker and a nearest-worker option. Equipment actions are identified separately; assignment choices are checked again when selected.
 - Use incident cards to dispatch the right specialist or call emergency services. Choose **FOCUS** (or click the incident details) to center the camera on it.
 - Select a person in the crew roster and choose **TRACK CREW** to follow them, including on stairs and in elevators. Dispatching from an incident selects the assigned specialist, ready to track. **STOP TRACKING**, selecting another person, focusing an incident or the lobby, or dragging the building stops tracking.

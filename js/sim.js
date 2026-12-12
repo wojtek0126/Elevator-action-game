@@ -7213,6 +7213,16 @@
     }
   }
 
+  // Plain "go there" order from a right click on the map.
+  function moveCrewTo(s, crewId, floor, x) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || s.over || s.won || s.dayEnded || !Number.isFinite(floor) || !Number.isFinite(x)) return false;
+    if (c.state === 'hidden') return false;
+    releaseCrewService(s, c, c.task);
+    c.follow = null;
+    return commandCrew(s, c.id, floor, x, null);
+  }
+
   function setCrewPatrol(s, crewId, enabled) {
     const c = s.crew.find((person) => person.id === crewId);
     if (!c || typeof enabled !== 'boolean') return { ok: false, msg: 'Select a staff member.' };
@@ -9824,7 +9834,7 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
-    commandCrew, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    commandCrew, moveCrewTo, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
