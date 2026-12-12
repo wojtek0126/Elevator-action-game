@@ -2214,6 +2214,8 @@
       'tepy ch...': 'tepy chuj',
       'tepy chooj': 'tepy chuj',
       'lets go dumbasses': 'lecimy tepe chuje',
+      'My sis steals': 'moja siora',
+      'alien icecream': 'opierdala kielbachy kosmitom',
     };
     const patrolLine = (line) => {
       if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;

@@ -8101,6 +8101,13 @@
     return [a];
   }
 
+  // A patrol member says several lines in a row.
+  function patrolSpeak(m, lines) {
+    m.say = lines[0][0];
+    m.sayT = lines[0][1];
+    m.sayQ = lines.slice(1);
+  }
+
   function patrolNoRoom(s) {
     const captain = s.invasion.patrol.members[0];
     if (!(captain.sayT > 0)) {
@@ -8491,7 +8498,7 @@
       target.ragDir = Math.sign(target.x - m.x) || 1;
       if (!target.heldBy) target.x = clamp(target.x + target.ragDir, 6, C.WORLD_W - 6);
       emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: target.ragDir, big: target.hp <= 0 });
-      alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
+      if (!(s.invasion.patrol?.finale)) alienSay(target, pick(s, ['OUCH!', 'BLRGH!', 'ZZT!']), 0.7);
       if (target.hp <= 0 && s.invasion.patrol.finale?.stage === 'shoot') {
         // the squad keeps pumping bullets into the corpse before it is finally counted dead
         target.hp = 0;
@@ -8555,15 +8562,16 @@
       }
       if (!p.icecream && f.t >= 0.4) {
         p.icecream = true;
-        speak(p.members[1], 'My sis steals alien icecream', 2.4);
+        patrolSpeak(p.members[1], [['My sis steals', 1.2], ['alien icecream', 1.2]]);
       }
       if (f.t >= 2.8) {
         speak(cap, 'do alien trick', 2);
         go('trick');
       }
     } else if (f.stage === 'trick') {
-      if (a.flip <= 0 && f.t < 1.4) a.flip = 1;
-      if (f.t >= 2.2) {
+      // one second of silence after the order before the alien starts
+      if (f.t >= 1 && a.flip <= 0 && f.t < 2.4) a.flip = 1;
+      if (f.t >= 3.2) {
         a.flip = 1;
         go('flip');
       }
@@ -8599,6 +8607,11 @@
       Object.assign(m, { name: m.name || ({ captain: 'Tytus', slim: 'Piotrek', fat: 'Michal' })[m.rank], hp: max, maxHp: max, stamina: max, maxStamina: max, eatT: 0, order: null });
     }
     if (m.sayT > 0) m.sayT = Math.max(0, m.sayT - dt);
+    if (!(m.sayT > 0) && m.sayQ?.length) {
+      const [text, secs] = m.sayQ.shift();
+      m.say = text;
+      m.sayT = secs;
+    }
     if (m.spitT > 0) m.spitT = Math.max(0, m.spitT - dt);
     if (m.recoil > 0) m.recoil = Math.max(0, m.recoil - dt);
     if (m.beam) {
@@ -8843,8 +8856,7 @@
     if (p.phase === 'leaving') {
       if (!p.icecream) {
         p.icecream = true;
-        p.members[1].say = 'My sis steals alien icecream';
-        p.members[1].sayT = 2.4;
+        patrolSpeak(p.members[1], [['My sis steals', 1.2], ['alien icecream', 1.2]]);
       }
       let home = true;
       for (const m of p.members) {

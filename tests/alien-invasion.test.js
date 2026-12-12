@@ -270,7 +270,7 @@ test('the patrol holds fire on the last alien; the trick needs the captain nearb
     if (p.holdFire && tried) sim.patrolCommand(s, cap.id, { type: 'trick' });
   }
   assert.ok(said.has('wstrzymac ogien!'));
-  assert.ok(said.has('My sis steals alien icecream'));
+  assert.ok(said.has('My sis steals') && said.has('alien icecream'));
   assert.ok(refused);
   assert.equal(last.state, 'dead');
 });
