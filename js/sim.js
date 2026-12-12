@@ -8033,11 +8033,14 @@
 
   // Moves an invasion actor toward a floor/x, using an elevator for longer trips and the stairs otherwise.
   function actorMove(s, a, floor, x, dt, speed, stairsSecs) {
-    if (a.floor === floor) return walk(a, x, speed, dt);
+    if (a.floor === floor) {
+      a.stairsOnly = false;
+      return walk(a, x, speed, dt);
+    }
     if (a.lift?.phase === 'riding') return false;
     if (a.liftCool > 0) a.liftCool = Math.max(0, a.liftCool - dt);
     const blocked = fireActive(s) || s.fireLockdown || powerOut(s);
-    if (!a.lift && !a.liftCool && !blocked && Math.abs(floor - a.floor) >= 3) {
+    if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && Math.abs(floor - a.floor) >= 3) {
       const route = planRoute(s, a.floor, floor);
       const e = route && route.leg === floor ? elevById(s, route.elev) : null;
       if (e && !e.manualStop && e.riders.length < capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
@@ -8045,9 +8048,19 @@
     }
     if (a.lift) {
       const e = elevById(s, a.lift.id);
-      if (!e || !usable(e) || e.manualStop || blocked || a.lift.wait >= 14 || a.lift.leg !== floor) {
+      const timedOut = a.lift.wait >= (a.waitMax || 14);
+      if (e && a.lift.leg !== floor && usable(e)) {
+        delete a.lift;
+        a.liftCool = 0;
+        return false;
+      }
+      if (!e || !usable(e) || e.manualStop || blocked || timedOut || a.lift.leg !== floor) {
         delete a.lift;
         a.liftCool = 15;
+        if (timedOut) {
+          a.stairsOnly = true;
+          a.liftFailed = true;
+        }
       } else {
         if (a.lift.phase === 'walking' && walk(a, doorX(e.idx), speed, dt)) {
           a.lift.phase = 'waiting';
@@ -8320,7 +8333,25 @@
   }
 
   function patrolMoveTo(s, m, floor, x, dt) {
-    return actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+    const res = actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+    const p = s.invasion?.patrol;
+    if (p && m.liftFailed) {
+      // the whole squad gives up on the elevator together and takes the stairs
+      m.liftFailed = false;
+      const cap = p.members[0];
+      if (!p.queued && !(cap.sayT > 0)) {
+        cap.say = 'dumb phucks';
+        cap.sayT = 2;
+        p.queued = { t: 2, text: 'lets use stairs' };
+      }
+      p.members.forEach((o) => {
+        if (o.lift?.phase === 'riding') return;
+        delete o.lift;
+        o.stairsOnly = true;
+        o.liftCool = 15;
+      });
+    }
+    return res;
   }
 
   // Auto-fire from every patrol member; each shot has patrolHitChance to hit and a hit ragdolls the alien.
@@ -8364,7 +8395,7 @@
     const inv = s.invasion;
     const f = p.finale;
     const a = inv.aliens.find((al) => al.id === f.id);
-    if (!a || !aliveAlien(a) || (a.state !== 'active' && f.stage === 'chase')) {
+    if (!a || !aliveAlien(a) || (a.state !== 'active' && (f.stage === 'chase' || f.stage === 'ceasefire'))) {
       p.finale = null;
       p.target = null;
       p.members.forEach((m) => { m.firing = false; });
@@ -8379,7 +8410,12 @@
       if (f.stage !== 'shoot') m.firing = false;
       if (f.stage !== 'chase') m.face = -dir;
     });
-    if (f.stage === 'chase') {
+    if (f.stage === 'ceasefire') {
+      p.members.forEach((m) => { m.firing = false; });
+      if (f.t >= 1.8) go('chase');
+    } else if (f.stage === 'chase') {
+      // the alien must reach the roof first; the squad only advances once it is up there
+      if (a.floor !== TOP_FLOOR) return;
       let arrived = true;
       p.members.forEach((m, i) => {
         if (!patrolMoveTo(s, m, TOP_FLOOR, a.x + dir * (28 + i * 13), dt)) arrived = false;
@@ -8390,6 +8426,10 @@
         go('plead');
       }
     } else if (f.stage === 'plead') {
+      if (!p.icecream && f.t >= 0.4) {
+        p.icecream = true;
+        speak(p.members[1], 'My sis steals alien icecream', 2.4);
+      }
       if (f.t >= 2.8) {
         speak(cap, 'do alien trick', 2);
         go('trick');
@@ -8437,6 +8477,11 @@
       updatePatrolMember(s, m, dt);
       actorRiding(s, m, dt);
     });
+    if (p.queued && (p.queued.t -= dt) <= 0) {
+      p.members[0].say = p.queued.text;
+      p.members[0].sayT = 2;
+      p.queued = null;
+    }
     if (p.phase === 'landing') {
       if (p.t >= 4) {
         p.phase = 'hunt';
@@ -8473,11 +8518,13 @@
       }
       let ready = true;
       if (target.state === 'active' && target.mode !== 'flee' && liveAliens(s).length === 1) {
-        p.finale = { stage: 'chase', t: 0, id: target.id };
+        p.finale = { stage: 'ceasefire', t: 0, id: target.id };
         target.mode = 'flee';
         target.cornered = false;
         alienSay(target, 'AAAH!', 2);
         p.members.forEach((m) => { m.say = null; m.sayT = 0; m.firing = false; });
+        p.members[0].say = 'cease fire';
+        p.members[0].sayT = 1.8;
         return;
       }
       const holder = target.heldBy ? p.members.find((m) => m.id === target.heldBy) : null;
@@ -8509,6 +8556,11 @@
       return;
     }
     if (p.phase === 'leaving') {
+      if (!p.icecream) {
+        p.icecream = true;
+        p.members[1].say = 'My sis steals alien icecream';
+        p.members[1].sayT = 2.4;
+      }
       let home = true;
       for (const m of p.members) {
         m.firing = false;
@@ -8542,7 +8594,7 @@
     s.invasion.patrol = {
       phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0,
       members: ['captain', 'slim', 'fat'].map((rank) => ({
-        id: s.nextId++, rank, actor: true, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
+        id: s.nextId++, rank, actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
         spitT: 0, recoil: 0, firing: false,
       })),
     };

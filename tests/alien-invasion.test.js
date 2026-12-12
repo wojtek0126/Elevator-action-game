@@ -197,3 +197,22 @@ test('Curvinoxes visit a dirty toilet first, say paradise and come out stained',
   assert.ok(said.has('paradise'));
   assert.equal(cur.stained, true);
 });
+
+test('the patrol calls a cease fire, lets the last alien reach the roof first and a recruit mentions the icecream', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const said = new Set();
+  let patrolOnRoofBeforeAlien = false;
+  for (let i = 0; i < 400 * 4 && s.invasion.phase !== 'done'; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    s.invasion.patrol?.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
+    const f = s.invasion.patrol?.finale;
+    const alien = f && s.invasion.aliens.find((a) => a.id === f.id);
+    if (f && f.stage === 'chase' && alien.floor !== config.FLOORS - 1 && s.invasion.patrol.members.some((m) => m.floor === config.FLOORS - 1 && m.x < 300)) patrolOnRoofBeforeAlien = true;
+  }
+  assert.ok(said.has('cease fire'));
+  assert.ok(said.has('My sis steals alien icecream'));
+  assert.equal(patrolOnRoofBeforeAlien, false);
+});
