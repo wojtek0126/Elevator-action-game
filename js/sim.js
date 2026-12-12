@@ -8429,7 +8429,7 @@
     while (m.fireT <= 0 && !killed) {
       m.fireT += T.patrolFireInterval;
       m.recoil = 0.12;
-      const hit = rnd(s) < T.patrolHitChance;
+      const hit = (s.invasion.patrol.finale && s.invasion.patrol.finale.stage === 'shoot') || rnd(s) < T.patrolHitChance;
       const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
       m.beam = { x: hit ? target.x : missX, ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };
       if (!hit) continue;
@@ -8489,6 +8489,7 @@
         go('trick');
       }
     } else if (f.stage === 'trick') {
+      if (a.flip <= 0 && f.t < 1.4) a.flip = 1;
       if (f.t >= 2.2) {
         a.flip = 1;
         go('flip');

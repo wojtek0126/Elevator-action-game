@@ -2046,7 +2046,7 @@
         g.restore();
       } else if (a.ragT > 0 && a.state === 'active') {
         const prog = 1 - a.ragT / 0.4;
-        const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * 0.22;
+        const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * (a.fallen ? 0.6 : 0.22);
         g.save();
         g.translate(Math.round(a.x), fy - 6);
         g.rotate(tilt);
