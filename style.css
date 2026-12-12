@@ -207,9 +207,9 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
 @media (max-width: 760px) {
   .desktop-only { display: none; }
   .game { display: flex; flex-direction: column; padding: 12px; }
-  .layout > .achievements-panel { order: 1; margin-top: 14px; }
-  .layout > .sidebar { order: 2; }
-  .game > .event-panel { order: 3; }
+  .layout > .sidebar { order: 1; }
+  .game > .event-panel { order: 2; }
+  .layout > .achievements-panel { order: 3; margin-top: 14px; }
   .game > footer { order: 4; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
   .status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }

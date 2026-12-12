@@ -729,6 +729,18 @@
         updateUi();
       });
       row.querySelector('.fleet-actions').appendChild(rename);
+      if (state.upgrades.managerOverride1) {
+        const priority = document.createElement('button');
+        priority.type = 'button';
+        priority.textContent = e.managerOverride ? 'CANCEL PRIORITY' : 'MANAGER PRIORITY';
+        priority.setAttribute('aria-label', (e.managerOverride ? 'Cancel manager priority for elevator ' : 'Request manager priority for elevator ') + e.id);
+        priority.addEventListener('click', () => {
+          const result = sim.requestManagerOverride(state, selectedCrew, e.id);
+          showToast(result.msg);
+          updateUi();
+        });
+        row.querySelector('.fleet-actions').appendChild(priority);
+      }
       if (e.riders.some((id) => { const person = sim.getAgent(state, id); return person && person.role && person.state === 'riding' && person.hp > 0; })) {
         const controls = document.createElement('div');
         controls.className = 'crew-controls';

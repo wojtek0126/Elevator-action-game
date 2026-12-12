@@ -501,6 +501,49 @@
   function capacity(e) {
     return T.elevatorCapacity;
   }
+
+  function overrideRiderDestination(s, e, id) {
+    const a = getAgent(s, id);
+    if (!a || a.escortedBy) return null;
+    const floor = a.lift?.phase === 'riding' ? a.lift.leg :
+      a.role || isResponder(a) ? a.liftTarget : a.leg;
+    return Number.isInteger(floor) && serves(e, floor) ? floor : null;
+  }
+
+  function managerPriorityTarget(s, e) {
+    const order = e.managerOverride;
+    if (!order) return undefined;
+    const manager = s.crew.find((c) => c.id === order.manager && c.role === 'manager');
+    const waiting = manager && ((manager.state === 'waitLift' && manager.liftId === e.id && !manager.goal) ||
+      (manager.goal?.intent?.type === 'board' && manager.goal.intent.elev === e.id));
+    const riding = manager && manager.state === 'riding' && e.riders.includes(manager.id);
+    if (!manager || manager.hp <= 0 || manager.exhausted ||
+        (order.stage === 'pickup' ? !waiting : !riding) || e.oos) {
+      delete e.managerOverride;
+      emit(s, 'info', 'Manager priority for elevator ' + e.id + ' ended.');
+      return undefined;
+    }
+    const target = order.stage === 'ride' ? manager.liftTarget ?? order.destination : order.pickup;
+    if (target !== null && target < 0) {
+      const passengers = e.riders.map((id) => s.people.find((p) => p.id === id && !p.escortedBy)).filter(Boolean);
+      if (passengers.length) {
+        const exits = passengers.map((p) => p.leg).filter((floor) => Number.isInteger(floor) && floor >= 0 && serves(e, floor));
+        if (exits.length) return exits.reduce((best, floor) => Math.abs(floor - e.pos) < Math.abs(best - e.pos) ? floor : best);
+        delete e.managerOverride;
+        emit(s, 'alarm', 'Manager priority ended: passengers cannot travel underground.');
+        return undefined;
+      }
+    }
+    if (order.stage === 'ride') return target;
+    if (e.riders.length < capacity(e)) return order.pickup;
+    const regularRiders = e.riders.some((id) => s.people.some((p) => p.id === id && !p.escortedBy));
+    const exits = e.riders.map((id) => overrideRiderDestination(s, e, id))
+      .filter((floor) => floor !== null && (!regularRiders || floor >= 0));
+    if (exits.length) return exits.reduce((best, floor) => Math.abs(floor - e.pos) < Math.abs(best - e.pos) ? floor : best);
+    delete e.managerOverride;
+    emit(s, 'alarm', 'Manager priority ended: the full elevator has no passenger destination to free a space.');
+    return undefined;
+  }
   function minPart(e) {
     return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
   }
@@ -2033,8 +2076,11 @@
     }
     if (e.oos || e.possessed) return moved;
     const cap = capacity(e);
-    for (const c of s.crew) {
+    const priorityManager = e.managerOverride && s.crew.find((c) => c.id === e.managerOverride.manager);
+    const boardingCrew = priorityManager ? [priorityManager, ...s.crew.filter((c) => c !== priorityManager)] : s.crew;
+    for (const c of boardingCrew) {
       if (e.riders.length >= cap) break;
+      if (e.managerOverride && (e.managerOverride.stage !== 'pickup' || c.id !== e.managerOverride.manager)) continue;
       if (!fireActive(s) && c.state === 'waitLift' && c.liftFloor === f && c.liftId === e.id) {
         if ((f === 0 || f === 1) && c.liftTarget === C.FLOORS - 1 && c.goal && c.goal.floor === C.FLOORS - 1) {
           for (const id of e.riders) {
@@ -2048,11 +2094,16 @@
         }
         c.state = 'riding';
         e.riders.push(c.id);
+        if (e.managerOverride && c.id === e.managerOverride.manager) {
+          if (s.upgrades.managerOverride2) e.managerOverride.stage = 'ride';
+          else delete e.managerOverride;
+        }
         if (c.liftTarget !== null) addStop(e, c.liftTarget);
         moved = true;
         if (s.upgrades.scales && e.riders.length === cap) emit(s, 'sfx', null, { sfx: 'overload' });
       }
     }
+    if (e.managerOverride) return moved;
     for (const r of s.responders) {
       if (r.state !== 'waitLift' || r.floor !== f || r.liftId !== e.id || fireActive(s)) continue;
       const prisoner = responderPrisoner(s, r);
@@ -2219,20 +2270,35 @@
       return;
     }
 
+    const priority = fireActive(s) ? undefined : managerPriorityTarget(s, e);
+    if (priority !== undefined && priority !== null) addStop(e, priority);
+    if (priority !== undefined && priority !== null && e.phase === 'moving') {
+      e.dir = Math.sign(priority - e.pos);
+      if (!e.dir) e.phase = 'idle';
+    }
     const speed = T.elevatorSpeed * model(e).speed * engineMultiplier(s);
     if (e.phase === 'idle') {
       if (e.oos && e.riders.length === 0) {
         e.stops = e.summon !== null ? [e.summon] : [];
       }
       if (e.held && e.riders.length === 0) return;
+      if (priority === null) return;
+      if (priority !== undefined) {
+        if (Math.round(e.pos) === priority && e.managerOverride.stage === 'pickup' &&
+            e.riders.length < capacity(e)) {
+          const manager = s.crew.find((c) => c.id === e.managerOverride.manager);
+          if (manager.state !== 'waitLift') return;
+        }
+      }
       if (e.stops.length === 0) {
         e.dir = 0;
         return;
       }
       const f = Math.round(e.pos);
       e.pos = f;
-      if (e.stops.indexOf(f) !== -1) {
-        e.stops.splice(e.stops.indexOf(f), 1);
+      if (e.stops.indexOf(f) !== -1 && (priority === undefined || priority === f)) {
+        if (priority === undefined) e.stops.splice(e.stops.indexOf(f), 1);
+        if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === f) e.managerOverride.destination = null;
         if (e.summon === f) e.summon = null;
         // a full cab with nobody getting out here would just reopen forever
         const full = e.riders.length >= capacity(e);
@@ -2248,7 +2314,7 @@
         if (e.stops.length === 0) return;
       }
       const regularRiders = e.riders.some((id) => s.people.some((p) => p.id === id && !p.escortedBy));
-      const availableStops = regularRiders ? e.stops.filter((stop) => stop >= 0) : e.stops;
+      const availableStops = priority !== undefined ? [priority] : regularRiders ? e.stops.filter((stop) => stop >= 0) : e.stops;
       if (!availableStops.length) {
         e.riders.forEach((id) => {
           const p = s.people.find((person) => person.id === id && !person.escortedBy);
@@ -2308,14 +2374,15 @@
         e.pos = nf;
         remaining -= dist;
         if (onFloorPassed(s, e, nf)) return;
-        if (e.stops.indexOf(nf) !== -1) {
-          e.stops.splice(e.stops.indexOf(nf), 1);
+        if (e.stops.indexOf(nf) !== -1 && (priority === undefined || priority === nf)) {
+          if (priority === undefined) e.stops.splice(e.stops.indexOf(nf), 1);
+          if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === nf) e.managerOverride.destination = null;
           if (e.summon === nf) e.summon = null;
           e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e));
           e.phase = 'opening';
           return;
         }
-        const ahead = e.stops.some((x) => (x - nf) * e.dir > 0);
+        const ahead = priority !== undefined ? (priority - nf) * e.dir > 0 : e.stops.some((x) => (x - nf) * e.dir > 0);
         if (!ahead || nf <= C.MIN_FLOOR || nf >= C.FLOORS - 1) {
           e.phase = 'idle';
           return;
@@ -2941,6 +3008,7 @@
     }
     if (action === 'floor') {
       if (!Number.isInteger(floor) || !serves(e, floor)) return { ok: false, msg: 'Choose a floor served by this elevator.' };
+      if (e.managerOverride?.stage === 'ride') e.managerOverride.destination = floor;
       e.manualStop = false;
       addStop(e, floor);
       if (floor !== e.pos) e.dir = Math.sign(floor - e.pos);
@@ -5603,6 +5671,40 @@
   }
 
   // ---------- crew ----------
+  function requestManagerOverride(s, crewId, elevatorId) {
+    const c = s.crew.find((person) => person.id === crewId && person.role === 'manager');
+    const e = elevById(s, elevatorId);
+    if (!s.upgrades.managerOverride1) return { ok: false, msg: 'Buy Manager Override Tier 1 first.' };
+    if (!c || !e) return { ok: false, msg: 'Select a manager and an elevator.' };
+    if (e.managerOverride?.manager === c.id) {
+      delete e.managerOverride;
+      return { ok: true, msg: 'Manager priority cancelled. Queued trips resume.' };
+    }
+    if (s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
+        ['dead', 'hidden', 'down', 'hospital', 'sleeping', 'stairs', 'riding'].includes(c.state)) {
+      return { ok: false, msg: 'Select an available manager outside an elevator.' };
+    }
+    if (fireActive(s) || s.fireLockdown || powerOut(s) || !usable(e) || e.held || e.manualStop || !serves(e, c.floor)) {
+      return { ok: false, msg: 'That elevator cannot accept a priority pickup here.' };
+    }
+    if (s.elevators.some((lift) => lift.managerOverride?.manager === c.id)) {
+      return { ok: false, msg: 'Cancel the manager’s existing priority request first.' };
+    }
+    if (e.riders.length >= capacity(e) && !e.riders.some((id) => overrideRiderDestination(s, e, id) !== null)) {
+      return { ok: false, msg: 'The full elevator has no passenger destination to free a space.' };
+    }
+    releaseCrewService(s, c, c.task);
+    c.patrol = false;
+    c.animalWatch = false;
+    c.careFloor = null;
+    c.preferredLift = e.id;
+    if (!commandCrew(s, c.id, c.floor, doorX(e.idx), { type: 'board', elev: e.id })) {
+      return { ok: false, msg: 'Unable to send the manager to this elevator.' };
+    }
+    e.managerOverride = { manager: c.id, stage: 'pickup', pickup: c.floor, destination: null };
+    return { ok: true, msg: 'Manager priority pickup requested. Other trips will wait.' };
+  }
+
   function setCrewElevator(s, crewId, elevatorId) {
     const c = s.crew.find((person) => person.id === crewId);
     if (!c || !elevById(s, elevatorId)) return { ok: false, msg: 'Select a staff member and elevator.' };
@@ -9502,6 +9604,12 @@
       Number.isInteger(e.reinforcement) && e.reinforcement >= 0 && e.reinforcement <= T.elevatorReinforcementMax &&
       Number.isInteger(e.reinforcementDay) && e.reinforcementDay >= 0 && e.reinforcementDay <= s.day &&
       (e.reinforcement > 0 || e.reinforcementDay === 0) &&
+      (e.managerOverride === undefined || (object(e.managerOverride) &&
+        Number.isInteger(e.managerOverride.manager) && ['pickup', 'ride'].includes(e.managerOverride.stage) &&
+        Array.isArray(e.floors) && Number.isInteger(e.managerOverride.pickup) && e.floors.includes(e.managerOverride.pickup) &&
+        (e.managerOverride.destination === null || (Number.isInteger(e.managerOverride.destination) && e.floors.includes(e.managerOverride.destination))) &&
+        Array.isArray(s.crew) && s.crew.some((c) => object(c) && c.id === e.managerOverride.manager && c.role === 'manager') &&
+        s.upgrades?.managerOverride1 && (e.managerOverride.stage !== 'ride' || s.upgrades.managerOverride2))) &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
       Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.emergencyLoveSeconds && typeof e.manualStop === 'boolean' &&
       Array.isArray(e.lovePairs) && e.lovePairs.length <= 15 &&
@@ -10148,7 +10256,7 @@
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator,
-    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
