@@ -8545,6 +8545,14 @@
       a.face = Math.sign(cap.x - a.x) || 1;
       if (Math.abs(f.tx - a.x) < 0.5 || f.t > 4) go('plead');
     } else if (f.stage === 'plead') {
+      if (!f.beg && !(a.sayT > 0)) {
+        f.beg = true;
+        alienSay(a, 'please dont shoot me', 1.4);
+      }
+      if (!f.moron && f.t >= 1.5) {
+        f.moron = true;
+        alienSay(a, 'i am a moron', 1.2);
+      }
       if (!p.icecream && f.t >= 0.4) {
         p.icecream = true;
         speak(p.members[1], 'My sis steals alien icecream', 2.4);
@@ -8620,7 +8628,7 @@
     a.mode = 'surrender';
     a.cornered = true;
     a.face = Math.sign(m.x - a.x) || 1;
-    alienSay(a, 'please dont shoot me', 2.6);
+    alienSay(a, 'please dont shoot me', 1.4);
     // wherever the squad was, it gathers around the captain for the shootout
     p.members.forEach((o, i) => {
       o.order = null;

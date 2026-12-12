@@ -2225,6 +2225,8 @@
       'AAAH!': 'o kurwa',
       'where hores at': 'gdzie sa kurwy',
       'I want sniff line of shit': 'syp scieche z gowna',
+      'please dont shoot me': 'nie zabijajcie mnie',
+      'i am a moron': 'jestem uposledzony',
     };
     const alienLine = (line) => (KOE.locale && KOE.locale.getLanguage() === 'pl' && ALIEN_PL[line]) || line;
 
