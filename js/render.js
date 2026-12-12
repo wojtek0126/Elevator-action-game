@@ -2219,7 +2219,7 @@
       if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;
       return PATROL_PL[line] || line;
     };
-    const alienLine = (line) => (line === 'zapp' && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'jeb z lasera' : line);
+    const alienLine = (line) => ((line === 'zapp' || line === 'ZAP!') && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'jeb z lasera' : line);
 
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);
@@ -3150,7 +3150,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addBlood, clampView, feetY };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addBlood, clampView, feetY, alienLine, patrolLine };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

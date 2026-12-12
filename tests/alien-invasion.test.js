@@ -446,3 +446,29 @@ test('patrol members in a broken lift stay trapped until the rescue team frees t
   assert.equal(a.floor, 0);
   assert.equal(b.floor, 0);
 });
+
+test('aliens shooting each other say ZAP in English and "jeb z lasera" in Polish, the patrol never says zapp', () => {
+  require('../js/render.js');
+  require('../js/locale.js');
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({}) }) };
+  let renderer;
+  try { renderer = globalThis.KOE.render.create({ width: 320, height: 400, getContext: () => ({}) }); } finally { globalThis.document = previous; }
+  const { s } = setup();
+  run(s, 62);
+  const said = new Set();
+  for (let i = 0; i < 240 * 4 && live(s).length > 1 && !said.size; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    s.invasion.aliens.forEach((a) => { if (a.sayT > 0 && /zap/i.test(a.say)) said.add(a.say); });
+  }
+  assert.ok(said.size > 0);
+  const locale = globalThis.KOE.locale;
+  const lang = locale.getLanguage();
+  try {
+    locale.setLanguage('en');
+    [...said].forEach((line) => assert.match(renderer.alienLine(line), /zap/i));
+    locale.setLanguage('pl');
+    [...said].forEach((line) => assert.equal(renderer.alienLine(line), 'jeb z lasera'));
+  } finally { locale.setLanguage(lang); }
+  assert.ok(!['zapp', 'jeb z lasera'].includes(s.invasion.patrol?.members?.[0]?.say));
+});
