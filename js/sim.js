@@ -8845,7 +8845,7 @@
         spitT: 0, recoil: 0, firing: false,
       })),
     };
-    emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X });
+    emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X, towerSceneFocus: true });
     return { ok: true, msg: 'Star Patrol called' };
   }
 
