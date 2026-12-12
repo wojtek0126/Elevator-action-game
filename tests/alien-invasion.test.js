@@ -338,3 +338,26 @@ test('an alien standing on the captain steps away before the trick script starts
   assert.equal(p.finale.stage, 'plead');
   assert.ok(Math.abs(last.x - cap.x) >= 30);
 });
+
+test('Emergency Response auto-calls rescue for trapped people and sends idle medics to serious injuries, and can be switched off', () => {
+  const { s } = setup();
+  const base = { age: 0, timer: 300, progress: 0, stabilized: false, paused: false, responder: null, crewVictim: null, victim: 'Test' };
+  const trapped = () => ({ ...base, id: s.nextId++, type: 'trapped', floor: 0, x: 80, elev: 1 });
+  const injury = () => ({ ...base, id: s.nextId++, type: 'injury', floor: 0, x: 100, severity: 'serious', personVictim: null });
+  assert.equal(sim.setEmergencyResponse(s, true).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'emergencyResponse').ok);
+  const medic = s.crew.find((c) => c.role === 'medic');
+  Object.assign(medic, { state: 'idle', floor: 0, x: 120, hp: 100, stamina: 100, goal: null, task: null, exhausted: false });
+  sim.setEmergencyResponse(s, false);
+  const off = trapped();
+  s.incidents.push(off, injury());
+  for (let i = 0; i < 8; i++) sim.advance(s, 0.25, { noPeople: true, noIncidents: true });
+  assert.equal(off.responder, null);
+  assert.equal(s.responders.length, 0);
+  assert.equal(medic.goal, null);
+  sim.setEmergencyResponse(s, true);
+  for (let i = 0; i < 8; i++) sim.advance(s, 0.25, { noPeople: true, noIncidents: true });
+  assert.ok(off.responder !== null);
+  assert.ok(s.responders.some((r) => r.kind === 'rescue'));
+  assert.ok(medic.goal || medic.task || medic.follow);
+});

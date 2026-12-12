@@ -1834,6 +1834,41 @@
       s.upgrades.engineRoom && !s.over && !s.won && !s.dayEnded);
   }
 
+  function setEmergencyResponse(s, enabled) {
+    if (!s.upgrades.emergencyResponse) return { ok: false, msg: 'Buy Emergency Response first.' };
+    s.emergencyResponseOn = !!enabled;
+    return { ok: true, msg: enabled ? 'Emergency Response enabled.' : 'Emergency Response disabled.' };
+  }
+
+  // Auto-dispatches idle medics to serious injuries (one after another) and books the rescue team for trapped passengers.
+  function updateEmergencyResponse(s, dt) {
+    if (!s.upgrades.emergencyResponse || s.emergencyResponseOn === false || s.over || s.won || s.dayEnded) return;
+    s.emergencyT = (s.emergencyT || 0) + dt;
+    if (s.emergencyT < 1) return;
+    s.emergencyT = 0;
+    const open = (inc) => inc.responder === null && !inc.hidden;
+    for (let guard = 0; guard < 6 && s.incidents.some((inc) => inc.type === 'trapped' && open(inc)); guard++) {
+      const call = callService(s, 'rescue');
+      if (!call.ok) break;
+    }
+    const idle = (c) => c.state === 'idle' && !c.goal && !c.task && !c.follow && !c.exhausted && c.hp > 0;
+    const busyWith = (inc) => s.crew.some((c) => c.goal?.intent?.id === inc.id || c.follow === inc.id || c.task === inc.id);
+    const injuries = s.incidents.filter((inc) => inc.type === 'injury' && injurySeverity(inc) === 'serious' &&
+      !inc.stabilized && open(inc) && !busyWith(inc));
+    for (const inc of injuries) {
+      if (!s.crew.some((c) => c.role === 'medic' && idle(c))) break;
+      if (Number.isInteger(inc.crewVictim)) {
+        dispatchCrewAid(s, inc.crewVictim);
+        continue;
+      }
+      const choices = incidentAssignments(s, inc.id).filter((action) => {
+        const c = s.crew.find((worker) => worker.id === action.crewId);
+        return c && c.role === 'medic' && idle(c);
+      });
+      if (choices.length) dispatchIncident(s, inc.id, choices[0].crewId);
+    }
+  }
+
   function setEngineOverride(s, crewId, enabled) {
     const c = s.crew.find((person) => person.id === crewId);
     if (!enginePanelReach(s, c)) return { ok: false, msg: 'An available technician must be at the unlocked engine panel.' };
@@ -7543,6 +7578,7 @@
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
     s.upgrades[key] = true;
+    if (key === 'emergencyResponse') s.emergencyResponseOn = true;
     unlockAchievement(s, 'upgrade:' + key);
     return { ok: true, msg: u.name + ' installed!' };
   }
@@ -9170,6 +9206,7 @@
     updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
+    updateEmergencyResponse(s, dt);
     if (s.over) return;
     for (const e of s.elevators) {
       updateElevator(s, e, dt);
@@ -10043,7 +10080,7 @@
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
-    setEngineOverride, restockDispensers, dispatchRestock, restockActions,
+    setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
     planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,

@@ -779,9 +779,16 @@
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost;
+      if (owned && key === 'emergencyResponse') {
+        const on = state.emergencyResponseOn !== false;
+        button.textContent = on ? 'ON · DISABLE' : 'OFF · ENABLE';
+        button.disabled = false;
+      }
       button.addEventListener('click', () => {
-        const result = owned && /^inspiration[1-4]$/.test(key) ?
-          sim.useInspiration(state, key) : sim.buyUpgrade(state, key);
+        const result = owned && key === 'emergencyResponse' ?
+          sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
+          owned && /^inspiration[1-4]$/.test(key) ?
+            sim.useInspiration(state, key) : sim.buyUpgrade(state, key);
         showToast(result.msg);
         updateUi();
       });

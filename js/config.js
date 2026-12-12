@@ -168,6 +168,7 @@
     advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers to revive knocked-down staff, whatever the cause.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
+    emergencyResponse: { name: 'Emergency Response', price: 450, unlock: 1, icon: '🚨', desc: 'Idle medics rush to serious injuries on their own, one after another, and the rescue team is called automatically for people stuck in elevators (normal call fee). Can be switched on and off once bought.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
     securityBooth: { name: 'Security Booth', price: 450, unlock: 3, requires: 'cctv', icon: '🛡️', desc: 'Unlock heavyset security guards from shift 3. Guards patrol CCTV sightings without Auto-Patrol, remove troublemakers and gain four levels of speed and power.' },
     animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs, chickens and reindeer across the tower and catch them. Manual orders take priority.' },
