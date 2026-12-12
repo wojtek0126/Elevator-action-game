@@ -2207,14 +2207,17 @@
     const patrolLine = (line) => line === 'cleanup time' && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'zrobic porzadek' : line;
 
     function drawPatrolMember(g, s, m, t) {
-      const x = Math.round(m.x);
+      const x0 = Math.round(m.x);
       const y = feetY(m.floor);
+      const f = m.face || 1;
+      // each shot kicks the whole body and the gun back, easing out over the shot
+      const kick = m.recoil > 0 ? Math.min(1, m.recoil / 0.12) : 0;
+      const x = x0 - Math.round(f * kick * 1.5);
       const captain = m.rank === 'captain';
       const wide = m.rank === 'fat' ? 1 : 0;
       const suit = captain ? '#f4f4f8' : '#4f8f3a';
       const dark = captain ? '#9aa0ad' : '#2f5f26';
       const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
-      const f = m.face || 1;
       const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
         skin: face, hair: suit, shirt: suit, pants: dark, time: t, seed: m.id,
         walk: m.firing ? 0 : Math.floor(t * 10),
@@ -2237,17 +2240,19 @@
       px(g, x - 1, headY + 3, 3, 1, '#8a4a3a');
       px(g, x - 2 - b, headY + 1, 1, 1, '#111');
       px(g, x + 2 + b, headY + 1, 1, 1, '#111');
-      const recoil = m.recoil > 0 ? 2 : 0;
+      const recoil = Math.round(kick * 3);
       const gx = x + f * (3 + b) - f * recoil;
       px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
       px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
       px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
       if (m.recoil > 0) {
+        // flash and smoke at the barrel tip
         const mx = gx + f * 6 - (f < 0 ? 4 : 0);
         const big = Math.floor(t * 40) % 2;
         px(g, mx, y - 8 - big, 4, 5 + big * 2, '#ff9800');
         px(g, mx - (f > 0 ? 0 : 2), y - 7, 6, 3, '#ffeb3b');
         px(g, mx + 1, y - 6, 2, 1, '#ffffff');
+        px(g, mx + f * 5 - (f < 0 ? 1 : 0), y - 8 - Math.round((1 - kick) * 3), 2, 2, '#9aa0a8');
         px(g, gx + f * 5 - (f < 0 ? 1 : 0), y - 9 - big, 1, 2, '#c8a64a');
       }
       if (m.spitT > 0) {

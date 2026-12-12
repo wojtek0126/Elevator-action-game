@@ -1098,7 +1098,12 @@
       options.push({
         label: 'Ask for trick',
         run: () => {
-          showToast(sim.patrolCommand(state, p.members[0].id, { type: 'trick' }).msg);
+          // the captain walks up to ask; the chosen team members close in on the alien too
+          const res = sim.patrolCommand(state, p.members[0].id, { type: 'trick', target: alien.id });
+          if (res.ok) {
+            squad.filter((m) => m !== p.members[0]).forEach((m) => sim.patrolCommand(state, m.id, { type: 'goto', target: alien.id }));
+          }
+          showToast(res.msg);
           updateCrew();
         },
       });

@@ -361,7 +361,7 @@
     patrolWalkStamina: 0.4,
     patrolBurgerSeconds: 30,
     patrolBurgerRate: 3,
-    patrolRange: 150,
+    patrolRange: 40,
     patrolTrickRange: 48,
     crewArrestChance: 0.25,
     danielGhostFleeChance: 0.5,

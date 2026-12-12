@@ -27,7 +27,6 @@ function autoplay(s) {
   if (p.finale || !left.length) return;
   if (p.holdFire) {
     const cap = p.members[0];
-    sim.patrolCommand(s, cap.id, { type: 'move', floor: left[0].floor, x: left[0].x });
     sim.patrolCommand(s, cap.id, { type: 'trick' });
     return;
   }
@@ -264,14 +263,11 @@ test('the patrol holds fire on the last alien; the trick needs the captain nearb
     sim.advance(s, 0.25, { noPeople: true });
     p.members.forEach((m) => { if (m.sayT > 0) said.add(m.say); });
     if (p.phase !== 'hunt' || p.finale) continue;
-    if (p.holdFire && !tried && (cap.floor !== last.floor || Math.abs(cap.x - last.x) > 48)) {
+    if (p.holdFire && !tried) {
       tried = true;
-      refused = !sim.patrolCommand(s, cap.id, { type: 'trick' }).ok && !sim.patrolCommand(s, p.members[1].id, { type: 'shoot', target: last.id }).ok;
+      refused = !sim.patrolCommand(s, p.members[1].id, { type: 'shoot', target: last.id }).ok;
     }
-    if (p.holdFire && tried) {
-      sim.patrolCommand(s, cap.id, { type: 'move', floor: last.floor, x: last.x });
-      sim.patrolCommand(s, cap.id, { type: 'trick' });
-    }
+    if (p.holdFire && tried) sim.patrolCommand(s, cap.id, { type: 'trick' });
   }
   assert.ok(said.has('wstrzymac ogien!'));
   assert.ok(said.has('My sis steals alien icecream'));

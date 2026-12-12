@@ -8416,10 +8416,10 @@
     let killed = false;
     while (m.fireT <= 0 && !killed) {
       m.fireT += T.patrolFireInterval;
-      m.recoil = 0.1;
+      m.recoil = 0.12;
       const hit = rnd(s) < T.patrolHitChance;
       const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
-      m.beam = { x: hit ? target.x : missX, ox: m.x, floor: target.floor, t: 0.18, d: 0.18, hit };
+      m.beam = { x: hit ? target.x : missX, ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };
       if (!hit) continue;
       target.hp -= T.patrolDamage;
       target.ragT = 0.4;
@@ -8523,6 +8523,24 @@
     for (const a of s.invasion.aliens) if (a.heldBy === m.id) a.heldBy = null;
   }
 
+  function startPatrolTrick(s, p, m, a) {
+    p.holdFire = false;
+    p.finale = { stage: 'plead', t: 0, id: a.id };
+    a.mode = 'surrender';
+    a.cornered = true;
+    a.face = Math.sign(m.x - a.x) || 1;
+    alienSay(a, 'please dont shoot me', 2.6);
+    // wherever the squad was, it gathers around the captain for the shootout
+    p.members.forEach((o, i) => {
+      o.order = null;
+      patrolDropHeld(s, o);
+      delete o.lift;
+      s.elevators.forEach((e) => { if (e.riders.includes(o.id)) e.riders = e.riders.filter((id) => id !== o.id); });
+
+      if (o !== m) o.x = clamp(m.x + (m.x < a.x ? -1 : 1) * (i * 11), 6, C.WORLD_W - 6);
+    });
+  }
+
   function updatePatrolOrders(s, p, dt) {
     const inv = s.invasion;
     const lone = patrolLone(s);
@@ -8557,10 +8575,35 @@
         if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
       }
+      if (o.type === 'trick') {
+        const a = patrolLone(s);
+        if (!a || !p.holdFire) {
+          m.order = null;
+          return;
+        }
+        if (m.floor === a.floor && !m.lift && Math.abs(a.x - m.x) <= T.patrolTrickRange) {
+          startPatrolTrick(s, p, m, a);
+          return;
+        }
+        const before = m.x + m.floor * 1000;
+        patrolMoveTo(s, m, a.floor, a.x + (m.x < a.x ? -1 : 1) * T.patrolTrickRange * 0.6, dt);
+        if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+        return;
+      }
       const t = inv.aliens.find((a) => a.id === o.target);
-      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active')) {
+      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active' && o.type !== 'goto')) {
         m.order = null;
         patrolDropHeld(s, m);
+        return;
+      }
+      if (o.type === 'goto') {
+        if (m.floor === t.floor && !m.lift && Math.abs(t.x - m.x) <= T.patrolTrickRange) {
+          m.order = null;
+          return;
+        }
+        const before = m.x + m.floor * 1000;
+        patrolMoveTo(s, m, t.floor, t.x + (m.x < t.x ? -1 : 1) * T.patrolTrickRange * 0.6, dt);
+        if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
       }
       if (o.type === 'finish' && t.state === 'active') o.type = 'shoot';
@@ -8611,25 +8654,24 @@
       const a = patrolLone(s);
       if (m.rank !== 'captain') return { ok: false, msg: 'Only Tytus can ask for a trick.' };
       if (!p.holdFire || !a) return { ok: false, msg: 'There must be exactly one active alien left.' };
-      if (a.floor !== m.floor || Math.abs(a.x - m.x) > T.patrolTrickRange) return { ok: false, msg: 'Tytus must stand a few tiles from the alien.' };
-      m.order = null;
-      p.holdFire = false;
-      p.finale = { stage: 'plead', t: 0, id: a.id };
-      a.mode = 'surrender';
-      a.cornered = true;
-      a.face = Math.sign(m.x - a.x) || 1;
-      alienSay(a, 'please dont shoot me', 2.6);
-      // wherever the squad was, it gathers around the captain for the shootout
-      p.members.forEach((o, i) => {
-        o.order = null;
-        patrolDropHeld(s, o);
-        delete o.lift;
-        o.floor = m.floor;
-        if (o !== m) o.x = clamp(m.x + (m.x < a.x ? -1 : 1) * (i * 11), 6, C.WORLD_W - 6);
-      });
-      return { ok: true, msg: 'Tytus asks the alien for a trick.' };
+      if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
+      patrolDropHeld(s, m);
+      if (a.floor === m.floor && Math.abs(a.x - m.x) <= T.patrolTrickRange) {
+        startPatrolTrick(s, p, m, a);
+        return { ok: true, msg: 'Tytus asks the alien for a trick.' };
+      }
+      // the captain walks to the alien first
+      m.order = { type: 'trick' };
+      return { ok: true, msg: 'Tytus is going to ask the alien for a trick.' };
     }
     if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
+    if (cmd.type === 'goto') {
+      const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
+      if (!a) return { ok: false, msg: 'Choose a living alien.' };
+      patrolDropHeld(s, m);
+      m.order = { type: 'goto', target: a.id };
+      return { ok: true, msg: m.name + ' is moving up to the alien.' };
+    }
     if (cmd.type === 'move') {
       if (!Number.isFinite(cmd.floor) || !Number.isFinite(cmd.x)) return { ok: false, msg: 'Choose a place to go.' };
       patrolDropHeld(s, m);
