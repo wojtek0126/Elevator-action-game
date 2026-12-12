@@ -101,6 +101,29 @@
     seraphim: { name: 'Seraphim Glass', price: 7800, unlock: 18, speed: 1.5, wear: 0.35, breaks: 0.15, joy: 1.6, capacity: 6, color: '#e6d27a', desc: 'Blessed glass cabin. Ghosts cannot possess it.', blessed: true },
   };
 
+  const CAMPAIGN_LIFTS = [
+    'The Polite Pause', 'Going Up-ish', 'The Button Whisperer', 'Smooth Operator',
+    'The Floor Philosopher', 'The Quiet Climber', 'Express Yourself', 'The Velvet Vertical',
+    'The Penthouse Punchline', 'The Sky Butler', 'Cloud Nine Plus', 'The Royal Ascender',
+  ];
+  CAMPAIGN_LIFTS.forEach((name, i) => {
+    const tier = i + 1;
+    MODELS['campaign' + tier] = {
+      name, unlock: tier * 3, price: 1800 + tier * 600, speed: 1 + tier * 0.055,
+      wear: 1 - tier * 0.06, breaks: 1 - tier * 0.075, joy: 1 + tier * 0.065,
+      capacity: 6, color: ['#668c99', '#a67c63', '#6b8f79', '#9c82a6'][i % 4],
+      desc: 'Shift ' + tier * 3 + ' model. The buttons promise not to judge your floor choice.',
+    };
+  });
+  const MYSTERY_PRICE = 18000;
+  const TUNING_PRICES = { speed: 750, oxygen: 650, music: 500, motor: 550, cable: 550, brakes: 550, doors: 550 };
+  const CABIN_ABILITIES = ['oxygen', 'temperature', 'joy', 'clean', 'repair'];
+  const MYSTERY_NAMES = {
+    1: ['The Lucky Lift', 'Captain Upwards', 'The Gilded Ding'],
+    2: ['The Thunder Ascendant', 'The Celestial Express', 'Baron von Vertigo'],
+    3: ['The Crown of the Sky', 'The Infinite Ascendant', 'The Sovereign of Floors'],
+  };
+
   const ROLES = {
     manager: { name: 'Manager', color: '#222244', icon: '👔', speed: 1.0, skills: 'Uses dispenser items once to clean, heal, maintain or repair. Can also catch cats, dogs and chickens, calm ghosts, stall criminals and phone for help.' },
     janitor: { name: 'Janitor', color: '#3c8c3c', icon: '🧹', speed: 1.0, skills: 'Cleans messes and filthy elevator cabs (dirty cabs cost joy!) and catches cats, dogs and chickens. Unblocks jammed toilets.' },
@@ -193,6 +216,9 @@
     managerOverride1: { name: 'Manager Override Tier 1', price: 1200, icon: '🔑', desc: 'Request priority pickup for a selected manager from an elevator card. Other stops wait until the manager boards.' },
     managerOverride2: { name: 'Manager Override Tier 2', price: 2400, requires: 'managerOverride1', icon: '🔑', desc: 'Keep priority after pickup: the manager controls the elevator until leaving, then queued trips resume.' },
     staffOverride: { name: 'Staff Override Key', price: 1800, icon: '🔑', desc: 'Level-4+ staff can request priority pickup from an elevator card. Other stops resume when they board.' },
+    roofFans1: { name: 'Roof Fans I', price: 1200, icon: '🌬️', desc: 'Keep cabin oxygen at or above 25%.' },
+    roofFans2: { name: 'Roof Fans II', price: 2400, requires: 'roofFans1', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 35%.' },
+    roofFans3: { name: 'Roof Fans III', price: 3600, requires: 'roofFans2', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 45%.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },
@@ -487,7 +513,7 @@
     ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
-    FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES,
+    FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, CABIN_ABILITIES, MYSTERY_NAMES,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,

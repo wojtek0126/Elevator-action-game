@@ -28,6 +28,9 @@ h1 { margin-bottom: 0; font-size: clamp(18px, 2.2vw, 26px); letter-spacing: -.03
 h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .status-strip { display: flex; align-items: stretch; gap: 8px; }
 .status-strip > div { min-width: 74px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: #151c23; }
+.pin-meters { align-self: center; flex: 0 0 30px; width: 30px; height: 30px; padding: 0; border: 1px solid #567080; border-radius: 50%; background: #202a34; font-size: 13px; pointer-events: auto; }
+.pin-meters[aria-pressed="true"] { border-color: var(--mint); background: #285047; }
+.meters-pinned .status-strip { position: fixed; z-index: 20; top: 0; right: 0; max-width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 0 0 0 9px; background: #101923f5; box-shadow: 0 4px 14px #0007; }
 .status-label { display: block; margin-bottom: 4px; color: var(--muted); font: 10px ui-monospace, monospace; }
 .status-strip strong { display: block; overflow-wrap: anywhere; font: 500 14px ui-monospace, monospace; }
 .super-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: #0c1116; overflow: hidden; }
@@ -112,6 +115,14 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .shop-copy strong { font-size: 10px; }
 .shop-copy small { margin-top: 3px; color: var(--muted); font-size: 9px; line-height: 1.4; }
 .shop-row button { white-space: nowrap; }
+.shop-section { border-bottom: 1px solid var(--line); padding-top: 2px; }
+.shop-section h3, .shop-heading { margin: 0; padding: 8px 12px; color: var(--mint); font-size: 12px; }
+.shop-section h4 { margin: 0; padding: 8px 12px 6px; color: var(--amber); font-size: 11px; }
+.shop-picker { display: grid; gap: 5px; padding: 0 11px 9px; }
+.shop-picker label, .shop-note { color: var(--muted); font-size: 10px; line-height: 1.4; }
+.shop-picker select { width: 100%; min-width: 0; padding: 7px; border: 1px solid #485764; border-radius: 5px; background: #202a34; color: inherit; font: inherit; font-size: 12px; }
+.shop-note { margin: 0; padding: 0 12px 9px; }
+.shop-copy { min-width: 0; overflow-wrap: anywhere; }
 .event-panel { margin-top: 14px; }
 .achievements-panel { margin-top: 14px; }
 .achievement-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; max-height: 340px; overflow-y: auto; padding: 0 15px 15px; }
@@ -212,9 +223,11 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .layout > .achievements-panel { order: 3; margin-top: 14px; }
   .game > footer { order: 4; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+  .status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) 30px; width: 100%; }
   .status-strip > div { min-width: 0; }
   .mobile-nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; margin-bottom: 12px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 14px #0005; }
+  .meters-pinned .mobile-nav { top: var(--pinned-meter-height, 64px); }
+  .meters-pinned .world-panel, .meters-pinned .sidebar .panel, .meters-pinned .event-panel, .meters-pinned .achievements-panel { scroll-margin-top: calc(var(--pinned-meter-height, 64px) + 64px); }
   .mobile-nav label { color: var(--muted); font: 9px ui-monospace, monospace; white-space: nowrap; }
   .mobile-nav select { flex: 1; min-width: 0; padding: 7px 4px; border: 1px solid #394957; border-radius: 6px; background: var(--surface-raised); color: inherit; font: 11px ui-monospace, monospace; }
   .mobile-nav button { white-space: nowrap; }
@@ -230,7 +243,8 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .world-footer { align-items: flex-start; flex-direction: column; padding: 9px 12px; }
 }
 @media (max-width: 500px) {
-  .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)) 30px; }
+  .pin-meters { grid-column: 4; grid-row: 1 / span 2; }
   .sidebar { grid-template-columns: 1fr; }
   .crew-panel { grid-row: auto; }
   .world-controls { gap: 4px; }

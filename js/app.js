@@ -30,6 +30,12 @@
   let tenantFocus = null;
   let achievementSnapshot = '';
   let achievementFocusId = null;
+  const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3']);
+  const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair' };
+  const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
+  const tuningDescriptions = { speed: '+6% speed per tier', oxygen: 'Improves oxygen recovery', music: '+4% trip joy per tier',
+    motor: '12% less normal motor wear per tier', cable: '12% less normal cable wear per tier',
+    brakes: '12% less normal brake wear per tier', doors: '12% less normal door wear per tier' };
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -673,7 +679,12 @@
       row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
       const weakest = Math.max(0, Math.min(100, sim.minPart(e)));
-      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Weakest part ' + Math.floor(weakest) + '/100 · ceiling ' + sim.durabilityCap(state) + '<br>' + escapeHtml(parts) + '<br>Reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '</small><progress class="fleet-progress" value="' + weakest + '" max="100" aria-label="Elevator ' + escapeHtml(e.id) + ' weakest part durability ' + Math.floor(weakest) + ' of 100; current ceiling ' + sim.durabilityCap(state) + '"></progress></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><span class="fleet-actions"><button type="button" class="track-elevator" aria-label="' + (trackedElevator === e.id ? 'Stop tracking elevator ' : 'Track elevator ') + escapeHtml(e.id) + '" aria-pressed="' + (trackedElevator === e.id) + '">' + (trackedElevator === e.id ? 'STOP' : 'TRACK') + '</button><button type="button" class="fix-elevator" aria-label="Dispatch nearest technician to elevator ' + escapeHtml(e.id) + '">FIX</button><button type="button" class="service-elevator">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button></span>';
+      const abilities = Array.isArray(e.abilities) && e.abilities.length ? e.abilities.map((kind) =>
+        (cabinAbilityNames[kind] || kind) + (kind === 'repair' && e.repairPart ? ' (' + (tuningNames[e.repairPart] || e.repairPart) + ')' : '')).join(' · ') : 'None';
+      const oxygen = Number.isFinite(e.oxygen) ? Math.round(e.oxygen) + '%' : '—';
+      const temperature = Number.isFinite(e.temperature) ? Math.round(e.temperature) + '°C' : '—';
+      const cabinName = e.cabinTitle || C.MODELS[e.model].name;
+      row.innerHTML = '<span class="fleet-id">' + escapeHtml(e.id) + '</span><span class="fleet-name">' + escapeHtml(e.name) + '<small class="fleet-durability">Cabin: ' + escapeHtml(cabinName) + '<br>Weakest part ' + Math.floor(weakest) + '/100 · ceiling ' + sim.durabilityCap(state) + '<br>' + escapeHtml(parts) + '<br>Reinforcement ' + e.reinforcement + '/' + C.TUNING.elevatorReinforcementMax + '<br>Oxygen ' + oxygen + ' · Temperature ' + temperature + '<br>Abilities: ' + escapeHtml(abilities) + '</small><progress class="fleet-progress" value="' + weakest + '" max="100" aria-label="Elevator ' + escapeHtml(e.id) + ' weakest part durability ' + Math.floor(weakest) + ' of 100; current ceiling ' + sim.durabilityCap(state) + '"></progress></span><span class="fleet-status' + (e.broken || e.falling || e.possessed ? ' broken' : '') + '">' + escapeHtml(status) + '</span><span class="fleet-actions"><button type="button" class="track-elevator" aria-label="' + (trackedElevator === e.id ? 'Stop tracking elevator ' : 'Track elevator ') + escapeHtml(e.id) + '" aria-pressed="' + (trackedElevator === e.id) + '">' + (trackedElevator === e.id ? 'STOP' : 'TRACK') + '</button><button type="button" class="fix-elevator" aria-label="Dispatch nearest technician to elevator ' + escapeHtml(e.id) + '">FIX</button><button type="button" class="service-elevator">' + (e.oos ? 'OPEN' : 'CLOSE') + '</button></span>';
       const track = row.querySelector('.track-elevator');
       track.disabled = !!state.over;
       track.addEventListener('click', () => {
@@ -780,7 +791,9 @@
 
   function updateShop() {
     const list = $('shop-list');
+    const elevatorUpgrades = $('elevator-upgrade-list');
     list.innerHTML = '';
+    elevatorUpgrades.innerHTML = '';
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
       const owned = state.upgrades[key];
@@ -811,28 +824,82 @@
         button.textContent = state.inspirationUsed[key] === state.day ? 'USED THIS SHIFT' : 'USE';
         button.disabled = state.inspirationUsed[key] === state.day || !!state.over || state.won || state.dayEnded;
       }
-      list.appendChild(row);
+      (elevatorUpgradeKeys.has(key) ? elevatorUpgrades : list).appendChild(row);
     });
-    Object.keys(C.MODELS).filter((key) => key !== 'rattlebox').forEach((key) => {
+
+    const picker = $('shop-elevator');
+    const options = JSON.stringify(state.elevators.map((e) => [e.id, e.name, e.service, e.customName]));
+    if (picker.dataset.options !== options && document.activeElement !== picker) {
+      const previous = picker.value;
+      picker.innerHTML = '';
+      state.elevators.forEach((e) => {
+        const option = document.createElement('option');
+        option.value = e.id;
+        option.textContent = e.id + ' · ' + e.name + (e.service ? ' · Service' : '');
+        if (e.customName) option.setAttribute('data-no-localize-name', '');
+        picker.appendChild(option);
+      });
+      if (state.elevators.some((e) => e.id === previous)) picker.value = previous;
+      picker.dataset.options = options;
+    }
+    const index = state.elevators.findIndex((e) => e.id === picker.value);
+    const elevator = state.elevators[index];
+    const models = $('model-list');
+    const mystery = $('mystery-list');
+    const tuning = $('tuning-list');
+    models.innerHTML = '';
+    mystery.innerHTML = '';
+    tuning.innerHTML = '';
+    if (!elevator) return;
+    Object.keys(C.MODELS).forEach((key) => {
       const model = C.MODELS[key];
       const locked = model.unlock && state.day < model.unlock;
+      const installed = elevator.model === key;
+      const notForSale = key === 'rattlebox';
       const cost = sim.improvementPrice(state, model.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '</small></span><button type="button">' + (locked ? 'SHIFT ' + model.unlock : money(cost)) + '</button>';
+      const label = installed ? 'INSTALLED' : notForSale ? 'NOT FOR SALE' : locked ? 'SHIFT ' + model.unlock : money(cost);
+      row.innerHTML = '<span class="shop-copy"><strong>🛗 ' + escapeHtml(model.name) + '</strong><small>' + escapeHtml(model.desc) + '<br>Speed ×' + model.speed + ' · Wear ×' + model.wear.toFixed(2) + ' · Breakdown ×' + model.breaks.toFixed(2) + ' · Joy ×' + model.joy.toFixed(2) + '</small></span><button type="button">' + label + '</button>';
       const button = row.querySelector('button');
-      button.disabled = !!locked || state.money < cost;
+      button.setAttribute('aria-label', 'Install ' + model.name + ' in elevator ' + elevator.id + ' · ' + label);
+      button.disabled = installed || notForSale || !!locked || state.money < cost;
       button.addEventListener('click', () => {
-        const elevator = state.elevators.find((e) => !e.service && e.model === 'rattlebox' && !e.riders.length && !e.falling);
-        if (!elevator) {
-          showToast('No empty passenger elevator is ready for an upgrade.');
-          return;
-        }
-        const result = sim.buyModel(state, key, elevator.idx);
+        const result = sim.buyModel(state, key, index);
         showToast(result.msg);
         updateUi();
       });
-      list.appendChild(row);
+      models.appendChild(row);
+    });
+    const mysteryCost = sim.improvementPrice(state, C.MYSTERY_PRICE);
+    const mysteryRow = document.createElement('div');
+    mysteryRow.className = 'shop-row';
+    mysteryRow.innerHTML = '<span class="shop-copy"><strong>Mystery cabin</strong><small>Possible abilities</small></span><button type="button">' + money(mysteryCost) + '</button>';
+    const mysteryButton = mysteryRow.querySelector('button');
+    mysteryButton.setAttribute('aria-label', 'Buy mystery cabin for elevator ' + elevator.id + ' · ' + money(mysteryCost));
+    mysteryButton.disabled = state.money < mysteryCost;
+    mysteryButton.addEventListener('click', () => {
+      const result = sim.buyMysteryElevator(state, index, $('mystery-repair-part').value);
+      showToast(result.msg);
+      updateUi();
+    });
+    mystery.appendChild(mysteryRow);
+    Object.keys(tuningNames).forEach((kind) => {
+      const tier = elevator.tuning?.[kind] || 0;
+      const maxed = tier >= 3;
+      const cost = sim.improvementPrice(state, C.TUNING_PRICES[kind] * (tier + 1));
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = '<span class="shop-copy"><strong>' + escapeHtml(tuningNames[kind]) + '</strong><small>Current tier ' + tier + '/3 · ' + escapeHtml(tuningDescriptions[kind]) + '</small></span><button type="button">' + (maxed ? 'MAX' : money(cost)) + '</button>';
+      const button = row.querySelector('button');
+      button.setAttribute('aria-label', 'Tune ' + tuningNames[kind] + ' for elevator ' + elevator.id + ' · ' + (maxed ? 'MAX' : money(cost)));
+      button.disabled = maxed || state.money < cost;
+      button.addEventListener('click', () => {
+        const result = sim.tuneElevator(state, index, kind);
+        showToast(result.msg);
+        updateUi();
+      });
+      tuning.appendChild(row);
     });
   }
 
@@ -1848,6 +1915,19 @@
 
   setupCanvas();
   setupControls();
+  function measurePinnedMeters() {
+    if (document.body.classList.contains('meters-pinned')) {
+      document.body.style.setProperty('--pinned-meter-height', Math.ceil($('status-strip').getBoundingClientRect().height) + 'px');
+    }
+  }
+  $('pin-meters').addEventListener('click', () => {
+    const pinned = document.body.classList.toggle('meters-pinned');
+    $('pin-meters').setAttribute('aria-pressed', String(pinned));
+    measurePinnedMeters();
+  });
+  window.addEventListener('resize', measurePinnedMeters);
+  $('shop-elevator').addEventListener('change', updateShop);
+  $('shop-elevator').addEventListener('blur', updateShop);
   updateUi();
   requestAnimationFrame(frame);
 })();

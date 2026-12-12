@@ -307,6 +307,13 @@
       floors: def.floors.slice(),
       service: !!def.service,
       model: 'rattlebox',
+      oxygen: 100,
+      temperature: 21,
+      cabinHazardT: 0,
+      tuning: Object.fromEntries(Object.keys(C.TUNING_PRICES).map((key) => [key, 0])),
+      abilities: [],
+      cabinTitle: null,
+      repairPart: 'motor',
       reinforcement: 0,
       reinforcementDay: 0,
       parts,
@@ -579,7 +586,7 @@
   function legCost(s, e, from, to) {
     const load = e.riders.length + waitingFor(s, e);
     const full = load >= capacity(e) ? 6 : 0;
-    return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed * engineMultiplier(s)) + e.stops.length * 1.6 + load * 1.1 + full;
+    return (Math.abs(e.pos - from) + Math.abs(from - to)) / (T.elevatorSpeed * model(e).speed * (1 + 0.06 * e.tuning.speed) * engineMultiplier(s)) + e.stops.length * 1.6 + load * 1.1 + full;
   }
 
   function planRoute(s, from, to, responder = false, avoidFirst = null) {
@@ -1199,6 +1206,10 @@
     // special guests pay back happiness generously
     if (p.mood >= 60) joy *= kd.joy;
     if (s.upgrades.muzak) joy *= 1.15;
+    if (cab) {
+      joy *= (0.75 + cab.oxygen / 400) * (1 + 0.1 * minPart(cab) / 100);
+      joy *= 1 + 0.04 * cab.tuning.music + (cab.abilities.includes('joy') ? 0.15 : 0);
+    }
     if (isNightmare(s)) joy *= 1.5;
     if (p.mood >= T.utterlyHappy) {
       s.idleT = 0;
@@ -1515,6 +1526,10 @@
       }
       updateSkidmarks(s, p, dt);
       updateBodilyAnimation(p, dt);
+      if (p.coldT > 0) {
+        p.coldT = Math.max(0, p.coldT - dt);
+        if (!p.coldT) delete p.coldT;
+      }
       if (p.vomitT > 0) {
         p.vomitT = Math.max(0, p.vomitT - dt);
         if (p.vomitT < 1e-7) delete p.vomitT;
@@ -1930,9 +1945,9 @@
     const low = 1 - f / (C.FLOORS - 1);
     const over = overload(e);
     const w = wearMult(s, e) * (1 + 0.5 * low) * (e.possessed ? 3 : 1) * (1 + 0.6 * over);
-    e.parts.motor -= 0.05 * w * (0.5 + rnd(s));
-    e.parts.cable -= 0.04 * w * (0.5 + rnd(s));
-    e.parts.brakes -= 0.015 * w * (0.5 + rnd(s));
+    e.parts.motor -= 0.05 * w * (1 - 0.12 * e.tuning.motor) * (0.5 + rnd(s));
+    e.parts.cable -= 0.04 * w * (1 - 0.12 * e.tuning.cable) * (0.5 + rnd(s));
+    e.parts.brakes -= 0.015 * w * (1 - 0.12 * e.tuning.brakes) * (0.5 + rnd(s));
     C.PARTS.forEach((p) => (e.parts[p] = Math.max(0, e.parts[p])));
     if (e.parts.cable <= 0) {
       startFall(s, e);
@@ -1994,6 +2009,84 @@
     emit(s, 'sfx', null, { sfx: 'fall' });
     emit(s, 'gore', null, { floor: Math.round(e.pos), x: doorX(e.idx), size: 3, words: ['AAAAAA!', 'NOOOO!'] });
     emit(s, 'alarm', 'CABLE SNAPPED! Elevator ' + e.id + ' is falling!!!');
+  }
+
+  function releaseCabinExposure(s, p) {
+    const exposure = p.cabinExposure;
+    if (!exposure) return;
+    delete p.cabinExposure;
+    if (exposure.cold) p.coldT = 30;
+    if (exposure.injury) {
+      const inc = addIncident(s, 'injury', p.floor, p.x, {
+        severity: exposure.injury, personVictim: p.id, victim: p.name,
+      });
+      p.state = 'injured';
+      p.injury = inc.id;
+      emit(s, 'alarm', p.name + ' needs medical attention after leaving the elevator.');
+    }
+  }
+
+  function updateCabin(s, e, dt) {
+    const fans = s.upgrades.roofFans3 ? 45 : s.upgrades.roofFans2 ? 35 : s.upgrades.roofFans1 ? 25 : 0;
+    const open = e.phase === 'open' || (e.oos && !e.riders.length && !e.broken);
+    const consumption = e.broken ? 4 : powerOut(s) ? 1 : 0.045;
+    const airRate = open ? 1 : 0.02 + e.tuning.oxygen * 0.025 - e.riders.length * consumption;
+    e.oxygen = clamp(e.oxygen + (airRate + (e.abilities.includes('oxygen') ? 0.15 : 0)) * dt, fans, 100);
+    const wasFreezing = e.temperature <= 0;
+    const fire = s.incidents.some((inc) => inc.type === 'fire' && inc.floor === Math.round(e.pos));
+    if (fire) e.temperature = Math.min(150, e.temperature + 1.2 * dt);
+    else if (e.temperature > 30) {
+      if (e.abilities.includes('temperature') || (e.oos && !e.riders.length)) e.temperature = Math.max(21, e.temperature - 2 * dt);
+    } else {
+      const target = (e.broken || powerOut(s)) && e.riders.length && !e.abilities.includes('temperature') ? -8 : 21;
+      const rate = e.abilities.includes('temperature') ? 1 : target < 0 ? 0.2 : 0.1;
+      e.temperature += clamp(target - e.temperature, -rate * dt, rate * dt);
+    }
+    if (e.abilities.includes('clean')) e.dirt = Math.max(0, e.dirt - 0.04 * dt);
+    if (e.abilities.includes('repair') && !e.broken && !e.falling) {
+      e.parts[e.repairPart] = Math.min(durabilityCap(s), e.parts[e.repairPart] + 0.025 * dt);
+    }
+    const freezing = wasFreezing || e.temperature <= 0;
+    const unsafe = e.oxygen <= 0 || freezing;
+    if (!unsafe) {
+      e.cabinHazardT = 0;
+      return;
+    }
+    for (const id of e.riders) {
+      const p = s.people.find((person) => person.id === id);
+      if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal) continue;
+      if (e.oxygen <= 0) p.mood = Math.max(0, p.mood - dt);
+      if (e.oxygen <= 0 && (p.kind === 'claustro' || p.name === 'Grandpa Edek')) {
+        p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
+        if (!p.cabinExposure.airChecked) {
+          p.cabinExposure.airChecked = true;
+          if (rnd(s) < 0.25) p.cabinExposure.fainted = true;
+        }
+      }
+      if (freezing) {
+        p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
+        if (!p.cabinExposure.cold && !p.cabinExposure.injury && rnd(s) < 0.2) {
+          p.cabinExposure.injury = pick(s, ['light', 'medium', 'serious']);
+        }
+        p.cabinExposure.cold = true;
+      }
+      if (e.oxygen <= 0 && e.broken && p.name === 'Grandpa Edek') {
+        p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
+        if (!p.cabinExposure.injury) p.cabinExposure.injury = pick(s, ['light', 'medium', 'serious']);
+      }
+    }
+    e.cabinHazardT += dt;
+    while (e.cabinHazardT >= 10) {
+      e.cabinHazardT -= 10;
+      for (const id of e.riders) {
+        const p = s.people.find((person) => person.id === id);
+        if (!p || p.escortedBy || p.lift?.phase === 'riding' || C.PERSON_KINDS[p.kind]?.animal) continue;
+        if (e.oxygen <= 0 && (p.kind === 'claustro' || p.name === 'Grandpa Edek') && rnd(s) < 0.25) {
+          p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
+          p.cabinExposure.fainted = true;
+        }
+      }
+    }
   }
 
   function alightAndBoard(s, e, f) {
@@ -2071,6 +2164,7 @@
         a.x = doorX(e.idx);
         a.state = 'walkOut';
         a.tx = f === 0 ? (rnd(s) < 0.5 ? 6 : C.WORLD_W - 6) : roomDoorX(s);
+        releaseCabinExposure(s, a);
         moved = true;
       }
     }
@@ -2276,7 +2370,7 @@
       e.dir = Math.sign(priority - e.pos);
       if (!e.dir) e.phase = 'idle';
     }
-    const speed = T.elevatorSpeed * model(e).speed * engineMultiplier(s);
+    const speed = T.elevatorSpeed * model(e).speed * (1 + 0.06 * e.tuning.speed) * engineMultiplier(s);
     if (e.phase === 'idle') {
       if (e.oos && e.riders.length === 0) {
         e.stops = e.summon !== null ? [e.summon] : [];
@@ -2378,7 +2472,7 @@
           if (priority === undefined) e.stops.splice(e.stops.indexOf(nf), 1);
           if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === nf) e.managerOverride.destination = null;
           if (e.summon === nf) e.summon = null;
-          e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e));
+          e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e) * (1 - 0.12 * e.tuning.brakes));
           e.phase = 'opening';
           return;
         }
@@ -2396,7 +2490,7 @@
         e.doorT = 1;
         e.phase = 'open';
         e.timer = T.dwellTime;
-        e.parts.doors = Math.max(0, e.parts.doors - 0.2 * wearMult(s, e));
+        e.parts.doors = Math.max(0, e.parts.doors - 0.2 * wearMult(s, e) * (1 - 0.12 * e.tuning.doors));
         alightAndBoard(s, e, Math.round(e.pos));
       }
       return;
@@ -2827,6 +2921,8 @@
     let serious = s.incidents.some((inc) => inc.type === 'injury' && injurySeverity(inc) === 'serious');
     for (let i = 0; i < count; i++) {
       const p = candidates.splice(rint(s, 0, candidates.length - 1), 1)[0];
+      if (p.cabinExposure?.cold) p.coldT = 30;
+      delete p.cabinExposure;
       for (const e of s.elevators) {
         if (!e.riders.includes(p.id)) continue;
         p.floor = Math.round(e.pos);
@@ -4727,7 +4823,7 @@
               }
             }
           }
-          if (!inc.fainted && inc.trappedT >= T.trappedFaintAfter) {
+          if (!inc.fainted && inc.trappedT >= T.trappedFaintAfter && e.oxygen > 0) {
             inc.fainted = true;
             const pid = e.riders.find((id) => s.people.some((p) => p.id === id && !p.escortedBy));
             if (pid !== undefined) {
@@ -4889,6 +4985,7 @@
         p.state = 'walkIn';
         assignRoute(s, p);
       }
+      releaseCabinExposure(s, p);
     }
     emit(s, 'good', '🚒 Rescue team evacuated elevator ' + e.id + '. Now send a technician to repair it.');
     emit(s, 'sfx', null, { sfx: 'resolve' });
@@ -7316,12 +7413,21 @@
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         const limit = durabilityCap(s);
-        if (minPart(e) >= limit - 0.1) {
+        const hot = e.temperature > 30;
+        if (hot && !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === c.floor)) {
+          e.temperature = Math.max(21, e.temperature - 2 * dt * crewWork(s, c));
+        }
+        if (minPart(e) >= limit - 0.1 && e.temperature <= 30) {
           if (e.autoReturn === 'maint') {
             emit(s, 'good', '🔧 Elevator ' + e.id + ' serviced to the current durability ceiling.');
           }
           clearElevatorAssignments(s, e, 'maint');
           continue;
+        }
+        if (minPart(e) >= limit - 0.1) {
+          e.held = true;
+          c.task = 'maint:' + e.id;
+          break;
         }
         const pts = Math.min(T.repairRate * dt * crewWork(s, c), limit - minPart(e));
         const cost = pts * T.repairCostPerPoint * priceFactor(s);
@@ -7338,7 +7444,7 @@
         });
         e.parts[weakest] = Math.min(limit, e.parts[weakest] + pts);
         s.money -= cost;
-        const complete = C.PARTS.every((p) => e.parts[p] >= limit - 0.1);
+        const complete = C.PARTS.every((p) => e.parts[p] >= limit - 0.1) && e.temperature <= 30;
         if (complete) awardCrewXp(s, c);
         if (e.autoReturn === 'maint' && complete) {
           emit(s, 'good', '🔧 Elevator ' + e.id + ' fully serviced and back in operation.');
@@ -7552,7 +7658,7 @@
     const incident = s.incidents.find((inc) => inc.type === 'malfunction' && inc.elev === e.id);
     if (e.broken && !incident) return { ok: false, msg: 'No repairable malfunction was found for this elevator.' };
     if (!e.broken && e.autoReturn) return { ok: false, msg: 'This elevator already has a service job.' };
-    if (!e.broken && minPart(e) >= durabilityCap(s) - 0.1) return { ok: false, msg: 'This elevator is already at its durability ceiling.' };
+    if (!e.broken && minPart(e) >= durabilityCap(s) - 0.1 && e.temperature <= 30) return { ok: false, msg: 'This elevator is already at its durability ceiling and is not overheated.' };
     if (incident && s.crew.some((c) => (c.goal && c.goal.intent && c.goal.intent.type === 'incident' && c.goal.intent.id === incident.id) || c.follow === incident.id || c.task === incident.id)) {
       return { ok: false, msg: 'A crew member is already responding to this malfunction.' };
     }
@@ -7658,6 +7764,25 @@
     return { ok: true, msg: name + ' the ' + C.ROLES[role].name.toLowerCase() + ' joined the crew!', crew: c };
   }
 
+  function installElevatorModel(s, e, modelKey) {
+    e.model = modelKey;
+    e.oxygen = 100;
+    e.temperature = 21;
+    e.cabinHazardT = 0;
+    e.abilities = [];
+    e.cabinTitle = null;
+    e.repairPart = 'motor';
+    C.PARTS.forEach((p) => (e.parts[p] = durabilityCap(s)));
+    if (e.broken) {
+      const inc = s.incidents.find((i) => i.elev === e.id && (i.type === 'malfunction' || i.type === 'trapped'));
+      if (inc) resolveIncident(s, inc, 'fixed by installing a new cabin');
+      e.broken = false;
+    }
+    e.pos = Math.round(e.pos);
+    e.phase = 'idle';
+    e.doorT = 0;
+  }
+
   function buyModel(s, modelKey, idx) {
     const m = C.MODELS[modelKey];
     const e = s.elevators[idx];
@@ -7670,17 +7795,48 @@
     const cost = improvementPrice(s, m.price);
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
-    e.model = modelKey;
-    C.PARTS.forEach((p) => (e.parts[p] = durabilityCap(s)));
-    if (e.broken) {
-      const inc = s.incidents.find((i) => i.elev === e.id && (i.type === 'malfunction' || i.type === 'trapped'));
-      if (inc) resolveIncident(s, inc, 'fixed by installing a new cabin');
-      e.broken = false;
-    }
-    e.pos = Math.round(e.pos);
-    e.phase = 'idle';
-    e.doorT = 0;
+    installElevatorModel(s, e, modelKey);
     return { ok: true, msg: m.name + ' installed in elevator ' + e.id + '!' };
+  }
+
+  function tuneElevator(s, idx, kind) {
+    const e = s.elevators[idx];
+    if (!e || !Object.prototype.hasOwnProperty.call(C.TUNING_PRICES, kind)) return { ok: false, msg: 'Invalid tuning selection.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Tuning is unavailable now.' };
+    if (e.falling || e.possessed || e.broken || e.riders.length) return { ok: false, msg: 'The elevator must be empty, repaired and unhaunted for tuning.' };
+    if (e.tuning[kind] >= 3) return { ok: false, msg: 'This tuning is already at maximum tier.' };
+    const cost = improvementPrice(s, C.TUNING_PRICES[kind] * (e.tuning[kind] + 1));
+    if (s.money < cost) return { ok: false, msg: 'Not enough money.' };
+    s.money -= cost;
+    e.tuning[kind]++;
+    if (C.PARTS.includes(kind)) e.parts[kind] = durabilityCap(s);
+    return { ok: true, msg: 'Elevator ' + e.id + ' ' + kind + ' tuning upgraded to tier ' + e.tuning[kind] + '.' };
+  }
+
+  function buyMysteryElevator(s, idx, repairPart) {
+    const e = s.elevators[idx];
+    if (!e || !C.PARTS.includes(repairPart)) return { ok: false, msg: 'Select an elevator and a repair part.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The mystery seller is unavailable now.' };
+    if (e.falling || e.possessed || e.riders.length) return { ok: false, msg: 'The elevator must be empty and safe to replace.' };
+    const cost = improvementPrice(s, C.MYSTERY_PRICE);
+    if (s.money < cost) return { ok: false, msg: 'Not enough money.' };
+    const current = model(e);
+    const nextBetter = Array.from({ length: 12 }, (_, i) => i + 1).find((tier) => {
+      const candidate = C.MODELS['campaign' + tier];
+      return candidate.speed > current.speed && candidate.wear < current.wear &&
+        candidate.breaks < current.breaks && candidate.joy > current.joy;
+    }) || 12;
+    const tier = Math.min(12, Math.max(Math.floor(s.day / 3) + 1, nextBetter));
+    s.money -= cost;
+    installElevatorModel(s, e, 'campaign' + tier);
+    const roll = rnd(s);
+    const count = roll < 0.05 ? 3 : roll < 0.25 ? 2 : 1;
+    const pool = C.CABIN_ABILITIES.slice();
+    for (let i = 0; i < count; i++) e.abilities.push(pool.splice(Math.floor(rnd(s) * pool.length), 1)[0]);
+    e.cabinTitle = pick(s, C.MYSTERY_NAMES[count]);
+    e.repairPart = repairPart;
+    const rarity = count === 3 ? 'Legendary' : count === 2 ? 'Ultra-rare' : 'Rare';
+    return { ok: true, msg: rarity + ' ' + e.cabinTitle + ' installed in elevator ' + e.id + ': ' + e.abilities.join(', ') + '.' };
   }
 
   function buyUpgrade(s, key) {
@@ -9396,6 +9552,7 @@
     updateEmergencyResponse(s, dt);
     if (s.over) return;
     for (const e of s.elevators) {
+      updateCabin(s, e, dt);
       updateElevator(s, e, dt);
       if (s.over) return;
     }
@@ -9606,12 +9763,27 @@
       if (e.loveT === undefined) e.loveT = 0;
       if (e.dateT === undefined) e.dateT = 0;
       if (e.manualStop === undefined) e.manualStop = false;
+      if (e.oxygen === undefined) e.oxygen = 100;
+      if (e.temperature === undefined) e.temperature = 21;
+      if (e.cabinHazardT === undefined) e.cabinHazardT = 0;
+      if (e.tuning === undefined) e.tuning = Object.fromEntries(Object.keys(C.TUNING_PRICES).map((key) => [key, 0]));
+      if (e.abilities === undefined) e.abilities = [];
+      if (e.cabinTitle === undefined) e.cabinTitle = null;
+      if (e.repairPart === undefined) e.repairPart = 'motor';
       if (['A', 'B', 'S'].includes(e.id) && Array.isArray(e.floors)) {
         for (const floor of [-2, -1]) if (!e.floors.includes(floor)) e.floors.push(floor);
         e.floors.sort((a, b) => a - b);
       }
     });
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
+      Number.isFinite(e.oxygen) && e.oxygen >= 0 && e.oxygen <= 100 &&
+      Number.isFinite(e.temperature) && e.temperature >= -8 && e.temperature <= 150 &&
+      Number.isFinite(e.cabinHazardT) && e.cabinHazardT >= 0 && e.cabinHazardT < 10 &&
+      object(e.tuning) && Object.keys(e.tuning).length === Object.keys(C.TUNING_PRICES).length &&
+      Object.keys(C.TUNING_PRICES).every((key) => Number.isInteger(e.tuning[key]) && e.tuning[key] >= 0 && e.tuning[key] <= 3) &&
+      Array.isArray(e.abilities) && e.abilities.length <= 3 && new Set(e.abilities).size === e.abilities.length &&
+      e.abilities.every((ability) => C.CABIN_ABILITIES.includes(ability)) && C.PARTS.includes(e.repairPart) &&
+      (e.cabinTitle === null || (e.abilities.length > 0 && C.MYSTERY_NAMES[e.abilities.length].includes(e.cabinTitle))) &&
       Number.isFinite(e.dateT) && e.dateT >= 0 && e.dateT <= T.loversJamSeconds &&
       (e.customName === undefined || typeof e.customName === 'boolean') &&
       typeof e.name === 'string' && e.name.trim().length > 0 && e.name.length <= 24 && !/[\u0000-\u001f\u007f]/.test(e.name) &&
@@ -9744,6 +9916,11 @@
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.coldT === undefined || (Number.isFinite(p.coldT) && p.coldT > 0 && p.coldT <= 30)) &&
+      (p.cabinExposure === undefined || (object(p.cabinExposure) && typeof p.cabinExposure.cold === 'boolean' &&
+        typeof p.cabinExposure.fainted === 'boolean' && [null, 'light', 'medium', 'serious'].includes(p.cabinExposure.injury) &&
+        (p.cabinExposure.airChecked === undefined || typeof p.cabinExposure.airChecked === 'boolean') &&
+        ['riding', 'trapped'].includes(p.state) && s.elevators.some((e) => e.riders.includes(p.id)))) &&
       (p.avoidedElev === undefined || C.ELEVATORS.some((e) => !e.service && e.id === p.avoidedElev)) &&
       (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
       (p.invasionEntry === undefined ? p.invasionDelay === undefined :
@@ -10181,7 +10358,7 @@
         const e = elevById(s, id);
         const patient = s.crew.find((person) => String(person.id) === id);
         if ((type === 'clean' && (!e || (!(e.dirt > 0) && !e.soiled))) ||
-            (type === 'maint' && (!e || minPart(e) >= limit - 0.1)) ||
+            (type === 'maint' && (!e || (minPart(e) >= limit - 0.1 && e.temperature <= 30))) ||
             (type === 'heal' && (!patient || patient.hp >= crewMax(patient))) ||
             (type === 'catch' && !s.people.some((animal) => String(animal.id) === id))) c.task = null;
       }
@@ -10201,7 +10378,7 @@
             !(c.item?.type === 'advancedMedkit' && s.incidents.some((i) => i.id === intent.inc && advancedMedkitTarget(s, i) && !i.escortedBy))) ||
           (intent.type === 'catchAnimal' && !s.people.some((animal) => animal.id === intent.person)) ||
           (targetLift && cleanGoal && !(targetLift.dirt > 0) && !targetLift.soiled) ||
-          (targetLift && maintGoal && minPart(targetLift) >= limit - 0.1) ||
+          (targetLift && maintGoal && minPart(targetLift) >= limit - 0.1 && targetLift.temperature <= 30) ||
           (patient && healGoal && patient.hp >= crewMax(patient)))) clearCrewGoal(c);
     });
     s.crew.forEach((c) => { if (c.terrified === undefined) c.terrified = 0; });
@@ -10270,7 +10447,7 @@
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
-    renameElevator,
+    renameElevator, tuneElevator, buyMysteryElevator,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,

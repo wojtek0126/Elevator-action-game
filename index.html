@@ -18,13 +18,14 @@
             <h1>The King of Elevators</h1>
           </div>
         </div>
-        <div class="status-strip" aria-live="polite">
+        <div class="status-strip" id="status-strip" aria-live="polite">
           <div><span class="status-label">SHIFT</span><strong id="day">01 / 36</strong></div>
           <div><span class="status-label">TIME</span><strong id="clock">06:00</strong></div>
           <div><span class="status-label">CASH</span><strong id="money">$500</strong></div>
           <div><span class="status-label">JOY</span><strong id="joy">0</strong></div>
           <div><span class="status-label">S.H.P.</span><strong id="shp">0</strong></div>
           <div class="super-stat"><span class="status-label">SUPER</span><strong id="super">0%</strong><span class="super-bar"><i id="super-fill"></i></span></div>
+          <button id="pin-meters" class="pin-meters" type="button" aria-label="Pin status meters" aria-pressed="false" title="Pin status meters">📌</button>
         </div>
       </header>
 
@@ -147,6 +148,33 @@
               <div><span class="eyebrow">INVEST IN THE FUTURE</span><h2>Improvements</h2></div>
               <span class="disclosure">⌄</span>
             </summary>
+            <section class="shop-section" aria-labelledby="elevator-shop-heading">
+              <h3 id="elevator-shop-heading">Elevator shop</h3>
+              <div class="shop-picker">
+                <label for="shop-elevator">Choose elevator</label>
+                <select id="shop-elevator"></select>
+              </div>
+              <h4>Cabin models</h4>
+              <div id="model-list" class="shop-list"></div>
+              <h4>Mystery seller</h4>
+              <p class="shop-note">Random abilities may include oxygen regeneration, temperature regulation, passenger joy, slow cleaning or slow repair of the selected part.</p>
+              <p class="shop-note">Replaces the selected cabin. Rare cabins have one ability, ultra-rare two, and legendary three.</p>
+              <div class="shop-picker">
+                <label for="mystery-repair-part">Repair ability part</label>
+                <select id="mystery-repair-part">
+                  <option value="motor">Motor</option>
+                  <option value="cable">Cable</option>
+                  <option value="brakes">Brakes</option>
+                  <option value="doors">Doors</option>
+                </select>
+              </div>
+              <div id="mystery-list" class="shop-list"></div>
+              <h4>Elevator tuning</h4>
+              <div id="tuning-list" class="shop-list"></div>
+              <h4>Building-wide elevator improvements</h4>
+              <div id="elevator-upgrade-list" class="shop-list"></div>
+            </section>
+            <h3 class="shop-heading">Building improvements</h3>
             <div id="shop-list" class="shop-list"></div>
           </details>
         </aside>
