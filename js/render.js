@@ -2204,10 +2204,22 @@
       }
     }
 
+    const PATROL_PL = {
+      'cleanup time': 'zrobic porzadek',
+      'no room dumbasses': 'tepe chuje',
+      'stairs dumbasses': 'schodami tepe chuje',
+      'do alien trick': 'pokaz sztuczke',
+      crappy: 'chujowa',
+      'Napier..': 'napierdalac',
+      'tepy ch...': 'tepy chuj',
+      'tepy chooj': 'tepy chuj',
+      'lets go dumbasses': 'lecimy tepe chuje',
+    };
     const patrolLine = (line) => {
       if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;
-      return line === 'cleanup time' ? 'zrobic porzadek' : line === 'no room dumbasses' ? 'nie ma miejsca tepe chuje' : line === 'zapp' ? 'jeb z lasera' : line;
+      return PATROL_PL[line] || line;
     };
+    const alienLine = (line) => (line === 'zapp' && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'jeb z lasera' : line);
 
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);
@@ -2315,7 +2327,7 @@
           if (a.beam.ang !== undefined) drawWildBeam(g, a, 1 - a.beam.t / d, t);
           else drawBolt(g, a.floor, a.beam.ox ?? a.x, a.beam.x, 1 - a.beam.t / d, t, ['#8a1020', '#ff5060', '#ffe0e4'], 9, 7);
         }
-        if (a.sayT > 0 && a.say) alienBubble(g, a.x, feetY(a.floor) - 34, a.say);
+        if (a.sayT > 0 && a.say) alienBubble(g, a.x, feetY(a.floor) - 34, alienLine(a.say));
         if (inv.phase === 'argue' && a.mode === 'party') alienBubble(g, a.x, feetY(a.floor) - 34, '!#@%', '#b71c1c');
       }
       if (p) {

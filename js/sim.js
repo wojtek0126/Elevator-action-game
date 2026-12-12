@@ -8020,6 +8020,7 @@
 
   function alienShoot(s, a, targetX, floor) {
     alienBeam(s, a, targetX, 0.35);
+    if (!(a.sayT > 0)) alienSay(a, 'zapp', 0.6);
     emit(s, 'scuffle', null, { floor: a.floor, x: a.x });
   }
 
@@ -8108,6 +8109,14 @@
     }
   }
 
+  // The captain complains when the patrol gives up on a slow elevator and takes the stairs.
+  function patrolStairsSay(s, a) {
+    const captain = s.invasion?.patrol?.members[0];
+    if (!a.rank || !captain || captain.sayT > 0) return;
+    captain.say = 'stairs dumbasses';
+    captain.sayT = 2;
+  }
+
   // Moves an invasion actor toward a floor/x, using an elevator for longer trips and the stairs otherwise.
   function actorMove(s, a, floor, x, dt, speed, stairsSecs) {
     if (a.floor === floor) {
@@ -8127,6 +8136,7 @@
         a.busyWait = 0;
         a.stairsOnly = true;
         a.liftFailed = true;
+        patrolStairsSay(s, a);
       }
       return false;
     }
@@ -8155,6 +8165,7 @@
         if (timedOut) {
           a.stairsOnly = true;
           a.liftFailed = true;
+          patrolStairsSay(s, a);
         }
       } else {
         if (a.lift.phase === 'walking' && walk(a, doorX(e.idx), speed, dt)) {
@@ -8471,10 +8482,6 @@
       m.fireT += T.patrolFireInterval;
       m.recoil = 0.12;
       m.zapN = (m.zapN || 0) + 1;
-      if (m.zapN % 5 === 1 && !(m.sayT > 0)) {
-        m.say = 'zapp';
-        m.sayT = 0.5;
-      }
       const hit = (s.invasion.patrol.finale && s.invasion.patrol.finale.stage === 'shoot') || rnd(s) < T.patrolHitChance;
       const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
       m.beam = { x: hit ? target.x : missX, ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };
@@ -8560,7 +8567,7 @@
       }
     } else if (f.stage === 'crappy') {
       if (f.t >= 1.8) {
-        p.members.forEach((m) => speak(m, 'Napier..', 1.2));
+        speak(cap, 'Napier..', 1.2);
         go('aim');
       }
     } else if (f.stage === 'aim') {
@@ -8835,6 +8842,11 @@
       for (const m of p.members) {
         m.firing = false;
         if (m.aboard) continue;
+        if (m === p.members[0] && !p.lecimy && m.floor === TOP_FLOOR && Math.abs(m.x - EAGLE_X) < 30) {
+          p.lecimy = true;
+          m.say = 'lets go dumbasses';
+          m.sayT = 2;
+        }
         if (patrolMoveTo(s, m, TOP_FLOOR, EAGLE_X, dt)) m.aboard = true;
         else if (p.t > 120) {
           // a straggler that cannot get back in time is beamed up so Eagle 5 never leaves without him
