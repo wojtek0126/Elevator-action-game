@@ -8465,6 +8465,11 @@
     while (m.fireT <= 0 && !killed) {
       m.fireT += T.patrolFireInterval;
       m.recoil = 0.12;
+      m.zapN = (m.zapN || 0) + 1;
+      if (m.zapN % 5 === 1 && !(m.sayT > 0)) {
+        m.say = 'zapp';
+        m.sayT = 0.5;
+      }
       const hit = (s.invasion.patrol.finale && s.invasion.patrol.finale.stage === 'shoot') || rnd(s) < T.patrolHitChance;
       const missX = target.x + (rnd(s) < 0.5 ? -1 : 1) * (10 + rint(s, 0, 20));
       m.beam = { x: hit ? target.x : missX, ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };

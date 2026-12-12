@@ -2206,7 +2206,7 @@
 
     const patrolLine = (line) => {
       if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;
-      return line === 'cleanup time' ? 'zrobic porzadek' : line === 'no room dumbasses' ? 'nie ma miejsca tepe chuje' : line;
+      return line === 'cleanup time' ? 'zrobic porzadek' : line === 'no room dumbasses' ? 'nie ma miejsca tepe chuje' : line === 'zapp' ? 'jeb z lasera' : line;
     };
 
     function drawPatrolMember(g, s, m, t) {
@@ -2274,6 +2274,11 @@
         const bob = Math.floor(t * 4) % 2;
         px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
         px(g, x, headY - 11 - bob, 1, 1, '#ffeb3b');
+        if (m.order?.type === 'move') {
+          const gy = feetY(m.order.floor);
+          px(g, Math.round(m.order.x), gy - 8, 1, 8, '#fff');
+          px(g, Math.round(m.order.x) + 1, gy - 8, 4, 3, '#ffeb3b');
+        }
       }
       if (m.maxHp && ((view.selectedPatrol && view.selectedPatrol.includes(m.id)) || m.hp < m.maxHp || m.stamina < m.maxStamina)) {
         bar(g, x - 6, y - 2 - 20, 12, m.hp / m.maxHp, healthColor(m.hp / m.maxHp));
