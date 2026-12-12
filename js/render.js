@@ -2455,6 +2455,13 @@
           px(g, hx + 1, hy + 5, 2, 2, a.phase === 'box' ? C.GHOST_TIERS[a.boxTier].color : '#d7bd75');
         }
       }
+      // Star Patrol on board: flashing blue beacon on the cab roof and a blue shaft letter
+      if (e.riders.some((id) => KOE.sim.getAgent(s, id)?.rank)) {
+        const on = Math.floor(t * 4) % 2;
+        px(g, cx + 7, top - 3, 4, 3, on ? '#42a5f5' : '#1565c0');
+        px(g, cx + 8, top - 4, 2, 1, on ? '#e3f2fd' : '#0d47a1');
+        text(g, e.id, x + 3, roofY + 1, on ? '#42a5f5' : '#fff');
+      }
       // dirt and animal accidents
       const dirt = e.dirt || 0;
       for (let i = 0; i < Math.floor(dirt / 12); i++) px(g, cx + 3 + ((i * 5) % 12), top + 16 + (i % 2), 2, 1, '#5d4037');
