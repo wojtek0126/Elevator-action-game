@@ -1115,6 +1115,18 @@
     return true;
   }
 
+  // Left click on the ground with patrol members selected offers "Move here" for the whole selection.
+  function patrolMoveMenu(event, point, floor) {
+    const count = [...selectedPatrol].length;
+    if (!count || state.invasion?.patrol?.phase !== 'hunt') return false;
+    openMenu(event.clientX, event.clientY, [{
+      label: count > 1 ? 'Move here (whole team)' : 'Move here',
+      run: () => patrolOrderAt(point, floor),
+    }], null);
+    $('canvas-hint').textContent = 'Choose Move here, or right click a spot to move at once.';
+    return true;
+  }
+
   function sendSelectedCrewTo(event) {
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
@@ -1175,7 +1187,7 @@
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
     if (patrolAlienMenu(event, point, floor)) return;
-    if (selectedPatrol.size && patrolOrderAt(point, floor)) return;
+    if (selectedPatrol.size && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
     const divineClick = state.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor &&
