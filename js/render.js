@@ -2262,12 +2262,12 @@
         px(g, x - 3, headY - 6, 6, 1, '#7b3f1d');
         px(g, x - 3, headY - 5, 6, 1, '#c68642');
       }
-      if (view.selectedPatrol === m.id) {
+      if (view.selectedPatrol && view.selectedPatrol.includes(m.id)) {
         const bob = Math.floor(t * 4) % 2;
         px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
         px(g, x, headY - 11 - bob, 1, 1, '#ffeb3b');
       }
-      if (m.maxHp && (view.selectedPatrol === m.id || m.hp < m.maxHp || m.stamina < m.maxStamina)) {
+      if (m.maxHp && ((view.selectedPatrol && view.selectedPatrol.includes(m.id)) || m.hp < m.maxHp || m.stamina < m.maxStamina)) {
         bar(g, x - 6, y - 2 - 20, 12, m.hp / m.maxHp, healthColor(m.hp / m.maxHp));
         bar(g, x - 6, y - 2 - 18, 12, m.stamina / m.maxStamina, '#4fc3f7');
       }

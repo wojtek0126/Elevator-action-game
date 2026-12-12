@@ -13,7 +13,7 @@
   let state = sim.createState();
   let selectedCrew = state.crew[0].id;
   const extraSelected = new Set();
-  let selectedPatrol = null;
+  const selectedPatrol = new Set();
   const crewFloorChoices = {};
   let trackedCrew = null;
   let trackedElevator = null;
@@ -252,9 +252,19 @@
     });
     const patrol = state.invasion?.patrol;
     if (patrol?.phase === 'hunt') {
+      const all = document.createElement('button');
+      all.type = 'button';
+      all.className = 'crew-card patrol-card' + (patrol.members.every((m) => selectedPatrol.has(m.id)) ? ' selected' : '');
+      all.innerHTML = '<span class="crew-icon">🪖</span><span class="crew-copy"><strong>SELECT WHOLE STAR PATROL</strong><small>Ctrl/Shift+click members to pick two</small></span>';
+      all.addEventListener('click', () => {
+        selectPatrol('all');
+        $('canvas-hint').textContent = 'Star Patrol selected · click to move, click an alien to shoot.';
+        updateCrew();
+      });
+      list.appendChild(all);
       patrol.members.forEach((m) => {
         const card = document.createElement('div');
-        card.className = 'crew-card patrol-card' + (m.id === selectedPatrol ? ' selected' : '');
+        card.className = 'crew-card patrol-card' + (selectedPatrol.has(m.id) ? ' selected' : '');
         const order = m.eatT > 0 ? 'eating a hamburger' : m.order ? m.order.type : 'idle';
         const burger = m.stamina <= 0 && !(m.eatT > 0);
         const trick = m.rank === 'captain' && patrol.holdFire && !patrol.finale;
@@ -267,14 +277,14 @@
           if (act) {
             showToast(sim.patrolCommand(state, m.id, { type: act }).msg);
           } else {
-            selectPatrol(m.id);
+            selectPatrol(m.id, event.ctrlKey || event.shiftKey || event.metaKey);
             $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
           }
           updateCrew();
         });
         list.appendChild(card);
       });
-    } else if (selectedPatrol) {
+    } else if (selectedPatrol.size) {
       selectPatrol(null);
     }
     const c = state.crew.find((person) => person.id === selectedCrew);
@@ -1021,10 +1031,21 @@
   }
 
   // Right click: every selected staff member walks to the clicked spot.
-  function selectPatrol(id) {
-    selectedPatrol = id;
-    renderer.view.selectedPatrol = id;
-    if (id) {
+  // id null clears, 'all' selects the whole squad, additive (Ctrl/Shift) toggles one member.
+  function selectPatrol(id, additive) {
+    if (id === 'all') {
+      (state.invasion?.patrol?.members || []).forEach((m) => selectedPatrol.add(m.id));
+    } else if (id === null) {
+      selectedPatrol.clear();
+    } else if (additive) {
+      if (selectedPatrol.has(id)) selectedPatrol.delete(id);
+      else selectedPatrol.add(id);
+    } else {
+      selectedPatrol.clear();
+      selectedPatrol.add(id);
+    }
+    renderer.view.selectedPatrol = [...selectedPatrol];
+    if (selectedPatrol.size) {
       extraSelected.clear();
       renderer.view.selectedExtra = [];
     }
@@ -1033,13 +1054,15 @@
   // Orders for the selected Star Patrol member: shoot/finish an alien under the cursor, else move.
   function patrolOrderAt(point, floor) {
     const p = state.invasion?.patrol;
-    const m = p?.members.find((member) => member.id === selectedPatrol);
-    if (!m) return false;
+    const members = (p?.members || []).filter((member) => selectedPatrol.has(member.id));
+    if (!members.length) return false;
     const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && Math.abs(a.x - point.x) < 9 &&
       a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
-    const cmd = alien ? { type: alien.state === 'ko' ? 'finish' : 'shoot', target: alien.id } : { type: 'move', floor, x: point.x };
-    const res = sim.patrolCommand(state, m.id, cmd);
-    showToast(res.msg);
+    const msgs = members.map((m, i) => {
+      const cmd = alien ? { type: alien.state === 'ko' ? 'finish' : 'shoot', target: alien.id } : { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12 };
+      return sim.patrolCommand(state, m.id, cmd);
+    });
+    showToast((msgs.find((r) => !r.ok) || msgs[0]).msg);
     updateCrew();
     return true;
   }
@@ -1048,7 +1071,7 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
-    if (selectedPatrol && patrolOrderAt(point, floor)) {
+    if (selectedPatrol.size && patrolOrderAt(point, floor)) {
       $('context-menu').hidden = true;
       return;
     }
@@ -1072,13 +1095,13 @@
     const patrolHead = (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
       m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 && point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
     if (patrolHead) {
-      selectPatrol(patrolHead.id);
+      selectPatrol(patrolHead.id, event.ctrlKey || event.shiftKey || event.metaKey);
       $('context-menu').hidden = true;
       $('canvas-hint').textContent = patrolHead.name + ' selected · click to move, click an alien to shoot.';
       updateCrew();
       return;
     }
-    if (selectedPatrol && patrolOrderAt(point, floor)) return;
+    if (selectedPatrol.size && patrolOrderAt(point, floor)) return;
     const headHit = state.crew.find((c) => {
       if (['hospital', 'hidden', 'sleeping', 'riding', 'toilet', 'dead', 'down'].includes(c.state) || c.floor !== floor) return false;
       let feet = renderer.feetY(c.floor);
