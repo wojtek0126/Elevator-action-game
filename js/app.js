@@ -233,11 +233,8 @@
           $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
           updateElevators();
         }
-        if ((event.ctrlKey || event.shiftKey || event.metaKey) && c.id !== selectedCrew) {
-          // Ctrl/Shift+click adds or removes extra staff for the right-click "go there" order
-          if (extraSelected.has(c.id)) extraSelected.delete(c.id);
-          else extraSelected.add(c.id);
-          renderer.view.selectedExtra = [...extraSelected];
+        if (event.ctrlKey || event.shiftKey || event.metaKey) {
+          toggleCrewSelect(c.id);
           updateCrew();
           return;
         }
@@ -1031,6 +1028,23 @@
   }
 
   // Right click: every selected staff member walks to the clicked spot.
+  // Shift/Ctrl+click adds or removes staff from the multi-selection used by orders.
+  function toggleCrewSelect(id) {
+    selectPatrol(null);
+    if (id === selectedCrew) {
+      const next = [...extraSelected][0];
+      if (next === undefined) return;
+      extraSelected.delete(next);
+      selectedCrew = next;
+      renderer.view.selected = next;
+    } else if (extraSelected.has(id)) {
+      extraSelected.delete(id);
+    } else {
+      extraSelected.add(id);
+    }
+    renderer.view.selectedExtra = [...extraSelected];
+  }
+
   // id null clears, 'all' selects the whole squad, additive (Ctrl/Shift) toggles one member.
   function selectPatrol(id, additive) {
     if (id === 'all') {
@@ -1108,6 +1122,12 @@
       if (c.state === 'stairs') feet -= Math.round((c.stairsT / C.TUNING.stairsSecondsPerFloor) * C.FLOOR_H * (c.stairsDir || 0));
       return Math.abs(c.x - point.x) <= 6 && point.y >= feet - 20 && point.y <= feet - 8;
     });
+    if (headHit && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+      toggleCrewSelect(headHit.id);
+      $('context-menu').hidden = true;
+      updateCrew();
+      return;
+    }
     if (headHit) {
       trackedCctv = null;
       selectPatrol(null);
