@@ -1070,8 +1070,9 @@
     const p = state.invasion?.patrol;
     const members = (p?.members || []).filter((member) => selectedPatrol.has(member.id));
     if (!members.length) return false;
+    const team = members.length > 1 ? members.map((member) => member.id) : null;
     const msgs = members.map((m, i) => sim.patrolCommand(state, m.id,
-      { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12 }));
+      { type: 'move', floor, x: point.x + (i - (members.length - 1) / 2) * 12, team }));
     showToast((msgs.find((r) => !r.ok) || msgs[0]).msg);
     updateCrew();
     return true;
@@ -1086,8 +1087,9 @@
     if (!alien) return false;
     const chosen = p.members.filter((m) => selectedPatrol.has(m.id));
     const squad = chosen.length ? chosen : p.members;
+    const team = squad.length > 1 ? squad.map((m) => m.id) : null;
     const order = (type) => () => {
-      const msgs = squad.map((m) => sim.patrolCommand(state, m.id, { type, target: alien.id }));
+      const msgs = squad.map((m) => sim.patrolCommand(state, m.id, { type, target: alien.id, team }));
       showToast((msgs.find((r) => r.ok) || msgs[0]).msg);
       updateCrew();
     };
@@ -1099,9 +1101,9 @@
         label: 'Ask for trick',
         run: () => {
           // the captain walks up to ask; the chosen team members close in on the alien too
-          const res = sim.patrolCommand(state, p.members[0].id, { type: 'trick', target: alien.id });
+          const res = sim.patrolCommand(state, p.members[0].id, { type: 'trick', target: alien.id, team });
           if (res.ok) {
-            squad.filter((m) => m !== p.members[0]).forEach((m) => sim.patrolCommand(state, m.id, { type: 'goto', target: alien.id }));
+            squad.filter((m) => m !== p.members[0]).forEach((m) => sim.patrolCommand(state, m.id, { type: 'goto', target: alien.id, team }));
           }
           showToast(res.msg);
           updateCrew();

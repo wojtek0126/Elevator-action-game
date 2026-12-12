@@ -2204,7 +2204,10 @@
       }
     }
 
-    const patrolLine = (line) => line === 'cleanup time' && KOE.locale && KOE.locale.getLanguage() === 'pl' ? 'zrobic porzadek' : line;
+    const patrolLine = (line) => {
+      if (!KOE.locale || KOE.locale.getLanguage() !== 'pl') return line;
+      return line === 'cleanup time' ? 'zrobic porzadek' : line === 'no room dumbasses' ? 'nie ma miejsca tepe chuje' : line;
+    };
 
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);

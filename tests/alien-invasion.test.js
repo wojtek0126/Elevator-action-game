@@ -293,3 +293,25 @@ test('a patrol member at 0 stamina can eat a hamburger and the captain comments 
   assert.ok(recruit.stamina >= 89 && recruit.stamina <= 91);
   assert.equal(recruit.eatT, 0);
 });
+
+test('a selected patrol team only boards an elevator when all of them fit and board together', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  const [, a, b] = p.members;
+  const team = [a.id, b.id];
+  sim.patrolCommand(s, a.id, { type: 'move', floor: 0, x: 100, team });
+  sim.patrolCommand(s, b.id, { type: 'move', floor: 0, x: 112, team });
+  let together = 0;
+  for (let i = 0; i < 120 * 4; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    const ra = a.lift?.phase === 'riding';
+    const rb = b.lift?.phase === 'riding';
+    assert.equal(ra, rb);
+    if (ra) together++;
+  }
+  assert.ok(together > 0);
+});

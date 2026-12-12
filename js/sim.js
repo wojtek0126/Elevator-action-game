@@ -2051,16 +2051,13 @@
       for (const a of invasionActors(s)) {
         if (e.riders.length >= cap) break;
         if (a.lift?.phase !== 'waiting' || a.lift.id !== e.id || a.floor !== f || fireActive(s) || !usable(e) || e.manualStop) continue;
-        if (a.grouped) {
-          // Star Patrol boards together: everyone at the door and room for the whole squad
-          const squad = s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding');
+        const team = patrolTeam(s, a);
+        if (team.length > 1) {
+          // a patrol team boards together: everyone at the door and room for all of them
+          const squad = team.filter((m) => m.lift?.phase !== 'riding');
           if (!squad.every((m) => m.lift?.phase === 'waiting' && m.lift.id === e.id && m.floor === f)) continue;
           if (e.riders.length + squad.length > cap) {
-            const captain = s.invasion.patrol.members[0];
-            if (!(captain.sayT > 0)) {
-              captain.say = 'shite, busy';
-              captain.sayT = 2;
-            }
+            patrolNoRoom(s);
             continue;
           }
         }
@@ -8055,6 +8052,26 @@
   const invasionActors = (s) => s.invasion ?
     [...s.invasion.aliens, ...(s.invasion.patrol?.members || []), ...(s.invasion.police?.officers || [])] : [];
 
+  // Patrol members who travel together: the whole squad when leaving, otherwise the team they were ordered as.
+  function patrolTeam(s, a) {
+    const p = s.invasion?.patrol;
+    if (!p || !p.members.includes(a)) return [a];
+    if (a.grouped) return p.members;
+    if (a.team && a.team.length > 1) {
+      const team = p.members.filter((m) => a.team.includes(m.id));
+      if (team.includes(a)) return team;
+    }
+    return [a];
+  }
+
+  function patrolNoRoom(s) {
+    const captain = s.invasion.patrol.members[0];
+    if (!(captain.sayT > 0)) {
+      captain.say = 'no room dumbasses';
+      captain.sayT = 2;
+    }
+  }
+
   // Moves an invasion actor toward a floor/x, using an elevator for longer trips and the stairs otherwise.
   function actorMove(s, a, floor, x, dt, speed, stairsSecs) {
     if (a.floor === floor) {
@@ -8066,8 +8083,9 @@
     if (a.liftCool > 0) a.liftCool = Math.max(0, a.liftCool - dt);
     const blocked = fireActive(s) || s.fireLockdown || powerOut(s);
     const longTrip = Math.abs(floor - a.floor) >= 3;
-    // the squad waits for a cab with room for all of them; after waitMax seconds it gives up and takes the stairs
-    if (a.grouped && !a.lift && !a.stairsOnly && a.liftCool > 0 && !blocked && longTrip) {
+    const team = patrolTeam(s, a);
+    // a team waits for a cab with room for all of them; after waitMax seconds it gives up and takes the stairs
+    if (team.length > 1 && !a.lift && !a.stairsOnly && a.liftCool > 0 && !blocked && longTrip) {
       a.busyWait = (a.busyWait || 0) + dt;
       if (a.busyWait >= (a.waitMax || 14)) {
         a.busyWait = 0;
@@ -8079,17 +8097,11 @@
     if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && longTrip) {
       const route = planRoute(s, a.floor, floor);
       const e = route && route.leg === floor ? elevById(s, route.elev) : null;
-      const need = a.grouped ? s.invasion.patrol.members.filter((m) => m.lift?.phase !== 'riding').length : 1;
+      const need = team.filter((m) => m.lift?.phase !== 'riding').length;
       if (e && !e.manualStop && e.riders.length + need <= capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
       else {
         a.liftCool = 6;
-        if (e && a.grouped) {
-          const cap = s.invasion.patrol.members[0];
-          if (!(cap.sayT > 0)) {
-            cap.say = 'shite, busy';
-            cap.sayT = 2;
-          }
-        }
+        if (e && team.length > 1) patrolNoRoom(s);
       }
     }
     if (a.lift) {
@@ -8386,15 +8398,15 @@
     const p = s.invasion?.patrol;
     if (p && m.liftFailed) {
       m.liftFailed = false;
-      if (m.grouped) {
-        // the whole squad gives up on the elevator together and takes the stairs
+      if (patrolTeam(s, m).length > 1) {
+        // the whole team gives up on the elevator together and takes the stairs
         const cap = p.members[0];
         if (!p.queued && !(cap.sayT > 0)) {
           cap.say = 'dumb phucks';
           cap.sayT = 2;
           p.queued = { t: 2, text: 'lets use stairs' };
         }
-        p.members.forEach((o) => {
+        patrolTeam(s, m).forEach((o) => {
           if (o.lift?.phase === 'riding') return;
           delete o.lift;
           o.stairsOnly = true;
@@ -8650,6 +8662,7 @@
     }
     if (p.finale) return { ok: false, msg: 'The squad is busy with the last alien.' };
     if (m.eatT > 0) return { ok: false, msg: m.name + ' is eating.' };
+    m.team = Array.isArray(cmd.team) ? cmd.team : null;
     if (cmd.type === 'trick') {
       const a = patrolLone(s);
       if (m.rank !== 'captain') return { ok: false, msg: 'Only Tytus can ask for a trick.' };
