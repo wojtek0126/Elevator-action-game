@@ -380,3 +380,21 @@ test('a patrol move order by stairs never boards an elevator', () => {
   }
   assert.ok(moved);
 });
+
+test('the last fleeing alien climbs the stairs and never takes a lift', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  sim.buyUpgrade(s, 'starPatrol');
+  sim.callStarPatrol(s, manager.id);
+  const p = s.invasion.patrol;
+  for (let i = 0; i < 40 * 4 && p.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  const [last, ...others] = s.invasion.aliens;
+  others.forEach((a) => { a.state = 'dead'; });
+  Object.assign(last, { state: 'active', mode: 'wander', floor: 3, x: 100 });
+  for (let i = 0; i < 20 * 4; i++) {
+    sim.advance(s, 0.25, { noPeople: true });
+    assert.ok(!last.lift);
+  }
+  assert.equal(last.mode, 'flee');
+  assert.ok(last.floor > 3);
+});

@@ -8131,8 +8131,9 @@
       return false;
     }
     if (!a.lift && !a.stairsOnly && !a.liftCool && !blocked && longTrip) {
-      const route = planRoute(s, a.floor, floor);
-      const e = route && route.leg === floor ? elevById(s, route.elev) : null;
+      const direct = s.elevators.filter((el) => !el.service && usable(el) && serves(el, a.floor) && serves(el, floor))
+        .sort((m, n) => legCost(s, m, a.floor, floor) - legCost(s, n, a.floor, floor))[0];
+      const e = direct || null;
       const need = team.filter((m) => m.lift?.phase !== 'riding').length;
       if (e && !e.manualStop && e.riders.length + need <= capacity(e)) a.lift = { id: e.id, leg: floor, phase: 'walking', wait: 0 };
       else {
@@ -8271,6 +8272,7 @@
     }
     if (a.mode === 'surrender') return;
     if (a.mode === 'flee') {
+      if (a.floor !== TOP_FLOOR && !a.lift) a.stairsOnly = true;
       if (alienMove(s, a, TOP_FLOOR, fleeX(), dt)) a.cornered = true;
       return;
     }
