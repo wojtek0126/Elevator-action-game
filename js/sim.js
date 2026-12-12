@@ -8479,7 +8479,13 @@
       if (f.stage !== 'shoot') m.firing = false;
       m.face = Math.sign(a.x - m.x) || -dir;
     });
-    if (f.stage === 'plead') {
+    if (f.stage === 'back') {
+      const step = T.walkSpeed * 1.2 * dt;
+      const d = f.tx - a.x;
+      a.x += Math.abs(d) <= step ? d : Math.sign(d) * step;
+      a.face = Math.sign(cap.x - a.x) || 1;
+      if (Math.abs(f.tx - a.x) < 0.5 || f.t > 4) go('plead');
+    } else if (f.stage === 'plead') {
       if (!p.icecream && f.t >= 0.4) {
         p.icecream = true;
         speak(p.members[1], 'My sis steals alien icecream', 2.4);
@@ -8539,6 +8545,12 @@
   function startPatrolTrick(s, p, m, a) {
     p.holdFire = false;
     p.finale = { stage: 'plead', t: 0, id: a.id };
+    if (m.floor === a.floor && Math.abs(a.x - m.x) < 24) {
+      // too close: the alien steps away a few tiles before the show starts
+      const away = a.x >= m.x && m.x < C.WORLD_W - 60 ? 1 : -1;
+      p.finale.stage = 'back';
+      p.finale.tx = clamp(m.x + away * 40, 12, C.WORLD_W - 12);
+    }
     a.mode = 'surrender';
     a.cornered = true;
     a.face = Math.sign(m.x - a.x) || 1;
