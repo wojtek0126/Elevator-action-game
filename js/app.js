@@ -1898,6 +1898,10 @@
     const content = $('hud-content');
     const contextMenu = $('context-menu');
     const contextMenuHome = contextMenu.parentElement;
+    const controls = document.querySelector('.speed-controls');
+    const controlsAnchor = document.createComment('speed-controls');
+    controls.before(controlsAnchor);
+    const topbar = document.querySelector('.topbar');
     let activeSection = null;
     let fullscreenOwned = false;
     let entering = false;
@@ -1927,6 +1931,8 @@
       if (!document.body.classList.contains('tower-mode')) return;
       closeDrawer();
       document.body.classList.remove('tower-mode');
+      controlsAnchor.after(controls);
+      measurePinnedControls();
       hud.hidden = true;
       button.textContent = 'FULL SCREEN';
       button.setAttribute('aria-pressed', 'false');
@@ -1961,6 +1967,7 @@
       previousZoom = renderer.view.zoom;
       windowedZoom = renderer.view.zoom / canvas.width;
       document.body.classList.add('tower-mode');
+      topbar.appendChild(controls);
       document.body.appendChild(contextMenu);
       hud.hidden = false;
       button.textContent = 'EXIT FULL SCREEN';
@@ -2032,6 +2039,11 @@
       else if (!document.fullscreenElement) leaveTowerMode();
     }, true);
     new ResizeObserver(() => renderer.resize()).observe(canvas.parentElement);
+    new ResizeObserver(() => {
+      if (document.body.classList.contains('tower-mode')) {
+        document.body.style.setProperty('--tower-hud-top', Math.max(87, Math.ceil(topbar.getBoundingClientRect().bottom + 12)) + 'px');
+      }
+    }).observe(topbar);
   }
 
   function frame(now) {
@@ -2114,6 +2126,7 @@
     measurePinnedControls();
   });
   window.addEventListener('resize', measurePinnedControls);
+  new ResizeObserver(measurePinnedControls).observe(document.querySelector('.speed-controls'));
   function measurePinnedMeters() {
     if (document.body.classList.contains('meters-pinned')) {
       document.body.style.setProperty('--pinned-meter-height', Math.ceil($('status-strip').getBoundingClientRect().height) + 'px');

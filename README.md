@@ -56,7 +56,7 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 - Completed jobs clear their staff task indicators and destination flags, including when another worker finishes them. Staff already on stairs or in a cabin safely finish their current transit.
 - Pan the building by dragging, zoom with the mouse wheel or the zoom buttons, and choose 1×, 2×, or 3× simulation speed.
 - **Difficulty** controls involuntary cash losses: **Casual** has none, **Normal** keeps passenger fines only, **Hard** keeps the SHP trip-earnings penalty only, and **Hardcore** keeps fines, theft and SHP penalties. Purchases, spare parts and paid services still cost money in every mode; joy, injuries and other non-cash consequences are unchanged. New games start on Casual; older saves retain Hardcore until changed. The dropdown can be changed during play and is saved with the game.
-- On Android/mobile, **PIN CONTROLS** keeps difficulty, speed, pause, save/load and language controls visible at the bottom while scrolling. Press again to unpin.
+- **PIN CONTROLS** keeps difficulty, speed, pause, save/load and language controls visible at the bottom while scrolling. Press again to unpin. In fullscreen tower mode the controls sit beside the status meters at the top and remain visible automatically.
 - On mobile, pinch with two fingers on the tower to zoom around the pinch point, and the **JUMP TO** menu follows the section you are currently viewing as you scroll.
 - **Focus Under Pressure** (base $300) stops the camera from jumping to disappointed elevator passengers; their warning still appears.
 - Tap the round pin beside the status meters to keep shift, time, cash, joy, SHP and SUPER visible while scrolling; tap it again to unpin them.

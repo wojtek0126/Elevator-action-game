@@ -46,6 +46,8 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .world-heading h2 { font-size: 17px; }
 .world-controls, .speed-controls { display: flex; align-items: center; gap: 6px; }
 .speed-controls { flex-wrap: wrap; }
+.world-footer .speed-controls { flex: 1; }
+#pin-controls { margin-left: auto; }
 .icon-button, .small-button, .speed-button { border: 1px solid #394957; border-radius: 6px; background: var(--surface-raised); }
 .icon-button { width: 30px; height: 28px; font-size: 18px; }
 .small-button { padding: 7px 10px; font: 500 10px ui-monospace, monospace; }
@@ -181,21 +183,23 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .tower-mode .layout { display: block; }
   .tower-mode .world-panel { position: fixed; inset: 0; border: 0; border-radius: 0; }
   .tower-mode .canvas-wrap { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
-  .tower-mode .topbar { position: fixed; z-index: 5; top: 12px; left: 12px; margin: 0; pointer-events: none; }
+  .tower-mode .topbar { position: fixed; z-index: 5; top: 12px; left: 12px; right: 320px; margin: 0; justify-content: flex-start; flex-wrap: wrap; gap: 6px; pointer-events: none; }
   .tower-mode .brand, .tower-mode .sidebar, .tower-mode .game > .event-panel, .tower-mode .layout > .achievements-panel, .tower-mode .game > footer,
   .tower-mode .legend, .tower-mode .world-heading > div:first-child, .tower-mode #pin-controls { display: none; }
   .tower-mode .status-strip { gap: 5px; }
+  .tower-mode.meters-pinned .status-strip { position: static; max-width: none; padding: 0; border: 0; background: none; box-shadow: none; }
   .tower-mode .status-strip > div { min-width: 66px; padding: 7px 10px; background: #111b26eb; box-shadow: 0 4px 16px #0005; }
+  .tower-mode .speed-controls { max-width: 100%; padding: 7px; border: 1px solid #56708080; border-radius: 9px; background: #111b26eb; pointer-events: auto; }
   .tower-mode .world-heading { position: absolute; z-index: 5; top: 12px; right: 12px; padding: 6px; border: 1px solid #56708080; border-radius: 9px; background: #111b26eb; }
-  .tower-mode .world-footer { position: absolute; z-index: 5; bottom: 12px; left: 12px; min-height: 0; padding: 7px; border: 1px solid #56708080; border-radius: 9px; background: #111b26eb; }
-  .tower-mode .canvas-hint { bottom: 66px; max-width: min(520px, calc(100% - 32px)); }
-  .tower-mode .tower-hud { position: fixed; z-index: 6; left: 12px; top: 87px; display: grid; gap: 7px; width: 138px; padding: 10px; border: 1px solid #56708080; border-radius: 10px; background: #111b26ed; box-shadow: 0 8px 26px #0006; }
+  .tower-mode .world-footer { display: none; }
+  .tower-mode .canvas-hint { bottom: 10px; max-width: min(520px, calc(100% - 32px)); }
+  .tower-mode .tower-hud { position: fixed; z-index: 6; left: 12px; top: var(--tower-hud-top, 87px); display: grid; gap: 7px; width: 138px; max-height: calc(100dvh - var(--tower-hud-top, 87px) - 12px); overflow: auto; padding: 10px; border: 1px solid #56708080; border-radius: 10px; background: #111b26ed; box-shadow: 0 8px 26px #0006; }
   .hud-title { padding: 2px 0 5px; color: var(--mint); font: 9px ui-monospace, monospace; letter-spacing: .1em; }
   .tower-hud button { min-height: 36px; text-align: left; }
   .tower-hud button[aria-expanded="true"] { border-color: var(--mint); color: var(--mint); background: #203b36; }
   .tower-hud button.has-incidents { border-color: #9c5959; }
   .tower-hud .count { color: var(--red); }
-  .tower-mode .hud-drawer { display: block; position: fixed; z-index: 6; top: 87px; left: 162px; width: min(390px, calc(100vw - 184px)); max-height: calc(100dvh - 163px); overflow: auto; overscroll-behavior: contain; padding: 9px; border: 1px solid #567080; border-radius: 11px; background: #101923f5; box-shadow: 0 12px 40px #0009; scrollbar-color: #526b79 #15202a; }
+  .tower-mode .hud-drawer { display: block; position: fixed; z-index: 6; top: var(--tower-hud-top, 87px); left: 162px; width: min(390px, calc(100vw - 184px)); max-height: calc(100dvh - var(--tower-hud-top, 87px) - 12px); overflow: auto; overscroll-behavior: contain; padding: 9px; border: 1px solid #567080; border-radius: 11px; background: #101923f5; box-shadow: 0 12px 40px #0009; scrollbar-color: #526b79 #15202a; }
   .tower-mode .tower-hud[hidden], .tower-mode .hud-drawer[hidden] { display: none; }
   .hud-close { display: block; margin: 0 0 8px auto; color: var(--mint); }
   .hud-drawer .panel { margin: 0; box-shadow: none; }
@@ -205,6 +209,12 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .tower-mode .toast { bottom: 76px; }
   .tower-mode .context-menu { z-index: 8; max-height: min(70dvh, calc(100dvh - 16px)); }
   .tower-mode .end-card { z-index: 4; }
+  .controls-pinned:not(.tower-mode) .speed-controls {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; padding: 9px 12px;
+    background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 14px #0005;
+  }
+  .controls-pinned:not(.tower-mode) .game { padding-bottom: calc(var(--pinned-controls-height, 60px) + 12px); }
+  .controls-pinned:not(.tower-mode) .toast { bottom: calc(var(--pinned-controls-height, 60px) + 12px); }
 }
 @media (min-width: 761px) and (max-width: 1100px) {
   .tower-mode .status-strip > div { min-width: 56px; padding: 7px; }
@@ -242,6 +252,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-panel { grid-row: span 2; }
   .world-footer { align-items: flex-start; flex-direction: column; padding: 9px 12px; }
+  .world-footer .speed-controls { width: 100%; }
   .controls-pinned .speed-controls {
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 6;
     padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
