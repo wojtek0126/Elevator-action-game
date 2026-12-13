@@ -666,6 +666,8 @@
     }
     const f = inc.face || 1;
     const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic;
+    const profile = moving || ['harassing', 'stealing', 'scuffling'].includes(inc.mode) ||
+      ['pee', 'vomit'].includes(inc.antic) || inc.strikeT > 0;
     const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
     const sway = santa && inc.mode !== 'down' && inc.antic !== 'binPoo' ? Math.round(Math.sin(t * 4) * 2) : 0;
     x += sway;
@@ -673,7 +675,7 @@
     const skin = santa ? '#e5b094' : '#81c34a';
     const headY = y - (santa ? 23 : 21) + (inc.antic === 'vomit' ? 3 : 0);
     if (!(santa && inc.antic === 'binPoo' && inc.anticT > 0)) {
-        px(ctx, x - 5, y - 4, 4, 3 - stride - (inc.mode === 'stairs' && stride ? 1 : 0), '#20232a');
+      px(ctx, x - 5, y - 4, 4, 3 - stride - (inc.mode === 'stairs' && stride ? 1 : 0), '#20232a');
       px(ctx, x + 2, y - 4 + stride, 4, 3 - stride, '#20232a');
     }
     px(ctx, x - (santa ? 7 : 4), y - 16, santa ? 15 : 9, 12, coat);
@@ -681,41 +683,63 @@
     px(ctx, x - 1, y - 16, 3, 11, '#fff0d6');
     px(ctx, x - (santa ? 7 : 4), y - 8, santa ? 15 : 9, 2, '#24232c');
     px(ctx, x - 1, y - 8, 3, 2, '#ffd56c');
-    px(ctx, x - 4, headY, 9, 7, skin);
-    if (moving) {
-      px(ctx, x + f * 2 - (f < 0 ? 1 : 0), headY + 2, 2, 1, '#25262b');
-      px(ctx, x + f * 4, headY + 3, 2, 2, skin);
+    if (profile) {
+      const side = (dx, dy, width, height, color) =>
+        px(ctx, x + (f > 0 ? dx : -dx - width), headY + dy, width, height, color);
+      if (santa) {
+        side(-4, 0, 8, 7, '#c58e78');
+        side(-3, 0, 7, 6, skin);
+        side(-4, 1, 2, 3, '#fff6e3');
+        side(1, 1, 3, 1, '#fff6e3');
+        side(2, 2, 2, 1, '#25262b');
+        side(3, 3, 3, 2, '#f17972');
+        side(-3, 4, 7, 4, '#fff6e3');
+        side(-1, 7, 5, 2, '#fff6e3');
+        side(2, 5, 3, 1, '#d6cbbd');
+      } else {
+        side(-4, 0, 8, 7, '#699f35');
+        side(-3, 0, 7, 6, skin);
+        side(-6, 1, 3, 3, '#699f35');
+        side(1, 0, 4, 1, '#365829');
+        side(1, 2, 3, 2, '#fff080');
+        side(3, 2, 1, 2, '#28242b');
+        side(3, 4, 3, 2, skin);
+        side(1, 5, 5, 1, '#273c28');
+        side(3, 5, 1, 1, '#f4eec5');
+      }
+      side(-4, -2, 9, 2, '#fff6e3');
+      side(-4, -5, 7, 3, '#cb283b');
+      side(-7, -4, 4, 2, '#cb283b');
+      side(-8, -3, 2, 2, '#fff6e3');
     } else {
+      px(ctx, x - 4, headY, 9, 7, skin);
       px(ctx, x - 3, headY + 2, 2, 1, '#25262b');
       px(ctx, x + 2, headY + 2, 2, 1, '#25262b');
-    }
-    if (santa) {
-      px(ctx, x - 4, headY + 4, 9, 3, '#fff6e3');
-      px(ctx, x - 2, headY + 7, 5, 2, '#fff6e3');
-      px(ctx, x, headY + 3, 3, 2, '#f17972');
-    } else {
-      px(ctx, x - 6, headY + 1, 3, 3, '#699f35');
-      px(ctx, x + 5, headY + 1, 3, 3, '#699f35');
-      if (moving) {
-        px(ctx, x + (f > 0 ? 1 : -4), headY + 2, 3, 2, '#fff080');
-        px(ctx, x + f * 2, headY + 2, 1, 2, '#28242b');
+      if (santa) {
+        px(ctx, x - 4, headY + 4, 9, 3, '#fff6e3');
+        px(ctx, x - 2, headY + 7, 5, 2, '#fff6e3');
+        px(ctx, x, headY + 3, 3, 2, '#f17972');
       } else {
+        px(ctx, x - 6, headY + 1, 3, 3, '#699f35');
+        px(ctx, x + 5, headY + 1, 3, 3, '#699f35');
         px(ctx, x - 3, headY + 2, 3, 2, '#fff080');
         px(ctx, x + 2, headY + 2, 3, 2, '#fff080');
         px(ctx, x - 2, headY + 2, 1, 2, '#28242b');
         px(ctx, x + 3, headY + 2, 1, 2, '#28242b');
+        px(ctx, x - 4, headY, 4, 1, '#365829');
+        px(ctx, x + 2, headY, 4, 1, '#365829');
+        px(ctx, x - 3, headY + 5, 7, 1, '#273c28');
+        px(ctx, x - 1, headY + 5, 2, 1, '#f4eec5');
       }
-      px(ctx, x - 4, headY, 4, 1, '#365829');
-      px(ctx, x + 2, headY, 4, 1, '#365829');
-      px(ctx, x - 3, headY + 5, 7, 1, '#273c28');
-      px(ctx, x - 1, headY + 5, 2, 1, '#f4eec5');
+      px(ctx, x - 4, headY - 2, 9, 2, '#fff6e3');
+      px(ctx, x - 2, headY - 5, 7, 3, '#cb283b');
+      px(ctx, x + 3, headY - 4, 4, 2, '#cb283b');
+      px(ctx, x + 6, headY - 3, 2, 2, '#fff6e3');
+    }
+    if (!santa) {
       px(ctx, x - 7, y - 14, 2, 5, '#689b38');
       px(ctx, x + 5, y - 14, 2, 5, '#689b38');
     }
-    px(ctx, x - 4, headY - 2, 9, 2, '#fff6e3');
-    px(ctx, x - 2, headY - 5, 7, 3, '#cb283b');
-    px(ctx, x + 3, headY - 4, 4, 2, '#cb283b');
-    px(ctx, x + 6, headY - 3, 2, 2, '#fff6e3');
     const gesture = Math.floor(t * 8) % 2;
     const armX = x + f * (santa ? 8 : 5);
     if (inc.strikeT > 0) {

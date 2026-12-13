@@ -407,6 +407,36 @@ test('Star Patrol faces forward at rest and has directional walking and stair po
   } finally { h.close(); }
 });
 
+test('Santa and Grinch have mirrored profiles and retain front-facing idle poses', () => {
+  const h = harness();
+  try {
+    for (const [type, color, width, height] of [
+      ['santa', '#25262b', 2, 1],
+      ['grinch', '#fff080', 3, 2],
+    ]) {
+      h.state.incidents = [];
+      const inc = sim.addIncident(h.state, type, 4, 200);
+      Object.assign(inc, { mode: 'roaming', face: 1, antic: null, strikeT: 0 });
+      const feature = () => h.draw(0).filter((r) =>
+        r.color === color && r.width === width && r.height === height &&
+        r.movedX >= inc.x - 12 && r.movedX < inc.x + 12 &&
+        r.movedY >= h.renderer.feetY(inc.floor) - 25 && r.movedY < h.renderer.feetY(inc.floor) - 8);
+      const before = JSON.stringify(h.state);
+      const right = feature();
+      assert.equal(right.length, 1, `${type} has one visible eye in profile`);
+      assert.equal(JSON.stringify(h.state), before);
+      inc.face = -1;
+      const left = feature();
+      assert.equal(left.length, 1);
+      assert.ok(Math.abs((right[0].movedX - inc.x) - (inc.x - left[0].movedX - left[0].renderedWidth)) < 1e-8);
+      inc.mode = type === 'santa' ? 'harassing' : 'stealing';
+      assert.equal(feature().length, 1, `${type} keeps its profile during interactions`);
+      inc.mode = 'down';
+      assert.equal(feature().length, 2, `${type} has two visible eyes when front-facing`);
+    }
+  } finally { h.close(); }
+});
+
 test('Perveesaurus has an original ridged sprite and visible knockout pose', () => {
   const h = harness();
   try {
