@@ -1,0 +1,236 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+require('../js/locale.js');
+require('../js/render.js');
+const { sim, render, config } = globalThis.KOE;
+
+function harness() {
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+  const state = sim.createState(20);
+  state.invasion = { phase: 'active', t: 20, aliens: [] };
+  return {
+    renderer, state, rectangles,
+    draw(t = 1, dt = 0) { rectangles.length = 0; renderer.draw(state, t, dt); return rectangles.slice(); },
+    close() { globalThis.document = previous; },
+  };
+}
+
+function alien(overrides = {}) {
+  return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
+}
+
+test('Doodlosaur shows curiosity, accidents and dynamite without changing simulation state', () => {
+  const h = harness();
+  try {
+    h.state.invasion.aliens = [alien()];
+    const normal = h.draw();
+    assert.ok(normal.some((r) => r.color === '#62d1bd'));
+    h.state.invasion.aliens[0] = alien({
+      curiosity: { kind: 'tree', index: 0, phase: 'sit', t: 1 },
+      accidentT: 0.5, accidentKind: 'shock', dynamite: { remaining: 2, owner: 5 },
+    });
+    const before = JSON.stringify(h.state);
+    const seated = h.draw(1.125);
+    assert.equal(JSON.stringify(h.state), before);
+    assert.ok(seated.some((r) => r.color === '#ffe870'));
+    assert.ok(seated.some((r) => r.color === '#fff080'));
+    assert.notDeepEqual(seated.filter((r) => r.color === '#62d1bd'), normal.filter((r) => r.color === '#62d1bd'));
+    h.state.invasion.aliens[0] = alien({ mode: 'singing' });
+    assert.ok(h.draw().some((r) => r.color === '#d38ff2'));
+    h.state.invasion.aliens[0] = alien({ mode: 'peeing' });
+    assert.ok(h.draw().some((r) => r.color === '#e7dc65'));
+    h.state.invasion.aliens[0] = alien({ state: 'ko' });
+    assert.notDeepEqual(h.draw().filter((r) => r.color === '#62d1bd'), normal.filter((r) => r.color === '#62d1bd'));
+  } finally { h.close(); }
+});
+
+test('bus timing uses wave time with saucer fallback and explosives render', () => {
+  const h = harness();
+  try {
+    Object.assign(h.state.invasion, { shipKind: 'bus', shipT: 4, explosives: [
+      { type: 'grenade', floor: 1, x: 180, armed: true, remaining: 2 },
+      { type: 'bomb', floor: 1, x: 200, armed: true, remaining: 10 },
+      { type: 'mine', floor: 1, x: 220, armed: true, remaining: 10, sniffT: 1 },
+    ] });
+    const visible = h.draw(1.125);
+    assert.ok(visible.some((r) => r.color === '#dfc6a0' && r.y === config.ROOF_H - 27));
+    for (const color of ['#526b3e', '#313440', '#63402d', '#9cc66e']) {
+      assert.ok(visible.some((r) => r.color === color), color);
+    }
+    h.state.invasion.shipT = 2;
+    assert.ok(h.draw().some((r) => r.color === '#dfc6a0' && r.y === config.ROOF_H - 67));
+    h.state.invasion.shipT = 10;
+    assert.ok(h.draw().some((r) => r.color === '#dfc6a0' && r.y === config.ROOF_H - 72));
+    h.state.invasion.shipT = 13;
+    assert.ok(!h.draw().some((r) => r.color === '#dfc6a0'));
+    delete h.state.invasion.shipT;
+    h.state.invasion.t = 4;
+    delete h.state.invasion.shipKind;
+    assert.ok(h.draw().some((r) => r.color === '#7a4aa8'));
+  } finally { h.close(); }
+});
+
+test('tree and bin inspection animate from curiosity timing alone', () => {
+  const h = harness();
+  try {
+    const curious = alien({ mode: 'wander', curiosity: { kind: 'tree', index: 0, phase: 'inspect', t: 0.9 } });
+    h.state.invasion.aliens = [curious];
+    let rectangles = h.draw();
+    assert.ok(!rectangles.some((r) => r.color === '#d38ff2' || r.color === '#e7dc65'));
+    curious.curiosity.t = 1;
+    const before = JSON.stringify(h.state);
+    rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#d38ff2'));
+    assert.ok(rectangles.some((r) => r.color === '#e7dc65'));
+    assert.equal(JSON.stringify(h.state), before);
+    curious.curiosity.kind = 'bin';
+    rectangles = h.draw();
+    assert.ok(!rectangles.some((r) => r.color === '#d38ff2'));
+    assert.ok(rectangles.some((r) => r.color === '#e7dc65'));
+    curious.curiosity.phase = 'travel';
+    rectangles = h.draw();
+    assert.ok(!rectangles.some((r) => r.color === '#d38ff2' || r.color === '#e7dc65'));
+  } finally { h.close(); }
+});
+
+test('ordinary aliens retain their existing sprite', () => {
+  const h = harness();
+  try {
+    h.state.invasion.aliens = [alien({ type: 'curvinox', look: 0 })];
+    const rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#3a6fd0'));
+    assert.ok(!rectangles.some((r) => r.color === '#62d1bd'));
+    h.state.invasion.aliens[0].dynamite = { remaining: 2, owner: 5 };
+    assert.ok(h.draw(1.125).some((r) => r.color === '#fff080'));
+  } finally { h.close(); }
+});
+
+test('Perveesaurus has an original ridged sprite and visible knockout pose', () => {
+  const h = harness();
+  try {
+    h.state.invasion.aliens = [alien({ type: 'perveesaurus', mode: 'wander' })];
+    const before = JSON.stringify(h.state);
+    const standing = h.draw();
+    assert.ok(standing.some((r) => r.color === '#baa0cf'));
+    assert.ok(standing.some((r) => r.color === '#c2b35e'));
+    assert.equal(JSON.stringify(h.state), before);
+    h.state.invasion.aliens[0].state = 'ko';
+    const knockedOut = h.draw();
+    assert.notDeepEqual(knockedOut.filter((r) => r.color === '#baa0cf'),
+      standing.filter((r) => r.color === '#baa0cf'));
+  } finally { h.close(); }
+});
+
+test('blast-knocked-out animals keep a visible recovery pose without changing state', () => {
+  const h = harness();
+  try {
+    const dog = { id: 20, kind: 'dog', state: 'walkIn', floor: 2, x: 180, face: 1, mood: 100, patience: 100 };
+    h.state.people.push(dog);
+    const normal = h.draw();
+    dog.blastKoT = 3;
+    dog.blastRagT = 0.3;
+    const before = JSON.stringify(h.state);
+    const knockedOut = h.draw();
+    assert.equal(JSON.stringify(h.state), before);
+    assert.notDeepEqual(knockedOut, normal);
+  } finally { h.close(); }
+});
+
+test('a hostage lock hides the captor and shows the toilet countdown until release', () => {
+  const h = harness();
+  try {
+    const toilet = sim.toiletLocations(h.state)[0];
+    const captor = alien({ type: 'perveesaurus', mode: 'wander', floor: toilet.floor, x: toilet.x,
+      hostage: { phase: 'locked', toiletIndex: 0, hostageIds: [20], remaining: 300, attempted: false } });
+    h.state.invasion.aliens = [captor];
+    h.state.people.push({ id: 20, kind: 'celebrity', state: 'idle', gender: 'f', floor: toilet.floor,
+      x: toilet.x, face: 1, mood: 100, patience: 100 });
+    const before = JSON.stringify(h.state);
+    const locked = h.draw();
+    assert.equal(JSON.stringify(h.state), before);
+    assert.ok(!locked.some((r) => r.color === '#baa0cf'));
+    assert.ok(!locked.some((r) => r.color === '#a93e9e'));
+    assert.ok(locked.some((r) => r.color === '#e3b94f'));
+    captor.hostage.remaining = 59;
+    const urgent = h.draw();
+    assert.notDeepEqual(urgent, locked);
+    captor.hostage.phase = 'travel';
+    const released = h.draw();
+    assert.ok(released.some((r) => r.color === '#baa0cf'));
+    assert.ok(released.some((r) => r.color === '#a93e9e'));
+    assert.ok(!released.some((r) => r.color === '#e3b94f'));
+  } finally { h.close(); }
+});
+
+test('patrol covers ears, uses multi-barrel gun and explosion effects expire', () => {
+  const h = harness();
+  try {
+    const member = { id: 1, x: 170, floor: 1, face: 1, rank: 'member', minigun: true };
+    h.state.invasion.patrol = { phase: 'hunt', t: 1, members: [member] };
+    assert.equal(h.draw().filter((r) => r.color === '#666d72').length, 3);
+    member.coverEarsT = 2;
+    assert.equal(h.draw().filter((r) => r.color === '#666d72').length, 0);
+    h.renderer.addAlienExplosion({ floor: 1, x: 200, dir: 1, big: true });
+    assert.equal(h.renderer.view.alienExplosions.length, 1);
+    assert.ok(h.renderer.view.gore.some((p) => p.c === '#38bb83'));
+    assert.ok(h.draw(1, 0.1).some((r) => r.color === '#f17935'));
+    h.draw(2, 3);
+    assert.equal(h.renderer.view.alienExplosions.length, 0);
+    assert.equal(h.renderer.view.gore.length, 0);
+    h.draw(3, 46);
+    assert.equal(h.renderer.view.splats.length, 0);
+  } finally { h.close(); }
+});
+
+test('fatal alien blasts show body parts while blood-stain mess remains after particles fade', () => {
+  const h = harness();
+  try {
+    h.state.incidents.push({ id: 50, type: 'mess', kind: 'blood stain', floor: 2, x: 180, responder: null });
+    h.renderer.addAlienExplosion({ floor: 2, x: 180, big: true });
+    assert.ok(!h.renderer.view.gore.some((p) => p.part));
+    h.renderer.addAlienExplosion({ floor: 2, x: 180, big: true, dismember: true });
+    assert.ok(h.renderer.view.gore.some((p) => p.part === 'head'));
+    assert.ok(h.renderer.view.gore.some((p) => p.part === 'limb'));
+    h.draw(4, 3);
+    assert.equal(h.renderer.view.gore.length, 0);
+    const after = h.draw(50, 46);
+    assert.equal(h.renderer.view.splats.length, 0);
+    assert.ok(after.some((r) => r.color === '#b72b41'));
+    h.state.incidents.length = 0;
+    assert.ok(!h.draw().some((r) => r.color === '#b72b41'));
+  } finally { h.close(); }
+});
+
+test('broken dispensers and cabin complaints are visible only while active', () => {
+  const h = harness();
+  try {
+    const dispenser = h.state.dispensers[0];
+    dispenser.broken = true;
+    const lift = h.state.elevators[0];
+    h.state.invasion.aliens = [alien({
+      lift: { id: lift.id, phase: 'riding' }, cabinSay: 'HELP', cabinSayT: 2,
+    })];
+    const visible = h.draw(1.25);
+    assert.ok(visible.some((r) => r.color === '#ff4b45' && r.x === dispenser.x - 3));
+    const cabinX = config.SHAFT_X0 + lift.idx * config.SHAFT_W + 12;
+    const cabinY = config.ROOF_H + (config.FLOORS - 1 - lift.pos) * config.FLOOR_H + 2;
+    assert.ok(visible.some((r) => r.color === '#fff8dc' && r.x === cabinX - 8 && r.y === cabinY - 11));
+    assert.ok(!visible.some((r) => r.color === '#62d1bd'));
+    dispenser.broken = false;
+    h.state.invasion.aliens[0].cabinSayT = 0;
+    const hidden = h.draw(1.25);
+    assert.ok(!hidden.some((r) => r.color === '#ff4b45' && r.x === dispenser.x - 3));
+    assert.ok(!hidden.some((r) => r.color === '#fff8dc' && r.x === cabinX - 8 && r.y === cabinY - 11));
+  } finally { h.close(); }
+});

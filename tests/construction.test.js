@@ -48,13 +48,9 @@ test('construction activation requires ownership, an active shift, and a valid u
   }
 });
 
-test('purchased upgrade unlocks on shift 16 and activation does not charge a second time', () => {
+test('purchased upgrade unlocks on shift 1 and activation does not charge a second time', () => {
   const s = sim.createState(812);
   s.money = 1000000;
-  s.day = 15;
-  assert.equal(sim.buyUpgrade(s, 'extraElevatorStop').ok, false);
-  assert.equal(s.upgrades.extraElevatorStop, undefined);
-  s.day = 16;
   assert.equal(sim.buyUpgrade(s, 'extraElevatorStop').ok, true);
   const afterPurchase = s.money;
   const e = s.elevators.find((lift) => !lift.service && !lift.floors.includes(29));

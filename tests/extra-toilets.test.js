@@ -20,14 +20,9 @@ function installToilet(s, upgrade, floor) {
   assert.equal(sim.toiletLocations(s).some((spot) => spot.floor === floor && spot.x === 354), true);
 }
 
-test('tier 1 unlocks on shift 12 and adds a working toilet on floor 26 after builders finish', () => {
+test('tier 1 unlocks on shift 1 and adds a working toilet on floor 26 after builders finish', () => {
   const s = sim.createState(910);
   s.money = 1000000;
-  s.day = 11;
-  assert.equal(sim.buyUpgrade(s, 'extraToiletTier1').ok, false);
-  assert.equal(s.upgrades.extraToiletTier1, undefined);
-  s.day = 12;
-
   installToilet(s, 'extraToiletTier1', 26);
   assert.equal(sim.buyUpgrade(s, 'extraToiletTier1').ok, false);
   const saved = sim.deserialize(sim.serialize(s));
@@ -35,17 +30,12 @@ test('tier 1 unlocks on shift 12 and adds a working toilet on floor 26 after bui
   assert.equal(sim.toiletLocations(saved).length, C.TOILETS.length + 1);
 });
 
-test('tier 2 requires tier 1, unlocks on shift 18 and adds a working toilet on floor 11', () => {
+test('tier 2 requires tier 1 and is available on shift 1', () => {
   const s = sim.createState(911);
   s.money = 1000000;
-  s.day = 18;
   assert.equal(sim.buyUpgrade(s, 'extraToiletTier2').ok, false);
 
-  s.day = 12;
   installToilet(s, 'extraToiletTier1', 26);
-  s.day = 17;
-  assert.equal(sim.buyUpgrade(s, 'extraToiletTier2').ok, false);
-  s.day = 18;
   installToilet(s, 'extraToiletTier2', 11);
 
   assert.deepEqual(sim.toiletLocations(s).map((spot) => spot.floor).sort((a, b) => a - b), [0, 4, 11, 17, 22, 26]);

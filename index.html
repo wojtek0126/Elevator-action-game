@@ -76,6 +76,7 @@
               <button id="save-game" class="small-button">↓ SAVE</button>
               <button id="load-game" class="small-button">↑ LOAD</button>
               <button id="switch-language" class="small-button" type="button">POLSKI</button>
+              <button id="gunfire-sound" class="small-button" type="button" aria-pressed="true">GUNFIRE SOUND: ON</button>
               <input id="load-file" type="file" accept=".json,application/json" hidden>
               <button id="pause" class="small-button">Ⅱ PAUSE</button>
               <button class="speed-button active" data-speed="1">1×</button>
@@ -118,6 +119,7 @@
               <button id="restock-all" class="small-button" type="button">RESTOCK ALL DISPENSERS</button>
               <button id="call-vending" class="small-button" type="button">CALL VENDING SERVICE</button>
               <button id="call-star-patrol" class="small-button" type="button">CALL STAR PATROL</button>
+              <button id="patrol-mine" class="small-button" type="button" hidden>PLACE POO MINE</button>
               <button id="restock-extinguishers" class="small-button" type="button">RESTOCK EXTINGUISHERS</button>
               <button id="pick-extinguisher" class="small-button" type="button">GET EXTINGUISHER</button>
               <button id="fight-fire" class="small-button" type="button">USE FOAM</button>
@@ -191,6 +193,11 @@
                 </div>
                 <span id="construction-status" class="shop-note"></span>
               </div>
+            </section>
+            <section class="shop-section" aria-labelledby="special-forces-heading">
+              <h3 id="special-forces-heading">Special Forces</h3>
+              <h4>Star Patrol upgrades</h4>
+              <div id="special-forces-upgrade-list" class="shop-list"></div>
             </section>
             <h3 class="shop-heading">Building improvements</h3>
             <div id="shop-list" class="shop-list"></div>

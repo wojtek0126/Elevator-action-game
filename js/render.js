@@ -860,7 +860,25 @@
   }
 
   function drawPerson(ctx, p, y, t, harasser) {
+    if (p.blastRagT > 0) {
+      ctx.save();
+      ctx.translate(p.x, y - 4);
+      ctx.rotate((p.face || 1) * Math.sin(Math.min(1, p.blastRagT / 0.6) * Math.PI) * 1.2);
+      ctx.translate(-p.x, -(y - 4));
+      drawPerson(ctx, { ...p, blastRagT: 0 }, y, t, harasser);
+      ctx.restore();
+      return;
+    }
     if (C.PERSON_KINDS[p.kind]?.animal) {
+      if (p.blastKoT > 0 || p.blastDead) {
+        ctx.save();
+        ctx.translate(p.x, y - 3);
+        ctx.rotate(Math.PI / 2);
+        drawPerson(ctx, { ...p, x: 0, blastKoT: 0, blastDead: false, animalAction: null }, 0, 0, harasser);
+        ctx.restore();
+        if (!p.blastDead) drawKnockoutStars(ctx, p.x, y - 9, t);
+        return;
+      }
       const action = p.animalAction?.kind;
       if (action === 'jump') y -= Math.round(3 * Math.sin(Math.PI * p.animalAction.timer / 0.6));
       if (p.kind === 'dog' && ['sit', 'lie'].includes(action)) {
@@ -1324,7 +1342,7 @@
     dark.height = C.WORLD_H;
     const dctx = dark.getContext('2d');
 
-    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [], scuffles: [], slaps: [] };
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], alienExplosions: [], animalCatches: [], crossovers: [], scuffles: [], slaps: [] };
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -1561,6 +1579,28 @@
       if (view.splats.length > 40) view.splats.shift();
     }
 
+    function addAlienExplosion(ev) {
+      const y = feetY(ev.floor) - 7;
+      const dir = ev.dir || 1;
+      view.alienExplosions.push({ x: ev.x, y, age: 0, big: !!ev.big, dir });
+      for (let i = 0; i < (ev.big ? 28 : 14); i++) {
+        const angle = -Math.PI * (0.12 + Math.random() * 0.76);
+        const speed = 25 + Math.random() * 65;
+        view.gore.push({ x: ev.x, y, vx: Math.cos(angle) * speed * dir, vy: Math.sin(angle) * speed,
+          c: ['#38bb83', '#9ce887', '#6cba70'][i % 3], s: 1 + i % 2, age: 0 });
+      }
+      if (ev.dismember) {
+        for (let i = 0; i < 5; i++) {
+          view.gore.push({ x: ev.x, y, vx: (i - 2) * 23, vy: -60 - Math.random() * 45,
+            c: i % 2 ? '#247e80' : '#baa0cf', s: 3, age: 0,
+            part: i === 0 ? 'head' : 'limb', spin: (i % 2 ? -1 : 1) * (4 + i) });
+        }
+      }
+      view.splats.push({ x: ev.x, y: feetY(ev.floor), r: ev.big ? 6 : 3, age: 0, alien: true });
+      if (view.splats.length > 40) view.splats.shift();
+      view.shake = Math.max(view.shake, ev.big ? 0.5 : 0.25);
+    }
+
     function drawGore(g, dt) {
       // floor splats (comic puddles with a shiny highlight) that slowly fade
       for (let i = view.splats.length - 1; i >= 0; i--) {
@@ -1571,9 +1611,29 @@
           continue;
         }
         g.globalAlpha = Math.max(0, 1 - sp.age / 45);
-        px(g, sp.x - sp.r, sp.y - 1, sp.r * 2, 1, '#d50000');
-        px(g, sp.x - sp.r + 2, sp.y - 2, sp.r * 2 - 4, 1, '#ff1744');
-        px(g, sp.x - 1, sp.y - 2, 1, 1, '#ffcdd2');
+        px(g, sp.x - sp.r, sp.y - 1, sp.r * 2, 1, sp.alien ? '#27895d' : '#d50000');
+        px(g, sp.x - sp.r + 2, sp.y - 2, sp.r * 2 - 4, 1, sp.alien ? '#73d68b' : '#ff1744');
+        px(g, sp.x - 1, sp.y - 2, 1, 1, sp.alien ? '#d5ffc9' : '#ffcdd2');
+        g.globalAlpha = 1;
+      }
+      for (let i = view.alienExplosions.length - 1; i >= 0; i--) {
+        const ex = view.alienExplosions[i];
+        ex.age += dt;
+        if (ex.age >= 0.8) {
+          view.alienExplosions.splice(i, 1);
+          continue;
+        }
+        const p = ex.age / 0.8;
+        const r = Math.round((ex.big ? 18 : 10) * Math.sin(Math.min(1, p * 1.6) * Math.PI / 2));
+        g.globalAlpha = 1 - p;
+        px(g, ex.x - r, ex.y - 3, r * 2, 6, '#f17935');
+        px(g, ex.x - 3, ex.y - r, 6, r * 2, '#ffc44f');
+        px(g, ex.x - 4, ex.y - 4, 8, 8, '#fff0a0');
+        for (let j = 0; j < 3; j++) {
+          const dx = ex.dir * (5 + j * 4 + p * (18 + j * 5));
+          const dy = -p * (15 + j * 5) + p * p * 25;
+          px(g, ex.x + dx, ex.y + dy, 3 + j % 2, 2, j === 1 ? '#9a69bd' : '#40bfa6');
+        }
         g.globalAlpha = 1;
       }
       for (let i = view.gore.length - 1; i >= 0; i--) {
@@ -1586,7 +1646,15 @@
         b.vy += 140 * dt;
         b.x += b.vx * dt;
         b.y += b.vy * dt;
-        px(g, Math.round(b.x), Math.round(b.y), b.s, b.s, b.c);
+        if (b.part) {
+          g.save();
+          g.translate(Math.round(b.x), Math.round(b.y));
+          g.rotate(b.age * b.spin);
+          px(g, -2, -2, b.part === 'head' ? 5 : 3, b.part === 'head' ? 5 : 7, b.c);
+          px(g, -2, -2, 3, 1, '#841d30');
+          if (b.part === 'head') px(g, 1, 0, 1, 1, '#191321');
+          g.restore();
+        } else px(g, Math.round(b.x), Math.round(b.y), b.s, b.s, b.c);
       }
       for (let i = view.gorePop.length - 1; i >= 0; i--) {
         const b = view.gorePop[i];
@@ -1796,6 +1864,13 @@
         px(w, x + 2, y - 11, 2, 4, '#212121');
         px(w, x - 4, y - 4, 8, 2, '#212121');
         if (d.cooldown > 0) bar(w, x - 6, y - 20, 12, 1 - d.cooldown / C.DISPENSER_COOLDOWN, '#4fc3f7', '#102030');
+        if (d.broken) {
+          const warning = Math.floor(t * 4) % 2 ? '#ff4b45' : '#9d2028';
+          for (let j = 0; j < 5; j++) {
+            px(w, x - 3 + j, y - 14 + j, 1, 1, warning);
+            px(w, x + 1 - j, y - 14 + j, 1, 1, warning);
+          }
+        }
       });
       s.coffeeMachines.forEach((machine) => {
         const x = machine.x;
@@ -1835,8 +1910,8 @@
         const y = feetY(C.MIN_FLOOR);
         const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
           r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :
-            r.kind === 'ghostbusters' ? '#d9cfb4' : '#899199';
-        const van = r.kind === 'ghostbusters';
+            r.kind === 'ghostbusters' ? '#d9cfb4' : r.kind === 'petCoroner' ? '#408d91' : '#899199';
+        const van = r.kind === 'ghostbusters' || r.kind === 'petCoroner';
         px(w, x - 16, y - 11, 32, 9, '#161b20');
         px(w, x - 15, y - 10, 30, 7, color);
         px(w, x - (van ? 13 : 10), y - (van ? 17 : 15), van ? 26 : 20, van ? 7 : 6, '#161b20');
@@ -1856,7 +1931,9 @@
         if (KOE.sim.carWaiting(s, r)) {
           text(w, 'WAIT', x - 7, y - 21, '#ffd54f');
         }
-        if (van) {
+        if (r.kind === 'petCoroner') {
+          text(w, 'PET', x + 1, y - 7, '#e1f4f4');
+        } else if (van) {
           px(w, x + 3, y - 7, 5, 3, '#f5f0d9');
           px(w, x + 5, y - 7, 1, 3, '#b7484b');
           px(w, x + 3, y - 6, 5, 1, '#b7484b');
@@ -1866,7 +1943,7 @@
         }
       });
 
-      for (const toilet of KOE.sim.toiletLocations(s)) {
+      for (const [toiletIndex, toilet] of KOE.sim.toiletLocations(s).entries()) {
         if (!C.TOILETS.some((spot) => spot.floor === toilet.floor)) {
           const y = floorTop(toilet.floor);
           px(w, toilet.x - 9, y + 1, 19, 21, '#d4dfd6');
@@ -1878,6 +1955,19 @@
           const y = feetY(toilet.floor);
           drawWcDoor(w, toilet.x, floorTop(toilet.floor), true);
           text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
+        }
+        const captor = s.invasion?.aliens.find((a) => a.state === 'active' &&
+          a.hostage?.toiletIndex === toiletIndex && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase));
+        if (captor) {
+          const y = floorTop(toilet.floor);
+          drawWcDoor(w, toilet.x, y, true);
+          px(w, toilet.x - 5, y + 9, 10, 3, '#841d30');
+          px(w, toilet.x - 2, y + 6, 4, 4, '#e3b94f');
+          px(w, toilet.x - 1, y + 8, 2, 4, '#e3b94f');
+          const remaining = Math.max(0, Math.ceil(captor.hostage.remaining));
+          const timer = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+          text(w, timer, toilet.x - 7, y - 9, remaining <= 60 ? '#ff7777' : '#ffcc80');
+          text(w, String(captor.hostage.hostageIds.length), toilet.x + 7, y + 7, '#ffcc80');
         }
       }
 
@@ -2018,7 +2108,11 @@
       }
 
       // people
+      const hostageIds = new Set((s.invasion?.aliens || []).flatMap((a) =>
+        a.state === 'active' && a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase) ?
+          a.hostage.hostageIds : []));
       for (const p of s.people) {
+        if (hostageIds.has(p.id)) continue;
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         if (p.state === 'dining' && p.dining?.phase === 'using') continue;
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
@@ -2295,6 +2389,34 @@
       if (lift > 0) px(g, x - 4, y - 1, 8, 5, Math.floor(t * 12) % 2 ? '#ffb040' : '#ff7040');
     }
 
+    function drawAlienBus(g, x, lift, t) {
+      const y = C.ROOF_H - 7 - Math.round(lift);
+      px(g, x - 36, y - 18, 72, 17, '#49385e');
+      px(g, x - 34, y - 20, 66, 19, '#dfc6a0');
+      px(g, x - 32, y - 19, 62, 2, '#f5e1b5');
+      px(g, x - 34, y - 6, 68, 3, '#a35f9b');
+      for (let i = 0; i < 6; i++) {
+        const wx = x - 31 + i * 10;
+        px(g, wx, y - 16, 8, 7, '#32495b');
+        px(g, wx + 1, y - 15, 6, 5, '#8ad5d4');
+        px(g, wx + 1, y - 15, 2, 1, '#e0ffff');
+      }
+      px(g, x + 24, y - 16, 1, 14, '#49385e');
+      px(g, x + 29, y - 10, 1, 2, '#fff1aa');
+      // Five-point pixel star on the tour bus flank.
+      px(g, x - 4, y - 8, 8, 2, '#ffe260');
+      px(g, x - 2, y - 10, 4, 6, '#ffe260');
+      px(g, x - 3, y - 4, 2, 1, '#ffe260');
+      px(g, x + 1, y - 4, 2, 1, '#ffe260');
+      px(g, x - 27, y - 2, 7, 3, '#292938');
+      px(g, x + 20, y - 2, 7, 3, '#292938');
+      if (lift > 0) {
+        const flame = Math.floor(t * 12) % 2 ? '#ffb040' : '#ff7040';
+        px(g, x - 26, y + 1, 5, 5, flame);
+        px(g, x + 21, y + 1, 5, 5, flame);
+      }
+    }
+
     function drawEagle5(g, x, lift, t) {
       const y = C.ROOF_H - 7 - Math.round(lift);
       px(g, x - 21, y - 10, 42, 8, '#4b5563');
@@ -2351,6 +2473,18 @@
         drawAlienBody(g, a, t);
         g.restore();
       } else drawAlienBody(g, a, t);
+      if (a.dynamite) drawAttachedDynamite(g, a, t);
+    }
+
+    function drawAttachedDynamite(g, a, t) {
+      const dx = Math.round(a.x) - (a.face || 1) * 7 - 2;
+      const y = feetY(a.floor);
+      px(g, dx, y - 6, 4, 5, '#9d343d');
+      px(g, dx + 1, y - 5, 2, 3, '#ef6760');
+      px(g, dx + 1, y - 7, 2, 1, '#35313b');
+      const timerColor = a.dynamite.remaining <= 3 && Math.floor(t * 8) % 2 ? '#fff080' : '#b83b51';
+      px(g, dx, y - 9, 4, 2, timerColor);
+      text(g, String(Math.max(0, Math.ceil(a.dynamite.remaining))), dx - 2, y - 15, timerColor);
     }
 
     function drawBolt(g, floor, ox, tx, prog, t, colors, len, yOff) {
@@ -2390,11 +2524,107 @@
       if (prog < 0.3) px(g, Math.round(ox) + b.dir * 2 - 2, oy - 2, 4, 5, '#ff5060');
     }
 
+    function drawDoodlosaur(g, a, t, x, y, f) {
+      const sit = a.curiosity?.phase === 'sit';
+      const inspecting = a.curiosity?.phase === 'inspect';
+      const interacting = inspecting && a.curiosity.t >= 1;
+      const singing = (interacting && a.curiosity.kind === 'tree') || a.mode === 'sing' || a.mode === 'singing' || a.singT > 0;
+      const peeing = (interacting && (a.curiosity.kind === 'tree' || a.curiosity.kind === 'bin')) || a.mode === 'pee' || a.mode === 'peeing' || a.peeT > 0;
+      const ko = a.state === 'ko' || a.fallen;
+      const bob = !ko && a.mode === 'party' ? Math.floor(t * 6) % 2 : 0;
+      const headY = y - (ko ? 7 : sit ? 12 : 17) - bob;
+      // Rounded body, thick tail and amethyst dorsal plates.
+      px(g, x - f * 8 - 2, y - 4, 5, 3, '#247e80');
+      px(g, x - 6, y - (ko ? 6 : 9), 12, ko ? 5 : 8, '#247e80');
+      px(g, x - 5, y - (ko ? 6 : 10), 10, ko ? 5 : 8, '#4ec5b7');
+      px(g, x - 3, y - 5, 6, 3, '#a5e5c4');
+      px(g, x - 5, y - (ko ? 6 : 10), 2, 2, '#8056a3');
+      px(g, x - 2, y - (ko ? 6 : 10), 2, 2, '#a36dc2');
+      px(g, x - 5, headY, 10, 7, '#247e80');
+      px(g, x - 4, headY - 1, 8, 7, '#62d1bd');
+      px(g, x + f * 3 - (f < 0 ? 2 : 0), headY + 3, 3, 2, '#62d1bd');
+      if (ko) {
+        px(g, x - 2, headY + 2, 4, 1, '#382d49');
+        if (a.state === 'ko') drawKnockoutStars(g, x, headY, t);
+      } else {
+        px(g, x + (f > 0 ? 1 : -2), headY + 1, 2, 2, '#25253a');
+        px(g, x + (f > 0 ? 2 : -2), headY + 1, 1, 1, '#fff');
+        px(g, x + f * 2, headY + 4, singing ? 2 : 1, singing ? 2 : 1, '#633c66');
+        // Asymmetric curiosity antennae with bead tips.
+        px(g, x - 3, headY - 5, 1, 4, '#744c91');
+        px(g, x - 5, headY - 6, 3, 2, '#ba87db');
+        px(g, x + 2, headY - 4, 1, 3, '#744c91');
+        px(g, x + 2, headY - 6, 2, 2, '#ba87db');
+        if (singing) {
+          px(g, x + f * 8, headY - 5 - Math.floor(t * 4) % 2, 1, 4, '#d38ff2');
+          px(g, x + f * 8 - 1, headY - 2 - Math.floor(t * 4) % 2, 2, 1, '#d38ff2');
+        }
+        if (peeing) {
+          px(g, x + f * 6, y - 3, 2, 3, '#e7dc65');
+          px(g, x + f * 6 - 2, y - 1, 6, 1, '#e7dc65');
+        }
+        // Pocket diary opens while inspecting.
+        px(g, x + f * 4 - 2, y - 8, 4, 5, '#765297');
+        px(g, x + f * 4 - 1, y - 7, inspecting ? 3 : 2, 3, '#eee0bd');
+      }
+      if (a.accidentT > 0) {
+        const color = { shock: '#ffe870', burn: '#ff8050', bump: '#fff3a5', dirty: '#76513a' }[a.accidentKind] || '#ffe870';
+        px(g, x - 7, headY - 2, 2, 2, color);
+        px(g, x + 6, headY + 1, 2, 2, color);
+        px(g, x - 1, headY - 4, 2, 2, color);
+        if (a.accidentKind === 'shock') {
+          px(g, x - 8, headY + 1, 2, 5, color);
+          px(g, x - 9, headY + 5, 3, 1, color);
+          px(g, x - 9, headY + 6, 1, 3, color);
+        } else if (a.accidentKind === 'dirty') {
+          px(g, x - 3, y - 7, 3, 2, color);
+          px(g, x + 2, y - 4, 2, 2, color);
+        } else if (a.accidentKind === 'burn') {
+          px(g, x + 6, headY - 2, 1, 4, color);
+          px(g, x + 7, headY - 4, 1, 3, color);
+        }
+      }
+    }
+
+    function drawPerveesaurus(g, a, t, x, y, f) {
+      const skin = '#baa0cf';
+      const coat = '#593d65';
+      if (a.state === 'ko' || a.fallen) {
+        px(g, x - 10, y - 5, 16, 5, coat);
+        px(g, x + 5, y - 7, 7, 6, skin);
+        px(g, x + 10, y - 5, 2, 1, '#231d2b');
+        if (a.state === 'ko') drawKnockoutStars(g, x, y - 7, t);
+        return;
+      }
+      const stride = a.mode !== 'drop' && Math.floor(t * 3 + a.id) % 2;
+      px(g, x - 5 + stride, y - 5, 3, 5, '#302439');
+      px(g, x + 2 - stride, y - 5, 3, 5, '#302439');
+      px(g, x - 8, y - 15, 15, 11, coat);
+      px(g, x - 6, y - 15, 4, 9, '#795781');
+      px(g, x + f * 6 - 1, y - 13, 3, 7, skin);
+      px(g, x - 6, y - 24, 11, 11, skin);
+      px(g, x - 5, y - 25, 8, 2, '#776583');
+      for (let ridge = 0; ridge < 3; ridge++) px(g, x - 6 + ridge * 4, y - 28, 2, 5, '#c2b35e');
+      px(g, x + f * 4 - 2, y - 21, 7, 5, skin);
+      px(g, x + f * 3 - 1, y - 22, 3, 2, '#231d2b');
+      px(g, x + f * 3, y - 22, 1, 1, '#fff3d4');
+      px(g, x + f * 5, y - 17, 3, 1, '#543950');
+      px(g, x - 2, y - 12, 2, 2, '#c2b35e');
+    }
+
     function drawAlienBody(g, a, t) {
       const x = Math.round(a.x);
       const f = a.face || 1;
       let y = feetY(a.floor);
       if (a.mode === 'drop') y -= Math.round(Math.min(1, Math.max(0, a.dropT)) * 12);
+      if (a.type === 'doodlosaur') {
+        drawDoodlosaur(g, a, t, x, y, f);
+        return;
+      }
+      if (a.type === 'perveesaurus') {
+        drawPerveesaurus(g, a, t, x, y, f);
+        return;
+      }
       const hop = Math.floor((t + a.id) * 6) % 2;
       const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop' && !a.fallen;
       if (a.type === 'curvinox') {
@@ -2550,12 +2780,24 @@
       px(g, x + 2 + b, headY + 1, 1, 1, '#111');
       const recoil = Math.round(kick * 3);
       const gx = x + f * (3 + b) - f * recoil;
-      px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
-      px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
-      px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
-      if (m.recoil > 0) {
+      if (m.coverEarsT > 0) {
+        const wobble = Math.floor(t * 10) % 2;
+        px(g, x - 5 - b, headY + 1 + wobble, 2, 4, suit);
+        px(g, x + 4 + b, headY + 1 + wobble, 2, 4, suit);
+        px(g, x - 5 - b, headY + 1 + wobble, 2, 2, face);
+        px(g, x + 4 + b, headY + 1 + wobble, 2, 2, face);
+      } else {
+        px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
+        px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
+        px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
+        if (m.minigun) {
+          for (let i = 0; i < 3; i++) px(g, Math.min(gx + f * 3, gx + f * 10), y - 8 + i * 2, 7, 1, '#666d72');
+          px(g, gx + f * 8 - (f < 0 ? 1 : 0), y - 8, 2, 5, '#242930');
+        }
+      }
+      if (m.recoil > 0 && !(m.coverEarsT > 0)) {
         // flash and smoke at the barrel tip
-        const mx = gx + f * 6 - (f < 0 ? 4 : 0);
+        const mx = gx + f * (m.minigun ? 10 : 6) - (f < 0 ? 4 : 0);
         const big = Math.floor(t * 40) % 2;
         px(g, mx, y - 8 - big, 4, 5 + big * 2, '#ff9800');
         px(g, mx - (f > 0 ? 0 : 2), y - 7, 6, 3, '#ffeb3b');
@@ -2594,8 +2836,12 @@
     function drawInvasion(g, s, t) {
       const inv = s.invasion;
       if (!inv || inv.phase === 'done' && !inv.patrol) return;
-      const alienShipLift = inv.t < 4 ? (1 - inv.t / 4) * 80 : inv.t < 8 ? 0 : inv.t < 12 ? (inv.t - 8) / 4 * 90 : -1;
-      if (alienShipLift >= 0) drawAlienCraft(g, 250, alienShipLift, t);
+      const shipT = inv.shipT ?? inv.t;
+      const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
+      if (alienShipLift >= 0) {
+        if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
+        else drawAlienCraft(g, 250, alienShipLift, t);
+      }
       const pol = inv.police;
       if (pol && pol.phase === 'hunt') {
         for (const o of pol.officers) {
@@ -2612,8 +2858,37 @@
         const lift = p.phase === 'landing' ? (1 - Math.min(1, p.t / 4)) * 80 : p.phase === 'takeoff' ? Math.min(1, p.t / 4) * 90 : 0;
         drawEagle5(g, 305, lift, t);
       }
+      for (const ex of inv.explosives || []) {
+        const x = Math.round(ex.x);
+        const y = feetY(ex.floor);
+        if (ex.type === 'mine') {
+          px(g, x - 5, y - 2, 10, 2, '#63402d');
+          px(g, x - 4, y - 4, 8, 2, '#815638');
+          px(g, x - 2, y - 5, 4, 1, '#a4764c');
+          if (ex.sniffT > 0) px(g, x + 3, y - 8 - Math.floor(t * 3) % 2, 1, 2, '#9cc66e');
+        } else {
+          const bomb = ex.type === 'bomb';
+          px(g, x - (bomb ? 4 : 3), y - (bomb ? 7 : 5), bomb ? 8 : 6, bomb ? 7 : 5, bomb ? '#313440' : '#526b3e');
+          px(g, x - 2, y - (bomb ? 6 : 4), 2, 2, bomb ? '#8b94a0' : '#a2b579');
+          px(g, x - 1, y - (bomb ? 9 : 7), 2, 2, '#a78c5c');
+        }
+        if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
+      }
       for (const a of inv.aliens) {
-        if (a.state === 'dead' || a.state === 'arrested' || a.lift?.phase === 'riding' || (a.mode === 'drop' && a.dropT > 1)) continue;
+        if (a.state === 'dead' || a.state === 'arrested') continue;
+        if (a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase)) {
+          const toilet = KOE.sim.toiletLocations(s)[a.hostage.toiletIndex];
+          if (toilet && a.sayT > 0 && a.say) alienBubble(g, toilet.x, feetY(toilet.floor) - 34, alienLine(a.say));
+          continue;
+        }
+        if (a.lift?.phase === 'riding') {
+          if (a.type === 'doodlosaur' && a.cabinSayT > 0 && a.cabinSay) {
+            const lift = s.elevators.find((e) => e.id === a.lift.id);
+            if (lift) alienBubble(g, C.SHAFT_X0 + lift.idx * C.SHAFT_W + 12, cabTop(lift.pos) - 12, alienLine(a.cabinSay));
+          }
+          continue;
+        }
+        if (a.mode === 'drop' && a.dropT > 1) continue;
         drawAlien(g, a, t);
         if (a.beam && a.beam.floor === a.floor) {
           const d = a.beam.d || 0.35;
@@ -2841,6 +3116,16 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.blastRagT > 0) {
+        const y = feetY(inc.floor) - 4;
+        g.save();
+        g.translate(inc.x, y);
+        g.rotate((inc.face || 1) * Math.sin(Math.min(1, inc.blastRagT / 0.6) * Math.PI) * 1.2);
+        g.translate(-inc.x, -y);
+        drawIncidentGround(g, s, { ...inc, blastRagT: 0 }, t);
+        g.restore();
+        return;
+      }
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       let y = feetY(inc.floor);
       let x = inc.x;
@@ -2942,8 +3227,24 @@
             drawHolidayCharacter(g, inc.type, x + (Math.floor(t * 10) % 2 ? 2 : -2), y, t, { ...inc, mode: 'scuffling' });
           } else drawHolidayCharacter(g, inc.type, x, y, t, inc);
           break;
+        case 'petcorpse':
+          if (inc.animal === 'cat') {
+            g.save();
+            g.translate(x, y - 3);
+            g.rotate(Math.PI / 2);
+            drawCat(g, 0, 0, 0);
+            g.restore();
+          } else if (C.PERSON_KINDS[inc.animal]?.animal) {
+            drawPerson(g, { kind: inc.animal, x, face: 1, blastDead: true }, y, 0);
+          }
+          text(g, 'PET', x - 5, y - 16, '#b7dfd8');
+          break;
         case 'corpse':
-          if (inc.victim === 'Curvinox' || inc.victim === 'Scoorvol') {
+          if (inc.victim === 'Perveesaurus') {
+            drawPerveesaurus(g, { state: 'dead', fallen: true }, t, x, y, 1);
+          } else if (inc.victim === 'Doodlosaur') {
+            drawDoodlosaur(g, { state: 'dead', fallen: true }, t, x, y, 1);
+          } else if (inc.victim === 'Curvinox' || inc.victim === 'Scoorvol') {
             const furry = inc.victim === 'Scoorvol';
             px(g, x - 9, y - 4, 16, 4, furry ? '#4a2f66' : '#1f4a2a');
             px(g, x - 8, y - 4, 14, 3, furry ? '#8a5bbf' : '#2d6a3a');
@@ -2962,7 +3263,13 @@
           }
           break;
         case 'mess':
-          if (inc.kind === 'dirty toilet') {
+          if (inc.kind === 'blood stain') {
+            px(g, x - 8, y - 2, 15, 2, '#841d30');
+            px(g, x - 5, y - 3, 10, 2, '#b72b41');
+            px(g, x + 7, y - 4, 2, 2, '#841d30');
+            px(g, x - 10, y - 3, 1, 1, '#b72b41');
+            px(g, x - 2, y - 3, 3, 1, '#e26774');
+          } else if (inc.kind === 'dirty toilet') {
             px(g, x - 6, y - 2, 12, 2, '#73734b');
             if (inc.dirt.poo > 50) {
               px(g, x - 6, y - 6, 5, 4, '#795239');
@@ -3205,7 +3512,14 @@
           text(g, '$', x + 3, y - 12, '#ffd700');
           break;
         case 'cat':
-          drawCat(g, x, y, t);
+          if (inc.blastKoT > 0) {
+            g.save();
+            g.translate(x, y - 3);
+            g.rotate(Math.PI / 2);
+            drawCat(g, 0, 0, 0);
+            g.restore();
+            drawKnockoutStars(g, x, y - 9, t);
+          } else drawCat(g, x, y, t);
           break;
         case 'bum':
           drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
@@ -3316,6 +3630,7 @@
         police: { shirt: '#1a237e', pants: '#0d1442', cap: '#1a237e' },
         exorcist: { shirt: '#111', pants: '#111', tie: '#fff' },
         coroner: { shirt: '#67677c', pants: '#30303b', cap: '#67677c' },
+        petCoroner: { shirt: '#408d91', pants: '#233f49', cap: '#b7dfd8' },
         firebrigade: { shirt: '#ff6d00', pants: '#3e2723', cap: '#ffd600' },
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
@@ -3364,6 +3679,11 @@
       if (r.kind === 'firebrigade') {
         px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
         px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');
+      }
+      if (r.kind === 'petCoroner') {
+        px(g, r.x + 5, y - 8, 7, 6, '#accbc7');
+        px(g, r.x + 7, y - 10, 3, 2, '#557b79');
+        px(g, r.x + 7, y - 6, 3, 2, '#408d91');
       }
       if (r.kind === 'police' && Math.floor(t * 6) % 2) px(g, r.x - 1, y - 18, 3, 1, Math.floor(t * 3) % 2 ? '#2962ff' : '#ff1744');
       if (r.kind === 'police' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / T.policeCatchSeconds, '#4caf50', '#0a2a0a');
@@ -3443,7 +3763,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, clampView, feetY, alienLine, patrolLine };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, addAlienExplosion, clampView, feetY, alienLine, patrolLine };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

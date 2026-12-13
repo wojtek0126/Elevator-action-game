@@ -1,0 +1,358 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+const T = config.TUNING;
+const opts = { noPeople: true, noIncidents: true };
+const advance = (s, seconds) => sim.advance(s, seconds, opts);
+
+function state(day = 4, seed = 41) {
+  const s = sim.createState(seed);
+  s.day = day;
+  s.money = 100000;
+  s.holidayRollDay = day;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  Object.assign(s.crew[0], { state: 'idle', floor: 0, x: 60 });
+  return s;
+}
+
+function bus() {
+  const s = state();
+  s.minutes = T.invasionStartSeconds * T.gameMinutesPerSecond;
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.invasion.aliens.length, 6);
+  for (const a of s.invasion.aliens) Object.assign(a, { state: 'arrested', mode: 'wander', dropT: 0 });
+  s.invasion.phase = 'roam';
+  return s;
+}
+
+function curious(kind, index = 0) {
+  const s = bus();
+  const a = s.invasion.aliens[0];
+  const spot = kind === 'canteen' ? { floor: 2, x: 43 } :
+    kind === 'tree' ? s.furniture.filter((item) => item.kind === 'tree')[index] :
+    kind === 'dispenser' ? s.dispensers[index] :
+    kind === 'bin' ? s.bins[index] :
+    kind === 'server' ? { floor: index === 0 ? 3 : 13, x: 54 } :
+    { floor: 4, x: sim.doorX(index) };
+  Object.assign(a, { state: 'active', floor: spot.floor, x: spot.x,
+    curiosity: { kind, index, phase: 'inspect', t: T.curiousInspectSeconds - 0.01 } });
+  return { s, a, spot };
+}
+
+function patrol(s) {
+  s.upgrades.starPatrol = true;
+  assert.equal(sim.callStarPatrol(s, s.crew[0].id).ok, true);
+  const p = s.invasion.patrol;
+  p.phase = 'hunt';
+  p.members.forEach((m, i) => Object.assign(m, { floor: 4, x: 180 + i * 8 }));
+  return p;
+}
+
+function fight() {
+  const s = bus();
+  s.invasion.aliens.slice(0, 3).forEach((a, i) => Object.assign(a, {
+    state: 'ko', koT: 120, floor: 4, x: 200 + i * 90,
+  }));
+  const p = patrol(s);
+  return { s, p, m: p.members[0], a: s.invasion.aliens[0] };
+}
+
+function tuning(values, run) {
+  const before = Object.fromEntries(Object.keys(values).map((key) => [key, T[key]]));
+  Object.assign(T, values);
+  try { return run(); } finally { Object.assign(T, before); }
+}
+
+test('milestone waves begin on shift 3, roll once and preserve existing invasion actors', () => {
+  tuning({ alienWaveChance: 1 }, () => {
+    const early = state(2);
+    early.shp = 9000;
+    sim.step(early, 0, { noPeople: true });
+    assert.equal(early.invasion, null);
+    const s = state(3);
+    s.shp = 3000;
+    sim.step(s, 0, { noPeople: true });
+    assert.ok(s.invasion.aliens.length >= 1 && s.invasion.aliens.length <= 3);
+    const ids = s.invasion.aliens.map((a) => a.id);
+    const p = patrol(s);
+    s.shp = 6000;
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.alienWaveMilestone, 2);
+    assert.equal(s.invasion.patrol, p);
+    ids.forEach((id) => assert.ok(s.invasion.aliens.some((a) => a.id === id)));
+    const count = s.invasion.aliens.length;
+    const loaded = sim.deserialize(sim.serialize(s));
+    sim.step(loaded, 0, { noPeople: true });
+    assert.equal(loaded.invasion.aliens.length, count);
+    assert.equal(loaded.alienWaveMilestone, 2);
+  });
+});
+
+test('failed milestone rolls are consumed, including across relief and save/load', () => {
+  tuning({ alienWaveChance: 0 }, () => {
+    const s = state(3);
+    s.shp = 3000;
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.invasion, null);
+    assert.equal(s.alienWaveMilestone, 1);
+    sim.positiveTask(s, 2);
+    const loaded = sim.deserialize(sim.serialize(s));
+    tuning({ alienWaveChance: 1 }, () => sim.step(loaded, 0, { noPeople: true }));
+    assert.equal(loaded.invasion, null);
+  });
+});
+
+test('seeded milestone trials produce both outcomes and all permitted wave sizes', () => {
+  let arrivals = 0;
+  const counts = new Set();
+  const types = new Set();
+  for (let seed = 0; seed < 100; seed++) {
+    const s = state(3, seed);
+    s.shp = 3000;
+    sim.step(s, 0, { noPeople: true });
+    if (!s.invasion) continue;
+    arrivals++;
+    counts.add(s.invasion.aliens.length);
+    s.invasion.aliens.forEach((a) => types.add(a.type));
+  }
+  assert.ok(arrivals > 30 && arrivals < 70);
+  assert.deepEqual([...counts].sort(), [1, 2, 3]);
+  assert.ok(types.has('doodlosaur'));
+});
+
+test('the six-alien bus lands at shift 4 minute one and repeats at successful 10000-SHP milestones', () => {
+  const s = state();
+  s.minutes = T.invasionStartSeconds * T.gameMinutesPerSecond - 0.1;
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.invasion, null);
+  s.minutes += 0.1;
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.curiousBusTriggered, true);
+  assert.equal(s.invasion.shipKind, 'bus');
+  assert.equal(s.invasion.aliens.length, 6);
+  assert.ok(s.invasion.aliens.every((a) => a.type === 'doodlosaur' && a.hp === 50));
+  const ids = s.invasion.aliens.map((a) => a.id);
+  tuning({ alienWaveChance: 1 }, () => {
+    s.shp = 10000;
+    s.alienWaveMilestone = 3;
+    sim.step(s, 0, { noPeople: true });
+  });
+  assert.equal(s.invasion.aliens.length, 12);
+  assert.equal(s.curiousWaveMilestone, 1);
+  assert.equal(s.invasion.shipT, 0);
+  ids.forEach((id) => assert.ok(s.invasion.aliens.some((a) => a.id === id)));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Doodlosaur first visits the left canteen and never harasses nearby visitors', () => {
+  const s = bus();
+  const a = s.invasion.aliens[0];
+  Object.assign(a, { state: 'active', floor: 2, x: 43 });
+  const person = sim.spawnPerson(s, 2, 9, 'regular');
+  Object.assign(person, { x: 43, state: 'waiting', replan: 100, mood: 90 });
+  advance(s, 0.1);
+  assert.equal(a.curiosity.phase, 'sit');
+  assert.equal(a.curiosity.kind, 'canteen');
+  assert.equal(a.say, 'drogi pamiętniczku...');
+  assert.deepEqual(a.seen, []);
+  assert.equal(person.state, 'waiting');
+  assert.equal(person.injury, undefined);
+});
+
+test('tree visits soil presents and create SHP, with distinct fire and self-knockout outcomes', () => {
+  for (const fire of [true, false]) {
+    tuning({ curiousTreeFireChance: fire ? 1 : 0, curiousTreeKoChance: fire ? 0 : 1, curiousAccidentChance: 0 }, () => {
+      const { s, a } = curious('tree');
+      const shp = s.shp;
+      advance(s, 0.05);
+      assert.ok(s.shp >= shp + 5);
+      assert.ok(s.furniture.some((item) => item.kind === 'present' && item.floor === a.floor && item.soiled));
+      assert.equal(s.incidents.some((inc) => inc.type === 'fire' && inc.floor === a.floor), fire);
+      assert.equal(a.state, fire ? 'active' : 'ko');
+    });
+  }
+});
+
+test('curious bin and server visits leave repairable messes and overheating without attacking people', () => {
+  const binVisit = curious('bin');
+  advance(binVisit.s, 0.05);
+  assert.equal(binVisit.spot.dirty, true);
+  const serverVisit = curious('server');
+  advance(serverVisit.s, 0.05);
+  assert.ok(serverVisit.s.incidents.some((inc) => inc.type === 'overheat' && inc.floor === 3));
+});
+
+test('curiosity accidents remove exactly 5 HP and cannot create duplicate deaths', () => {
+  tuning({ curiousAccidentChance: 1, curiousDispenserBreakChance: 0 }, () => {
+    const { s, a } = curious('dispenser');
+    advance(s, 0.05);
+    assert.equal(a.hp, 45);
+    assert.ok(a.accidentT > 0);
+    a.hp = 5;
+    a.curiosity = { kind: 'bin', index: 0, phase: 'inspect', t: T.curiousInspectSeconds };
+    a.floor = s.bins[0].floor;
+    a.x = s.bins[0].x;
+    advance(s, 0.05);
+    assert.equal(a.state, 'dead');
+    assert.equal(a.hp, 0);
+    const count = s.incidents.filter((inc) => inc.type === 'corpse' && inc.victim === 'Doodlosaur').length;
+    advance(s, 0.2);
+    assert.equal(s.incidents.filter((inc) => inc.type === 'corpse' && inc.victim === 'Doodlosaur').length, count);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  });
+});
+
+test('broken dispensers reject purchases until a technician finishes the repair', () => {
+  tuning({ curiousDispenserBreakChance: 1, curiousAccidentChance: 0 }, () => {
+    const { s, a, spot } = curious('dispenser');
+    advance(s, 0.05);
+    assert.equal(spot.broken, true);
+    Object.assign(s.crew[0], { floor: spot.floor, x: spot.x });
+    assert.equal(sim.buyItem(s, s.crew[0].id, 0, 'coffee').ok, false);
+    const inc = s.incidents.find((item) => item.type === 'dispenserfault');
+    const tech = s.crew.find((c) => c.role === 'technician');
+    Object.assign(tech, { state: 'idle', floor: spot.floor, x: spot.x });
+    a.state = 'arrested';
+    advance(s, 8);
+    assert.equal(s.incidents.includes(inc), false);
+    assert.equal(spot.broken, false);
+    assert.equal(sim.buyItem(s, s.crew[0].id, 0, 'coffee').ok, true);
+  });
+});
+
+test('a stuck curious alien causes complaints, blocks combat and needs rescue before the trick', () => {
+  tuning({ curiousAccidentChance: 0 }, () => {
+    const { s, a } = curious('elevator');
+    const e = s.elevators[0];
+    Object.assign(e, { pos: 4, phase: 'idle', riders: [], stops: [] });
+    const person = sim.spawnPerson(s, 4, 9, 'regular');
+    Object.assign(person, { state: 'riding', elev: e.id });
+    e.riders.push(person.id);
+    advance(s, 0.05);
+    assert.equal(e.broken, true);
+    assert.equal(a.lift.phase, 'riding');
+    const p = patrol(s);
+    const cap = p.members[0];
+    advance(s, 0.05);
+    assert.ok(a.cabinSayT > 0);
+    assert.equal(sim.patrolCommand(s, cap.id, { type: 'shoot', target: a.id }).ok, false);
+    assert.equal(sim.patrolCommand(s, cap.id, { type: 'trick' }).ok, false);
+    const hp = a.hp;
+    advance(s, 9);
+    assert.equal(a.hp, hp);
+    assert.equal(a.lift.phase, 'riding');
+    assert.equal(sim.callService(s, 'rescue').ok, true);
+    for (let i = 0; i < 1600 && a.lift; i++) advance(s, 0.25);
+    assert.equal(a.lift, undefined);
+    assert.equal(a.rescued, true);
+    advance(s, 0.05);
+    assert.equal(p.holdFire, true);
+    assert.equal(sim.patrolCommand(s, cap.id, { type: 'trick' }).ok, true);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  });
+});
+
+test('grenades and bombs use exact fuses and award kill XP and joy only once', () => {
+  for (const [type, upgrade, fuse] of [['grenade', 'patrolGrenades', 3], ['bomb', 'patrolBomb', 6]]) {
+    const { s, m, a } = fight();
+    s.upgrades[upgrade] = true;
+    m.x = a.x - 10;
+    a.hp = 25;
+    const joy = s.joyTotal;
+    assert.equal(sim.patrolCommand(s, m.id, { type, target: a.id }).ok, true);
+    advance(s, 0.05);
+    assert.equal(s.invasion.explosives.length, 1);
+    advance(s, fuse - 0.1);
+    assert.notEqual(a.state, 'dead');
+    advance(s, 0.2);
+    assert.equal(a.state, 'dead');
+    assert.equal(m.xp, 5);
+    assert.equal(s.joyTotal, joy + T.positiveTaskJoy);
+    advance(s, 0.5);
+    assert.equal(m.xp, 5);
+    assert.equal(s.joyTotal, joy + T.positiveTaskJoy);
+  }
+});
+
+test('dynamite requires contact and a valid fuse, survives saves, counts down and explodes on schedule', () => {
+  const { s, p, m, a } = fight();
+  s.upgrades.patrolDynamite = true;
+  for (const fuse of [2, 121, 3.5, '3', NaN]) {
+    const stamina = m.stamina;
+    assert.equal(sim.patrolCommand(s, m.id, { type: 'dynamite', target: a.id, fuse }).ok, false);
+    assert.equal(m.stamina, stamina);
+  }
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'dynamite', target: a.id, fuse: 4 }).ok, true);
+  advance(s, 0.05);
+  assert.equal(a.dynamite, undefined, 'must approach within 14 pixels');
+  advance(s, 1);
+  assert.ok(a.dynamite);
+  const remaining = a.dynamite.remaining;
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, remaining - 0.1);
+  advance(loaded, remaining - 0.1);
+  assert.notEqual(a.state, 'dead');
+  assert.ok(p.members.every((member) => member.coverEarsT > 0));
+  assert.match(p.members[0].say, /1/);
+  advance(s, 0.2);
+  advance(loaded, 0.2);
+  assert.equal(a.state, 'dead');
+  assert.equal(a.dynamite, undefined);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('an artificial poo mine attracts an active alien and detonates only after sniffing', () => {
+  const { s, p, m, a } = fight();
+  s.upgrades.patrolPooMine = true;
+  Object.assign(a, { state: 'active', floor: 4, x: m.x + 45, mode: 'wander', hp: 25 });
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine' }).ok, true);
+  advance(s, 1);
+  assert.equal(a.state, 'active');
+  assert.ok(a.x < m.x + 45);
+  advance(s, 5);
+  assert.equal(a.state, 'dead');
+  assert.equal(s.invasion.explosives.length, 0);
+  assert.equal(p.members[0].say, 'tepe chuje');
+});
+
+test('Patrol ranks cap at nine and preserve XP and increased HP and stamina across deployments', () => {
+  const { s, m, a } = fight();
+  s.upgrades.patrolBomb = true;
+  s.patrolXp.captain = m.xp = 245;
+  m.level = 8;
+  m.maxHp = m.maxStamina = m.hp = m.stamina = 340;
+  Object.assign(a, { x: m.x + 10, hp: 25 });
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'bomb', target: a.id }).ok, true);
+  advance(s, 7);
+  assert.equal(m.level, 9);
+  assert.equal(m.xp, 250);
+  assert.equal(m.maxHp, 360);
+  assert.equal(m.maxStamina, 360);
+  assert.equal(s.patrolXp.captain, 250);
+  const loaded = sim.deserialize(sim.serialize(s));
+  loaded.invasion.patrol = null;
+  assert.equal(sim.callStarPatrol(loaded, loaded.crew[0].id).ok, true);
+  const returning = loaded.invasion.patrol.members[0];
+  assert.equal(returning.level, 9);
+  assert.equal(returning.maxHp, 360);
+  assert.equal(returning.maxStamina, 360);
+});
+
+test('new alien save data validates timers, types, training and variable-size waves', () => {
+  const { s } = fight();
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (const change of [
+    (v) => { v.invasion.aliens[0].curiosity.kind = 'cash'; },
+    (v) => { v.invasion.aliens[0].curiosity.index = -1; },
+    (v) => { v.invasion.aliens[0].hp = 51; },
+    (v) => { v.invasion.patrol.members[0].level = 10; },
+    (v) => { v.invasion.patrol.members[0].cooldowns.mine = -1; },
+    (v) => { v.curiousWaveMilestone = -1; },
+  ]) {
+    const invalid = JSON.parse(sim.serialize(s));
+    change(invalid);
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid/);
+  }
+});
