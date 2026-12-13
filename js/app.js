@@ -1323,6 +1323,17 @@
       $('context-menu').hidden = true;
       return;
     }
+    const manager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
+    const targetAction = manager && sim.crewActions(state, manager.id, floor, point.x)
+      .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal'].includes(action.intent?.type) &&
+        Math.abs(action.x - point.x) <= 10)
+      .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
+    if (targetAction) {
+      $('context-menu').hidden = true;
+      showToast(sim.performAction(state, manager.id, targetAction) ? targetAction.label : 'That action could not be completed.');
+      updateUi();
+      return;
+    }
     const ids = [selectedCrew, ...extraSelected].filter((id) => state.crew.some((c) => c.id === id));
     const moved = ids.filter((id) => sim.moveCrewTo(state, id, floor, point.x));
     $('context-menu').hidden = true;
