@@ -31,7 +31,7 @@
   let achievementSnapshot = '';
   let achievementFocusId = null;
   let lastCrewClick = null;
-  const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3']);
+  const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune', grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -855,6 +855,34 @@
     }
     const index = state.elevators.findIndex((e) => e.id === picker.value);
     const elevator = state.elevators[index];
+    const floorPicker = $('construction-floor');
+    const floors = elevator && !elevator.service ? Array.from({ length: C.FLOORS - 2 }, (_, i) => i + 2)
+      .filter((floor) => !elevator.floors.includes(floor)) : [];
+    const floorOptions = floors.join(',');
+    if (floorPicker.dataset.options !== floorOptions && document.activeElement !== floorPicker) {
+      const previous = floorPicker.value;
+      floorPicker.innerHTML = '';
+      floors.forEach((floor) => {
+        const option = document.createElement('option');
+        option.value = String(floor);
+        option.textContent = sim.floorLabel(floor);
+        floorPicker.appendChild(option);
+      });
+      if (floors.includes(Number(previous))) floorPicker.value = previous;
+      floorPicker.dataset.options = floorOptions;
+    }
+    const job = state.construction;
+    floorPicker.disabled = !!job || !floors.length;
+    $('start-construction').disabled = !state.upgrades.extraElevatorStop || !!job || !floors.includes(Number(floorPicker.value)) || !!state.over || state.won || state.dayEnded;
+    const phaseLabels = { arriving: 'Builders arriving', setup: 'Setting up signs', working: 'Drilling', replacement: 'Awaiting replacement builders', done: 'Complete' };
+    const phaseDurations = { arriving: C.CONSTRUCTION.arrival, setup: C.CONSTRUCTION.setup, working: C.CONSTRUCTION.work, replacement: C.CONSTRUCTION.replacement };
+    const paused = job && ['setup', 'working'].includes(job.phase) &&
+      (state.fireLockdown || state.incidents.some((inc) => inc.type === 'fire' && inc.floor === job.floor));
+    $('construction-status').textContent = job ? locale.t('Elevator') + ' ' + job.elev + ' · ' + locale.t('FLOOR') + ' ' +
+      sim.floorLabel(job.floor) + ' · ' + locale.t(phaseLabels[job.phase]) +
+      (phaseDurations[job.phase] ? ' · ' + Math.floor(100 * job.progress / phaseDurations[job.phase]) + '%' : '') +
+      (paused ? ' · ' + locale.t('Paused for fire safety') : '') :
+      locale.t(floors.length ? 'Select an unserved floor.' : 'No available floors for this elevator.');
     const models = $('model-list');
     const mystery = $('mystery-list');
     const tuning = $('tuning-list');
@@ -1967,6 +1995,14 @@
   window.addEventListener('resize', measurePinnedMeters);
   $('shop-elevator').addEventListener('change', updateShop);
   $('shop-elevator').addEventListener('blur', updateShop);
+  $('construction-floor').addEventListener('blur', updateShop);
+  $('start-construction').addEventListener('click', () => {
+    const index = state.elevators.findIndex((e) => e.id === $('shop-elevator').value);
+    const floor = Number($('construction-floor').value);
+    const result = sim.startElevatorConstruction(state, index, floor);
+    showToast(result.msg);
+    updateUi();
+  });
   updateUi();
   requestAnimationFrame(frame);
 })();

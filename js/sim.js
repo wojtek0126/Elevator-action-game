@@ -470,6 +470,7 @@
       sprinklerDay: 0,
       sprayT: 0,
       upgrades: {},
+      construction: null,
       inspirationUsed: {},
       divineResetDay: 0,
       divineShpOffset: 0,
@@ -7871,6 +7872,75 @@
     return { ok: true, msg: u.name + ' installed!' };
   }
 
+  function startElevatorConstruction(s, idx, floor) {
+    if (!s.upgrades.extraElevatorStop) return { ok: false, msg: 'Buy Extra Elevator Stop first.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Construction requires an active shift.' };
+    if (s.construction) return { ok: false, msg: 'This construction project has already been started.' };
+    const e = s.elevators[idx];
+    if (!e || e.service || !Number.isInteger(floor) || floor < 2 || floor >= C.FLOORS || serves(e, floor)) {
+      return { ok: false, msg: 'Choose a passenger elevator and an unserved floor.' };
+    }
+    s.construction = {
+      elev: e.id, floor, phase: 'arriving', progress: 0,
+      builders: [0, 1].map(() => ({ id: s.nextId++, floor: 0, x: 8, hp: 100 })),
+    };
+    emit(s, 'good', '🚧 Builders are on their way to elevator ' + e.id + ' on floor ' + floorLabel(floor) + '.');
+    return { ok: true, msg: 'Builders are on their way.' };
+  }
+
+  function updateConstruction(s, dt) {
+    const job = s.construction;
+    if (!job || job.phase === 'done') return;
+    const e = elevById(s, job.elev);
+    if (job.phase === 'replacement') {
+      job.progress += dt;
+      if (job.progress >= C.CONSTRUCTION.replacement) {
+        job.builders.forEach((builder) => { builder.hp = 100; builder.floor = 0; builder.x = 8; });
+        job.phase = 'arriving';
+        job.progress = 0;
+        emit(s, 'info', 'Replacement builders are on their way.');
+      }
+      return;
+    }
+    if (job.builders.every((builder) => builder.hp <= 0)) {
+      job.phase = 'replacement';
+      job.progress = 0;
+      emit(s, 'alarm', 'The builders need help. Replacement builders have been called.');
+      return;
+    }
+    if (job.phase === 'arriving') {
+      job.progress = Math.min(C.CONSTRUCTION.arrival, job.progress + dt);
+      const progress = job.progress / C.CONSTRUCTION.arrival;
+      for (const builder of job.builders) {
+        if (builder.hp <= 0) continue;
+        builder.floor = Math.min(job.floor, Math.floor(progress * 1.5 * (job.floor + 1)));
+        builder.x = builder.floor === job.floor ? 8 + (doorX(e.idx) - 8) * clamp((progress - 2 / 3) * 3, 0, 1) : 8;
+      }
+      if (job.progress >= C.CONSTRUCTION.arrival) {
+        job.builders.forEach((builder, i) => {
+          if (builder.hp > 0) { builder.floor = job.floor; builder.x = doorX(e.idx) + (i ? 10 : -10); }
+        });
+        job.phase = 'setup';
+        job.progress = 0;
+        emit(s, 'info', 'Builders are setting up safety signs at elevator ' + e.id + '.');
+      }
+      return;
+    }
+    if (s.fireLockdown || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === job.floor)) return;
+    job.progress += dt;
+    if (job.phase === 'setup' && job.progress >= C.CONSTRUCTION.setup) {
+      job.phase = 'working';
+      job.progress = 0;
+      emit(s, 'info', 'Builders have started drilling the new elevator landing.');
+    } else if (job.phase === 'working' && job.progress >= C.CONSTRUCTION.work) {
+      e.floors.push(job.floor);
+      e.floors.sort((a, b) => a - b);
+      job.phase = 'done';
+      job.progress = 0;
+      emit(s, 'good', '🚪 Elevator ' + e.id + ' now serves floor ' + floorLabel(job.floor) + '!');
+    }
+  }
+
   function activateDivineReset(s, crewId) {
     const c = s.crew.find((worker) => worker.id === crewId);
     if (!c || !s.upgrades.divineReset || s.over || s.won || s.dayEnded || c.hp <= 0 ||
@@ -8330,12 +8400,15 @@
   function alienHarass(s, a) {
     const targets = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && !p.escortedBy && !p.abandoned && !p.frozenBy &&
       p.floor === a.floor && ['walkIn', 'waiting', 'walkOut'].includes(p.state))
-      .concat(s.crew.filter((c) => c.hp > 0 && !c.exhausted && c.floor === a.floor && ['idle', 'walk', 'waitLift'].includes(c.state)));
+      .concat(s.crew.filter((c) => c.hp > 0 && !c.exhausted && c.floor === a.floor && ['idle', 'walk', 'waitLift'].includes(c.state)))
+      .concat(s.construction && !['done', 'replacement'].includes(s.construction.phase) ?
+        s.construction.builders.filter((builder) => builder.hp > 0 && builder.floor === a.floor) : []);
     a.seen = a.seen.filter((id) => targets.some((t) => t.id === id && Math.abs(t.x - a.x) < 60));
     for (const t of targets) {
       if (Math.abs(t.x - a.x) > 25 || a.seen.includes(t.id)) continue;
       a.seen.push(t.id);
       const crew = s.crew.includes(t);
+      const builder = s.construction?.builders.includes(t);
       if (crew && t.role !== 'manager' && crewArrestAlien(s, a, t)) return;
       if (crew && t.role === 'manager' && rnd(s) < 0.5) {
         // the manager tries to knock the alien out
@@ -8356,7 +8429,10 @@
         return;
       }
       if (rnd(s) >= 0.1) continue;
-      if (crew) {
+      if (builder) {
+        t.hp = Math.max(0, t.hp - T.alienLaserDamage);
+        emit(s, 'alarm', 'An alien laser hit a builder: -' + T.alienLaserDamage + ' HP.', { floor: t.floor, x: t.x });
+      } else if (crew) {
         t.hp = Math.max(0, t.hp - T.alienLaserDamage);
         emit(s, 'alarm', 'An alien laser hit ' + t.name + ': -' + T.alienLaserDamage + ' HP.', { floor: t.floor, x: t.x });
       } else alienHitPerson(s, t);
@@ -9551,6 +9627,7 @@
     coolDown(s, dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     updateTowerEncounter(s, dt, opts);
+    updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
     if (!opts.noPeople) spawnPeople(s, dt);
     updateRoofStrike(s, dt, opts);
@@ -9620,6 +9697,7 @@
     const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    if (object(s) && s.construction === undefined) s.construction = null;
     if (object(s) && s.version === 1) {
       if (Array.isArray(s.crew)) s.crew.forEach((c) => {
         if (!object(c)) return;
@@ -9819,6 +9897,19 @@
       e.lovePairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) && pair[0] !== pair[1]) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
+    const validConstruction = (job) => job === null || (object(job) && s.upgrades?.extraElevatorStop === true &&
+      Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && !e.service && e.id === job.elev &&
+        Array.isArray(e.floors) && e.floors.includes(job.floor) === (job.phase === 'done')) &&
+      Number.isInteger(job.floor) && job.floor >= 2 && job.floor < C.FLOORS &&
+      ['arriving', 'setup', 'working', 'replacement', 'done'].includes(job.phase) &&
+      Number.isFinite(job.progress) && job.progress >= 0 &&
+      job.progress < (job.phase === 'arriving' ? C.CONSTRUCTION.arrival : job.phase === 'setup' ? C.CONSTRUCTION.setup :
+        job.phase === 'working' ? C.CONSTRUCTION.work : job.phase === 'replacement' ? C.CONSTRUCTION.replacement : 1) &&
+      (job.phase !== 'done' || job.progress === 0) &&
+      Array.isArray(job.builders) && job.builders.length === 2 &&
+      job.builders.every((b) => position(b) && Number.isInteger(b.id) && b.id > 0 && b.id < s.nextId &&
+        Number.isFinite(b.hp) && b.hp >= 0 && b.hp <= 100 && b.x >= 0 && b.x <= C.WORLD_W) &&
+      job.builders[0].id !== job.builders[1].id);
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
     const validRestock = (c) => {
@@ -10288,7 +10379,7 @@
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
         (s.disruptorAttemptDay !== undefined && (!Number.isInteger(s.disruptorAttemptDay) || s.disruptorAttemptDay < 0 || s.disruptorAttemptDay > s.day)) ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
-        !Array.isArray(s.elevators) || s.elevators.length !== C.ELEVATORS.length || !s.elevators.every(validElevator) ||
+        !Array.isArray(s.elevators) || s.elevators.length !== C.ELEVATORS.length || !s.elevators.every(validElevator) || !validConstruction(s.construction) ||
         !Array.isArray(s.crew) || !s.crew.length || !s.crew.every(validCrew) ||
         !Array.isArray(s.people) || !s.people.every(validPerson) ||
         !Array.isArray(s.furniture) || s.furniture.length !== C.FURNITURE.length ||
@@ -10463,7 +10554,7 @@
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
-    renameElevator, tuneElevator, buyMysteryElevator,
+    renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,

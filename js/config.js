@@ -119,6 +119,7 @@
   const TUNING_PRICES = { speed: 750, oxygen: 650, music: 500, motor: 550, cable: 550, brakes: 550, doors: 550 };
   const RARE_CABIN_ABILITIES = ['oxygen', 'temperature', 'joy', 'clean', 'repair'];
   const CABIN_ABILITIES = RARE_CABIN_ABILITIES.concat(['unjammable', 'claustro', 'fire', 'cold', 'grandpa', 'seraphim']);
+  const CONSTRUCTION = { arrival: 15, setup: 6, work: 45, replacement: 15 };
   const MYSTERY_NAMES = {
     1: ['The Lucky Lift', 'Captain Upwards', 'The Gilded Ding'],
     2: ['The Thunder Ascendant', 'The Celestial Express', 'Baron von Vertigo'],
@@ -220,6 +221,7 @@
     roofFans1: { name: 'Roof Fans I', price: 1200, icon: '🌬️', desc: 'Keep cabin oxygen at or above 25%.' },
     roofFans2: { name: 'Roof Fans II', price: 2400, requires: 'roofFans1', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 35%.' },
     roofFans3: { name: 'Roof Fans III', price: 3600, requires: 'roofFans2', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 45%.' },
+    extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 16, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },
@@ -514,7 +516,7 @@
     ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
-    FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES,
+    FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
     CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,

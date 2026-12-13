@@ -1614,6 +1614,18 @@
         if (d.cooldown > 0) bar(w, x - 6, y - 20, 12, 1 - d.cooldown / C.DISPENSER_COOLDOWN, '#4fc3f7', '#102030');
       });
 
+      // Landing added after the static tower background was drawn.
+      if (s.construction?.phase === 'done') {
+        const job = s.construction;
+        const e = s.elevators.find((lift) => lift.id === job.elev);
+        const x = C.SHAFT_X0 + e.idx * C.SHAFT_W;
+        const y = floorTop(job.floor);
+        px(w, x + 2, y + 1, C.SHAFT_W - 4, FH - 3, '#141419');
+        px(w, x + 2, y + 1, C.SHAFT_W - 4, 1, '#8a8a96');
+        px(w, x + 2, y + 1, 1, FH - 3, '#8a8a96');
+        px(w, x + C.SHAFT_W - 3, y + 1, 1, FH - 3, '#8a8a96');
+      }
+
       // elevators
       s.elevators.forEach((e) => drawElevator(w, s, e, t));
 
@@ -1826,6 +1838,30 @@
       }
       // responders
       s.responders.forEach((r) => drawResponder(w, s, r, t));
+      const construction = s.construction;
+      if (construction && construction.phase !== 'done') {
+        const e = s.elevators.find((lift) => lift.id === construction.elev);
+        if (construction.phase !== 'arriving') {
+          const x = C.SHAFT_X0 + e.idx * C.SHAFT_W;
+          const y = feetY(construction.floor);
+          px(w, x - 5, y - 7, 7, 5, '#e8b933');
+          px(w, x - 4, y - 6, 5, 1, '#242424');
+          px(w, x + C.SHAFT_W - 2, y - 7, 7, 5, '#e8b933');
+          px(w, x + C.SHAFT_W - 1, y - 6, 5, 1, '#242424');
+          if (construction.phase === 'working') {
+            px(w, x + 7, y - 13, Math.round(8 * construction.progress / C.CONSTRUCTION.work), 8, '#090d12');
+            px(w, x + 12, y - 14 - Math.floor(t * 5) % 2, 2, 2, '#fff3a0');
+          }
+        }
+        construction.builders.forEach((builder, i) => {
+          const y = feetY(builder.floor);
+          drawHuman(w, builder.x, y, [i, 1, 3], 'm', { time: t, seed: builder.id,
+            shirt: '#e47e24', pants: '#475564', cap: '#f3cf42',
+            walk: construction.phase === 'arriving' ? t * 10 : 0,
+            working: construction.phase === 'working' && builder.hp > 0, lying: builder.hp <= 0 });
+          if (builder.hp < 100) bar(w, builder.x - 6, y - 20, 12, builder.hp / 100, healthColor(builder.hp / 100));
+        });
+      }
       // crew
       for (const c of s.crew) {
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
