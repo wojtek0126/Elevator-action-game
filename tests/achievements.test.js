@@ -22,6 +22,73 @@ test('all achievement rules are available in both languages and describe key unl
   assert.match(rule('event:crewLove'), /emergency stop/);
   assert.match(rule('catch:highGhost'), /box.*tier 3 or tier 4/);
   assert.match(rule('shift:3'), /Complete shift 3/);
+  assert.match(rule('alien:perveesaurus'), /shift 6.*3,000.*50%/);
+  assert.match(rule('alienKill:mine'), /Purchase.*mine/i);
+  assert.match(rule('elevatorRarity:legendary'), /three|3/i);
+});
+
+test('alien sightings and weapon purchases unlock once and persist', () => {
+  const s = sim.createState(20);
+  assert.ok(s.achievements.unlocked['elevatorModel:rattlebox']);
+  s.day = 2;
+  s.minutes = config.TUNING.invasionStartSeconds * config.TUNING.gameMinutesPerSecond;
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.achievements.unlocked['alien:curvinox'], true);
+  assert.equal(s.achievements.unlocked['alien:scoorvol'], true);
+  s.money = 100000;
+  assert.equal(sim.buyUpgrade(s, 'starPatrol').ok, true);
+  for (const key of ['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine']) {
+    assert.equal(sim.buyUpgrade(s, key).ok, true);
+    assert.equal(s.achievements.unlocked['upgrade:' + key], true);
+    assert.equal(sim.buyUpgrade(s, key).ok, false);
+  }
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.achievements, s.achievements);
+  assert.equal(loaded.money, s.money);
+});
+
+test('model, mystery rarity and ability achievements follow actual installations', () => {
+  for (const [min, max, rarity, count] of [[0.25, 1, 'rare', 1], [0.05, 0.25, 'ultraRare', 2], [0, 0.05, 'legendary', 3]]) {
+    const s = sim.createState(15);
+    s.money = 100000;
+    assert.equal(sim.buyModel(s, 'campaign1', 0).ok, false);
+    assert.equal(s.achievements.unlocked['elevatorModel:campaign1'], undefined);
+    assert.equal(sim.buyModel(s, 'steady', 0).ok, true);
+    assert.equal(s.achievements.unlocked['elevatorModel:steady'], true);
+    for (let seed = 1; ; seed++) {
+      s.seed = seed;
+      const roll = sim._rnd(s);
+      if (roll >= min && roll < max) { s.seed = seed; break; }
+    }
+    assert.equal(sim.buyMysteryElevator(s, 0, 'motor').ok, true);
+    const e = s.elevators[0];
+    assert.equal(e.abilities.length, count);
+    assert.equal(s.achievements.unlocked['elevatorRarity:special'], true);
+    assert.equal(s.achievements.unlocked['elevatorRarity:' + rarity], true);
+    assert.equal(s.achievements.unlocked['elevatorModel:' + e.model], true);
+    for (const ability of e.abilities) assert.equal(s.achievements.unlocked['elevatorAbility:' + ability], true);
+    assert.deepEqual(sim.deserialize(sim.serialize(s)).achievements, s.achievements);
+  }
+});
+
+test('legacy saves silently index owned cabins and weapons without inventing kill history', () => {
+  const s = sim.createState(25);
+  s.money = 100000;
+  s.upgrades.starPatrol = true;
+  s.upgrades.patrolBomb = true;
+  assert.equal(sim.buyMysteryElevator(s, 0, 'motor').ok, true);
+  const old = JSON.parse(sim.serialize(s));
+  const e = old.elevators[0];
+  old.achievements.unlocked = {};
+  delete old.achievements.collectionIndexed;
+  const loaded = sim.deserialize(JSON.stringify(old));
+  assert.equal(loaded.money, old.money);
+  assert.equal(loaded.achievements.unlocked['upgrade:patrolBomb'], true);
+  assert.equal(loaded.achievements.unlocked['elevatorModel:' + e.model], true);
+  assert.equal(loaded.achievements.unlocked['elevatorRarity:special'], true);
+  for (const ability of e.abilities) assert.equal(loaded.achievements.unlocked['elevatorAbility:' + ability], true);
+  assert.equal(loaded.achievements.unlocked['alienKill:bomb'], undefined);
+  assert.deepEqual(sim.deserialize(sim.serialize(loaded)).achievements, loaded.achievements);
 });
 
 test('incidents, visitors and successful service calls pay only on their first occurrence', () => {
@@ -149,7 +216,7 @@ test('old saves start fresh and malformed achievement data is rejected', () => {
   const original = JSON.parse(sim.serialize(sim.createState(25)));
   delete original.achievements;
   const loaded = sim.deserialize(JSON.stringify(original));
-  assert.deepEqual(loaded.achievements, { unlocked: {}, toilets: 0, presents: 0, upgradesIndexed: true });
+  assert.deepEqual(loaded.achievements, { unlocked: { 'elevatorModel:rattlebox': true }, toilets: 0, presents: 0, upgradesIndexed: true, collectionIndexed: true });
   assert.equal(loaded.money, original.money);
   for (const achievements of [
     { unlocked: { fake: true }, toilets: 0, presents: 0 },

@@ -244,6 +244,8 @@ test('the Star Patrol hoists knocked-out aliens on a gun barrel and finishes the
   }
   assert.ok(held);
   assert.equal(ko.state, 'dead');
+  assert.equal(s.achievements.unlocked['alienDefeat:' + ko.type], true);
+  assert.equal(s.achievements.unlocked['alienKill:patrolGun'], true);
 });
 
 test('the last alien standing robs its knocked-out friends and stays until they are really dead', () => {

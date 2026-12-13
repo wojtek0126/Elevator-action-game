@@ -186,6 +186,31 @@
     'INSTALLED': 'ZAMONTOWANO',
     'NOT FOR SALE': 'NIE NA SPRZEDAŻ',
     'Achievements': 'Osiągnięcia',
+    'Aliens': 'Kosmici',
+    'Alien eliminations': 'Eliminacje kosmitów',
+    'Spot Curvinox': 'Zauważ Curvinoxa',
+    'Spot Scoorvol': 'Zauważ Scoorvola',
+    'Spot Doodlosaur': 'Zauważ Doodlosaurusa',
+    'Spot Perveesaurus': 'Zauważ Perveesaurusa',
+    'Defeat Curvinox': 'Pokonaj Curvinoxa',
+    'Defeat Scoorvol': 'Pokonaj Scoorvola',
+    'Defeat Doodlosaur': 'Pokonaj Doodlosaurusa',
+    'Defeat Perveesaurus': 'Pokonaj Perveesaurusa',
+    'Alien killed by own laser': 'Kosmita zabity własnym laserem',
+    'Alien killed by another alien': 'Kosmita zabity przez innego kosmitę',
+    'Alien curiosity accident': 'Śmiertelny wypadek ciekawskiego kosmity',
+    'Alien killed by Star Patrol gunfire': 'Kosmita zastrzelony przez Gwiezdny Patrol',
+    'Alien killed by grenade': 'Kosmita zabity granatem',
+    'Alien killed by bomb': 'Kosmita zabity bombą',
+    'Alien killed by dynamite': 'Kosmita zabity dynamitem',
+    'Alien killed by poo mine': 'Kosmita zabity miną-kupą',
+    'Alien killed by police': 'Kosmita zabity przez policję',
+    'Alien killed after negotiation': 'Kosmita zabity po negocjacjach',
+    'Special mystery elevator': 'Specjalna tajemnicza winda',
+    'Rare elevator': 'Rzadka winda',
+    'Ultra-rare elevator': 'Bardzo rzadka winda',
+    'Legendary elevator': 'Legendarna winda',
+    'Cabin ability:': 'Zdolność kabiny:',
     'Management Intelligence': 'Inteligencja zarządzania',
     'Manager Override Tier 1': 'Priorytet kierownika poziom 1',
     'Manager Override Tier 2': 'Priorytet kierownika poziom 2',
@@ -1432,6 +1457,75 @@
       if (def.requires) text += choose(` Requires ${t(C.UPGRADES[def.requires].name)} first.`, ` Najpierw wymagane: ${t(C.UPGRADES[def.requires].name)}.`);
       if (def.crewLevel) text += choose(` Requires a level ${def.crewLevel} crew member.`, ` Wymaga pracownika na poziomie ${def.crewLevel}.`);
       return text;
+    }
+    if (group === 'alien') {
+      const rules = {
+        curvinox: ['A Curvinox must land: the scripted invasion arrives in shift 2, or a random wave of 1–3 aliens can arrive from shift 3 on a 50% roll at each 3,000 cumulative SHP.', 'Curvinox musi wylądować: zaplanowana inwazja pojawia się w zmianie 2, a od zmiany 3 losowa fala 1–3 kosmitów może przybyć przy 50% szansy na każde 3000 łącznych PK.'],
+        scoorvol: ['A Scoorvol must land: the scripted invasion arrives in shift 2, or a random wave of 1–3 aliens can arrive from shift 3 on a 50% roll at each 3,000 cumulative SHP.', 'Scoorvol musi wylądować: zaplanowana inwazja pojawia się w zmianie 2, a od zmiany 3 losowa fala 1–3 kosmitów może przybyć przy 50% szansy na każde 3000 łącznych PK.'],
+        doodlosaur: ['A Doodlosaur must land: it can appear in random waves from shift 3. A six-alien bus arrives once, one minute into shift 4; from shift 4, each 10,000 cumulative SHP also gives a 50% bus roll.', 'Doodlosaurus musi wylądować: może pojawić się w losowej fali od zmiany 3. Autobus z sześcioma kosmitami przybywa jednorazowo po minucie zmiany 4; od zmiany 4 każde 10 000 łącznych PK daje również 50% szansy na autobus.'],
+        perveesaurus: ['A Perveesaurus must land in a random wave from shift 6: each 3,000 cumulative SHP gives a 50% invasion roll.', 'Perveesaurus musi wylądować w losowej fali od zmiany 6: każde 3000 łącznych PK daje 50% szansy na inwazję.'],
+      };
+      if (rules[key]) return choose(...rules[key]);
+    }
+    if (group === 'alienDefeat') {
+      const species = {
+        curvinox: ['Curvinox', 'Curvinox'],
+        scoorvol: ['Scoorvol', 'Scoorvol'],
+        doodlosaur: ['Doodlosaur', 'Doodlosaurus'],
+        perveesaurus: ['Perveesaurus', 'Perveesaurus'],
+      };
+      if (species[key]) return choose(
+        `A ${species[key][0]} must die from any cause; knockout or arrest does not count. The kill method is tracked separately.`,
+        `${species[key][1]} musi zginąć z dowolnej przyczyny; nokaut ani aresztowanie się nie liczą. Sposób zabicia jest śledzony osobno.`);
+    }
+    if (group === 'alienKill') {
+      const rules = {
+        selfLaser: ['An alien must die from its own laser, including during a fight with police.', 'Kosmita musi zginąć od własnego lasera, także podczas walki z policją.'],
+        alienLaser: ['An alien must die from another alien’s laser during a brawl.', 'Kosmita musi zginąć od lasera innego kosmity podczas bójki.'],
+        accident: ['A Doodlosaur must die in a curiosity accident.', 'Doodlosaurus musi zginąć w wypadku spowodowanym ciekawością.'],
+        patrolGun: ['An alien must die from Star Patrol gunfire, including the invasion finale.', 'Kosmita musi zginąć od strzałów Gwiezdnego Patrolu, także podczas finału inwazji.'],
+        grenade: ['Purchase Patrol Grenades and kill an alien with a grenade. Normal weapon cooldowns apply.', 'Kup Granaty patrolu i zabij kosmitę granatem. Obowiązuje zwykły czas odnowienia broni.'],
+        bomb: ['Purchase Patrol Bomb and kill an alien with a bomb. Normal weapon cooldowns apply.', 'Kup Bombę patrolu i zabij kosmitę bombą. Obowiązuje zwykły czas odnowienia broni.'],
+        dynamite: ['Purchase Patrol Back-Dynamite and kill an alien with dynamite. Normal weapon cooldowns apply.', 'Kup Dynamit na plecy i zabij kosmitę dynamitem. Obowiązuje zwykły czas odnowienia broni.'],
+        mine: ['Purchase Artificial Poo Mines and kill an alien with a poo mine. Normal weapon cooldowns apply.', 'Kup Sztuczne miny-kupy i zabij kosmitę miną-kupą. Obowiązuje zwykły czas odnowienia broni.'],
+        police: ['An alien must die from police gunfire, including during a hostage breach or ordinary shooting.', 'Kosmita musi zginąć od strzałów policji, także podczas szturmu w sprawie zakładników lub zwykłej strzelaniny.'],
+        negotiation: ['A Star Patrol captain must successfully negotiate the Perveesaurus hostage situation, and the alien must die after the negotiation.', 'Kapitan Gwiezdnego Patrolu musi skutecznie wynegocjować uwolnienie zakładników Perveesaurusa, a kosmita musi zginąć po negocjacjach.'],
+      };
+      if (rules[key]) return choose(...rules[key]);
+    }
+    if (group === 'elevatorModel' && C.MODELS[key]) {
+      const model = C.MODELS[key];
+      const modelName = t(model.name);
+      if (key === 'rattlebox') return choose(
+        `${modelName} is owned from the start.`,
+        `${modelName} jest własnością gracza od początku.`);
+      let text = choose(`Purchase ${modelName} in the Elevator Shop.`, `Kup model ${modelName} w sklepie z windami.`);
+      if (model.unlock) text += choose(` Available in the shop from shift ${model.unlock}.`, ` Dostępny w sklepie od zmiany ${model.unlock}.`);
+      if (/^campaign\d+$/.test(key)) text += choose(
+        ' The mystery seller can also grant this campaign model ahead of its shop unlock.',
+        ' Tajemniczy sprzedawca może też przyznać ten model kampanii przed odblokowaniem go w sklepie.');
+      return text;
+    }
+    if (group === 'elevatorRarity') {
+      const rules = {
+        special: ['Buy a mystery cabin with at least one ability.', 'Kup tajemniczą kabinę z co najmniej jedną zdolnością.'],
+        rare: ['Buy a rare mystery cabin with exactly one ability (75% chance).', 'Kup rzadką tajemniczą kabinę z dokładnie jedną zdolnością (75% szansy).'],
+        ultraRare: ['Buy an ultra-rare mystery cabin with exactly two abilities (20% chance).', 'Kup bardzo rzadką tajemniczą kabinę z dokładnie dwiema zdolnościami (20% szansy).'],
+        legendary: ['Buy a legendary mystery cabin with three abilities (5% chance).', 'Kup legendarną tajemniczą kabinę z trzema zdolnościami (5% szansy).'],
+      };
+      if (rules[key]) return choose(...rules[key]);
+    }
+    if (group === 'elevatorAbility' && C.CABIN_ABILITIES.includes(key)) {
+      const abilityNames = {
+        oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy',
+        clean: 'Slow cleaning', repair: 'Slow repair', unjammable: 'Unjammable',
+        claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
+        grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed',
+      };
+      const ability = t(abilityNames[key]);
+      return choose(
+        `Buy a mystery cabin and roll ${ability}. One-ability rare cabins draw from the basic ability pool; ultra-rare and legendary cabins draw from all abilities.`,
+        `Kup tajemniczą kabinę i wylosuj zdolność: ${ability}. Rzadkie kabiny z jedną zdolnością losują z podstawowej puli; bardzo rzadkie i legendarne ze wszystkich zdolności.`);
     }
     if (group === 'super') return choose(
       `Fill the SUPER bar with happy trips. ${name} must be randomly selected and triggered.`,

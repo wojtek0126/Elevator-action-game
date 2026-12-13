@@ -6,6 +6,18 @@
   const KOE = (G.KOE = G.KOE || {});
   const C = KOE.config;
   const T = C.TUNING;
+  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus' };
+  const CABIN_ABILITY_NAMES = {
+    oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
+    unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
+    grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed',
+  };
+  const ALIEN_KILL_LABELS = {
+    selfLaser: 'Alien killed by own laser', alienLaser: 'Alien killed by another alien', accident: 'Alien curiosity accident',
+    patrolGun: 'Alien killed by Star Patrol gunfire', grenade: 'Alien killed by grenade', bomb: 'Alien killed by bomb',
+    dynamite: 'Alien killed by dynamite', mine: 'Alien killed by poo mine', police: 'Alien killed by police',
+    negotiation: 'Alien killed after negotiation',
+  };
   const SPECIAL_ACHIEVEMENTS = new Set(['incident:disruptor', 'incident:marauder', 'incident:daniel',
     'incident:blobfish', 'incident:dick', 'incident:santa', 'incident:grinch', 'incident:towerEngineer',
     'incident:towerSaboteur', 'visitor:ceo']);
@@ -15,6 +27,13 @@
       .map(([key, def]) => ({ id: 'visitor:' + key, group: 'Visitors', label: def.name, reward: 50 })),
     ...Object.entries(C.SERVICES).map(([key, def]) => ({ id: 'service:' + key, group: 'Services', label: def.name, reward: 50 })),
     ...Object.entries(C.UPGRADES).map(([key, def]) => ({ id: 'upgrade:' + key, group: 'Improvements', label: def.name, reward: 100 })),
+    ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alien:' + key, group: 'Aliens', label: 'Spot ' + name, reward: 100 })),
+    ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alienDefeat:' + key, group: 'Alien eliminations', label: 'Defeat ' + name, reward: 100 })),
+    ...Object.entries(ALIEN_KILL_LABELS).map(([key, label]) => ({ id: 'alienKill:' + key, group: 'Alien eliminations', label, reward: 100 })),
+    ...Object.entries(C.MODELS).map(([key, def]) => ({ id: 'elevatorModel:' + key, group: 'Elevators', label: def.name, reward: 100 })),
+    ...Object.entries({ special: 'Special mystery elevator', rare: 'Rare elevator', ultraRare: 'Ultra-rare elevator', legendary: 'Legendary elevator' })
+      .map(([key, label]) => ({ id: 'elevatorRarity:' + key, group: 'Elevators', label, reward: 100 })),
+    ...Object.entries(CABIN_ABILITY_NAMES).map(([key, name]) => ({ id: 'elevatorAbility:' + key, group: 'Elevators', label: 'Cabin ability: ' + name, reward: 100 })),
     ...Object.entries(C.SUPER_EVENTS).map(([key, def]) => ({ id: 'super:' + key, group: 'Events', label: def.name, reward: 100 })),
     ...Object.entries(C.ROOF_EVENTS).map(([key, def]) => ({ id: 'roof:' + key, group: 'Events', label: def.name, reward: 500 })),
     { id: 'event:dogs', group: 'Events', label: 'Dog invasion', reward: 500 },
@@ -44,7 +63,7 @@
     reward: achievement.reward * (SPECIAL_ACHIEVEMENTS.has(achievement.id) ? 5 : achievement.group === 'Events' ? 3 : 2),
   }));
   const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((achievement) => [achievement.id, achievement]));
-  const newAchievements = () => ({ unlocked: {}, toilets: 0, presents: 0, upgradesIndexed: true });
+  const newAchievements = () => ({ unlocked: { 'elevatorModel:rattlebox': true }, toilets: 0, presents: 0, upgradesIndexed: true, collectionIndexed: true });
 
   function unlockAchievement(s, id) {
     const achievement = ACHIEVEMENT_BY_ID[id];
@@ -8530,6 +8549,16 @@
     e.doorT = 0;
   }
 
+  function elevatorAchievementIds(e) {
+    const ids = ['elevatorModel:' + e.model];
+    if (e.abilities.length) {
+      ids.push('elevatorRarity:special');
+      ids.push('elevatorRarity:' + (e.abilities.length === 3 ? 'legendary' : e.abilities.length === 2 ? 'ultraRare' : 'rare'));
+      for (const ability of e.abilities) ids.push('elevatorAbility:' + ability);
+    }
+    return ids;
+  }
+
   function buyModel(s, modelKey, idx) {
     const m = C.MODELS[modelKey];
     const e = s.elevators[idx];
@@ -8543,6 +8572,7 @@
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
     installElevatorModel(s, e, modelKey);
+    unlockAchievement(s, 'elevatorModel:' + modelKey);
     return { ok: true, msg: m.name + ' installed in elevator ' + e.id + '!' };
   }
 
@@ -8582,6 +8612,7 @@
     for (let i = 0; i < count; i++) e.abilities.push(pool.splice(Math.floor(rnd(s) * pool.length), 1)[0]);
     e.cabinTitle = pick(s, C.MYSTERY_NAMES[count]);
     e.repairPart = repairPart;
+    for (const id of elevatorAchievementIds(e)) unlockAchievement(s, id);
     const rarity = count === 3 ? 'Legendary' : count === 2 ? 'Ultra-rare' : 'Rare';
     return { ok: true, msg: rarity + ' ' + e.cabinTitle + ' installed in elevator ' + e.id + ': ' + e.abilities.join(', ') + '.' };
   }
@@ -9137,7 +9168,6 @@
   }
 
   // ---------- alien invasion ----------
-  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus' };
   const INVASION_SHIP_X = 250;
   const EAGLE_X = 305;
   const TOP_FLOOR = C.FLOORS - 1;
@@ -9264,7 +9294,7 @@
           emit(s, 'sfx', null, { sfx: 'gunfire', floor: a.floor, x: a.x });
           emit(s, 'blood', null, { floor: a.floor, x: a.x, dir: 1, big: true });
           const captain = s.invasion.patrol?.members[0];
-          killAlien(s, a, 'was shot after negotiating', captain?.id);
+          killAlien(s, a, 'was shot after negotiating', captain?.id, 'negotiation');
           if (captain) patrolKillCelebration(s.invasion.patrol, 'tepy chuj');
         } else h.phase = 'locked';
       }
@@ -9309,6 +9339,7 @@
   function landAlienWave(s, types, shipKind = 'saucer') {
     s.alienInvasionTriggered = true;
     const aliens = types.map((type, i) => makeAlien(s, type, i));
+    for (const type of new Set(types)) unlockAchievement(s, 'alien:' + type);
     const inv = s.invasion;
     if (!inv || (inv.phase === 'done' && !inv.explosives.length && !inv.aliens.some((a) => a.dynamite))) {
       s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0,
@@ -9390,7 +9421,7 @@
     if (gained) emit(s, 'good', m.name + ' reached Star Patrol level ' + m.level + '!', { floor: m.floor, x: m.x });
   }
 
-  function killAlien(s, a, why, memberId) {
+  function killAlien(s, a, why, memberId, method) {
     if (!aliveAlien(a)) return;
     releaseHostages(s, a, 'freed');
     if (a.lift?.phase === 'riding') {
@@ -9403,6 +9434,8 @@
     }
     delete a.lift;
     a.state = 'dead';
+    unlockAchievement(s, 'alienDefeat:' + a.type);
+    unlockAchievement(s, 'alienKill:' + method);
     positiveTask(s, 0);
     awardPatrolXp(s, memberId);
     a.hp = 0;
@@ -9491,7 +9524,7 @@
       if (rnd(s) < 0.5) {
         a.hp -= T.alienLaserDamage;
         emit(s, 'alarm', ALIEN_NAMES[a.type] + ' shot itself in the foot: -' + T.alienLaserDamage + ' HP.', { floor: a.floor, x: a.x });
-        if (a.hp <= 0) killAlien(s, a, 'died of its own laser');
+        if (a.hp <= 0) killAlien(s, a, 'died of its own laser', null, 'selfLaser');
         return;
       }
       if (rnd(s) >= 0.1) continue;
@@ -9680,7 +9713,7 @@
     a.hp = Math.max(0, a.hp - 5);
     if (a.accidentKind === 'dirty') markStains(s, a, { pee: true });
     emit(s, 'alarm', 'Doodlosaur had a curiosity accident: -5 HP.', { floor: a.floor, x: a.x });
-    if (a.hp <= 0) killAlien(s, a, 'had one curiosity accident too many');
+    if (a.hp <= 0) killAlien(s, a, 'had one curiosity accident too many', null, 'accident');
   }
 
   function curiousInteraction(s, a) {
@@ -10008,7 +10041,7 @@
       alienSay(a, 'ZAP!', 0.8);
       if (rnd(s) < 0.5) {
         o.hp -= T.alienLaserDamage;
-        if (o.hp <= 0) killAlien(s, o, 'was shot dead by another alien');
+        if (o.hp <= 0) killAlien(s, o, 'was shot dead by another alien', null, 'alienLaser');
       }
     }
   }
@@ -10054,7 +10087,7 @@
       if (!['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
         a.x = clamp(a.x + a.ragDir * 12, 6, C.WORLD_W - 6);
       }
-      if (a.hp === 0) killAlien(s, a, 'was caught in a Star Patrol explosion', owner);
+      if (a.hp === 0) killAlien(s, a, 'was caught in a Star Patrol explosion', owner, type);
     }
     if (type === 'grenade' || type === 'bomb') {
       const inBlast = (actor) => actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
@@ -10214,7 +10247,7 @@
         continue;
       }
       if (target.hp <= 0) {
-        killAlien(s, target, 'was gunned down by the Star Patrol', m.id);
+        killAlien(s, target, 'was gunned down by the Star Patrol', m.id, 'patrolGun');
         killed = true;
       }
     }
@@ -10302,7 +10335,7 @@
       if (f.overkill) {
         f.deadT = (f.deadT || 0) + dt;
         if (f.deadT >= 2.2) {
-          killAlien(s, a, 'was gunned down by the Star Patrol', cap.id);
+          killAlien(s, a, 'was gunned down by the Star Patrol', cap.id, 'patrolGun');
           patrolKillCelebration(p, 'tepy ch...');
           p.finale = null;
         }
@@ -10788,7 +10821,7 @@
         emit(s, 'sfx', null, { sfx: 'gunfire', floor: target.floor, x: target.x });
         releaseHostages(s, target, 'police');
         if (rnd(s) < 0.5) knockOutAlien(s, target, 'Police knocked out Perveesaurus.');
-        else killAlien(s, target, 'was shot by police');
+        else killAlien(s, target, 'was shot by police', null, 'police');
         pol.target = null;
         pol.arrestT = 0;
       }
@@ -10820,7 +10853,7 @@
           alienBeam(s, target, o.x, 0.35);
           if (rnd(s) < 0.5) {
             target.hp -= T.alienLaserDamage;
-            if (target.hp <= 0) killAlien(s, target, 'shot itself dead while fighting the police');
+            if (target.hp <= 0) killAlien(s, target, 'shot itself dead while fighting the police', null, 'selfLaser');
           } else if (rnd(s) < 0.1) {
             o.hp -= T.alienLaserDamage;
             emit(s, 'alarm', 'An alien laser hit a police officer: -' + T.alienLaserDamage + ' HP.', { floor: o.floor, x: o.x });
@@ -10830,7 +10863,7 @@
         o.beam = { x: target.x, floor: target.floor, t: 0.3 };
         if (rnd(s) < 0.5) {
           target.hp -= T.alienLaserDamage;
-          if (target.hp <= 0) killAlien(s, target, 'was shot dead by the police');
+          if (target.hp <= 0) killAlien(s, target, 'was shot dead by the police', null, 'police');
         }
       }
     }
@@ -11249,9 +11282,11 @@
       if (s.achievements === undefined) {
         s.achievements = newAchievements();
         s.achievements.upgradesIndexed = false;
+        s.achievements.collectionIndexed = false;
       } else if (object(s.achievements) && s.achievements.upgradesIndexed === undefined) {
         s.achievements.upgradesIndexed = false;
       }
+      if (object(s.achievements) && s.achievements.collectionIndexed === undefined) s.achievements.collectionIndexed = false;
       if (s.towerEncounterTriggered === undefined) s.towerEncounterTriggered = s.day > 5 || (s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond);
       if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.alienInvasionTriggered === undefined) s.alienInvasionTriggered = s.day > 2;
@@ -11884,7 +11919,7 @@
       Number.isFinite(charge.sniffT) && charge.sniffT >= 0 && charge.sniffT < 3;
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
         !object(s.achievements) || !object(s.achievements.unlocked) ||
-        typeof s.achievements.upgradesIndexed !== 'boolean' ||
+        typeof s.achievements.upgradesIndexed !== 'boolean' || typeof s.achievements.collectionIndexed !== 'boolean' ||
         !Object.entries(s.achievements.unlocked).every(([id, value]) => Object.prototype.hasOwnProperty.call(ACHIEVEMENT_BY_ID, id) && value === true) ||
         !Number.isInteger(s.achievements.toilets) || s.achievements.toilets < 0 || s.achievements.toilets > 10 ||
         !Number.isInteger(s.achievements.presents) || s.achievements.presents < 0 || s.achievements.presents > 50 ||
@@ -12201,6 +12236,16 @@
         if (s.upgrades[key]) s.achievements.unlocked['upgrade:' + key] = true;
       }
       s.achievements.upgradesIndexed = true;
+    }
+    if (!s.achievements.collectionIndexed) {
+      for (const e of s.elevators) {
+        for (const id of elevatorAchievementIds(e)) s.achievements.unlocked[id] = true;
+      }
+      for (const a of s.invasion?.aliens || []) s.achievements.unlocked['alien:' + a.type] = true;
+      for (const key of ['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine']) {
+        if (s.upgrades[key]) s.achievements.unlocked['upgrade:' + key] = true;
+      }
+      s.achievements.collectionIndexed = true;
     }
     return s;
   }

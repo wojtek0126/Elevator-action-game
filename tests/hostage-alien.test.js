@@ -60,6 +60,7 @@ function patrol(s, floor, x) {
 test('shift six waves create 50HP aliens and a locked crisis survives saves and times out', () => {
   const { s, a } = setup();
   assert.equal(a.hp, 50);
+  assert.equal(s.achievements.unlocked['alien:perveesaurus'], true);
   const spot = sim.toiletLocations(s)[0];
   const p = toiletVisitor(s, spot);
   lock(s, a);
@@ -128,6 +129,8 @@ test('successful negotiation frees the hostage and credits the captain', () => {
   advance(s, 3.1);
   assert.equal(person.state, 'dining');
   assert.equal(a.state, 'dead');
+  assert.equal(s.achievements.unlocked['alienDefeat:perveesaurus'], true);
+  assert.equal(s.achievements.unlocked['alienKill:negotiation'], true);
   assert.equal(p.members[0].say, 'tepy chuj');
   assert.ok(s.patrolXp.captain > 0);
 });
@@ -147,6 +150,7 @@ test('door bomb waits for the entire squad and instantly kills the alien', () =>
   p.members.forEach((m) => { m.floor = spot.floor; m.x = spot.x - 110; m.order = null; });
   advance(s, 6.1);
   assert.equal(a.state, 'dead');
+  assert.equal(s.achievements.unlocked['alienKill:bomb'], true);
   assert.ok(s.events.some((event) => event.kind === 'alienExplosion' && event.dismember));
 });
 

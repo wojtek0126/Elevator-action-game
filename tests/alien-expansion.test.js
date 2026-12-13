@@ -189,6 +189,8 @@ test('curiosity accidents remove exactly 5 HP and cannot create duplicate deaths
     const { s, a } = curious('dispenser');
     advance(s, 0.05);
     assert.equal(a.hp, 45);
+    assert.equal(s.achievements.unlocked['alienDefeat:doodlosaur'], undefined);
+    assert.equal(s.achievements.unlocked['alienKill:accident'], undefined);
     assert.ok(a.accidentT > 0);
     a.hp = 5;
     a.curiosity = { kind: 'bin', index: 0, phase: 'inspect', t: T.curiousInspectSeconds };
@@ -197,6 +199,8 @@ test('curiosity accidents remove exactly 5 HP and cannot create duplicate deaths
     advance(s, 0.05);
     assert.equal(a.state, 'dead');
     assert.equal(a.hp, 0);
+    assert.equal(s.achievements.unlocked['alienDefeat:doodlosaur'], true);
+    assert.equal(s.achievements.unlocked['alienKill:accident'], true);
     const count = s.incidents.filter((inc) => inc.type === 'corpse' && inc.victim === 'Doodlosaur').length;
     advance(s, 0.2);
     assert.equal(s.incidents.filter((inc) => inc.type === 'corpse' && inc.victim === 'Doodlosaur').length, count);
@@ -268,6 +272,8 @@ test('grenades and bombs use exact fuses and award kill XP and joy only once', (
     assert.notEqual(a.state, 'dead');
     advance(s, 0.2);
     assert.equal(a.state, 'dead');
+    assert.equal(s.achievements.unlocked['alienDefeat:doodlosaur'], true);
+    assert.equal(s.achievements.unlocked['alienKill:' + type], true);
     assert.equal(m.xp, 5);
     assert.equal(s.joyTotal, joy + T.positiveTaskJoy);
     advance(s, 0.5);
@@ -300,6 +306,7 @@ test('dynamite requires contact and a valid fuse, survives saves, counts down an
   advance(loaded, 0.2);
   assert.equal(a.state, 'dead');
   assert.equal(a.dynamite, undefined);
+  assert.equal(s.achievements.unlocked['alienKill:dynamite'], true);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
 });
 
@@ -313,6 +320,7 @@ test('an artificial poo mine attracts an active alien and detonates only after s
   assert.ok(a.x < m.x + 45);
   advance(s, 5);
   assert.equal(a.state, 'dead');
+  assert.equal(s.achievements.unlocked['alienKill:mine'], true);
   assert.equal(s.invasion.explosives.length, 0);
   assert.equal(p.members[0].say, 'tepe chuje');
 });

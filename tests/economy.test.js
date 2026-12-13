@@ -47,7 +47,7 @@ test('purchases charge the current shift price and reject insufficient funds', (
   const actions = [
     { base: config.HIRE_PRICE.janitor, buy: (s) => sim.hire(s, 'janitor') },
     { base: config.UPGRADES.muzak.price, price: sim.improvementPrice, buy: (s) => sim.buyUpgrade(s, 'muzak'), reward: 200 },
-    { base: config.MODELS.steady.price, price: sim.improvementPrice, buy: (s) => sim.buyModel(s, 'steady', 0) },
+    { base: config.MODELS.steady.price, price: sim.improvementPrice, buy: (s) => sim.buyModel(s, 'steady', 0), reward: 200 },
     { base: config.ITEMS.coffee.price, buy: (s) => {
       Object.assign(s.crew[0], { floor: 0, x: config.DISPENSER_X });
       return sim.buyItem(s, s.crew[0].id, 0, 'coffee');
