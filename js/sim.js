@@ -7620,8 +7620,9 @@
       c.state = 'idle';
       c.seat = null;
       emit(s, 'good', c.name + ' recovered and is resuming work.');
-      if (resume && !performAction(s, c.id, resume)) {
-        emit(s, 'alarm', c.name + ' could not resume the previous assignment.');
+      if (resume) {
+        if (!performAction(s, c.id, resume)) emit(s, 'alarm', c.name + ' could not resume the previous assignment.');
+        else if (resume.intent?.lootLust && c.goal?.intent) c.goal.intent.lootLust = true;
       }
     }
   }
@@ -8211,6 +8212,26 @@
     }
   }
 
+  function setLootLust(s, crewId, enabled) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!c || c.role !== 'manager' || typeof enabled !== 'boolean') return { ok: false, msg: 'Select a manager.' };
+    if (!c.lootLust) return { ok: false, msg: 'Buy Loot Lust training first.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Loot Lust can only be changed during an active shift.' };
+    if (enabled && (c.hp <= 0 || c.exhausted || ['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state))) {
+      return { ok: false, msg: 'Only an active manager can start Loot Lust.' };
+    }
+    c.lootLustOn = enabled;
+    if (enabled) c.awaitingOrders = false;
+    else {
+      if (c.autoRecovery?.resume?.intent?.lootLust) c.autoRecovery.resume = null;
+      if (c.goal?.intent?.lootLust) {
+        if (c.state === 'riding') commandCrew(s, c.id, c.liftTarget, c.x);
+        else clearCrewGoal(c);
+      }
+    }
+    return { ok: true, msg: c.name + (enabled ? ' is seeking loot. Manual orders still take priority.' : ' stopped seeking loot.') };
+  }
+
   function updateLootLust(s) {
     for (const c of s.crew) {
       const intent = c.goal?.intent;
@@ -8222,7 +8243,7 @@
             !s.furniture[intent.index].stolen && !s.furniture[intent.index].flight;
         if (!available) clearCrewGoal(c);
       }
-      if (c.role !== 'manager' || !c.lootLust || c.awaitingOrders || c.autoRecovery || c.fleeing ||
+      if (c.role !== 'manager' || !c.lootLust || c.lootLustOn === false || c.awaitingOrders || c.autoRecovery || c.fleeing ||
           c.hp <= 0 || c.stamina <= 0 || c.exhausted || c.terrified > 0 || c.state !== 'idle' ||
           c.goal || c.task || c.follow || c.patrol || c.careFloor !== null) continue;
       const targets = [
@@ -8509,6 +8530,7 @@
       s.money -= cost;
       if (loot) {
         c.lootLust = true;
+        c.lootLustOn = true;
         unlockAchievement(s, 'upgrade:' + key);
         return { ok: true, msg: 'Loot Lust trained: ' + c.name + '.' };
       }
@@ -10712,6 +10734,7 @@
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
       (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
+      (c.lootLustOn === undefined || (c.lootLust === true && typeof c.lootLustOn === 'boolean')) &&
       (c.carRespect === undefined || (c.role === 'manager' && [1, 2].includes(c.carRespect))) &&
       numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       (c.litterLoad === undefined || (c.role === 'janitor' && Number.isInteger(c.litterLoad) &&
@@ -11383,7 +11406,7 @@
     commandCrew, moveCrewTo, patrolCommand, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
-    setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
+    setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,

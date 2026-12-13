@@ -99,3 +99,104 @@ test('new manual orders interrupt looting and automatic recovery takes priority'
   assert.ok(manager.autoRecovery);
   assert.notEqual(manager.goal?.intent?.type, 'collectTip');
 });
+
+test('Loot Lust can be switched off and on without affecting manual collection or training', () => {
+  const { s, manager } = setup();
+  const tip = { id: s.nextId++, floor: 4, x: 300, money: 20, age: 0 };
+  s.cashTips.push(tip);
+  assert.equal(sim.setLootLust(s, manager.id, true).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'lootLust', manager.id).ok, true);
+  advance(s, 0.05);
+  assert.equal(manager.goal.intent.lootLust, true);
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.goal, null);
+  assert.equal(manager.lootLust, true);
+  advance(s, 1);
+  assert.equal(manager.goal, null);
+  assert.equal(sim.performAction(s, manager.id, { intent: { type: 'collectTip', id: tip.id } }), true);
+  assert.equal(sim.setLootLust(s, manager.id, true).ok, true);
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.goal.intent.type, 'collectTip');
+  advance(s, 5);
+  assert.equal(s.cashTips.length, 0);
+  s.cashTips.push({ id: s.nextId++, floor: 4, x: 350, money: 20, age: 0 });
+  assert.equal(sim.setLootLust(s, manager.id, true).ok, true);
+  advance(s, 0.05);
+  assert.equal(manager.goal.intent.lootLust, true);
+});
+
+test('Loot Lust setting persists, migrates old saves as enabled and rejects invalid values', () => {
+  const { s, manager } = setup();
+  sim.buyUpgrade(s, 'lootLust', manager.id);
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  const saved = JSON.parse(sim.serialize(s));
+  assert.equal(sim.deserialize(JSON.stringify(saved)).crew[0].lootLustOn, false);
+  delete saved.crew[0].lootLustOn;
+  const old = sim.deserialize(JSON.stringify(saved));
+  old.cashTips.push({ id: old.nextId++, floor: 4, x: 300, money: 20, age: 0 });
+  advance(old, 0.05);
+  assert.equal(old.crew[0].goal.intent.type, 'collectTip');
+  saved.crew[0].lootLustOn = 'yes';
+  assert.throws(() => sim.deserialize(JSON.stringify(saved)), /Invalid/);
+});
+
+test('disabling Loot Lust cancels automatic work queued for recovery, not recovery itself', () => {
+  const { s, manager } = setup();
+  s.cashTips.push({ id: s.nextId++, floor: 4, x: 300, money: 20, age: 0 });
+  sim.buyUpgrade(s, 'lootLust', manager.id);
+  advance(s, 0.05);
+  s.upgrades.autoRecovery = true;
+  manager.stamina = 20;
+  advance(s, 0.05);
+  assert.equal(manager.autoRecovery.resume.intent.lootLust, true);
+  const recovery = manager.autoRecovery;
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.autoRecovery, recovery);
+  assert.equal(recovery.resume, null);
+});
+
+test('loot resumed after recovery remains an automatic order that can be stopped', () => {
+  const { s, manager } = setup();
+  s.cashTips.push({ id: s.nextId++, floor: 4, x: 300, money: 20, age: 0 });
+  sim.buyUpgrade(s, 'lootLust', manager.id);
+  advance(s, 0.05);
+  s.upgrades.autoRecovery = true;
+  manager.stamina = 20;
+  advance(s, 0.05);
+  const seat = config.REST_CHAIRS[0];
+  manager.autoRecovery.stage = 'chair';
+  Object.assign(manager, { state: 'seated', floor: seat.floor, x: seat.x, seat, goal: null, stamina: 90 });
+  advance(s, 0.05);
+  assert.equal(manager.goal.intent.lootLust, true);
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.goal, null);
+});
+
+test('turning off Loot Lust while on stairs ends travel at the next floor', () => {
+  const { s, manager } = setup();
+  sim.buyUpgrade(s, 'lootLust', manager.id);
+  s.cashTips.push({ id: s.nextId++, floor: 8, x: 250, money: 20, age: 0 });
+  advance(s, 0.05);
+  Object.assign(manager, { state: 'stairs', x: config.STAIRS_X + 8, stairsT: 0 });
+  const floor = manager.floor;
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.goal.intent.type, 'finishTransit');
+  advance(s, config.TUNING.stairsSecondsPerFloor + 1);
+  assert.equal(manager.floor, floor + 1);
+  assert.equal(s.cashTips.length, 1);
+});
+
+test('turning off Loot Lust while riding finishes the lift journey without collecting', () => {
+  const { s, manager } = setup();
+  sim.buyUpgrade(s, 'lootLust', manager.id);
+  s.cashTips.push({ id: s.nextId++, floor: 8, x: 250, money: 20, age: 0 });
+  for (let i = 0; i < 300 && manager.state !== 'riding'; i++) advance(s, 0.05);
+  assert.equal(manager.state, 'riding');
+  assert.equal(sim.setLootLust(s, manager.id, false).ok, true);
+  assert.equal(manager.state, 'riding');
+  assert.equal(manager.goal.intent, null);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  advance(s, 10);
+  assert.notEqual(manager.state, 'riding');
+  assert.equal(s.cashTips.length, 1);
+});

@@ -331,7 +331,7 @@
       (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') +
       (c.torch ? ' Wearing an emergency torch.' : '') +
       (c.survivalInstinct ? ' Survival Instinct: avoids B2.' : '') +
-      (c.lootLust ? ' Loot Lust: seeks collectibles.' : '') +
+      (c.lootLust ? (c.lootLustOn !== false ? ' Loot Lust: seeks collectibles.' : ' Loot Lust: disabled.') : '') +
       (c.carRespect ? ' Car Respect Tier ' + c.carRespect + '.' : '') +
       (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
@@ -354,6 +354,12 @@
     $('patrol-crew').disabled = !c || (!c.patrol && (unavailable || (!securityPatrol && (!state.upgrades.patrol || c.level < 3))));
     $('patrol-crew').title = securityPatrol ? 'Security guards patrol from level 1. Manual orders take priority.' :
       'Requires Crew Auto-Patrol and crew level 3. Manual orders take priority.';
+    const looting = !!c && !!c.lootLust && c.lootLustOn !== false;
+    $('loot-lust-crew').textContent = looting ? 'STOP LOOT LUST' : 'LOOT LUST';
+    $('loot-lust-crew').setAttribute('aria-pressed', String(looting));
+    $('loot-lust-crew').disabled = !c || c.role !== 'manager' || !c.lootLust || !!state.over || state.dayEnded || state.won ||
+      (!looting && unavailable);
+    $('loot-lust-crew').title = 'Requires Loot Lust training. The manager seeks collectibles when idle; manual orders take priority.';
     $('animal-watch-crew').textContent = c && c.animalWatch ? 'STOP ANIMAL WATCH' : 'ANIMAL WATCH';
     $('animal-watch-crew').setAttribute('aria-pressed', String(!!c && c.animalWatch));
     $('animal-watch-crew').disabled = !c || c.role !== 'janitor' || !!state.over || state.dayEnded || state.won ||
@@ -1762,6 +1768,12 @@
     $('patrol-crew').addEventListener('click', () => {
       const c = state.crew.find((person) => person.id === selectedCrew);
       const result = sim.setCrewPatrol(state, selectedCrew, c ? !c.patrol : true);
+      showToast(result.msg);
+      updateUi();
+    });
+    $('loot-lust-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      const result = sim.setLootLust(state, selectedCrew, c ? c.lootLustOn === false : true);
       showToast(result.msg);
       updateUi();
     });
