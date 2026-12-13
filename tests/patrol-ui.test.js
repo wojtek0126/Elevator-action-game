@@ -121,8 +121,17 @@ async function exerciseUi() {
   click(cards()[0]);
   check(cards()[1].textContent.includes('LV 2') && cards()[1].textContent.includes('8/15 XP'), 'cumulative XP progress');
   click(cards()[1].querySelector('.crew-icon'));
-  check(document.querySelector('#special-forces-upgrade-list').children.length === 5, 'special forces upgrades');
+  check(document.querySelector('#special-forces-upgrade-list').children.length === 6, 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
+  click(cards()[1].querySelector('.crew-icon'), 0);
+  const training = [...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
+    .find((row) => row.textContent.includes('Self-Preservation'));
+  check(training && !training.querySelector('button').disabled, 'selected patrol training unavailable');
+  training.querySelector('button').click();
+  check(members[0].selfPreservation && !members[1].selfPreservation, 'training must apply only to selected member');
+  check([...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
+    .find((row) => row.textContent.includes('Self-Preservation')).querySelector('button').textContent === 'OWNED',
+    'trained member should show owned');
   const autoAttack = () => cards()[1].querySelector('[data-act="autoAttack"]');
   check(autoAttack()?.getAttribute('aria-pressed') === 'false', 'auto attack must default off');
   autoAttack().focus();

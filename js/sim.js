@@ -6,7 +6,7 @@
   const KOE = (G.KOE = G.KOE || {});
   const C = KOE.config;
   const T = C.TUNING;
-  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus' };
+  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler' };
   const CABIN_ABILITY_NAMES = {
     oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
@@ -545,8 +545,10 @@
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
+      macaoWaveMilestone: 0,
       curiousBusTriggered: false,
       patrolXp: { captain: 0, slim: 0, fat: 0 },
+      patrolTraining: { captain: false, slim: false, fat: false },
       invasion: null,
       spaceAmbulance: { phase: 'idle', patientId: null, queue: [], timer: 0, quote: null, quoteIndex: -1 },
       crew: [],
@@ -1011,6 +1013,8 @@
   function toiletOccupancy(s, floor) {
     return s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
       s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length +
+      (s.invasion?.aliens || []).filter((a) => a.type === 'suckodoodler' && a.state === 'active' &&
+        a.cards?.phase === 'using' && a.floor === floor).length +
       s.incidents.filter((inc) => (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using' ||
         inc.type === 'santa' && inc.santaWcT > 0) &&
         inc.floor === floor && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0)).length;
@@ -8876,6 +8880,7 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
     if (/^multitasking[123]$/.test(key)) {
       const c = s.crew.find((member) => member.id === crewId);
@@ -9446,7 +9451,7 @@
   const INVASION_SHIP_X = 250;
   const EAGLE_X = 305;
   const TOP_FLOOR = C.FLOORS - 1;
-  const aliveAlien = (a) => a.state !== 'dead' && a.state !== 'arrested';
+  const aliveAlien = (a) => !['dead', 'arrested', 'departed'].includes(a.state);
   const liveAliens = (s) => s.invasion ? s.invasion.aliens.filter(aliveAlien) : [];
   const heldHostage = (s, id) => !!s.invasion?.aliens.some((a) =>
     a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && a.hostage?.hostageIds.includes(id));
@@ -9601,19 +9606,24 @@
 
   function makeAlien(s, type, i) {
     const a = {
-      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
+      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'suckodoodler' ? 70 : type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
       mode: 'drop', dropT: 4.6 + i * 0.8, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
       ragT: 0, ragDir: 1, flip: 0, fallen: false, cornered: false,
     };
     if (type === 'doodlosaur') a.curiosity = { kind: 'canteen', index: 0, phase: 'travel', t: 0 };
     if (type === 'perveesaurus') a.hostage = { phase: 'travel', toiletIndex: rint(s, 0, toiletLocations(s).length - 1), hostageIds: [], remaining: 300, attempted: false };
+    if (type === 'suckodoodler') a.cards = { phase: 'toilet', t: 0, step: 0, partner: 0, seat: i % 2, toilet: -1 };
     return a;
   }
 
   function landAlienWave(s, types, shipKind = 'saucer') {
     s.alienInvasionTriggered = true;
     const aliens = types.map((type, i) => makeAlien(s, type, i));
+    if (types.every((type) => type === 'suckodoodler') && aliens.length === 2) {
+      aliens[0].cards.partner = aliens[1].id;
+      aliens[1].cards.partner = aliens[0].id;
+    }
     for (const type of new Set(types)) unlockAchievement(s, 'alien:' + type);
     const inv = s.invasion;
     if (!inv || (inv.phase === 'done' && !inv.explosives.length && !inv.aliens.some((a) => a.dynamite) &&
@@ -9636,7 +9646,7 @@
       if (p) {
         p.finale = null;
         p.holdFire = false;
-        if (['leaving', 'takeoff', 'gone'].includes(p.phase)) {
+        if (['leaving', 'takeoff', 'gone'].includes(p.phase) && !p.retreat) {
           p.phase = 'hunt';
           p.members.forEach((m) => { m.aboard = false; m.grouped = false; m.order = null; });
         }
@@ -9658,9 +9668,14 @@
       s.alienWaveMilestone++;
       if (rnd(s) >= T.alienWaveChance) continue;
       const count = rint(s, 1, 3);
-      landAlienWave(s, Array.from({ length: count }, () => pick(s, Object.keys(ALIEN_NAMES).filter((type) => type !== 'perveesaurus' || s.day >= 6))));
+      landAlienWave(s, Array.from({ length: count }, () => pick(s, Object.keys(ALIEN_NAMES).filter((type) =>
+        type !== 'suckodoodler' && (type !== 'perveesaurus' || s.day >= 6)))));
     }
     if (s.day < 4) return;
+    while (s.macaoWaveMilestone < Math.floor(total / 7777)) {
+      s.macaoWaveMilestone++;
+      if (rnd(s) < 0.75) landAlienWave(s, ['suckodoodler', 'suckodoodler'], 'macaoRocket');
+    }
     if (!s.curiousBusTriggered && s.minutes >= T.invasionStartSeconds * T.gameMinutesPerSecond) {
       s.curiousBusTriggered = true;
       landAlienWave(s, Array(6).fill('doodlosaur'), 'bus');
@@ -10098,6 +10113,94 @@
     return { floor: rint(s, lo, hi), x: pick(s, [...C.LEFT_DOORS, ...C.RIGHT_DOORS]) };
   }
 
+  const MACAO_LINES = ['makao', 'spierdalaj mam piki', 'to ty spierdalaj, ja mam wszystkie piki',
+    'oddawaj dwa złote', 'celujesz we mnie zdrajco?', 'bleeeee',
+    'a nie chciałeś pożyczyć zdrajco', 'będzie na korek do pryty'];
+
+  function updateMacaoAlien(s, a, dt) {
+    const scene = a.cards;
+    const partner = s.invasion.aliens.find((other) => other.id === scene.partner);
+    a.retaliationT = Math.max(0, (a.retaliationT || 0) - dt);
+    const target = s.invasion.patrol?.phase === 'hunt' && s.invasion.patrol.members.find((m) =>
+      m.hp > 0 && !m.aboard && !m.lift && m.floor === a.floor && Math.abs(m.x - a.x) < 90);
+    if (target && a.retaliationT === 0 && scene.phase !== 'using') {
+      a.retaliationT = 3;
+      if (target.selfPreservation && target.state === 'active') {
+        target.defenseTarget = a.id;
+        target.defenseT = 3;
+      }
+      a.beam = { ox: a.x, x: target.x, floor: a.floor, t: 0.35, d: 0.35, target: target.id };
+      if (rnd(s) < 0.05) {
+        target.hp = Math.max(0, target.hp - 6);
+        emit(s, 'alarm', 'Suckodoodler shot ' + target.name + ': -6 HP.', { floor: a.floor, x: a.x });
+      }
+    }
+    if (scene.phase === 'toilet') {
+      const spots = toiletLocations(s);
+      let spot = spots[scene.toilet];
+      if (!spot || !toiletAvailable(s, spot.floor)) {
+        const available = spots.map((toilet, index) => ({ toilet, index })).filter(({ toilet }) =>
+          toiletAvailable(s, toilet.floor)).sort((m, n) => Math.abs(m.toilet.floor - a.floor) - Math.abs(n.toilet.floor - a.floor));
+        if (!available.length) {
+          scene.t += dt;
+          if (scene.t >= 30) scene.phase = 'canteen';
+          return;
+        }
+        scene.toilet = available[0].index;
+        spot = available[0].toilet;
+      }
+      if (alienMove(s, a, spot.floor, spot.x, dt) && toiletAvailable(s, spot.floor)) {
+        scene.phase = 'using';
+        scene.t = 15;
+      }
+      return;
+    }
+    if (scene.phase === 'using') {
+      scene.t = Math.max(0, scene.t - dt);
+      if (scene.t === 0) {
+        if (!toiletJammed(s, a.floor) && rnd(s) < C.CANTEEN.jamChance) addIncident(s, 'toiletjam', a.floor, a.x);
+        scene.phase = 'canteen';
+      }
+      return;
+    }
+    if (scene.phase === 'canteen') {
+      if (alienMove(s, a, C.CANTEEN.floor, C.CANTEEN.x + (scene.seat ? 14 : -14), dt)) {
+        scene.phase = 'cards';
+        scene.t = 0;
+      }
+      return;
+    }
+    if (scene.phase === 'cards') {
+      if (!partner || (scene.step < 6 && !aliveAlien(partner))) { scene.phase = 'roof'; return; }
+      if (scene.seat !== 0 || (scene.step < 6 && partner.cards.phase !== 'cards')) return;
+      scene.t += dt;
+      if (scene.t < 60 + scene.step * 3) return;
+      const speaker = [1, 0, 1, 0, 1, 1, 0, 0][scene.step] ? partner : a;
+      alienSay(speaker, MACAO_LINES[scene.step], 3);
+      emit(s, 'info', 'Suckodoodler: ' + MACAO_LINES[scene.step], { floor: speaker.floor, x: speaker.x });
+      scene.step++;
+      if (scene.step === 6) {
+        a.beam = { ox: a.x, x: partner.x, floor: a.floor, t: 0.35, d: 0.35 };
+        killAlien(s, partner, 'was shot during Macao', null, 'alienLaser');
+        partner.ragT = 2;
+        partner.ragDir = 1;
+        emit(s, 'blood', null, { floor: partner.floor, x: partner.x, size: 2 });
+      }
+      if (scene.step === 8) { scene.phase = 'roof'; scene.t = 0; }
+      return;
+    }
+    if (scene.phase === 'roof' && alienMove(s, a, TOP_FLOOR, INVASION_SHIP_X, dt)) {
+      scene.phase = 'pickup';
+      scene.t = 0;
+    } else if (scene.phase === 'pickup') {
+      scene.t += dt;
+      if (scene.t >= 4) {
+        a.state = 'departed';
+        emit(s, 'info', 'The Macao rocket picked up the surviving Suckodoodler.', { floor: TOP_FLOOR, x: a.x });
+      }
+    }
+  }
+
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
     if (a.sayT > 0) a.sayT = Math.max(0, a.sayT - dt);
@@ -10152,6 +10255,10 @@
     if (a.mode === 'flee') {
       if (a.floor !== TOP_FLOOR && !a.lift) a.stairsOnly = true;
       if (alienMove(s, a, TOP_FLOOR, fleeX(), dt)) a.cornered = true;
+      return;
+    }
+    if (a.type === 'suckodoodler') {
+      updateMacaoAlien(s, a, dt);
       return;
     }
     if (a.type === 'perveesaurus') {
@@ -10470,7 +10577,8 @@
   }
 
   function patrolMoveTo(s, m, floor, x, dt) {
-    const res = actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+    const boost = s.invasion?.patrol?.retreat && s.invasion.patrol.phase === 'leaving' ? 1.2 : 1;
+    const res = actorMove(s, m, floor, x, dt, T.walkSpeed * 1.8 * boost, T.stairsSecondsPerFloor * 0.55 / boost);
     const p = s.invasion?.patrol;
     if (p && m.liftFailed) {
       m.liftFailed = false;
@@ -10643,6 +10751,9 @@
     }
     if (m.spitT > 0) m.spitT = Math.max(0, m.spitT - dt);
     if (m.coverEarsT > 0) m.coverEarsT = Math.max(0, m.coverEarsT - dt);
+    if (m.defenseT > 0) m.defenseT = Math.max(0, m.defenseT - dt);
+    if (m.rollT > 0) m.rollT = Math.max(0, m.rollT - dt);
+    if (m.rollCooldown > 0) m.rollCooldown = Math.max(0, m.rollCooldown - dt);
     for (const type of Object.keys(m.cooldowns)) m.cooldowns[type] = Math.max(0, m.cooldowns[type] - dt);
     if (m.recoil > 0) m.recoil = Math.max(0, m.recoil - dt);
     if (m.beam) {
@@ -10654,7 +10765,7 @@
   const patrolLone = (s) => {
     const live = liveAliens(s);
     return live.length === 1 && live[0].state === 'active' && !alienNeedsRescue(s, live[0]) &&
-      live[0].type !== 'perveesaurus' ? live[0] : null;
+      !['perveesaurus', 'suckodoodler'].includes(live[0].type) ? live[0] : null;
   };
 
   function patrolDropHeld(s, m) {
@@ -10715,6 +10826,15 @@
         m.stamina = Math.min(m.maxStamina, m.stamina + T.patrolBurgerRate * dt);
         return;
       }
+      const attacker = m.selfPreservation && m.defenseT > 0 &&
+        inv.aliens.find((a) => a.id === m.defenseTarget && a.state === 'active' && a.floor === m.floor &&
+          a.mode !== 'surrender' && !a.fallen && a.lift?.phase !== 'riding' &&
+          !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && Math.abs(a.x - m.x) <= 90);
+      if (attacker && !m.lift && !m.aboard && m.stamina > 0 &&
+          (!m.order || m.order.autoAttack || m.order.defensive)) {
+        m.order = { type: 'shoot', target: attacker.id, defensive: true };
+      }
+      if (m.order?.defensive && !attacker) m.order = null;
       if (m.order?.autoAttack && (!m.autoAttack || p.holdFire || m.lift || m.aboard ||
           !patrolAutoTargetAvailable(s, m, inv.aliens.find((a) => a.id === m.order.target)))) {
         m.order = null;
@@ -10726,6 +10846,15 @@
       }
       const o = m.order;
       if (!o) return;
+      if (attacker && Math.abs(attacker.x - m.x) <= T.patrolRange && o.type === 'shoot' && o.target === attacker.id && !m.lift) {
+        const away = m.x < attacker.x ? -1 : 1;
+        const dodge = clamp(attacker.x + away * (26 + 8 * Math.sin(s.minutes * 0.5 + m.id)), 6, C.WORLD_W - 6);
+        walk(m, dodge, T.walkSpeed * 1.1, dt);
+        if (!(m.rollCooldown > 0) && rnd(s) < dt * 0.4) {
+          m.rollT = 0.6;
+          m.rollCooldown = 3;
+        }
+      }
       if (o.type === 'drag') return;
       if (m.stamina <= 0) {
         m.order = null;
@@ -10757,7 +10886,7 @@
         return;
       }
       const t = inv.aliens.find((a) => a.id === o.target);
-      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active' && o.type !== 'goto')) {
+      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active' && o.type !== 'goto' && !o.defensive)) {
         m.order = null;
         patrolDropHeld(s, m);
         return;
@@ -11010,6 +11139,10 @@
     p.members.forEach((m) => {
       updatePatrolMember(s, m, dt);
       if (m.state === 'active') actorRiding(s, m, dt);
+      if (p.phase === 'hunt' && m.state === 'active' && m.selfPreservation) {
+        const shooter = inv.aliens.find((a) => a.state === 'active' && a.beam?.t > 0 && a.beam.target === m.id);
+        if (shooter) { m.defenseTarget = shooter.id; m.defenseT = 3; }
+      }
     });
     if (p.queued && (p.queued.t -= dt) <= 0) {
       p.members[0].say = p.queued.text;
@@ -11019,7 +11152,13 @@
     if (p.phase === 'landing') {
       if (p.t >= 4) {
         p.phase = 'deploy';
-        p.members.forEach((m, i) => { m.x = EAGLE_X - 14 + i * 14; m.floor = TOP_FLOOR; });
+        p.members.forEach((m, i) => {
+          if (m.state === 'active' && (!p.recallLanding || m.aboard)) {
+            m.x = EAGLE_X - 14 + i * 14; m.floor = TOP_FLOOR;
+          }
+          m.aboard = false;
+        });
+        p.recallLanding = false;
         emit(s, 'good', '🛸 Eagle 5 has landed. The Star Patrol drops into the tower!', { floor: TOP_FLOOR, x: EAGLE_X });
       }
       return;
@@ -11040,6 +11179,28 @@
       return;
     }
     if (p.phase === 'hunt') {
+      const captain = p.members[0];
+      if (captain.selfPreservation && captain.state === 'active' && captain.hp <= captain.maxHp * 0.1 &&
+          (captain.defenseT > 0 || captain.firing || captain.order?.type === 'shoot' || p.finale)) {
+        const alien = inv.aliens.find((a) => a.id === p.finale?.id);
+        if (alien && alien.state === 'active') { alien.mode = 'wander'; alien.fallen = false; alien.cornered = false; }
+        p.finale = null;
+        p.holdFire = false;
+        p.queued = null;
+        p.retreat = true;
+        p.phase = 'leaving';
+        p.t = 0;
+        p.members.forEach((m) => {
+          releasePatrolCarrier(s, m.id);
+          patrolDropHeld(s, m);
+          m.order = null; m.firing = false; m.grouped = true; m.eatT = 0;
+        });
+        captain.say = 'spierdalamy tepe huje';
+        captain.sayT = 4;
+        captain.sayQ = [];
+        emit(s, 'alarm', 'Star Patrol retreating to Eagle 5. Recall available in 60 seconds after takeoff.');
+        return;
+      }
       if (p.finale) {
         updateFinale(s, p, dt);
         return;
@@ -11055,7 +11216,7 @@
       return;
     }
     if (p.phase === 'leaving') {
-      if (!p.icecream) {
+      if (!p.retreat && !p.icecream) {
         p.icecream = true;
         patrolSpeak(p.members[1], [['My sis steals', 1.2], ['alien icecream', 1.2]]);
       }
@@ -11064,7 +11225,7 @@
         m.firing = false;
         if (m.state !== 'active') continue;
         if (m.aboard) continue;
-        if (m === p.members[0] && !p.lecimy && m.floor === TOP_FLOOR && Math.abs(m.x - EAGLE_X) < 30) {
+        if (!p.retreat && m === p.members[0] && !p.lecimy && m.floor === TOP_FLOOR && Math.abs(m.x - EAGLE_X) < 30) {
           p.lecimy = true;
           m.say = 'lets go dumbasses';
           m.sayT = 2;
@@ -11083,14 +11244,32 @@
       if (home && p.t > 0) {
         p.phase = 'takeoff';
         p.t = 0;
-        emit(s, 'good', '🛸 Eagle 5 is flying away. The Star Patrol saved the day!', { floor: TOP_FLOOR, x: EAGLE_X });
+        if (!p.retreat) emit(s, 'good', '🛸 Eagle 5 is flying away. The Star Patrol saved the day!', { floor: TOP_FLOOR, x: EAGLE_X });
       }
       return;
     }
     if (p.phase === 'takeoff' && p.t >= 4) {
       p.phase = 'gone';
-      inv.phase = 'done';
+      p.t = 0;
+      if (!p.retreat || !liveAliens(s).length) inv.phase = 'done';
     }
+    if (p.phase === 'gone' && p.retreat && !liveAliens(s).length) inv.phase = 'done';
+  }
+
+  function trainPatrolSelfPreservation(s, id) {
+    const p = s.invasion?.patrol;
+    const m = p?.members.find((member) => member.id === id);
+    if (!m || m.state !== 'active' || m.hp <= 0 || p.phase !== 'hunt' || s.over || s.won || s.dayEnded)
+      return { ok: false, msg: 'Select one living Star Patrol member during an active shift.' };
+    if (!s.upgrades.starPatrol) return { ok: false, msg: 'Purchase the Star Patrol improvement first.' };
+    if (m.selfPreservation) return { ok: false, msg: 'Already owned' };
+    const cost = improvementPrice(s, C.UPGRADES.patrolSelfPreservation.price);
+    if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+    s.money -= cost;
+    m.selfPreservation = true;
+    s.patrolTraining[m.rank] = true;
+    unlockAchievement(s, 'upgrade:patrolSelfPreservation');
+    return { ok: true, msg: 'Star Patrol self-preservation training complete.' };
   }
 
   function callStarPatrol(s, managerId) {
@@ -11102,11 +11281,25 @@
       return { ok: false, msg: 'Select an available manager to call the Star Patrol.' };
     }
     if (!s.invasion || s.invasion.phase === 'done' || !liveAliens(s).length) return { ok: false, msg: 'There are no aliens to fight.' };
-    if (s.invasion.patrol) return { ok: false, msg: 'The Star Patrol is already on its way.' };
+    const previous = s.invasion.patrol;
+    if (previous) {
+      if (!previous.retreat || previous.phase !== 'gone') return { ok: false, msg: 'The Star Patrol is already on its way.' };
+      if (previous.t < 60) return { ok: false, msg: 'The Star Patrol is recovering.' };
+      if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
+      s.money -= T.starPatrolCost;
+      previous.phase = 'landing';
+      previous.t = 0;
+      previous.retreat = false;
+      previous.recallLanding = true;
+      previous.icecream = false;
+      previous.lecimy = false;
+      previous.members.forEach((m) => { if (m.state === 'active') { m.grouped = false; m.defenseT = 0; } });
+      return { ok: true, msg: 'Star Patrol recalled.' };
+    }
     if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
     s.money -= T.starPatrolCost;
     s.invasion.patrol = {
-      phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0, holdFire: false,
+      phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0, holdFire: false, retreat: false,
       members: [['captain', 'Tytus', 200], ['slim', 'Piotrek', 100], ['fat', 'Michal', 100]].map(([rank, name, max]) => ({
         id: s.nextId++, rank, name, level: patrolLevel(s.patrolXp[rank]), xp: s.patrolXp[rank],
         hp: max + (patrolLevel(s.patrolXp[rank]) - 1) * T.patrolLevelBonus,
@@ -11115,7 +11308,7 @@
         maxStamina: max + (patrolLevel(s.patrolXp[rank]) - 1) * T.patrolLevelBonus, eatT: 0, order: null,
         cooldowns: { grenade: 0, bomb: 0, dynamite: 0, mine: 0 },
         actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
-        spitT: 0, recoil: 0, firing: false, autoAttack: false, state: 'active', draggedBy: null, rescueCarrier: null,
+        spitT: 0, recoil: 0, firing: false, autoAttack: false, selfPreservation: s.patrolTraining[rank], state: 'active', draggedBy: null, rescueCarrier: null,
       })),
     };
     emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X, towerSceneFocus: true });
@@ -11167,7 +11360,7 @@
     if (carrierId === memberId || (!crew && !soldier)) return { ok: false, msg: 'Choose an available carrier.' };
     if (soldier) {
       if (soldier.state !== 'active' || soldier.hp <= 0 || soldier.stamina <= 0 || soldier.eatT > 0 ||
-          soldier.aboard || s.invasion.patrol.finale) return { ok: false, msg: 'That patrol member is unavailable.' };
+          soldier.aboard || s.invasion.patrol.finale || s.invasion.patrol.retreat) return { ok: false, msg: 'That patrol member is unavailable.' };
       releasePatrolCarrier(s, carrierId);
       patrolDropHeld(s, soldier);
       if (soldier.lift?.phase !== 'riding') delete soldier.lift;
@@ -11271,6 +11464,10 @@
       if (a.retaliationT < T.curvinoxRetaliationInterval) continue;
       a.retaliationT -= T.curvinoxRetaliationInterval;
       if (rnd(s) >= T.curvinoxRetaliationChance) continue;
+      if (target.selfPreservation && target.state === 'active') {
+        target.defenseTarget = a.id;
+        target.defenseT = 3;
+      }
       const hit = rnd(s) < T.curvinoxRetaliationHitChance;
       alienBeam(s, a, hit ? target.x : target.x + 18, 0.35);
       if (!hit) continue;
@@ -11418,7 +11615,7 @@
       emit(s, 'good', 'The alien invasion is over.');
       return;
     }
-    if (inv.aliens.some((a) => a.type === 'doodlosaur' || a.type === 'perveesaurus')) {
+    if (inv.aliens.some((a) => ['doodlosaur', 'perveesaurus', 'suckodoodler'].includes(a.type))) {
       if (inv.phase === 'landing' && inv.t >= 4) inv.phase = 'roam';
       return;
     }
@@ -11827,10 +12024,13 @@
       if (s.invasion === undefined) s.invasion = null;
       if (s.alienWaveMilestone === undefined) s.alienWaveMilestone = Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / T.alienWaveMilestone);
       if (s.curiousWaveMilestone === undefined) s.curiousWaveMilestone = Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / T.curiousWaveMilestone);
+      if (s.macaoWaveMilestone === undefined) s.macaoWaveMilestone = Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / 7777);
       if (s.curiousBusTriggered === undefined) s.curiousBusTriggered = s.day > 4;
       if (s.patrolXp === undefined) s.patrolXp = { captain: 0, slim: 0, fat: 0 };
+      if (s.patrolTraining === undefined) s.patrolTraining = { captain: false, slim: false, fat: false };
       if (object(s.invasion)) {
         const inv = s.invasion;
+        if (object(inv.patrol) && inv.patrol.retreat === undefined) inv.patrol.retreat = false;
         if (inv.shipKind === undefined) inv.shipKind = 'saucer';
         if (inv.shipT === undefined) inv.shipT = inv.t;
         if (inv.explosives === undefined) inv.explosives = [];
@@ -11840,6 +12040,7 @@
           if (m.draggedBy === undefined) m.draggedBy = null;
           if (m.rescueCarrier === undefined) m.rescueCarrier = null;
           if (m.autoAttack === undefined) m.autoAttack = false;
+          if (m.selfPreservation === undefined) m.selfPreservation = s.patrolTraining?.[m.rank] === true;
           if (m.xp === undefined) m.xp = 0;
           if (m.level === undefined) m.level = patrolLevel(m.xp);
           if (m.cooldowns === undefined) m.cooldowns = { grenade: 0, bomb: 0, dynamite: 0, mine: 0 };
@@ -12417,9 +12618,17 @@
         machine.service.progress >= 0 && machine.service.progress < (machine.service.phase === 'arriving' ? 15 : 10));
     const validAlien = (a) => position(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
       Number.isInteger(a.floor) && a.x >= 0 && a.x <= C.WORLD_W &&
-      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
+      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
       (a.retaliationT === undefined || Number.isFinite(a.retaliationT) && a.retaliationT >= 0) &&
-      ['active', 'ko', 'dead', 'arrested'].includes(a.state) && Array.isArray(a.seen) &&
+      ['active', 'ko', 'dead', 'arrested', 'departed'].includes(a.state) && Array.isArray(a.seen) &&
+      (a.state !== 'departed' || a.type === 'suckodoodler' && a.cards?.phase === 'pickup') &&
+      (a.type !== 'suckodoodler' || (object(a.cards) &&
+        ['toilet', 'using', 'canteen', 'cards', 'roof', 'pickup'].includes(a.cards.phase) &&
+        Number.isFinite(a.cards.t) && a.cards.t >= 0 && a.cards.t <= 90 &&
+        Number.isInteger(a.cards.step) && a.cards.step >= 0 && a.cards.step <= 8 &&
+        [0, 1].includes(a.cards.seat) && Number.isInteger(a.cards.partner) && a.cards.partner > 0 &&
+        s.invasion.aliens.some((other) => other.id === a.cards.partner && other.type === 'suckodoodler') &&
+        Number.isInteger(a.cards.toilet) && a.cards.toilet >= -1 && a.cards.toilet < toiletLocations(s).length)) &&
       (a.type === 'perveesaurus' ? (object(a.hostage) &&
         ['travel', 'wait', 'locked', 'negotiating', 'breach'].includes(a.hostage.phase) &&
         Number.isInteger(a.hostage.toiletIndex) && a.hostage.toiletIndex >= 0 && a.hostage.toiletIndex < toiletLocations(s).length &&
@@ -12454,6 +12663,11 @@
         ['shock', 'burn', 'bump', 'dirty'].includes(a.accidentKind)));
     const validPatrolMember = (m) => position(m) && Number.isInteger(m.floor) && ['captain', 'slim', 'fat'].includes(m.rank) &&
       ['active', 'dead', 'reviving'].includes(m.state) && typeof m.autoAttack === 'boolean' &&
+      typeof m.selfPreservation === 'boolean' && m.selfPreservation === s.patrolTraining[m.rank] &&
+      (m.defenseT === undefined || Number.isFinite(m.defenseT) && m.defenseT >= 0 && m.defenseT <= 3) &&
+      (m.defenseTarget === undefined || Number.isInteger(m.defenseTarget) && s.invasion.aliens.some((a) => a.id === m.defenseTarget)) &&
+      (m.rollT === undefined || Number.isFinite(m.rollT) && m.rollT >= 0 && m.rollT <= 0.6) &&
+      (m.rollCooldown === undefined || Number.isFinite(m.rollCooldown) && m.rollCooldown >= 0 && m.rollCooldown <= 3) &&
       (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
         Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&
         (m.order.shots === undefined ? m.order.shotTimer === undefined :
@@ -12527,11 +12741,14 @@
         !Number.isInteger(s.alienWaveMilestone) || s.alienWaveMilestone < 0 ||
         s.alienWaveMilestone > Math.floor((s.shp + s.divineShpOffset) / T.alienWaveMilestone) ||
         !Number.isInteger(s.curiousWaveMilestone) || s.curiousWaveMilestone < 0 ||
+        !Number.isInteger(s.macaoWaveMilestone) || s.macaoWaveMilestone < 0 ||
+        s.macaoWaveMilestone > Math.floor((s.shp + s.divineShpOffset) / 7777) ||
         s.curiousWaveMilestone > Math.floor((s.shp + s.divineShpOffset) / T.curiousWaveMilestone) ||
         !object(s.patrolXp) || !['captain', 'slim', 'fat'].every((rank) => Number.isInteger(s.patrolXp[rank]) && s.patrolXp[rank] >= 0) ||
+        !object(s.patrolTraining) || !['captain', 'slim', 'fat'].every((rank) => typeof s.patrolTraining[rank] === 'boolean') ||
         (s.invasion !== null && (!object(s.invasion) || !s.alienInvasionTriggered || !Array.isArray(s.invasion.aliens) ||
           s.invasion.aliens.length < 1 || !numbers(s.invasion, ['t', 'shipT']) || s.invasion.t < 0 || s.invasion.shipT < 0 ||
-          !['saucer', 'bus'].includes(s.invasion.shipKind) || !Array.isArray(s.invasion.explosives) ||
+          !['saucer', 'bus', 'macaoRocket'].includes(s.invasion.shipKind) || !Array.isArray(s.invasion.explosives) ||
           !s.invasion.explosives.every(validExplosive) ||
           new Set(s.invasion.explosives.map((charge) => charge.id)).size !== s.invasion.explosives.length ||
           (s.invasion.police !== undefined && s.invasion.police !== null && (!object(s.invasion.police) ||
@@ -12541,6 +12758,10 @@
           !s.invasion.aliens.every(validAlien) ||
           new Set(s.invasion.aliens.map((a) => a.id)).size !== s.invasion.aliens.length ||
           (s.invasion.patrol !== null && (!object(s.invasion.patrol) || !Array.isArray(s.invasion.patrol.members) ||
+            typeof s.invasion.patrol.retreat !== 'boolean' || (s.invasion.patrol.retreat && !['leaving', 'takeoff', 'gone'].includes(s.invasion.patrol.phase)) ||
+            (s.invasion.patrol.recallLanding !== undefined && (typeof s.invasion.patrol.recallLanding !== 'boolean' ||
+              (s.invasion.patrol.recallLanding && s.invasion.patrol.phase !== 'landing'))) ||
+            !Number.isFinite(s.invasion.patrol.t) || s.invasion.patrol.t < 0 ||
             s.invasion.patrol.members.length !== 3 || !['landing', 'deploy', 'hunt', 'leaving', 'takeoff', 'gone'].includes(s.invasion.patrol.phase) ||
             !s.invasion.patrol.members.every(validPatrolMember))))) ||
         (s.towerEncounter !== null && (!numbers(s.towerEncounter, ['elapsed', 'engineer', 'saboteur', 'shots']) ||
@@ -12841,7 +13062,7 @@
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
-    }, moveCrewTo, patrolCommand, dragPatrolMember, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    }, moveCrewTo, patrolCommand, dragPatrolMember, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,

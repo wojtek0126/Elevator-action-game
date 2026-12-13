@@ -191,6 +191,7 @@ test('the six-alien bus lands at shift 4 minute one and repeats at successful 10
   tuning({ alienWaveChance: 1 }, () => {
     s.shp = 10000;
     s.alienWaveMilestone = 3;
+    s.macaoWaveMilestone = 1;
     sim.step(s, 0, { noPeople: true });
   });
   assert.equal(s.invasion.aliens.length, 12);

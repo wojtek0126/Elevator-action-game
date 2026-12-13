@@ -220,6 +220,7 @@
     patrolBomb: { name: 'Patrol Bomb', price: 450, requires: 'starPatrol', icon: '💣', desc: 'Place a bomb within 16 pixels. Six-second fuse, 55-pixel radius. Instantly kills aliens; friendly fire injures only. Costs 20 stamina; 30-second cooldown.' },
     patrolDynamite: { name: 'Patrol Back-Dynamite', price: 450, requires: 'starPatrol', icon: '🧨', desc: 'Attach dynamite on contact with an alien. Choose a 3–120 second fuse; 50 damage in a 35-pixel radius. Costs 15 stamina; 20-second cooldown.' },
     patrolPooMine: { name: 'Artificial Poo Mines', price: 300, requires: 'starPatrol', icon: '💩', desc: 'Plant a decoy that attracts curious aliens. Explodes after three seconds of sniffing: 35 damage in a 30-pixel radius. Costs 10 stamina; 15-second cooldown.' },
+    patrolSelfPreservation: { name: 'Star Patrol Training: Self-Preservation', price: 300, requires: 'starPatrol', icon: '🛡️', desc: 'Train one selected Star Patrol member to return fire and dodge when targeted. A trained Tytus orders a retreat at critical health during combat. Purchased separately for each member.' },
     contract: { name: 'Hospital Contract', price: 1350, unlock: 4, icon: '🏥', desc: 'Emergency services arrive 40% faster and cost 30% less.' },
     blessed: { name: 'Blessed Foundation', price: 2700, unlock: 16, icon: '⛪', desc: 'Horror events 35% less likely.' },
     muzak: { name: 'Elevator Muzak', price: 900, icon: '🎵', desc: '+15% joy from every trip.' },

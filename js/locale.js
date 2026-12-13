@@ -41,6 +41,13 @@
     'Calming unavailable: check role, level, target and cost.': 'Uspokojenie niedostępne: sprawdź rolę, poziom, cel i koszt.',
     'Double-tap members to add or remove them': 'Dotknij członka dwa razy, aby dodać go lub usunąć',
     'Staff Training: Survival Instinct': 'Szkolenie personelu: instynkt przetrwania',
+    'Star Patrol Training: Self-Preservation': 'Szkolenie Gwiezdnego Patrolu: instynkt samozachowawczy',
+    'Train one selected Star Patrol member to return fire and dodge when targeted. A trained Tytus orders a retreat at critical health during combat. Purchased separately for each member.': 'Wyszkol jednego wybranego członka Gwiezdnego Patrolu, aby odpowiadał ogniem i robił uniki, gdy jest celem. Wyszkolony Tytus zarządza odwrót przy krytycznym zdrowiu podczas walki. Szkolenie kupuje się osobno dla każdego.',
+    'Select one living Star Patrol member during an active shift.': 'Wybierz jednego żywego członka Gwiezdnego Patrolu podczas aktywnej zmiany.',
+    'Star Patrol self-preservation training complete.': 'Szkolenie samozachowawcze Gwiezdnego Patrolu ukończone.',
+    'Star Patrol retreating to Eagle 5. Recall available in 60 seconds after takeoff.': 'Gwiezdny Patrol wycofuje się do Eagle 5. Ponowne wezwanie będzie możliwe 60 sekund po starcie.',
+    'Star Patrol recalled.': 'Gwiezdny Patrol wezwany ponownie.',
+    'The Star Patrol is recovering.': 'Gwiezdny Patrol dochodzi do siebie.',
     'Staff Training: Loot Lust': 'Szkolenie personelu: żądza łupów',
     'Staff Training: Multitasking Tier 1': 'Szkolenie personelu: wielozadaniowość poziom 1',
     'Staff Training: Multitasking Tier 2': 'Szkolenie personelu: wielozadaniowość poziom 2',
@@ -527,6 +534,8 @@
     'The magic switch requires $3,333.': 'Magiczny przełącznik kosztuje 3 333 $.',
     'The magic switch is already available on B1.': 'Magiczny przełącznik jest już dostępny na B1.',
     'Unbrea-cable': 'Niezrywalna lina',
+    'Suckodoodler': 'Ścierwiouj',
+    'The Macao rocket picked up the surviving Suckodoodler.': 'Rakieta makao zabrała ocalałego ścierwiouja.',
     'Following the falling elevator into the cemetery.': 'Śledzenie spadającej windy aż do cmentarza.',
     'AUTO ATTACK': 'AUTOMATYCZNY ATAK',
     'STOP AUTO ATTACK': 'WYŁĄCZ AUTOMATYCZNY ATAK',
@@ -1545,6 +1554,7 @@
         scoorvol: ['A Scoorvol must land: the scripted invasion arrives in shift 2, or a random wave of 1–3 aliens can arrive from shift 3 on a 50% roll at each 3,000 cumulative SHP.', 'Scoorvol musi wylądować: zaplanowana inwazja pojawia się w zmianie 2, a od zmiany 3 losowa fala 1–3 kosmitów może przybyć przy 50% szansy na każde 3000 łącznych PK.'],
         doodlosaur: ['A Doodlosaur must land: it can appear in random waves from shift 3. A six-alien bus arrives once, one minute into shift 4; from shift 4, each 10,000 cumulative SHP also gives a 50% bus roll.', 'Doodlosaurus musi wylądować: może pojawić się w losowej fali od zmiany 3. Autobus z sześcioma kosmitami przybywa jednorazowo po minucie zmiany 4; od zmiany 4 każde 10 000 łącznych PK daje również 50% szansy na autobus.'],
         perveesaurus: ['A Perveesaurus must land in a random wave from shift 6: each 3,000 cumulative SHP gives a 50% invasion roll.', 'Perveesaurus musi wylądować w losowej fali od zmiany 6: każde 3000 łącznych PK daje 50% szansy na inwazję.'],
+        suckodoodler: ['From shift 4, each 7,777 cumulative SHP gives a 75% chance for two Suckodoodlers to land.', 'Od zmiany 4 każde 7777 łącznych PK daje 75% szansy na lądowanie dwóch ścierwioujów.'],
       };
       if (rules[key]) return choose(...rules[key]);
     }
@@ -1554,6 +1564,7 @@
         scoorvol: ['Scoorvol', 'Scoorvol'],
         doodlosaur: ['Doodlosaur', 'Doodlosaurus'],
         perveesaurus: ['Perveesaurus', 'Perveesaurus'],
+        suckodoodler: ['Suckodoodler', 'Ścierwiouj'],
       };
       if (species[key]) return choose(
         `A ${species[key][0]} must die from any cause; knockout or arrest does not count. The kill method is tracked separately.`,

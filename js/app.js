@@ -38,7 +38,7 @@
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
-  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine']);
+  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -525,7 +525,8 @@
       !state.upgrades.vendingSync || state.responders.some((r) => r.kind === 'vending');
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
-      !state.upgrades.starPatrol || !state.invasion || state.invasion.phase === 'done' || !!state.invasion.patrol ||
+      !state.upgrades.starPatrol || !state.invasion || state.invasion.phase === 'done' ||
+      (!!state.invasion.patrol && !(state.invasion.patrol.retreat && state.invasion.patrol.phase === 'gone' && state.invasion.patrol.t >= 60)) ||
       state.money < C.TUNING.starPatrolCost;
     $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and a running alien invasion. Costs $' + C.TUNING.starPatrolCost + '.';
     $('restock-extinguishers').disabled = !!state.over || state.dayEnded || state.won;
@@ -721,7 +722,7 @@
       return;
     }
     aliens.forEach((a) => {
-      const name = ({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus' })[a.type] || 'Alien';
+      const name = ({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler' })[a.type] || 'Alien';
       const hostage = a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) ? a.hostage : null;
       const status = a.state === 'ko' ? 'Knocked out · ' + Math.ceil(a.koT) + 's · arrest it!' :
         hostage ? 'Locked WC · hostages: ' + hostage.hostageIds.length + ' · ' + Math.ceil(hostage.remaining) + 's left' +
@@ -993,13 +994,15 @@
     elevatorUpgrades.innerHTML = '';
     patrolUpgrades.innerHTML = '';
     const trainee = selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
+    const patrolTrainee = selectedPatrol.size === 1 ? state.invasion?.patrol?.members.find((m) => selectedPatrol.has(m.id)) : null;
     Object.keys(C.UPGRADES).forEach((key) => {
       if (key === 'divineReset') return;
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const individual = key === 'survivalInstinct' || respect || key === 'lootLust' || !!multitaskingTier;
-      const owned = multitaskingTier ? trainee?.multitasking >= multitaskingTier :
+      const patrolTraining = key === 'patrolSelfPreservation';
+      const owned = patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
@@ -1016,6 +1019,7 @@
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost ||
+        (patrolTraining && (!patrolTrainee || patrolTrainee.state !== 'active' || state.invasion?.patrol?.phase !== 'hunt' || state.over || state.won || state.dayEnded)) ||
         (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
         ((respect || key === 'lootLust') && trainee?.role !== 'manager');
       if (owned && key === 'emergencyResponse') {
@@ -1027,7 +1031,7 @@
         const result = owned && key === 'emergencyResponse' ?
           sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
           owned && /^inspiration[1-4]$/.test(key) ?
-            sim.useInspiration(state, key) : sim.buyUpgrade(state, key, selectedCrew);
+            sim.useInspiration(state, key) : patrolTraining ? sim.trainPatrolSelfPreservation(state, patrolTrainee?.id) : sim.buyUpgrade(state, key, selectedCrew);
         showToast(result.msg);
         updateUi();
       });
@@ -1559,7 +1563,7 @@
     const patrol = state.invasion?.patrol;
     const survivors = (patrol?.members || []).filter((m) =>
       m.id !== member.id && m.hp > 0 && m.stamina > 0 && m.state !== 'reviving' && !m.aboard &&
-      !(m.eatT > 0) && !patrol.finale);
+      !(m.eatT > 0) && !patrol.finale && !patrol.retreat);
     openMenu(x, y, [...staff, ...survivors].map((carrier) => ({
       label: carrier.name + ' · Drag ' + member.name + ' to rubbish collection',
       useful: available,

@@ -30,6 +30,22 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('Suckodoodlers have elephant features, cards and their own rocket', () => {
+  const h = harness();
+  try {
+    h.state.invasion.shipKind = 'macaoRocket';
+    h.state.invasion.shipT = 5;
+    h.state.invasion.aliens = [alien({ type: 'suckodoodler', look: 0,
+      cards: { phase: 'cards', seat: 0 } })];
+    const before = JSON.stringify(h.state);
+    const rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#9eaccb' && r.width === 2 && r.height === 5));
+    assert.ok(rectangles.some((r) => r.color === '#f4ead4' && r.width === 5));
+    assert.ok(rectangles.some((r) => r.color === '#ad7fbe'));
+    assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
 test('elevator damage accumulates visibly and cemetery digging shakes and throws debris', () => {
   const h = harness();
   try {

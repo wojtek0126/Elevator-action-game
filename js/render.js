@@ -2438,7 +2438,39 @@
       }
     }
 
+    function drawMacaoRocket(g, x, lift, t) {
+      const y = C.ROOF_H - 25 - lift;
+      px(g, x - 9, y - 25, 18, 26, '#ad7fbe');
+      px(g, x - 5, y - 34, 10, 9, '#e6b9d8');
+      px(g, x - 14, y - 7, 5, 11, '#70537c');
+      px(g, x + 9, y - 7, 5, 11, '#70537c');
+      px(g, x - 4, y - 18, 8, 7, '#6ae1d7');
+      px(g, x - 5, y + 2, 10, 6 + Math.floor(t * 9) % 5, '#f4c553');
+      text(g, '7777', x - 8, y - 4, '#fff4dc');
+    }
+
     function drawAlien(g, a, t) {
+      if (a.type === 'suckodoodler') {
+        const x = Math.round(a.x);
+        const y = feetY(a.floor);
+        const skin = ['#9eaccb', '#caa69b', '#98bfa8'][a.look % 3];
+        const seated = a.cards?.phase === 'cards';
+        px(g, x - 5, y - 18, 10, 8, skin);
+        px(g, x - 7, y - 15, 2, 3, skin);
+        px(g, x + 5, y - 15, 2, 3, skin);
+        px(g, x - 3, y - 16, 1, 1, '#151722');
+        px(g, x + 2, y - 16, 1, 1, '#151722');
+        px(g, x + (a.face || 1) * 4, y - 12, 2, 5, skin);
+        px(g, x - 5, y - 10, 10, 7, '#6b517b');
+        px(g, x - 4, y - 3, 3, seated ? 2 : 3, '#30364b');
+        px(g, x + 1, y - 3, 3, seated ? 2 : 3, '#30364b');
+        px(g, x + (a.face || 1) * 6, y - 8, 4, 2, '#384450');
+        if (seated) {
+          px(g, x + (a.cards.seat ? -10 : 6), y - 7, 5, 4, '#f4ead4');
+          px(g, x + (a.cards.seat ? -9 : 7), y - 6, 1, 2, '#b63c51');
+        }
+        return;
+      }
       const f = a.face || 1;
       const fy = feetY(a.floor);
       if (a.heldBy) {
@@ -2770,6 +2802,12 @@
       const suit = captain ? '#f4f4f8' : '#4f8f3a';
       const dark = captain ? '#9aa0ad' : '#2f5f26';
       const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
+      if (m.rollT > 0) {
+        g.save();
+        g.translate(x, y - 5);
+        g.rotate(f * (1 - m.rollT / 0.6) * Math.PI * 2);
+        g.translate(-x, -(y - 5));
+      }
       const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
         skin: face, hair: suit, shirt: suit, pants: dark, time: t, seed: m.id,
         walk: m.firing ? 0 : Math.floor(t * 10),
@@ -2853,6 +2891,7 @@
         px(g, x - 3, headY - 6, 6, 1, '#7b3f1d');
         px(g, x - 3, headY - 5, 6, 1, '#c68642');
       }
+      if (m.rollT > 0) g.restore();
       if (view.selectedPatrol && view.selectedPatrol.includes(m.id)) {
         const bob = Math.floor(t * 4) % 2;
         px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
@@ -2921,7 +2960,8 @@
       const shipT = inv.shipT ?? inv.t;
       const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) {
-        if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
+        if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
+        else if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
         else drawAlienCraft(g, 250, alienShipLift, t);
       }
       const pol = inv.police;
@@ -2957,7 +2997,13 @@
         if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
       }
       for (const a of inv.aliens) {
-        if (a.state === 'dead' || a.state === 'arrested') continue;
+        if (a.cards?.phase === 'pickup' && a.state === 'active') drawMacaoRocket(g, a.x, Math.min(70, a.cards.t * 18), t);
+        if (a.type === 'suckodoodler' && a.state === 'dead' && a.ragT > 0) {
+          px(g, a.x - 8, feetY(a.floor) - 4, 16, 4, '#9eaccb');
+          if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
+        }
+        if (['dead', 'arrested', 'departed'].includes(a.state)) continue;
+        if (a.cards?.phase === 'using') continue;
         if (a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase)) {
           const toilet = KOE.sim.toiletLocations(s)[a.hostage.toiletIndex];
           if (toilet && a.sayT > 0 && a.say) alienBubble(g, toilet.x, feetY(toilet.floor) - 34, alienLine(a.say));
