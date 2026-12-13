@@ -252,3 +252,48 @@ test('relief lovers can visit again at high SHP and every love event removes ext
   assert.equal(fresh.loversDay, 0);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(fresh)));
 });
+
+test('repeatedly disappointed passengers turn furious and only level 4+ security can handle them', () => {
+  const s = sim.createState(8);
+  const p = sim.spawnPerson(s, 0, 5, 'regular');
+  p.disappointments = 1;
+  assert.equal(sim.makeFurious(s, p), null);
+  p.disappointments = config.TUNING.furiousAfter;
+  const inc = sim.makeFurious(s, p);
+  assert.equal(inc.type, 'furious');
+  assert.equal(p.furious, true);
+  const guard = { role: 'security', level: 3, hp: 100, stamina: 100 };
+  assert.equal(sim.canHelp(guard, inc), false);
+  guard.level = 4;
+  assert.equal(sim.canHelp(guard, inc), true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('furious scuffles: staff always win and each contact rolls only once', () => {
+  const s = sim.createState(9);
+  const p = sim.spawnPerson(s, 0, 5, 'regular');
+  p.disappointments = 2;
+  const inc = sim.makeFurious(s, p);
+  const staff = s.crew.find((c) => c.role === 'manager');
+  p.state = 'walkIn';
+  p.floor = staff.floor;
+  p.x = staff.x;
+  staff.state = 'idle';
+  s.people = [p];
+  let rolls = 0;
+  for (let i = 0; i < 400 && p.state !== 'knockedOut'; i++) {
+    inc.contacts = [];
+    sim.furiousTrouble(s, inc, p);
+    rolls++;
+  }
+  assert.equal(p.state, 'knockedOut');
+  assert.equal(p.knockoutCause, 'furious');
+  assert.notEqual(staff.state, 'knockedOut');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  p.state = 'walkIn';
+  inc.contacts = s.crew.map((c) => 'c' + c.id);
+  const before = s.seed;
+  sim.furiousTrouble(s, inc, p);
+  assert.equal(s.seed, before);
+  assert.ok(rolls > 0);
+});

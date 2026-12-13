@@ -91,7 +91,7 @@
   const HARASSER_TYPES = ['blobfish', 'dick'];
   const TOWER_ACTORS = ['towerEngineer', 'towerSaboteur'];
   const HOLIDAY_TYPES = ['santa', 'grinch'];
-  const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
+  const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const SLIPPERY_NPCS = ['daniel', ...DANIEL_SPECIAL_INCIDENTS];
   const STAINABLE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', ...TOWER_ACTORS];
@@ -1666,6 +1666,7 @@
           delete p.knockoutT;
           delete p.knockoutState;
           emit(s, 'info', p.knockoutCause === 'darkness' ? p.name + ' recovered after panicking in the dark.' :
+            p.knockoutCause === 'furious' ? p.name + ' recovered after the scuffle.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.name + ' recovered after the encounter with Daniel S.');
           delete p.knockoutCause;
@@ -1826,6 +1827,8 @@
           assignRoute(s, p);
           emit(s, 'alarm', p.name + ' waited too long and is looking for another elevator. -$' + fine + ', -' + joy + ' joy.',
             { floor: p.floor, x: p.x, tenantRevolt: p.id });
+          p.disappointments = (p.disappointments || 0) + 1;
+          makeFurious(s, p);
         }
         continue;
       }
@@ -1873,7 +1876,7 @@
 
   function loungeSafe(s, floor) {
     return !powerOut(s) && !s.incidents.some((inc) => inc.floor === floor &&
-      ['fire', 'overheat', 'ghost', 'shadow', 'possessed', 'intruder', 'robber', 'drunk', 'drugvisitor', 'bum', 'disruptor', 'corpse', 'mess', 'injury'].includes(inc.type));
+      ['fire', 'overheat', 'ghost', 'shadow', 'possessed', 'intruder', 'robber', 'drunk', 'drugvisitor', 'furious', 'bum', 'disruptor', 'corpse', 'mess', 'injury'].includes(inc.type));
   }
 
   function freeLoungeSeat(s, floor) {
@@ -2737,6 +2740,7 @@
     if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
     if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' has a ' + inc.severity + ' injury on floor ' + floorLabel(floor) + '!';
     if (type === 'drunk') text = '🥴 A drunk passenger is roaming floor ' + floorLabel(floor) + '. Call the police!';
+    if (type === 'furious') text = '😡 A furious passenger is roaming floor ' + floorLabel(floor) + '. Send level-4+ security or call the police!';
     if (type === 'trapped' || type === 'malfunction') text = def.icon + ' Elevator ' + inc.elev + ': ' + def.name.toLowerCase() + ' near floor ' + floorLabel(floor);
     emit(s, def.horror ? 'horror' : 'alarm', text, { incident: inc.id });
     emit(s, 'sfx', null, { sfx: def.horror ? 'horror' : def.bonus ? 'meow' : 'alarm' });
@@ -2909,7 +2913,7 @@
         }
       }
     }
-    if (inc.type === 'drunk' || inc.type === 'drugvisitor') {
+    if (inc.type === 'drunk' || inc.type === 'drugvisitor' || inc.type === 'furious') {
       const person = s.people.find((p) => p.id === inc.person);
       if (person) {
         s.elevators.forEach((e) => {
@@ -3353,7 +3357,7 @@
         delete a.knockoutT;
         delete a.knockoutState;
         delete a.knockoutCause;
-        const visitor = s.incidents.find((inc) => ['drunk', 'drugvisitor'].includes(inc.type) && inc.person === a.id);
+        const visitor = s.incidents.find((inc) => ['drunk', 'drugvisitor', 'furious'].includes(inc.type) && inc.person === a.id);
         if (visitor && visitor.type === 'drugvisitor') {
           visitor.mode = 'roaming';
           visitor.sitT = 0;
@@ -3777,6 +3781,82 @@
     inc.strikeT = 0.8;
     inc.strikeFace = Math.sign(victim.x - inc.x) || inc.face;
     emit(s, 'alarm', 'Drunken Santa knocked out ' + victim.name + ' for 30 seconds!', { floor: victim.floor, x: victim.x });
+  }
+
+  const FURIOUS_KINDS = ['regular', 'staff', 'claustro', 'ceo', 'bigot'];
+  const FURIOUS_SPECIAL = ['ceo', 'bigot', 'drunk', 'drugvisitor'];
+  function makeFurious(s, p) {
+    if (p.furious || (p.disappointments || 0) < T.furiousAfter || !FURIOUS_KINDS.includes(p.kind) ||
+        s.lovers?.ids.includes(p.id) || p.dining) return null;
+    p.furious = true;
+    p.mood = 0;
+    emit(s, 'alarm', '😡 ' + p.name + ' has been disappointed once too often and is FURIOUS! Send a level-4+ security guard or call the police.',
+      { floor: p.floor, x: p.x });
+    return addIncident(s, 'furious', p.floor, p.x, { person: p.id, contacts: [] });
+  }
+
+  function knockOutPerson(s, p, cause) {
+    if (s.lovers?.ids.includes(p.id)) releaseLovers(s);
+    p.seat = null;
+    p.socialRemaining = 0;
+    p.knockoutState = p.state;
+    p.knockoutCause = cause;
+    p.knockoutT = T.danielKnockoutSeconds;
+    p.state = 'knockedOut';
+  }
+
+  // A furious passenger may start a scuffle with anyone they bump into (one roll per contact).
+  function furiousTrouble(s, inc, p) {
+    const fighting = (a) => ['walkIn', 'waiting', 'walkOut'].includes(a.state) && !a.frozenBy && !a.escortedBy && !a.abandoned && !a.dining;
+    if (!fighting(p) || inc.detained || inc.escortedBy || policeHoldingPerson(s, p)) {
+      inc.contacts = [];
+      return;
+    }
+    const near = (a) => a.floor === p.floor && Math.abs(a.x - p.x) <= 8;
+    const contacts = [];
+    for (const q of s.people) {
+      if (q !== p && near(q) && fighting(q) && !C.PERSON_KINDS[q.kind]?.animal && (FURIOUS_KINDS.includes(q.kind) || FURIOUS_SPECIAL.includes(q.kind))) {
+        contacts.push({ key: 'p' + q.id, kind: FURIOUS_SPECIAL.includes(q.kind) || q.furious ? 'special' : 'regular', who: q });
+      }
+    }
+    for (const c of s.crew) {
+      if (near(c) && c.hp > 0 && ['idle', 'walk', 'waitLift'].includes(c.state)) contacts.push({ key: 'c' + c.id, kind: 'staff', who: c });
+    }
+    for (const r of s.responders) {
+      if (near(r) && !['riding', 'stairs'].includes(r.state) && !['arriving', 'departing', 'knockedOut'].includes(r.phase)) {
+        contacts.push({ key: 'r' + r.id, kind: 'staff', who: r });
+      }
+    }
+    for (const a of liveAliens(s)) if (a.state === 'active' && near(a)) contacts.push({ key: 'a' + a.id, kind: 'alien', who: a });
+    const previous = inc.contacts || [];
+    inc.contacts = contacts.map((contact) => contact.key);
+    for (const contact of contacts) {
+      if (previous.includes(contact.key)) continue;
+      if (contact.kind === 'alien') {
+        if (rnd(s) >= T.furiousAlienLaserChance) continue;
+        alienBeam(s, contact.who, p.x, 0.35);
+        p.frozenBy = null;
+        const injury = addIncident(s, 'injury', p.floor, p.x, { severity: 'serious', personVictim: p.id, victim: p.name });
+        p.state = 'injured';
+        p.injury = injury.id;
+        emit(s, 'alarm', 'An alien lasered furious ' + p.name + ' into a serious injury!', { floor: p.floor, x: p.x });
+        return;
+      }
+      if (rnd(s) >= T.furiousScuffleChance) continue;
+      emit(s, 'scuffle', null, { floor: p.floor, x: (p.x + contact.who.x) / 2 });
+      const furiousWins = contact.kind === 'staff' ? false :
+        rnd(s) < (contact.kind === 'special' ? T.furiousSpecialWinChance : 0.5);
+      if (furiousWins) {
+        knockOutPerson(s, contact.who, 'furious');
+        shitHappens(s, 5, 'Furious scuffle');
+        emit(s, 'alarm', '😡 Furious ' + p.name + ' knocked out ' + contact.who.name + '!', { floor: p.floor, x: p.x });
+        continue;
+      }
+      knockOutPerson(s, p, 'furious');
+      emit(s, 'alarm', (contact.who.name || 'A responder') + ' knocked out furious ' + p.name + '!', { floor: p.floor, x: p.x });
+      inc.contacts = [];
+      return;
+    }
   }
 
   function updateGrinch(s, inc, dt) {
@@ -4430,7 +4510,7 @@
       p.socialRemaining = 0;
       p.abandoned = true;
       s.incidents = s.incidents.filter((incident) => {
-        const removed = ['drunk', 'drugvisitor'].includes(incident.type) && incident.person === p.id;
+        const removed = ['drunk', 'drugvisitor', 'furious'].includes(incident.type) && incident.person === p.id;
         if (removed) clearIncidentAssignments(s, incident);
         return !removed;
       });
@@ -4646,7 +4726,7 @@
           continue;
         }
       }
-      if (['drunk', 'drugvisitor'].includes(inc.type)) {
+      if (['drunk', 'drugvisitor', 'furious'].includes(inc.type)) {
         const person = s.people.find((p) => p.id === inc.person);
         if (person && person.state === 'injured') {
           inc.floor = person.floor;
@@ -4844,7 +4924,7 @@
           inc.x = doorX(e.idx);
         }
       }
-      if (inc.type === 'drunk' || inc.type === 'drugvisitor') {
+      if (inc.type === 'drunk' || inc.type === 'drugvisitor' || inc.type === 'furious') {
         const person = s.people.find((p) => p.id === inc.person);
         if (!person) {
           resolveIncident(s, inc, 'left the building');
@@ -4852,6 +4932,7 @@
         }
         inc.floor = person.floor;
         inc.x = person.x;
+        if (inc.type === 'furious') furiousTrouble(s, inc, person);
       }
       const near = inc.hidden || (inc.type === 'ghost' && inc.basement) ? [] : crewNear(s, inc, 18);
       if (inc.type !== 'injury' || !inc.stabilized) near.forEach((c) => (c.task = inc.id));
@@ -5360,7 +5441,7 @@
   }
 
   function policeHoldingPerson(s, p) {
-    return ['drunk', 'drugvisitor'].includes(p.kind) &&
+    return (['drunk', 'drugvisitor'].includes(p.kind) || p.furious) &&
       s.incidents.some((inc) => inc.person === p.id && (inc.detained || policeHolding(s, inc)));
   }
 
@@ -5779,7 +5860,7 @@
         travelResponder(s, r, inc.floor, inc.x, dt);
         continue;
       }
-      if (r.kind === 'police' && ['drunk', 'drugvisitor'].includes(inc.type) &&
+      if (r.kind === 'police' && ['drunk', 'drugvisitor', 'furious'].includes(inc.type) &&
           s.people.some((p) => p.id === inc.person && p.state === 'injured')) continue;
       r.phase = 'work';
       r.state = 'idle';
@@ -6489,6 +6570,9 @@
   function canHelp(c, inc) {
     if (inc.escortedBy || inc.detained) return false;
     if (c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
+    if (inc.type === 'furious') {
+      return c.role === 'security' && c.level >= T.furiousSecurityLevel && c.hp > 0 && c.stamina > 0 && !(c.terrified > 0);
+    }
     if (c.role === 'security' && SECURITY_TARGETS.includes(inc.type)) {
       return c.hp > 0 && c.stamina > 0 && !(c.terrified > 0);
     }
@@ -10452,7 +10536,7 @@
       (p.state !== 'knockedOut' || (Number.isFinite(p.knockoutT) && p.knockoutT > 0 && p.knockoutT <= T.danielKnockoutSeconds &&
         ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.knockoutState) &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro'].includes(p.kind))) &&
-      (p.knockoutCause === undefined || (p.state === 'knockedOut' && ['santa', 'darkness'].includes(p.knockoutCause))) &&
+      (p.knockoutCause === undefined || (p.state === 'knockedOut' && ['santa', 'darkness', 'furious'].includes(p.knockoutCause))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : ['regular', 'staff', 'claustro'].includes(p.kind)) &&
         !s.lovers?.ids?.includes(p.id))) &&
@@ -10610,6 +10694,7 @@
         (i.basement === undefined || (i.basement === true && s.day >= T.basementShift && typeof i.hidden === 'boolean' &&
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
       (i.type !== 'drunk' || Number.isFinite(i.person)) &&
+      (i.type !== 'furious' || (Number.isFinite(i.person) && (i.contacts === undefined || (Array.isArray(i.contacts) && i.contacts.every((key) => typeof key === 'string'))))) &&
       (i.type !== 'drugvisitor' || (s.day >= 11 && numbers(i, ['person', 'overdoseT', 'shpT', 'activityT', 'sitT']) &&
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
@@ -10989,7 +11074,7 @@
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
-    planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
+    planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, responderCarX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,

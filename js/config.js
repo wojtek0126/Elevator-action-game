@@ -168,7 +168,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'santa', 'grinch'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'santa', 'grinch'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -302,6 +302,7 @@
     possessed: { shp: 30, name: 'Possessed elevator', icon: '😈', role: null, work: 0, deadline: 120, desc: 'An elevator moves by itself! Holy water at the cabin or exorcist.', horror: true },
     robber: { shp: 20, name: 'Robber', icon: '💰', role: 'manager', work: 0, deadline: 80, desc: 'A robber is cracking the dispenser! Police, or the manager stalls him. Steals your cash!' },
     bum: { shp: 10, name: 'Bum', icon: '🧔', role: null, work: 0, desc: 'A smelly bum hops between the cabs and soils every one he rides (no joy!). Call the police, then let a janitor clean the cabs.' },
+    furious: { shp: 10, name: 'Furious passenger', icon: '😡', role: 'security', work: 5, desc: 'A repeatedly disappointed passenger snapped. Contact can start a scuffle (10%): ordinary visitors are knocked out 50/50, special visitors win 75% of the time, aliens may laser them into a serious injury, and staff or services always knock them out. Send a level-4+ security guard or call the police.' },
     drunk: { shp: 5, name: 'Drunk', icon: '🥴', role: null, work: 0, desc: 'A drunk passenger is wandering the tower. Call the police.' },
     drugvisitor: { shp: 2, name: 'Drug-affected visitor', icon: '😵', role: null, work: 0, desc: 'Non-aggressive visitor roaming or resting. Call police before an overdose; afterward, send a medic and ambulance.' },
     roofdamage: { shp: 0, name: 'Damaged building', icon: '🏚️', role: null, work: 0, desc: 'Damage accumulates, raises SHP and fire risk, and limits elevator durability. Book repairs for shift end.' },
@@ -356,6 +357,11 @@
     crewLoveSeconds: 6,
     emergencyLoveChance: 0.25,
     emergencyLoveSeconds: 30,
+    furiousAfter: 2, // patience timeouts before a passenger becomes furious
+    furiousScuffleChance: 0.1,
+    furiousSpecialWinChance: 0.25,
+    furiousAlienLaserChance: 0.3,
+    furiousSecurityLevel: 4,
     loveReliefShp: 300, // relief dates can appear when SHP is at least this high and joy has gone quiet
     loveReliefSeconds: 360,
     loveReliefBase: 20,

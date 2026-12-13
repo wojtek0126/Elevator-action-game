@@ -906,6 +906,10 @@
       o.shirt = '#76608f';
       o.pants = '#495365';
     }
+    if (p.furious) {
+      o.angry = true;
+      o.skin = '#e0503c';
+    }
     if (p.coldT > 0) o.skin = '#70bce3';
     const flinch = harasser ? Math.round(Math.sin(t * 20 + p.id)) : 0;
     if (p.state === 'knockedOut') {
