@@ -41,6 +41,15 @@
     brakes: '12% less normal brake wear per tier', doors: '12% less normal door wear per tier' };
 
   const $ = (id) => document.getElementById(id);
+  const speedControls = document.querySelector('.speed-controls');
+  const controlsAnchor = document.createComment('speed-controls');
+  speedControls.before(controlsAnchor);
+
+  function placeSpeedControls() {
+    if (document.body.classList.contains('tower-mode')) document.querySelector('.topbar').appendChild(speedControls);
+    else if (document.body.classList.contains('controls-pinned')) document.body.appendChild(speedControls);
+    else controlsAnchor.after(speedControls);
+  }
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = sim.formatMoney;
   const crewAvailability = (c) => c.state === 'dead' ? 'Deceased — call the coroner' : c.state === 'hidden' ? 'Hidden in staff floor · awaiting release' : c.state === 'hospital' ? 'At the hospital' : c.state === 'down' ? 'Down — needs help' : c.state === 'toilet' ? 'WC break · ' + Math.ceil(c.wcRemaining) + ' s left' : c.state === 'meal' ? 'Canteen meal · ' + Math.ceil(c.mealRemaining) + ' s left' : c.state === 'sleeping' ? 'Resting in lobby · ' + Math.ceil(c.sleepRemaining) + ' game min left' : c.exhausted ? 'Exhausted · going to lobby quarters' : c.fleeing ? 'Fleeing to lobby · job cancelled' : c.awaitingOrders ? 'Awaiting new orders in lobby' : c.goal && c.goal.intent && c.goal.intent.type === 'sleep' ? 'Going to lobby quarters' : c.goal && c.goal.intent && c.goal.intent.type === 'hide' ? 'Going to staff hideout' : c.goal?.intent?.type === 'restockDispenser' ? (c.goal.intent.stage === 'collect' ? 'Collecting restocking supplies on B1' : (c.goal.intent.kind === 'extinguisher' ? 'Restocking extinguisher cabinet · floor ' : 'Restocking dispenser · floor ') + sim.floorLabel(c.goal.floor)) : typeof c.task === 'number' ? 'Responding to incident' : c.task ? c.task.replace(':', ' ') : c.state === 'idle' ? 'Ready for orders' : c.goal ? 'On the way to floor ' + sim.floorLabel(c.goal.floor) : c.state;
@@ -1898,9 +1907,6 @@
     const content = $('hud-content');
     const contextMenu = $('context-menu');
     const contextMenuHome = contextMenu.parentElement;
-    const controls = document.querySelector('.speed-controls');
-    const controlsAnchor = document.createComment('speed-controls');
-    controls.before(controlsAnchor);
     const topbar = document.querySelector('.topbar');
     let activeSection = null;
     let fullscreenOwned = false;
@@ -1931,7 +1937,7 @@
       if (!document.body.classList.contains('tower-mode')) return;
       closeDrawer();
       document.body.classList.remove('tower-mode');
-      controlsAnchor.after(controls);
+      placeSpeedControls();
       measurePinnedControls();
       hud.hidden = true;
       button.textContent = 'FULL SCREEN';
@@ -1967,7 +1973,7 @@
       previousZoom = renderer.view.zoom;
       windowedZoom = renderer.view.zoom / canvas.width;
       document.body.classList.add('tower-mode');
-      topbar.appendChild(controls);
+      placeSpeedControls();
       document.body.appendChild(contextMenu);
       hud.hidden = false;
       button.textContent = 'EXIT FULL SCREEN';
@@ -2123,6 +2129,7 @@
   $('pin-controls').addEventListener('click', () => {
     const pinned = document.body.classList.toggle('controls-pinned');
     $('pin-controls').setAttribute('aria-pressed', String(pinned));
+    placeSpeedControls();
     measurePinnedControls();
   });
   window.addEventListener('resize', measurePinnedControls);
