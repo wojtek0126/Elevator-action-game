@@ -21,6 +21,10 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.match(locale.t('🩹 Grażyna stabilized. Waiting for the ambulance...'), /karetkę/);
   assert.equal(locale.t('Jammed toilet'), 'Zatkana toaleta');
   assert.equal(locale.t('Unblock the toilet'), 'Udrożnij toaletę');
+  assert.equal(locale.t('Extra Toilets Tier 1'), 'Dodatkowe toalety poziom 1');
+  assert.equal(locale.t('Installing extra toilet'), 'Montaż dodatkowej toalety');
+  assert.match(locale.t('🚽 The new WC door is open on floor 26!'), /nowe drzwi.*piętrze 26/i);
+  assert.equal(locale.t('Another building project is already underway.'), 'Trwa już inny projekt budowlany.');
   assert.equal(locale.t('Canteen'), 'Stołówka');
   assert.match(locale.t('WC break · 12 s left'), /pozostało 12 s/);
   assert.match(locale.t('Canteen meal · 19 s left'), /pozostało 19 s/);

@@ -69,6 +69,10 @@
   const REST_CHAIRS = [0, 5, 10, 19, 25].map((floor) => ({ floor, x: 88 }));
   const FIRE_EXTINGUISHERS = [0, 3, 5, 10, 13, 19, 25, 29].map((floor) => ({ floor, x: 24 }));
   const TOILETS = [0, 4, 17, 22].map((floor) => ({ floor, x: 354 }));
+  const EXTRA_TOILETS = [
+    { upgrade: 'extraToiletTier1', floor: 26, x: 354 },
+    { upgrade: 'extraToiletTier2', floor: 11, x: 354 },
+  ];
   const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25 };
   const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
   const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
@@ -221,6 +225,8 @@
     roofFans1: { name: 'Roof Fans I', price: 1200, icon: '🌬️', desc: 'Keep cabin oxygen at or above 25%.' },
     roofFans2: { name: 'Roof Fans II', price: 2400, requires: 'roofFans1', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 35%.' },
     roofFans3: { name: 'Roof Fans III', price: 3600, requires: 'roofFans2', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 45%.' },
+    extraToiletTier1: { name: 'Extra Toilets Tier 1', price: 2400, unlock: 12, icon: '🚽', desc: 'Builders install a new WC door on floor 26.' },
+    extraToiletTier2: { name: 'Extra Toilets Tier 2', price: 4800, unlock: 18, requires: 'extraToiletTier1', icon: '🚽', desc: 'Builders install another WC door on floor 11.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 16, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
@@ -513,7 +519,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

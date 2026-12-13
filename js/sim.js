@@ -831,6 +831,13 @@
     return true;
   }
 
+  function toiletLocations(s) {
+    const installed = C.EXTRA_TOILETS.filter((toilet) => s.upgrades?.[toilet.upgrade] &&
+      !(s.construction?.type === 'toilet' && s.construction.upgrade === toilet.upgrade && s.construction.phase !== 'done'))
+      .map((toilet) => ({ floor: toilet.floor, x: toilet.x }));
+    return C.TOILETS.concat(installed);
+  }
+
   function toiletJammed(s, floor) {
     return s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === floor);
   }
@@ -863,7 +870,7 @@
     if (!force && rnd(s) >= C.WC.dirtyChance) return;
     let mess = dirtyToilet(s, floor);
     if (!mess) {
-      const toilet = C.TOILETS.find((spot) => spot.floor === floor);
+      const toilet = toiletLocations(s).find((spot) => spot.floor === floor);
       mess = addIncident(s, 'mess', floor, toilet.x,
         { kind: 'dirty toilet', foul: true, dirt: { poo: 0, pee: 0, vomit: 0 } });
       emit(s, 'alarm', 'The WC is dirty. Send a janitor to clean it!', { floor, x: toilet.x });
@@ -907,7 +914,7 @@
   }
 
   function toiletAvailable(s, floor) {
-    return C.TOILETS.some((spot) => spot.floor === floor) && !toiletJammed(s, floor) &&
+    return toiletLocations(s).some((spot) => spot.floor === floor) && !toiletJammed(s, floor) &&
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) &&
       toiletOccupancy(s, floor) < C.WC.capacity;
   }
@@ -918,7 +925,7 @@
         !['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.state) ||
         p.terror || p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.abandoned ||
         s.lovers?.ids.includes(p.id)) return false;
-    const toilets = C.TOILETS.slice().sort((a, b) =>
+    const toilets = toiletLocations(s).slice().sort((a, b) =>
       Math.abs(p.floor - a.floor) * C.FLOOR_H + Math.abs(p.x - a.x) -
       Math.abs(p.floor - b.floor) * C.FLOOR_H - Math.abs(p.x - b.x));
     const toilet = toilets.find((spot) => !toiletJammed(s, spot.floor) &&
@@ -937,7 +944,7 @@
     if (c.state === 'toilet' || c.goal?.intent?.type === 'toilet') {
       return { ok: false, msg: 'That staff member is already on a WC break.' };
     }
-    const toilets = C.TOILETS.filter((spot) => (floor === undefined || spot.floor === floor) && toiletAvailable(s, spot.floor))
+    const toilets = toiletLocations(s).filter((spot) => (floor === undefined || spot.floor === floor) && toiletAvailable(s, spot.floor))
       .sort((a, b) => Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x) -
         Math.abs(c.floor - b.floor) * C.FLOOR_H - Math.abs(c.x - b.x));
     if (!toilets.length) return { ok: false, msg: 'No free, working WC is available. Try again later.' };
@@ -966,7 +973,7 @@
   function seekToilet(s, p) {
     const destination = p.dining.sick ? 0 : p.dining.returnDest;
     const score = (spot) => Math.abs(spot.floor - p.floor) + Math.abs(spot.floor - destination);
-    const toilet = C.TOILETS.reduce((best, spot) => score(spot) < score(best) ||
+    const toilet = toiletLocations(s).reduce((best, spot) => score(spot) < score(best) ||
       (score(spot) === score(best) && Math.abs(spot.floor - destination) < Math.abs(best.floor - destination)) ? spot : best);
     p.dining.toilet = toilet.floor;
     diningTrip(s, p, 'toilet', toilet.floor);
@@ -1112,7 +1119,7 @@
         const blocked = toiletJammed(s, p.floor) ||
           s.incidents.some((inc) => inc.type === 'fire' && inc.floor === p.floor);
         if (blocked) {
-          const next = C.TOILETS.filter((spot) => spot.floor !== p.floor && !toiletJammed(s, spot.floor) &&
+          const next = toiletLocations(s).filter((spot) => spot.floor !== p.floor && !toiletJammed(s, spot.floor) &&
             !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor))
             .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
           if (next) {
@@ -1121,7 +1128,7 @@
           }
         }
       } else if (d.triedToilets.length < 2) {
-        const next = C.TOILETS.filter((spot) => !d.triedToilets.includes(spot.floor))
+        const next = toiletLocations(s).filter((spot) => !d.triedToilets.includes(spot.floor))
           .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
         d.toilet = next.floor;
         emit(s, 'info', p.name + ' found the WC full or unavailable and is trying another toilet.');
@@ -1145,7 +1152,7 @@
         if (!d.washing) {
           soilToilet(s, p.floor);
           if (!toiletJammed(s, p.floor) && rnd(s) < C.CANTEEN.jamChance) {
-            addIncident(s, 'toiletjam', p.floor, C.TOILETS.find((spot) => spot.floor === p.floor).x);
+            addIncident(s, 'toiletjam', p.floor, toiletLocations(s).find((spot) => spot.floor === p.floor).x);
           }
         }
         finishToilet(s, p);
@@ -1741,7 +1748,7 @@
           continue;
         }
         if (p.dining) p.tx = p.dining.phase === 'canteen' ? C.CANTEEN.x :
-            p.dining.phase === 'toilet' ? C.TOILETS.find((spot) => spot.floor === p.dest).x :
+            p.dining.phase === 'toilet' ? toiletLocations(s).find((spot) => spot.floor === p.dest).x :
             p.dining.phase === 'leaving' ? 10 : p.tx;
         if (walk(p, p.tx, walkSpeed, dt, s)) {
           if (p.dining) {
@@ -2886,7 +2893,7 @@
       rates.fire = Math.min(3, (s.roofScars || []).length) / T.fireSeconds + (s.day >= 10 ? r / T.funnyFireSeconds : 0);
     }
     if (s.shp >= T.scumbagShp && !s.incidents.some((i) => i.type === 'scumbag')) rates.scumbag = r / 400;
-    if (C.TOILETS.some((toilet) => !dirtyToilet(s, toilet.floor))) {
+    if (toiletLocations(s).some((toilet) => !dirtyToilet(s, toilet.floor))) {
       rates.dirtyToilet = r / T.dirtyToiletAccidentSeconds;
     }
     if (!lightsOut(s)) rates.lightsout = r / T.lightsOutSeconds;
@@ -2977,7 +2984,7 @@
       return addIncident(s, type, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x);
     }
     if (type === 'dirtyToilet') {
-      const clean = C.TOILETS.filter((toilet) => !dirtyToilet(s, toilet.floor));
+      const clean = toiletLocations(s).filter((toilet) => !dirtyToilet(s, toilet.floor));
       if (!clean.length) return null;
       const toilet = pick(s, clean);
       soilToilet(s, toilet.floor, true);
@@ -3557,7 +3564,7 @@
       }
       return;
     }
-    const toilets = C.TOILETS.filter((toilet) => !inc.visitedToilets.includes(toilet.floor) && toiletAvailable(s, toilet.floor));
+    const toilets = toiletLocations(s).filter((toilet) => !inc.visitedToilets.includes(toilet.floor) && toiletAvailable(s, toilet.floor));
     if (inc.mode !== 'stairs') {
       inc.giftT += dt;
       if (inc.giftT >= T.santaGiftSeconds - 1e-7) {
@@ -3983,9 +3990,9 @@
     }
     let destination = C.CANTEEN;
     if (inc.routine === 'toilet') {
-      destination = C.TOILETS.find((spot) => spot.floor === inc.wcFloor && toiletAvailable(s, spot.floor));
+      destination = toiletLocations(s).find((spot) => spot.floor === inc.wcFloor && toiletAvailable(s, spot.floor));
       if (!destination) {
-        destination = C.TOILETS.filter((spot) => toiletAvailable(s, spot.floor))
+        destination = toiletLocations(s).filter((spot) => toiletAvailable(s, spot.floor))
           .sort((a, b) => Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
         inc.wcFloor = destination ? destination.floor : null;
       }
@@ -6085,7 +6092,7 @@
       return;
     }
     if (g?.intent?.type === 'toilet') {
-      if (C.TOILETS.some((spot) => spot.floor === c.floor && spot.x === c.x) && toiletAvailable(s, c.floor)) {
+      if (toiletLocations(s).some((spot) => spot.floor === c.floor && spot.x === c.x) && toiletAvailable(s, c.floor)) {
         c.state = 'toilet';
         c.wcRemaining = C.WC.seconds;
         c.follow = null;
@@ -6676,7 +6683,7 @@
     C.REST_CHAIRS.filter((seat) => seat.floor === floor && Math.abs(seat.x - x) < 14).forEach((seat) => {
       out.push({ icon: '🪑', label: 'Sit and slowly recover stamina', floor, x: seat.x, intent: { type: 'sit', seat }, useful: loungeSafe(s, floor) && !seatOccupied(s, seat, c) });
     });
-    C.TOILETS.filter((spot) => spot.floor === floor && Math.abs(spot.x - x) < 14).forEach((spot) => {
+    toiletLocations(s).filter((spot) => spot.floor === floor && Math.abs(spot.x - x) < 14).forEach((spot) => {
       out.push({ icon: '🚪', label: 'Visit WC (15 seconds, +15 stamina)', floor, x: spot.x,
         intent: { type: 'toilet' }, useful: toiletAvailable(s, floor) && c.state !== 'toilet' });
     });
@@ -7863,26 +7870,54 @@
     if (u.unlock && s.day < u.unlock) return { ok: false, msg: u.name + ' unlocks on shift ' + u.unlock };
     if (u.crewLevel && !s.crew.some((c) => c.level >= u.crewLevel)) return { ok: false, msg: u.name + ' requires a crew member at level ' + u.crewLevel };
     if (s.upgrades[key]) return { ok: false, msg: 'Already owned' };
+    if (['extraToiletTier1', 'extraToiletTier2'].includes(key) && s.construction && s.construction.phase !== 'done') {
+      return { ok: false, msg: 'Another building project is already underway.' };
+    }
     const cost = improvementPrice(s, u.price);
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
     s.upgrades[key] = true;
     if (key === 'emergencyResponse') s.emergencyResponseOn = true;
     unlockAchievement(s, 'upgrade:' + key);
+    if (key === 'extraToiletTier1' || key === 'extraToiletTier2') {
+      startToiletConstruction(s, key);
+      return { ok: true, msg: 'Builders are on their way to install the new WC door.' };
+    }
     return { ok: true, msg: u.name + ' installed!' };
+  }
+
+  function constructionTargetX(job) {
+    const elevatorIndex = C.ELEVATORS.findIndex((e) => e.id === job.elev);
+    return job.type === 'toilet' ? C.EXTRA_TOILETS.find((toilet) => toilet.upgrade === job.upgrade).x : doorX(elevatorIndex);
+  }
+
+  function makeBuilders(s) {
+    return [0, 1].map(() => ({ id: s.nextId++, floor: 0, x: 8, hp: 100 }));
+  }
+
+  function startToiletConstruction(s, upgrade) {
+    const floor = C.EXTRA_TOILETS.find((toilet) => toilet.upgrade === upgrade).floor;
+    s.construction = { type: 'toilet', upgrade, floor, phase: 'arriving', progress: 0, builders: makeBuilders(s) };
+    emit(s, 'good', '🚽 Builders are on their way to install a new WC door on floor ' + floorLabel(floor) + '.');
   }
 
   function startElevatorConstruction(s, idx, floor) {
     if (!s.upgrades.extraElevatorStop) return { ok: false, msg: 'Buy Extra Elevator Stop first.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Construction requires an active shift.' };
-    if (s.construction) return { ok: false, msg: 'This construction project has already been started.' };
+    if (s.construction && s.construction.phase !== 'done') return { ok: false, msg: 'Another building project is already underway.' };
+    if (s.construction?.type !== 'toilet' && s.construction?.phase === 'done') {
+      return { ok: false, msg: 'This construction project has already been started.' };
+    }
     const e = s.elevators[idx];
     if (!e || e.service || !Number.isInteger(floor) || floor < 2 || floor >= C.FLOORS || serves(e, floor)) {
       return { ok: false, msg: 'Choose a passenger elevator and an unserved floor.' };
     }
+    if (e.floors.some((servedFloor) => !C.ELEVATORS[e.idx].floors.includes(servedFloor))) {
+      return { ok: false, msg: 'This improvement can add only one elevator stop.' };
+    }
     s.construction = {
       elev: e.id, floor, phase: 'arriving', progress: 0,
-      builders: [0, 1].map(() => ({ id: s.nextId++, floor: 0, x: 8, hp: 100 })),
+      builders: makeBuilders(s),
     };
     emit(s, 'good', '🚧 Builders are on their way to elevator ' + e.id + ' on floor ' + floorLabel(floor) + '.');
     return { ok: true, msg: 'Builders are on their way.' };
@@ -7911,18 +7946,20 @@
     if (job.phase === 'arriving') {
       job.progress = Math.min(C.CONSTRUCTION.arrival, job.progress + dt);
       const progress = job.progress / C.CONSTRUCTION.arrival;
+      const targetX = constructionTargetX(job);
       for (const builder of job.builders) {
         if (builder.hp <= 0) continue;
         builder.floor = Math.min(job.floor, Math.floor(progress * 1.5 * (job.floor + 1)));
-        builder.x = builder.floor === job.floor ? 8 + (doorX(e.idx) - 8) * clamp((progress - 2 / 3) * 3, 0, 1) : 8;
+        builder.x = builder.floor === job.floor ? 8 + (targetX - 8) * clamp((progress - 2 / 3) * 3, 0, 1) : 8;
       }
       if (job.progress >= C.CONSTRUCTION.arrival) {
         job.builders.forEach((builder, i) => {
-          if (builder.hp > 0) { builder.floor = job.floor; builder.x = doorX(e.idx) + (i ? 10 : -10); }
+          if (builder.hp > 0) { builder.floor = job.floor; builder.x = targetX + (i ? 10 : -10); }
         });
         job.phase = 'setup';
         job.progress = 0;
-        emit(s, 'info', 'Builders are setting up safety signs at elevator ' + e.id + '.');
+        emit(s, 'info', job.type === 'toilet' ? 'Builders are setting up safety signs by the new WC door.' :
+          'Builders are setting up safety signs at elevator ' + e.id + '.');
       }
       return;
     }
@@ -7931,13 +7968,18 @@
     if (job.phase === 'setup' && job.progress >= C.CONSTRUCTION.setup) {
       job.phase = 'working';
       job.progress = 0;
-      emit(s, 'info', 'Builders have started drilling the new elevator landing.');
+      emit(s, 'info', job.type === 'toilet' ? 'Builders are installing the new WC door.' :
+        'Builders have started drilling the new elevator landing.');
     } else if (job.phase === 'working' && job.progress >= C.CONSTRUCTION.work) {
-      e.floors.push(job.floor);
-      e.floors.sort((a, b) => a - b);
+      if (job.type === 'toilet') {
+        emit(s, 'good', '🚽 The new WC door is open on floor ' + floorLabel(job.floor) + '!');
+      } else {
+        e.floors.push(job.floor);
+        e.floors.sort((a, b) => a - b);
+        emit(s, 'good', '🚪 Elevator ' + e.id + ' now serves floor ' + floorLabel(job.floor) + '!');
+      }
       job.phase = 'done';
       job.progress = 0;
-      emit(s, 'good', '🚪 Elevator ' + e.id + ' now serves floor ' + floorLabel(job.floor) + '!');
     }
   }
 
@@ -9897,19 +9939,27 @@
       e.lovePairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) && pair[0] !== pair[1]) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
       Array.isArray(e.stops) && e.stops.every(Number.isFinite) && Array.isArray(e.riders) && e.riders.every(Number.isFinite);
-    const validConstruction = (job) => job === null || (object(job) && s.upgrades?.extraElevatorStop === true &&
-      Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && !e.service && e.id === job.elev &&
-        Array.isArray(e.floors) && e.floors.includes(job.floor) === (job.phase === 'done')) &&
-      Number.isInteger(job.floor) && job.floor >= 2 && job.floor < C.FLOORS &&
-      ['arriving', 'setup', 'working', 'replacement', 'done'].includes(job.phase) &&
-      Number.isFinite(job.progress) && job.progress >= 0 &&
-      job.progress < (job.phase === 'arriving' ? C.CONSTRUCTION.arrival : job.phase === 'setup' ? C.CONSTRUCTION.setup :
-        job.phase === 'working' ? C.CONSTRUCTION.work : job.phase === 'replacement' ? C.CONSTRUCTION.replacement : 1) &&
-      (job.phase !== 'done' || job.progress === 0) &&
-      Array.isArray(job.builders) && job.builders.length === 2 &&
-      job.builders.every((b) => position(b) && Number.isInteger(b.id) && b.id > 0 && b.id < s.nextId &&
-        Number.isFinite(b.hp) && b.hp >= 0 && b.hp <= 100 && b.x >= 0 && b.x <= C.WORLD_W) &&
-      job.builders[0].id !== job.builders[1].id);
+    const validConstruction = (job) => {
+      if (job === null) return true;
+      if (!object(job)) return false;
+      const toiletProject = job.type === 'toilet';
+      const validTarget = toiletProject ?
+        C.EXTRA_TOILETS.some((toilet) => toilet.upgrade === job.upgrade && toilet.floor === job.floor) &&
+          s.upgrades?.[job.upgrade] === true :
+        job.type === undefined && s.upgrades?.extraElevatorStop === true &&
+          Array.isArray(s.elevators) && s.elevators.some((e) => object(e) && !e.service && e.id === job.elev &&
+            Array.isArray(e.floors) && e.floors.includes(job.floor) === (job.phase === 'done'));
+      return validTarget && Number.isInteger(job.floor) && job.floor >= 2 && job.floor < C.FLOORS &&
+        ['arriving', 'setup', 'working', 'replacement', 'done'].includes(job.phase) &&
+        Number.isFinite(job.progress) && job.progress >= 0 &&
+        job.progress < (job.phase === 'arriving' ? C.CONSTRUCTION.arrival : job.phase === 'setup' ? C.CONSTRUCTION.setup :
+          job.phase === 'working' ? C.CONSTRUCTION.work : job.phase === 'replacement' ? C.CONSTRUCTION.replacement : 1) &&
+        (job.phase !== 'done' || job.progress === 0) &&
+        Array.isArray(job.builders) && job.builders.length === 2 &&
+        job.builders.every((b) => position(b) && Number.isInteger(b.id) && b.id > 0 && b.id < s.nextId &&
+          Number.isFinite(b.hp) && b.hp >= 0 && b.hp <= 100 && b.x >= 0 && b.x <= C.WORLD_W) &&
+        job.builders[0].id !== job.builders[1].id;
+    };
     const validSeat = (seat) => seat === null || (position(seat) && (C.LOUNGES.some((spot) => spot.floor === seat.floor && spot.seats.includes(seat.x)) ||
       C.REST_CHAIRS.some((chair) => chair.floor === seat.floor && chair.x === seat.x)));
     const validRestock = (c) => {
@@ -9950,7 +10000,7 @@
       Number.isFinite(c.mealRemaining) && c.mealRemaining >= 0 && c.mealRemaining <= C.CANTEEN.crewSeconds &&
       Number.isInteger(c.mealDay) && c.mealDay >= 0 && c.mealDay <= s.day &&
       (c.state !== 'toilet' || (c.wcRemaining > 0 && c.hp > 0 && !c.exhausted && c.goal === null && c.task === null &&
-        C.TOILETS.some((spot) => spot.floor === c.floor && spot.x === c.x))) &&
+        toiletLocations(s).some((spot) => spot.floor === c.floor && spot.x === c.x))) &&
       (c.state !== 'meal' || (c.mealRemaining > 0 && c.mealDay !== s.day && c.hp > 0 && !c.exhausted &&
         c.goal === null && c.task === null && c.floor === C.CANTEEN.floor && c.x === C.CANTEEN.x)) &&
       Number.isFinite(c.donutT) && c.donutT >= 0 && c.donutT <= T.donutCravingSeconds &&
@@ -9996,8 +10046,8 @@
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
       Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
       Array.isArray(d.triedToilets) && d.triedToilets.length <= 2 && new Set(d.triedToilets).size === d.triedToilets.length &&
-      d.triedToilets.every((floor) => C.TOILETS.some((spot) => spot.floor === floor)) &&
-      (d.toilet === null || C.TOILETS.some((spot) => spot.floor === d.toilet)) &&
+      d.triedToilets.every((floor) => toiletLocations(s).some((spot) => spot.floor === floor)) &&
+      (d.toilet === null || toiletLocations(s).some((spot) => spot.floor === d.toilet)) &&
       (d.cab === null || C.ELEVATORS.some((cab) => cab.id === d.cab)) &&
       typeof d.sick === 'boolean' && typeof d.vomitNext === 'boolean' &&
       Number.isFinite(d.timer) && d.timer >= 0 && d.timer <= 30 &&
@@ -10117,11 +10167,11 @@
         SECURITY_TARGETS.includes(i.type) && i.guardProgress <= Math.max(4, C.INCIDENTS[i.type].work))) &&
       (i.foul === undefined || (i.type === 'mess' && typeof i.foul === 'boolean')) &&
       (i.kind !== 'dirty toilet' || (i.type === 'mess' && i.foul === true &&
-        C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x) &&
+        toiletLocations(s).some((spot) => spot.floor === i.floor && spot.x === i.x) &&
         numbers(i.dirt, ['poo', 'pee', 'vomit']) && ['poo', 'pee', 'vomit'].every((kind) =>
           Number.isInteger(i.dirt[kind]) && i.dirt[kind] >= 0 && i.dirt[kind] <= 100) &&
         i.dirt.poo + i.dirt.pee + i.dirt.vomit > 0)) &&
-      (i.type !== 'toiletjam' || C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
+      (i.type !== 'toiletjam' || toiletLocations(s).some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
       (i.type !== 'daniel' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'stamina']) &&
         (i.strikeT === undefined || (Number.isFinite(i.strikeT) && i.strikeT >= 0 && i.strikeT <= 0.8)) &&
         (i.strikeFace === undefined || i.strikeFace === -1 || i.strikeFace === 1) &&
@@ -10145,16 +10195,16 @@
       (!HARASSER_TYPES.includes(i.type) || (['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) &&
         Number.isFinite(i.routineT) && i.routineT >= 0 && i.routineT <= C.CANTEEN.mealSeconds &&
         (['eating', 'using'].includes(i.routine) ? i.routineT > 0 : i.routineT === 0) &&
-        (i.wcFloor === null || C.TOILETS.some((spot) => spot.floor === i.wcFloor)) &&
+        (i.wcFloor === null || toiletLocations(s).some((spot) => spot.floor === i.wcFloor)) &&
         (i.routine !== 'using' || i.wcFloor === i.floor))) &&
       (i.type !== 'santa' || (numbers(i, ['mischiefT', 'giftT', 'anticT', 'strikeT', 'strikeFace']) &&
         (i.shoutT === undefined || (Number.isFinite(i.shoutT) && i.shoutT > 0 && i.shoutT <= 3)) &&
         Array.isArray(i.visitedTrees) && new Set(i.visitedTrees).size === i.visitedTrees.length &&
         i.visitedTrees.every((index) => Number.isInteger(index) && C.FURNITURE[index]?.kind === 'tree') &&
         Array.isArray(i.visitedToilets) && new Set(i.visitedToilets).size === i.visitedToilets.length &&
-        i.visitedToilets.every((floor) => C.TOILETS.some((spot) => spot.floor === floor)) &&
+        i.visitedToilets.every((floor) => toiletLocations(s).some((spot) => spot.floor === floor)) &&
         Number.isFinite(i.santaWcT) && i.santaWcT >= 0 && i.santaWcT <= C.WC.seconds &&
-        (i.santaWcT === 0 || C.TOILETS.some((spot) => spot.floor === i.floor && spot.x === i.x) &&
+        (i.santaWcT === 0 || toiletLocations(s).some((spot) => spot.floor === i.floor && spot.x === i.x) &&
           !i.visitedToilets.includes(i.floor) && i.mode === 'roaming') &&
         (i.ignoredVictim === null || Number.isInteger(i.ignoredVictim)) &&
         i.giftT >= 0 && i.giftT < T.santaGiftSeconds &&
@@ -10393,7 +10443,7 @@
             f.flight.elapsed >= 0 && f.flight.elapsed < T.furnitureFlightSeconds &&
             Number.isInteger(f.flight.tick) && f.flight.tick === Math.floor(f.flight.elapsed + 1e-7) &&
             Math.abs(f.x - (f.flight.from + (f.flight.to - f.flight.from) * f.flight.elapsed / T.furnitureFlightSeconds)) < 1e-6))) ||
-        C.TOILETS.some((spot) => toiletOccupancy(s, spot.floor) > C.WC.capacity ||
+        toiletLocations(s).some((spot) => toiletOccupancy(s, spot.floor) > C.WC.capacity ||
           s.incidents.filter((inc) => inc?.kind === 'dirty toilet' && inc.floor === spot.floor).length > 1) ||
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
@@ -10555,7 +10605,7 @@
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
-    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,

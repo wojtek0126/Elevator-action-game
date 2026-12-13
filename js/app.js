@@ -856,6 +856,7 @@
     const index = state.elevators.findIndex((e) => e.id === picker.value);
     const elevator = state.elevators[index];
     const floorPicker = $('construction-floor');
+    $('construction-stop-controls').hidden = !state.upgrades.extraElevatorStop;
     const floors = elevator && !elevator.service ? Array.from({ length: C.FLOORS - 2 }, (_, i) => i + 2)
       .filter((floor) => !elevator.floors.includes(floor)) : [];
     const floorOptions = floors.join(',');
@@ -878,11 +879,12 @@
     const phaseDurations = { arriving: C.CONSTRUCTION.arrival, setup: C.CONSTRUCTION.setup, working: C.CONSTRUCTION.work, replacement: C.CONSTRUCTION.replacement };
     const paused = job && ['setup', 'working'].includes(job.phase) &&
       (state.fireLockdown || state.incidents.some((inc) => inc.type === 'fire' && inc.floor === job.floor));
-    $('construction-status').textContent = job ? locale.t('Elevator') + ' ' + job.elev + ' · ' + locale.t('FLOOR') + ' ' +
-      sim.floorLabel(job.floor) + ' · ' + locale.t(phaseLabels[job.phase]) +
+    $('construction-status').textContent = job ? (job.type === 'toilet' ? locale.t('Installing extra toilet') :
+      locale.t('Elevator') + ' ' + job.elev) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(job.floor) +
+      ' · ' + locale.t(phaseLabels[job.phase]) +
       (phaseDurations[job.phase] ? ' · ' + Math.floor(100 * job.progress / phaseDurations[job.phase]) + '%' : '') +
       (paused ? ' · ' + locale.t('Paused for fire safety') : '') :
-      locale.t(floors.length ? 'Select an unserved floor.' : 'No available floors for this elevator.');
+      state.upgrades.extraElevatorStop ? locale.t(floors.length ? 'Select an unserved floor.' : 'No available floors for this elevator.') : '';
     const models = $('model-list');
     const mystery = $('mystery-list');
     const tuning = $('tuning-list');

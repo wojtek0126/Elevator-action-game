@@ -1614,17 +1614,15 @@
         if (d.cooldown > 0) bar(w, x - 6, y - 20, 12, 1 - d.cooldown / C.DISPENSER_COOLDOWN, '#4fc3f7', '#102030');
       });
 
-      // Landing added after the static tower background was drawn.
-      if (s.construction?.phase === 'done') {
-        const job = s.construction;
-        const e = s.elevators.find((lift) => lift.id === job.elev);
+      // Installed stops and toilets are dynamic; the static tower only draws original fixtures.
+      s.elevators.forEach((e) => e.floors.filter((floor) => !C.ELEVATORS[e.idx].floors.includes(floor)).forEach((floor) => {
         const x = C.SHAFT_X0 + e.idx * C.SHAFT_W;
-        const y = floorTop(job.floor);
+        const y = floorTop(floor);
         px(w, x + 2, y + 1, C.SHAFT_W - 4, FH - 3, '#141419');
         px(w, x + 2, y + 1, C.SHAFT_W - 4, 1, '#8a8a96');
         px(w, x + 2, y + 1, 1, FH - 3, '#8a8a96');
         px(w, x + C.SHAFT_W - 3, y + 1, 1, FH - 3, '#8a8a96');
-      }
+      }));
 
       // elevators
       s.elevators.forEach((e) => drawElevator(w, s, e, t));
@@ -1664,7 +1662,13 @@
         }
       });
 
-      for (const toilet of C.TOILETS) {
+      for (const toilet of KOE.sim.toiletLocations(s)) {
+        if (!C.TOILETS.some((spot) => spot.floor === toilet.floor)) {
+          const y = floorTop(toilet.floor);
+          px(w, toilet.x - 9, y + 1, 19, 21, '#d4dfd6');
+          drawWcDoor(w, toilet.x, y, false);
+          text(w, 'WC', toilet.x - 3, y + 2, '#244347');
+        }
         const occupied = KOE.sim.toiletOccupancy(s, toilet.floor);
         if (occupied) {
           const y = feetY(toilet.floor);
@@ -1842,15 +1846,22 @@
       if (construction && construction.phase !== 'done') {
         const e = s.elevators.find((lift) => lift.id === construction.elev);
         if (construction.phase !== 'arriving') {
-          const x = C.SHAFT_X0 + e.idx * C.SHAFT_W;
+          const x = construction.type === 'toilet' ? 354 : C.SHAFT_X0 + e.idx * C.SHAFT_W + C.SHAFT_W / 2;
           const y = feetY(construction.floor);
           px(w, x - 5, y - 7, 7, 5, '#e8b933');
           px(w, x - 4, y - 6, 5, 1, '#242424');
-          px(w, x + C.SHAFT_W - 2, y - 7, 7, 5, '#e8b933');
-          px(w, x + C.SHAFT_W - 1, y - 6, 5, 1, '#242424');
-          if (construction.phase === 'working') {
+          px(w, x + 2, y - 7, 7, 5, '#e8b933');
+          px(w, x + 3, y - 6, 5, 1, '#242424');
+          if (construction.phase === 'working' && construction.type !== 'toilet') {
             px(w, x + 7, y - 13, Math.round(8 * construction.progress / C.CONSTRUCTION.work), 8, '#090d12');
             px(w, x + 12, y - 14 - Math.floor(t * 5) % 2, 2, 2, '#fff3a0');
+          } else if (construction.phase === 'working') {
+            const progress = construction.progress / C.CONSTRUCTION.work;
+            px(w, x - 8, y - 19, 16, 18, '#202a30');
+            px(w, x - 7, y - 18, 14, 17, '#6d7476');
+            px(w, x - 6, y - 17, Math.max(1, Math.round(12 * progress)), 15, '#59422d');
+            px(w, x + 3, y - 10, 1, 1, '#e8c66a');
+            px(w, x + 11, y - 14 - Math.floor(t * 5) % 2, 2, 2, '#fff3a0');
           }
         }
         construction.builders.forEach((builder, i) => {
