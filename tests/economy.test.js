@@ -92,7 +92,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
 
 test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
-  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting', 'survivalInstinct', 'managerCarRespect1', 'managerCarRespect2'].includes(key) && !key.startsWith('spectral'));
+  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting', 'survivalInstinct', 'managerCarRespect1', 'managerCarRespect2', 'lootLust'].includes(key) && !key.startsWith('spectral'));
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
@@ -147,7 +147,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 24);
+  assert.equal(starters.length, 25);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);
@@ -230,13 +230,21 @@ test('managers collect SHP-proof tips that persist and expire', () => {
   const loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.cashTips.length, 1);
   const money = s.money;
+  const joy = s.joyTotal;
+  const dailyJoy = s.stats.joyDay;
   manager.x += 60;
   sim.updateCashTips(s, 0.1);
   assert.equal(s.cashTips.length, 0);
   assert.equal(s.money, money + 20);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
+  assert.equal(s.stats.joyDay, dailyJoy + config.TUNING.positiveTaskJoy);
+  assert.equal(s.shp, 5000);
+  sim.updateCashTips(s, 0.1);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
   loaded.cashTips[0].age = config.TUNING.tipSeconds - 0.05;
   sim.updateCashTips(loaded, 0.1);
   assert.equal(loaded.cashTips.length, 0);
+  assert.equal(loaded.joyTotal, joy);
 });
 
 test('relief lovers can visit again at high SHP and every love event removes extra SHP', () => {

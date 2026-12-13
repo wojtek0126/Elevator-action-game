@@ -11,7 +11,7 @@
     'incident:towerSaboteur', 'visitor:ceo']);
   const ACHIEVEMENTS = [
     ...Object.entries(C.INCIDENTS).map(([key, def]) => ({ id: 'incident:' + key, group: 'Incidents', label: def.name, reward: 50 })),
-    ...Object.entries(C.PERSON_KINDS).filter(([key]) => !['regular', 'staff', 'drunk', 'drugvisitor'].includes(key))
+    ...Object.entries(C.PERSON_KINDS).filter(([key]) => !['regular', 'staff', 'drunk', 'drugvisitor', 'celebrity'].includes(key))
       .map(([key, def]) => ({ id: 'visitor:' + key, group: 'Visitors', label: def.name, reward: 50 })),
     ...Object.entries(C.SERVICES).map(([key, def]) => ({ id: 'service:' + key, group: 'Services', label: def.name, reward: 50 })),
     ...Object.entries(C.UPGRADES).map(([key, def]) => ({ id: 'upgrade:' + key, group: 'Improvements', label: def.name, reward: 100 })),
@@ -200,12 +200,16 @@
   function shpRelief(s, base) {
     return base + Math.min(T.shpReliefMax, Math.floor(Math.max(0, s.shp || 0) * T.shpReliefRate));
   }
-  // Completed positive work removes more SHP when SHP is high and brightens the tower a little.
-  function positiveTask(s, base) {
-    removeShp(s, shpRelief(s, base));
+  function rewardPositiveJoy(s) {
     const joy = T.positiveTaskJoy * (s.superBoostT > 0 ? 4 : 1);
     s.joyTotal += joy;
     s.stats.joyDay += joy;
+  }
+
+  // Completed positive work removes more SHP when SHP is high and brightens the tower a little.
+  function positiveTask(s, base) {
+    removeShp(s, shpRelief(s, base));
+    rewardPositiveJoy(s);
   }
   function loveRelief(s, base) {
     removeShp(s, Math.min(T.loveReliefMax, Math.round(base + Math.max(0, s.shp || 0) * 0.01)));
@@ -267,6 +271,7 @@
       s.stats.joyDay += 2000;
       s.money += 250;
       s.stats.moneyDay += 250;
+      if (s.people.length < 140) spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), 'celebrity');
     } else if (key === 'investor') {
       const cash = Math.round(300 + 400 * progress(s.day));
       s.money += cash;
@@ -508,6 +513,7 @@
       holidayRollDay: 0,
       reindeerGifts: [],
       cashTips: [],
+      celebrityBags: [],
       cryingChildren: [],
       lovers: null,
       loversDay: 0,
@@ -746,7 +752,7 @@
   }
 
   function pickKind(s) {
-    const kinds = Object.keys(C.PERSON_KINDS).filter((k) => C.PERSON_KINDS[k].unlock <= s.day &&
+    const kinds = Object.keys(C.PERSON_KINDS).filter((k) => C.PERSON_KINDS[k].weight > 0 && C.PERSON_KINDS[k].unlock <= s.day &&
       (k !== 'drugvisitor' || !s.people.some((p) => p.kind === 'drugvisitor')));
     let total = 0;
     kinds.forEach((k) => (total += C.PERSON_KINDS[k].weight));
@@ -787,6 +793,7 @@
       face: 1,
     };
     const kd = C.PERSON_KINDS[kind];
+    if (kind === 'celebrity') p.carryingBag = rnd(s) < T.celebrityBagCarryChance;
     if (kind === 'dog') p.breed = Object.keys(C.DOG_BREEDS)[p.look[0]];
     if (kd && kd.startMood) p.mood = kd.startMood;
     p.gender = kd && kd.animal ? null : genderOf(p.name);
@@ -1663,6 +1670,14 @@
     }
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
+      if (p.kind === 'celebrity' && p.carryingBag && !p.escortedBy && !p.frozenBy && !p.terror &&
+          s.celebrityBags.length < T.celebrityBagMax &&
+          ['walkIn', 'waiting', 'walkOut'].includes(p.state) && p.floor >= 0 &&
+          rnd(s) < T.celebrityBagDropRate * dt) {
+        p.carryingBag = false;
+        s.celebrityBags.push({ id: s.nextId++, floor: p.floor, x: clamp(p.x, 20, C.WORLD_W - 20), age: 0 });
+        emit(s, 'info', '👜 ' + p.name + ' dropped a bag. The manager can collect it!', { floor: p.floor, x: p.x });
+      }
       if (p.escortedBy || policeHoldingPerson(s, p)) {
         delete p.terror;
         continue;
@@ -2939,6 +2954,7 @@
       removeShp(s, 50);
       const joy = s.superBoostT > 0 ? 1000 : 250;
       s.joyTotal += joy;
+      s.stats.joyDay += joy;
       s.money += 40;
       emit(s, 'float', '+' + joy + ' joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
     }
@@ -3433,6 +3449,7 @@
     s.people.forEach((p) => {
       if (p.frozenBy === inc.id) Object.assign(p, { frozenBy: null, freezeT: 0, scared: 0 });
     });
+    positiveTask(s, 1);
     emit(s, 'good', '🕊️ The ' + C.GHOST_TIERS[inc.tier].name + ' calmed down for ' + Math.round(T.ghostCalmSeconds / 60) +
       ' minutes and drifts to B1. Catch it with a Ghost Trap or the Spectral Crew.', { floor: inc.floor, x: inc.x });
   }
@@ -3486,7 +3503,7 @@
         s.incidents.splice(s.incidents.indexOf(inc), 1);
       }
     }
-    positiveTask(s, 1);
+    if (intent.kind !== 'ghost') positiveTask(s, 1);
     awardCrewXp(s, c, T.managerCalmXp);
     emit(s, 'good', c.name + ' successfully calmed ' +
       (intent.kind === 'ghost' ? C.GHOST_TIERS[target.tier].name : target.name) + ': +3 XP.', { floor: c.floor, x: c.x });
@@ -5069,6 +5086,7 @@
             } else if (injurySeverity(inc) === 'serious') {
               inc.stabilized = true;
               clearIncidentAssignments(s, inc, true);
+              positiveTask(s, 1);
               emit(s, 'good', '🩹 ' + inc.victim + ' stabilized. Waiting for the ambulance...');
             } else {
               resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived by the crew' : 'treated by the crew');
@@ -5499,6 +5517,7 @@
       inc.stabilized = true;
       inc.progress = C.INCIDENTS.injury.work;
       clearIncidentAssignments(s, inc, true);
+      positiveTask(s, 1);
       emit(s, 'good', c.name + ' stabilized ' + inc.victim + '. An ambulance is still needed.');
     } else resolveIncident(s, inc, 'revived immediately by ' + c.name);
   }
@@ -5882,6 +5901,7 @@
               r.work += dt;
               if (r.work >= 5 - 1e-7) {
                 refillDispenser(s, machine);
+                positiveTask(s, 0);
                 r.vendingIndex++;
                 r.work = 0;
                 r.phase = 'travel';
@@ -6453,6 +6473,7 @@
     }
     if (g?.intent?.type === 'openGift') openReindeerGift(s, c, g.intent.id);
     if (g?.intent?.type === 'collectTip') collectCashTip(s, c, g.intent.id);
+    if (g?.intent?.type === 'collectCelebrityBag') collectCelebrityBag(s, c, g.intent.id);
     if (g?.intent?.type === 'openTreeGift') openTreeGift(s, c, g.intent.index);
     if (g?.intent?.type === 'knockout') {
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
@@ -6619,6 +6640,7 @@
   }
 
   function collectPresent(s, c) {
+    rewardPositiveJoy(s);
     s.achievements.presents = Math.min(50, s.achievements.presents + 1);
     if (s.achievements.presents === 50) unlockAchievement(s, 'presents:50');
     if (rnd(s) < 0.1) {
@@ -6649,6 +6671,7 @@
       return;
     }
     s.cashTips.splice(s.cashTips.indexOf(tip), 1);
+    rewardPositiveJoy(s);
     s.money += tip.money;
     s.stats.moneyDay += tip.money;
     emit(s, 'good', c.name + ' collected a $' + tip.money + ' tip. SHP cannot touch it!', { floor: tip.floor, x: tip.x });
@@ -6666,6 +6689,34 @@
       const manager = s.crew.find((c) => c.role === 'manager' && c.floor === tip.floor && Math.abs(c.x - tip.x) <= 6 &&
         ['idle', 'walk', 'walking'].includes(c.state));
       if (manager) collectCashTip(s, manager, tip.id);
+    }
+  }
+
+  function collectCelebrityBag(s, c, id) {
+    const bag = s.celebrityBags.find((item) => item.id === id);
+    if (!bag || c.role !== 'manager' || c.floor !== bag.floor || Math.abs(c.x - bag.x) > 18) {
+      emit(s, 'info', 'Only the manager can collect a nearby celebrity bag.');
+      return;
+    }
+    s.celebrityBags.splice(s.celebrityBags.indexOf(bag), 1);
+    rewardPositiveJoy(s);
+    if (rnd(s) < 0.5) {
+      const money = rint(s, 60, 120);
+      s.money += money;
+      s.stats.moneyDay += money;
+      emit(s, 'good', c.name + ' collected a celebrity bag: +$' + money + '!', { floor: bag.floor, x: bag.x });
+      emit(s, 'float', '+$' + money, { floor: bag.floor, x: bag.x, color: '#ffd700' });
+    } else {
+      awardCrewXp(s, c, 3);
+      emit(s, 'good', c.name + ' collected a celebrity bag: +3 XP!', { floor: bag.floor, x: bag.x });
+      emit(s, 'float', '+3 XP', { floor: bag.floor, x: bag.x, color: '#ffd700' });
+    }
+  }
+
+  function updateCelebrityBags(s, dt) {
+    for (let i = s.celebrityBags.length - 1; i >= 0; i--) {
+      s.celebrityBags[i].age += dt;
+      if (s.celebrityBags[i].age >= T.celebrityBagSeconds) s.celebrityBags.splice(i, 1);
     }
   }
 
@@ -6931,6 +6982,7 @@
           inc.stabilized = true;
           inc.progress = C.INCIDENTS.injury.work;
           clearIncidentAssignments(s, inc, true);
+          positiveTask(s, 1);
           emit(s, 'good', '🩹 ' + c.name + ' used a First Aid Kit: ' + inc.victim + ' stabilized. Waiting for the ambulance...');
         } else {
           resolveIncident(s, inc, injurySeverity(inc) === 'medium' ? 'revived with a First Aid Kit by ' + c.name : 'treated with a First Aid Kit by ' + c.name);
@@ -6982,6 +7034,7 @@
           clearHealingAssignments(s, m);
         }
         emit(s, 'good', '🩹 ' + c.name + ' patched up ' + m.name + ' (+60 HP).');
+        positiveTask(s, 0);
         ok = true;
       }
     } else if (intent.elev !== undefined) {
@@ -7001,6 +7054,7 @@
         } else {
           s.money -= cost;
           C.PARTS.forEach((part) => { e.parts[part] = limit; });
+          positiveTask(s, 0);
           clearElevatorAssignments(s, e, 'maint');
           emit(s, 'good', '🔧 ' + c.name + ' maintained elevator ' + e.id + ' with a toolbox.');
           ok = true;
@@ -7063,6 +7117,10 @@
       });
     }
     if (c.role === 'manager') {
+      s.celebrityBags.filter((bag) => bag.floor === floor && Math.abs(bag.x - x) < 24).forEach((bag) => {
+        out.push({ icon: '👜', label: 'Collect celebrity bag', floor, x: bag.x,
+          intent: { type: 'collectCelebrityBag', id: bag.id }, useful: true });
+      });
       s.cashTips.filter((tip) => tip.floor === floor && Math.abs(tip.x - x) < 24).forEach((tip) => {
         out.push({ icon: '💵', label: 'Collect $' + tip.money + ' tip', floor, x: tip.x,
           intent: { type: 'collectTip', id: tip.id }, useful: true });
@@ -7340,6 +7398,15 @@
       }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, inc.floor, inc.x, { type: 'knockout', id: inc.id });
+    }
+    if (action.intent?.type === 'collectCelebrityBag') {
+      const bag = s.celebrityBags.find((item) => item.id === action.intent.id);
+      if (s.over || s.won || s.dayEnded || c.role !== 'manager' || !bag) {
+        emit(s, 'info', 'Only the manager can collect a nearby celebrity bag.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, bag.floor, bag.x, { type: 'collectCelebrityBag', id: bag.id });
     }
     if (action.intent?.type === 'collectTip') {
       const tip = s.cashTips.find((item) => item.id === action.intent.id);
@@ -7747,6 +7814,7 @@
           if (needsRestock(s, target, restocking.kind)) {
             if (restocking.kind === 'dispenser') refillDispenser(s, target);
             else target.stock = 1;
+            positiveTask(s, 0);
             emit(s, 'good', c.name + (restocking.kind === 'dispenser' ?
               ' checked and restocked the dispenser on floor ' : ' restocked the extinguisher cabinet on floor ') + floorLabel(target.floor) + '.');
           }
@@ -7825,6 +7893,7 @@
               emit(s, 'animalCaught', null, { animal: animal.kind, ...(animal.kind === 'dog' ? { breed: animal.breed } : {}),
                 floor: animal.floor, x: animal.x, face: animal.face });
               s.people.splice(s.people.indexOf(animal), 1);
+              positiveTask(s, 0);
               const xp = animalCatchXp(animal);
               awardCrewXp(s, c, xp);
               emit(s, 'good', c.name + ' caught ' + animal.name + ' and earned ' + xp + ' XP.');
@@ -7993,7 +8062,10 @@
         e.parts[weakest] = Math.min(limit, e.parts[weakest] + pts);
         s.money -= cost;
         const complete = C.PARTS.every((p) => e.parts[p] >= limit - 0.1) && e.temperature <= 30;
-        if (complete) awardCrewXp(s, c);
+        if (complete) {
+          positiveTask(s, 0);
+          awardCrewXp(s, c);
+        }
         if (e.autoReturn === 'maint' && complete) {
           emit(s, 'good', '🔧 Elevator ' + e.id + ' fully serviced and back in operation.');
         }
@@ -8138,6 +8210,34 @@
       }
     }
   }
+
+  function updateLootLust(s) {
+    for (const c of s.crew) {
+      const intent = c.goal?.intent;
+      if (intent?.lootLust && !['riding', 'stairs'].includes(c.state)) {
+        const available = intent.type === 'collectTip' ? s.cashTips.some((tip) => tip.id === intent.id) :
+          intent.type === 'openGift' ? s.reindeerGifts.some((gift) => gift.id === intent.id) :
+          intent.type === 'collectCelebrityBag' ? s.celebrityBags.some((bag) => bag.id === intent.id) :
+          intent.type === 'openTreeGift' && s.furniture[intent.index]?.kind === 'present' &&
+            !s.furniture[intent.index].stolen && !s.furniture[intent.index].flight;
+        if (!available) clearCrewGoal(c);
+      }
+      if (c.role !== 'manager' || !c.lootLust || c.awaitingOrders || c.autoRecovery || c.fleeing ||
+          c.hp <= 0 || c.stamina <= 0 || c.exhausted || c.terrified > 0 || c.state !== 'idle' ||
+          c.goal || c.task || c.follow || c.patrol || c.careFloor !== null) continue;
+      const targets = [
+        ...s.cashTips.map((tip) => ({ ...tip, intent: { type: 'collectTip', id: tip.id } })),
+        ...s.reindeerGifts.map((gift) => ({ ...gift, intent: { type: 'openGift', id: gift.id } })),
+        ...s.celebrityBags.map((bag) => ({ ...bag, intent: { type: 'collectCelebrityBag', id: bag.id } })),
+        ...s.furniture.flatMap((gift, index) => gift.kind === 'present' && !gift.stolen && !gift.flight ?
+          [{ floor: gift.floor, x: gift.x, intent: { type: 'openTreeGift', index } }] : []),
+      ].filter((target) => !c.survivalInstinct || target.floor !== C.MIN_FLOOR);
+      targets.sort((a, b) => Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x) -
+        Math.abs(c.floor - b.floor) * C.FLOOR_H - Math.abs(c.x - b.x));
+      if (targets.length) commandCrew(s, c.id, targets[0].floor, targets[0].x, { ...targets[0].intent, lootLust: true });
+    }
+  }
+
   function updatePatrol(s, dt) {
     for (const c of s.crew) {
       const security = c.role === 'security';
@@ -8395,17 +8495,23 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
-    if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2'].includes(key)) {
+    if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2', 'lootLust'].includes(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select a living staff member during an active shift.' };
       const survival = key === 'survivalInstinct';
+      const loot = key === 'lootLust';
       const tier = key === 'managerCarRespect2' ? 2 : 1;
-      if (!survival && c.role !== 'manager') return { ok: false, msg: 'Car Respect requires a selected manager.' };
-      if (survival ? c.survivalInstinct : c.carRespect >= tier) return { ok: false, msg: 'Already owned' };
-      if (!survival && tier === 2 && c.carRespect !== 1) return { ok: false, msg: 'Train this manager in Car Respect Tier 1 first.' };
+      if (!survival && c.role !== 'manager') return { ok: false, msg: loot ? 'Loot Lust requires a selected manager.' : 'Car Respect requires a selected manager.' };
+      if (survival ? c.survivalInstinct : loot ? c.lootLust : c.carRespect >= tier) return { ok: false, msg: 'Already owned' };
+      if (!survival && !loot && tier === 2 && c.carRespect !== 1) return { ok: false, msg: 'Train this manager in Car Respect Tier 1 first.' };
       const cost = improvementPrice(s, u.price);
       if (s.money < cost) return { ok: false, msg: 'Not enough money' };
       s.money -= cost;
+      if (loot) {
+        c.lootLust = true;
+        unlockAchievement(s, 'upgrade:' + key);
+        return { ok: true, msg: 'Loot Lust trained: ' + c.name + '.' };
+      }
       if (!survival) {
         c.carRespect = tier;
         return { ok: true, msg: 'Car Respect Tier ' + tier + ' trained: ' + c.name + '.' };
@@ -8597,6 +8703,7 @@
       } else if (machine.service.phase === 'working' && machine.service.progress >= 10) {
         machine.broken = false;
         machine.service = null;
+        positiveTask(s, 0);
         emit(s, 'good', 'Coffee repair crew fixed the machine on floor ' + floorLabel(machine.floor) + '.');
       }
     }
@@ -8961,6 +9068,7 @@
   function killAlien(s, a, why) {
     if (!aliveAlien(a)) return;
     a.state = 'dead';
+    positiveTask(s, 0);
     a.hp = 0;
     a.beam = null;
     a.heldBy = null;
@@ -9219,6 +9327,7 @@
     if (rnd(s) >= T.crewArrestChance) return false;
     if (a.state === 'ko') {
       a.state = 'arrested';
+      positiveTask(s, 0);
       a.beam = null;
       emit(s, 'good', c.name + ' arrested the knocked-out ' + ALIEN_NAMES[a.type] + '.', { floor: a.floor, x: a.x });
       return true;
@@ -9968,6 +10077,7 @@
       pol.arrestT += dt;
       if (pol.arrestT >= T.policeCatchSeconds) {
         target.state = 'arrested';
+        positiveTask(s, 0);
         target.beam = null;
         pol.target = null;
         emit(s, 'good', 'Police arrested the knocked-out ' + ALIEN_NAMES[target.type] + ' and took it away.', { floor: target.floor, x: target.x });
@@ -10273,6 +10383,7 @@
       else if (s.shp >= T.loveReliefShp && isCooling(s) && rnd(s) < dt / T.loveReliefSeconds) spawnLovers(s, true);
     }
     updateCashTips(s, dt);
+    updateCelebrityBags(s, dt);
     updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
@@ -10304,6 +10415,7 @@
     updateAnimalWatch(s);
     updateFloorCare(s);
     updatePatrol(s, dt);
+    updateLootLust(s);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
       endShift(s);
@@ -10425,6 +10537,7 @@
       if (s.holidayRollDay === undefined) s.holidayRollDay = s.day;
       if (s.reindeerGifts === undefined) s.reindeerGifts = [];
       if (s.cashTips === undefined) s.cashTips = [];
+      if (s.celebrityBags === undefined) s.celebrityBags = [];
       if (s.cryingChildren === undefined) s.cryingChildren = [];
       if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
         if (object(children) && children.state === undefined) {
@@ -10598,6 +10711,7 @@
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
       (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
+      (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
       (c.carRespect === undefined || (c.role === 'manager' && [1, 2].includes(c.carRespect))) &&
       numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       (c.litterLoad === undefined || (c.role === 'janitor' && Number.isInteger(c.litterLoad) &&
@@ -10699,6 +10813,7 @@
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.kind === 'celebrity' ? typeof p.carryingBag === 'boolean' : p.carryingBag === undefined) &&
       (p.litterT === undefined || (Number.isFinite(p.litterT) && p.litterT > 0 && p.litterT <= 0.8)) &&
       (p.coldT === undefined || (Number.isFinite(p.coldT) && p.coldT > 0 && p.coldT <= 30)) &&
       (p.cabinExposure === undefined || (object(p.cabinExposure) && typeof p.cabinExposure.cold === 'boolean' &&
@@ -11017,6 +11132,11 @@
           Number.isInteger(tip.money) && tip.money >= 10 && tip.money <= 50 &&
           Number.isFinite(tip.age) && tip.age >= 0 && tip.age < T.tipSeconds) ||
         new Set(s.cashTips.map((tip) => tip.id)).size !== s.cashTips.length ||
+        !Array.isArray(s.celebrityBags) || s.celebrityBags.length > T.celebrityBagMax ||
+        !s.celebrityBags.every((bag) => position(bag) && Number.isInteger(bag.floor) && bag.floor >= 0 && bag.floor < C.FLOORS &&
+          bag.x >= 0 && bag.x <= C.WORLD_W && Number.isInteger(bag.id) && bag.id > 0 && bag.id < s.nextId &&
+          Number.isFinite(bag.age) && bag.age >= 0 && bag.age < T.celebrityBagSeconds) ||
+        new Set(s.celebrityBags.map((bag) => bag.id)).size !== s.celebrityBags.length ||
         !Array.isArray(s.reindeerGifts) ||
         !s.reindeerGifts.every((gift) => position(gift) && Number.isInteger(gift.floor) && gift.floor >= 0 &&
           gift.x >= 0 && gift.x <= C.WORLD_W && Number.isInteger(gift.id) && gift.id > 0 && gift.id < s.nextId &&
@@ -11187,6 +11307,7 @@
           (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
           (intent.type === 'collectTip' && !s.cashTips.some((tip) => tip.id === intent.id)) ||
+          (intent.type === 'collectCelebrityBag' && !s.celebrityBags.some((bag) => bag.id === intent.id)) ||
           (intent.type === 'calmNpc' && !calmingTarget(s, intent)) ||
           (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
             s.furniture[intent.index].kind !== 'present' || s.furniture[intent.index].stolen)) ||

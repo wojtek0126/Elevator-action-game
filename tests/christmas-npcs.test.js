@@ -360,6 +360,8 @@ test('reindeer drop cash presents that only the manager can walk to and open onc
   assert.equal(sim.performAction(s, janitor.id, action), false);
   Object.assign(manager, { floor: 4, x: 300 });
   const money = s.money;
+  const joy = s.joyTotal;
+  const dailyJoy = s.stats.joyDay;
   assert.equal(sim.performAction(s, manager.id, action), true);
   advance(s, 0.05);
   assert.equal(s.money, money);
@@ -368,9 +370,12 @@ test('reindeer drop cash presents that only the manager can walk to and open onc
   advance(loaded, 2);
   assert.equal(sim.serialize(s), sim.serialize(loaded));
   assert.equal(s.money, money + gift.money);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
+  assert.equal(s.stats.joyDay, dailyJoy + config.TUNING.positiveTaskJoy);
   assert.equal(s.reindeerGifts.length, 0);
   assert.equal(sim.performAction(s, manager.id, action), false);
   assert.equal(s.money, money + gift.money);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
 });
 
 test('old saves migrate holiday fields without RNG changes and malformed holiday saves are rejected', () => {
@@ -525,16 +530,22 @@ test('only the manager opens tree presents once, for $10 to $100, including afte
     const action = { intent: { type: 'openTreeGift', index } };
     assert.equal(sim.performAction(s, janitor.id, action), false);
     Object.assign(manager, { floor: 2, x: 340 });
+    s.superBoostT = 30;
     assert.ok(sim.crewActions(s, manager.id, 2, gift.x).some((a) => a.intent?.type === 'openTreeGift'));
     assert.equal(sim.performAction(s, manager.id, action), true);
     const loaded = sim.deserialize(sim.serialize(s));
     const money = s.money;
+    const joy = s.joyTotal;
+    const dailyJoy = s.stats.joyDay;
     advance(s, 3);
     advance(loaded, 3);
     assert.equal(sim.serialize(s), sim.serialize(loaded));
     assert.ok(s.money - money >= 10 && s.money - money <= 100);
+    assert.equal(s.joyTotal, joy + 4 * config.TUNING.positiveTaskJoy);
+    assert.equal(s.stats.joyDay, dailyJoy + 4 * config.TUNING.positiveTaskJoy);
     assert.equal(gift.stolen, true);
     assert.equal(sim.performAction(s, manager.id, action), false);
+    assert.equal(s.joyTotal, joy + 4 * config.TUNING.positiveTaskJoy);
   }
 });
 

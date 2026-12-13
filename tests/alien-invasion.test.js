@@ -86,14 +86,21 @@ test('the alien invasion starts one minute into shift 2 with two Curvinoxes and 
 test('aliens party in the canteen, then shoot each other until one is left', () => {
   const { s } = setup();
   run(s, 60);
+  const joy = s.joyTotal;
+  const dailyJoy = s.stats.joyDay;
+  const defeated = s.invasion.aliens.filter((a) => a.state === 'dead').length;
   let phases = new Set();
   let minLive = 4;
   for (let i = 0; i < 400 * 4 && s.invasion; i++) {
-    sim.advance(s, 0.25, { noPeople: true });
+    sim.advance(s, 0.25, { noPeople: true, noIncidents: true });
     if (s.invasion) { phases.add(s.invasion.phase); minLive = Math.min(minLive, live(s).length); }
   }
   assert.ok(phases.has('party'));
   assert.ok(minLive <= 1);
+  const newlyDefeated = s.invasion.aliens.filter((a) => a.state === 'dead').length - defeated;
+  assert.ok(newlyDefeated > 0);
+  assert.equal(s.joyTotal, joy + newlyDefeated * config.TUNING.positiveTaskJoy);
+  assert.equal(s.stats.joyDay, dailyJoy + newlyDefeated * config.TUNING.positiveTaskJoy);
   assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.sceneVictim && /Curvinox|Scoorvol/.test(i.victim)));
 });
 
@@ -133,9 +140,15 @@ test('crew members can arrest a knocked-out alien and ragdoll hits are tracked',
   s.config = s.config || {};
   const orig = config.TUNING.crewArrestChance;
   config.TUNING.crewArrestChance = 1;
+  const joy = s.joyTotal;
+  const dailyJoy = s.stats.joyDay;
   sim.advance(s, 0.25, { noPeople: true });
   config.TUNING.crewArrestChance = orig;
   assert.equal(alien.state, 'arrested');
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
+  assert.equal(s.stats.joyDay, dailyJoy + config.TUNING.positiveTaskJoy);
+  sim.advance(s, 0.25, { noPeople: true });
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
 });
 
 test('the Star Patrol needs its upgrade, kills every alien and flies away', () => {

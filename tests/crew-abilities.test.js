@@ -53,14 +53,19 @@ test('manager can calm a ghost temporarily and cannot charge again while it is c
   s.people = [];
   const ghost = sim.addIncident(s, 'ghost', 10, 100, { tier: 1 });
   s.money = 1000;
+  const joy = s.joyTotal;
+  const dailyJoy = s.stats.joyDay;
   const action = sim.crewActions(s, manager.id, 10, 100).find((a) => a.intent?.type === 'calmNpc');
   assert.equal(sim.performAction(s, manager.id, action), true);
   advance(s, 0.05);
   assert.ok(ghost.calmT > 0);
   assert.equal(manager.xp, 3);
   assert.equal(s.money, 990);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
+  assert.equal(s.stats.joyDay, dailyJoy + config.TUNING.positiveTaskJoy);
   assert.equal(sim.performAction(s, manager.id, action), false);
   assert.equal(s.money, 990);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
 });
 
 test('level-6 medic and security with two bonus levels calm humans for stamina without cash or failure', () => {

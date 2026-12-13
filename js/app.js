@@ -331,6 +331,7 @@
       (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') +
       (c.torch ? ' Wearing an emergency torch.' : '') +
       (c.survivalInstinct ? ' Survival Instinct: avoids B2.' : '') +
+      (c.lootLust ? ' Loot Lust: seeks collectibles.' : '') +
       (c.carRespect ? ' Car Respect Tier ' + c.carRespect + '.' : '') +
       (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
@@ -830,9 +831,9 @@
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
-      const individual = key === 'survivalInstinct' || respect;
+      const individual = key === 'survivalInstinct' || respect || key === 'lootLust';
       const owned = respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
-        individual ? trainee?.survivalInstinct : state.upgrades[key];
+        key === 'lootLust' ? trainee?.lootLust : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = (item.requires && !state.upgrades[item.requires]) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
@@ -846,7 +847,7 @@
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost ||
         (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
-        (respect && trainee?.role !== 'manager');
+        ((respect || key === 'lootLust') && trainee?.role !== 'manager');
       if (owned && key === 'emergencyResponse') {
         const on = state.emergencyResponseOn !== false;
         button.textContent = on ? 'ON · DISABLE' : 'OFF · ENABLE';
@@ -1325,7 +1326,7 @@
     }
     const manager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
     const targetAction = manager && sim.crewActions(state, manager.id, floor, point.x)
-      .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal'].includes(action.intent?.type) &&
+      .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal', 'collectCelebrityBag'].includes(action.intent?.type) &&
         Math.abs(action.x - point.x) <= 10)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
     if (targetAction) {

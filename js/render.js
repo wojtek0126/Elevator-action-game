@@ -905,6 +905,9 @@
     } else if (p.kind === 'drugvisitor') {
       o.shirt = '#76608f';
       o.pants = '#495365';
+    } else if (p.kind === 'celebrity') {
+      o.shirt = '#a93e9e';
+      o.pants = '#362045';
     }
     if (p.furious) {
       o.angry = true;
@@ -925,6 +928,12 @@
       return;
     }
     const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
+    if (p.carryingBag) {
+      const bx = Math.round(p.x + (p.face || 1) * 5);
+      px(ctx, bx - 2, y - 7, 5, 5, '#a35b36');
+      px(ctx, bx - 1, y - 9, 3, 2, '#edc878');
+      px(ctx, bx, y - 4, 1, 1, '#edc878');
+    }
     if (p.litterT > 0) {
       const face = Math.sign(C.BIN_X - p.x) || p.face || 1;
       const swing = Math.floor(t * 8) % 2;
@@ -1941,6 +1950,13 @@
           px(w, x - 6, y - 7, 2, 1, '#fff8ff');
           px(w, x + 5, y - 5, 2, 1, '#80deea');
         }
+      }
+      for (const bag of s.celebrityBags || []) {
+        const x = Math.round(bag.x);
+        const y = feetY(bag.floor);
+        px(w, x - 4, y - 5, 9, 5, '#a35b36');
+        px(w, x - 2, y - 7, 5, 2, '#edc878');
+        px(w, x, y - 3, 1, 1, '#edc878');
       }
       for (const tip of s.cashTips || []) {
         const x = Math.round(tip.x);
