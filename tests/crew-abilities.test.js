@@ -6,6 +6,118 @@ const { sim, config } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 const levelUp = (c, level) => Object.assign(c, { level, xp: config.TUNING.crewXpThresholds[level - 1] });
 
+function calmingSetup(seed = 1) {
+  const s = sim.createState(seed);
+  s.crew.slice(1).forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  const manager = s.crew[0];
+  Object.assign(manager, { floor: 10, x: 100 });
+  const person = sim.spawnPerson(s, 10, 0, 'regular');
+  Object.assign(person, { state: 'waiting', x: 100, patience: 90, mood: 0, disappointments: 1, replan: 10 });
+  s.money = 1000;
+  return { s, manager, person };
+}
+
+test('manager calming charges $10, restores waiting passengers and gives 3 XP only on success', () => {
+  for (const seed of [1, 35]) {
+    const { s, manager, person } = calmingSetup(seed);
+    const action = sim.crewActions(s, manager.id, 10, 100).find((a) => a.intent?.type === 'calmNpc');
+    assert.ok(action);
+    assert.equal(sim.performAction(s, manager.id, action), true);
+    const loaded = sim.deserialize(sim.serialize(s));
+    assert.equal(loaded.crew[0].goal.intent.type, 'calmNpc');
+    advance(s, 0.05);
+    assert.equal(s.money, 990);
+    assert.equal(manager.hp, seed === 35 ? 97 : 100);
+    assert.equal(manager.xp, seed === 35 ? 0 : 3);
+    assert.equal(person.mood, seed === 35 ? 0 : 100);
+    assert.equal(s.events.some((e) => e.kind === (seed === 35 ? 'slap' : 'calming')), true);
+    if (seed === 1) assert.equal(person.disappointments, 0);
+  }
+});
+
+test('calming an already furious passenger clears the incident without removing the person', () => {
+  const { s, manager, person } = calmingSetup();
+  person.disappointments = 2;
+  const incident = sim.makeFurious(s, person);
+  const action = sim.crewActions(s, manager.id, 10, 100).find((a) => a.intent?.type === 'calmNpc');
+  s.money = 1000;
+  assert.equal(sim.performAction(s, manager.id, action), true);
+  advance(s, 0.05);
+  assert.equal(person.furious, false);
+  assert.ok(s.people.includes(person));
+  assert.equal(s.incidents.includes(incident), false);
+});
+
+test('manager can calm a ghost temporarily and cannot charge again while it is calm', () => {
+  const { s, manager } = calmingSetup();
+  s.people = [];
+  const ghost = sim.addIncident(s, 'ghost', 10, 100, { tier: 1 });
+  s.money = 1000;
+  const action = sim.crewActions(s, manager.id, 10, 100).find((a) => a.intent?.type === 'calmNpc');
+  assert.equal(sim.performAction(s, manager.id, action), true);
+  advance(s, 0.05);
+  assert.ok(ghost.calmT > 0);
+  assert.equal(manager.xp, 3);
+  assert.equal(s.money, 990);
+  assert.equal(sim.performAction(s, manager.id, action), false);
+  assert.equal(s.money, 990);
+});
+
+test('level-6 medic and security with two bonus levels calm humans for stamina without cash or failure', () => {
+  for (const role of ['medic', 'security']) {
+    const { s, manager, person } = calmingSetup(35);
+    manager.state = 'hidden';
+    manager.floor = 1;
+    manager.x = config.STAFF_HIDEOUT_X;
+    let worker = s.crew.find((c) => c.role === role);
+    if (role === 'security') {
+      s.day = 3;
+      s.money = 100000;
+      s.upgrades.cctv = s.upgrades.securityBooth = true;
+      assert.equal(sim.hire(s, 'security').ok, true);
+      worker = s.crew.find((c) => c.role === role);
+      levelUp(worker, 4);
+      worker.bonusLevels = 1;
+      worker.xp += sim.crewBonusXpRequired(worker);
+    } else levelUp(worker, 5);
+    Object.assign(worker, { state: 'idle', floor: 10, x: 100, stamina: 100, patrol: false });
+    const intent = { type: 'calmNpc', kind: 'person', id: person.id };
+    assert.equal(sim.performAction(s, worker.id, { intent }), false);
+    if (role === 'security') {
+      worker.bonusLevels = 2;
+      worker.xp += sim.crewBonusXpRequired(worker);
+    } else levelUp(worker, 6);
+    s.money = 0;
+    worker.stamina = 9;
+    assert.equal(sim.performAction(s, worker.id, { intent }), false);
+    worker.stamina = 100;
+    const xp = worker.xp;
+    assert.equal(sim.performAction(s, worker.id, { intent }), true);
+    advance(s, 0.05);
+    assert.equal(s.money, 0);
+    assert.equal(worker.xp, xp + 3);
+    assert.ok(worker.stamina <= 90 && worker.stamina > 89);
+    assert.equal(person.mood, 100);
+    assert.equal(s.events.some((e) => e.kind === (role === 'security' ? 'slap' : 'calming')), true);
+    const ghost = sim.addIncident(s, 'ghost', 10, 100, { tier: 1 });
+    assert.equal(sim.performAction(s, worker.id, { intent: { type: 'calmNpc', kind: 'ghost', id: ghost.id } }), false);
+  }
+});
+
+test('invalid or vanished calming targets do not charge cash or award experience', () => {
+  const { s, manager, person } = calmingSetup();
+  const action = sim.crewActions(s, manager.id, 10, 100).find((a) => a.intent?.type === 'calmNpc');
+  s.money = 9;
+  assert.equal(sim.performAction(s, manager.id, action), false);
+  s.money = 1000;
+  assert.equal(sim.performAction(s, manager.id, action), true);
+  person.disappointments = 0;
+  person.mood = 100;
+  advance(s, 0.05);
+  assert.equal(s.money, 1000);
+  assert.equal(manager.xp, 0);
+});
+
 test('free calls unlock at the requested role levels with independent 30-second cooldowns', () => {
   for (const [role, kind, level] of [
     ['manager', 'rescue', 4], ['manager', 'ambulance', 5],

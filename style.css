@@ -242,6 +242,14 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-panel { grid-row: span 2; }
   .world-footer { align-items: flex-start; flex-direction: column; padding: 9px 12px; }
+  .controls-pinned .speed-controls {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 6;
+    padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 14px #0005;
+  }
+  .controls-pinned .game { padding-bottom: calc(var(--pinned-controls-height, 110px) + 12px); }
+  .controls-pinned .toast { bottom: calc(var(--pinned-controls-height, 110px) + 12px); }
 }
 @media (max-width: 500px) {
   .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)) 30px; }

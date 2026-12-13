@@ -30,6 +30,79 @@ function hit(s, car, victim) {
   return injury;
 }
 
+test('Survival Instinct trains one selected worker and blocks manual and automatic B2 jobs', () => {
+  const s = sim.createState(2702);
+  const worker = s.crew[1];
+  const colleague = s.crew[2];
+  const inc = sim.addIncident(s, 'mess', -2, 320, { kind: 'litter' });
+  s.money = 1000;
+  assert.equal(sim.buyUpgrade(s, 'survivalInstinct').ok, false);
+  assert.equal(s.money, 1000);
+  assert.equal(sim.buyUpgrade(s, 'survivalInstinct', worker.id).ok, true);
+  assert.equal(s.money, 850);
+  assert.equal(worker.survivalInstinct, true);
+  assert.equal(colleague.survivalInstinct, undefined);
+  assert.equal(sim.buyUpgrade(s, 'survivalInstinct', worker.id).ok, false);
+  assert.equal(s.money, 850);
+  assert.equal(sim.canHelp(worker, inc), false);
+  assert.equal(sim.moveCrewTo(s, worker.id, -2, 320), false);
+  assert.equal(sim.commandCrew(s, worker.id, -2, 320, { type: 'incident', id: inc.id }), false);
+  assert.equal(sim.moveCrewTo(s, worker.id, -1, 320), true);
+  s.upgrades.floorCare = true;
+  assert.equal(sim.setFloorCare(s, worker.id, -2).ok, false);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.crew.find((c) => c.id === worker.id).survivalInstinct, true);
+  assert.equal(sim.moveCrewTo(loaded, worker.id, -2, 320), false);
+});
+
+test('Survival Instinct redirects an existing B2 assignment without teleporting staff', () => {
+  const s = sim.createState(2703);
+  s.money = 1000;
+  const worker = s.crew[1];
+  assert.equal(sim.moveCrewTo(s, worker.id, -2, 320), true);
+  const floor = worker.floor;
+  assert.equal(sim.buyUpgrade(s, 'survivalInstinct', worker.id).ok, true);
+  assert.equal(worker.floor, floor);
+  assert.equal(worker.goal.floor, 0);
+  assert.equal(sim.moveCrewTo(s, worker.id, -2, 320), false);
+});
+
+test('Car Respect trains only managers and holds front-facing cars until the manager leaves B2', () => {
+  const { s, car } = setup();
+  const manager = s.crew[0];
+  assert.equal(sim.buyUpgrade(s, 'managerCarRespect1', s.crew[1].id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'managerCarRespect2', manager.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'managerCarRespect1', manager.id).ok, true);
+  Object.assign(manager, { state: 'idle', floor: -2, x: 200, face: 1 });
+  const x = sim.responderCarX(car);
+  sim.step(s, 0.5, opts);
+  assert.equal(car.t, 4);
+  assert.equal(sim.responderCarX(car), x);
+  assert.equal(car.trafficHold, manager.id);
+  manager.face = -1;
+  sim.step(s, 0.5, opts);
+  assert.equal(car.t, 4);
+  assert.equal(sim.deserialize(sim.serialize(s)).responders[0].trafficHold, manager.id);
+  manager.floor = -1;
+  sim.step(s, 0.5, opts);
+  assert.equal(car.t, 3.5);
+  assert.equal(car.trafficHold, undefined);
+});
+
+test('Car Respect Tier 2 also blocks cars from behind', () => {
+  const { s, car } = setup();
+  const manager = s.crew[0];
+  assert.equal(sim.buyUpgrade(s, 'managerCarRespect1', manager.id).ok, true);
+  Object.assign(manager, { state: 'idle', floor: -2, x: 200, face: -1 });
+  sim.step(s, 0.5, opts);
+  assert.equal(car.t, 3.5);
+  assert.equal(sim.buyUpgrade(s, 'managerCarRespect2', manager.id).ok, true);
+  sim.step(s, 0.5, opts);
+  assert.equal(car.t, 3.5);
+  assert.equal(sim.carWaiting(s, car), true);
+  assert.equal(sim.deserialize(sim.serialize(s)).crew[0].carRespect, 2);
+});
+
 test('moving cars sweep across staff, create one timed injury and survive saving', () => {
   const { s, car } = setup();
   const victim = s.crew[1];

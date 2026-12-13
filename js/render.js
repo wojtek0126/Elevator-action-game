@@ -1315,7 +1315,7 @@
     dark.height = C.WORLD_H;
     const dctx = dark.getContext('2d');
 
-    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [], scuffles: [] };
+    const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], animalCatches: [], crossovers: [], scuffles: [], slaps: [] };
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -1393,6 +1393,53 @@
 
     function addScuffle(ev) {
       view.scuffles.push({ x: ev.x, y: feetY(ev.floor), age: 0 });
+    }
+
+    function addSlap(ev) {
+      view.slaps.push({ x: ev.x, targetX: ev.targetX, y: feetY(ev.floor), crew: ev.crew,
+        person: ev.person, gentle: ev.kind === 'calming', age: 0 });
+    }
+
+    function reactionOffset(kind, id) {
+      const slap = view.slaps.find((effect) => !effect.gentle && effect[kind] === id && effect.age > 0.15);
+      return slap ? Math.sign(slap.targetX - slap.x) * Math.sin(Math.min(1, (slap.age - 0.15) / 0.7) * Math.PI) * 3 : 0;
+    }
+
+    function drawSlaps(g, dt) {
+      for (let i = view.slaps.length - 1; i >= 0; i--) {
+        const effect = view.slaps[i];
+        effect.age += dt;
+        if (effect.age >= 1.1) {
+          view.slaps.splice(i, 1);
+          continue;
+        }
+        const progress = Math.min(1, effect.age / 0.25);
+        const x = effect.x + (effect.targetX - effect.x) * progress;
+        const y = effect.y - 14 - Math.sin(progress * Math.PI) * 4;
+        if (effect.gentle) {
+          const radius = 3 + Math.round(effect.age * 8);
+          g.globalAlpha = 1 - effect.age / 1.1;
+          g.strokeStyle = '#a7f9cc';
+          g.beginPath();
+          g.arc(effect.targetX, effect.y - 12, radius, 0, Math.PI * 2);
+          g.stroke();
+          text(g, 'OK', effect.targetX - 4, effect.y - 24 - effect.age * 5, '#a7f9cc');
+          g.globalAlpha = 1;
+        } else {
+          if (effect.age < 0.45) {
+            px(g, x - 2, y - 2, 4, 4, '#efc39a');
+            px(g, x - 2, y - 4, 1, 3, '#ffe0b2');
+            px(g, x, y - 5, 1, 3, '#ffe0b2');
+            px(g, x + 2, y - 4, 1, 3, '#ffe0b2');
+          }
+          if (effect.age > 0.15) {
+            const sway = Math.sin(effect.age * 18) * 3;
+            text(g, '!?', effect.targetX - 4 + sway, effect.y - 25, '#ffca80');
+            px(g, effect.targetX + sway + 5, effect.y - 19, 2, 2, '#fff3a6');
+            px(g, effect.targetX - sway - 6, effect.y - 20, 2, 2, '#fff3a6');
+          }
+        }
+      }
     }
 
     function drawScuffles(g, dt) {
@@ -1797,6 +1844,9 @@
           px(w, x + wheel, y - 4, 5, 4, '#161b20');
           px(w, x + wheel + 1, y - 3, 3, 2, '#9ca7a9');
         }
+        if (KOE.sim.carWaiting(s, r)) {
+          text(w, 'WAIT', x - 7, y - 21, '#ffd54f');
+        }
         if (van) {
           px(w, x + 3, y - 7, 5, 3, '#f5f0d9');
           px(w, x + 5, y - 7, 1, 3, '#b7484b');
@@ -1966,7 +2016,8 @@
         drawSlip(w, p.x, feetY(pf), p.slipAnim, () =>
           drawBodilyPose(w, p.x, feetY(pf), (p.bodilyT > 0 || vomiting) && p.state !== 'knockedOut',
             () => {
-              drawPerson(w, p, feetY(pf), t, harasser);
+              const recoil = reactionOffset('person', p.id);
+              drawPerson(w, recoil ? { ...p, x: p.x + recoil } : p, feetY(pf), t, harasser);
               drawStains(w, p.x, feetY(pf), p.stains, !!C.PERSON_KINDS[p.kind]?.animal, p.state === 'knockedOut');
             }));
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
@@ -2034,7 +2085,8 @@
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
           !inc.hidden && inc.floor === c.floor && inc.x === c.x);
-        drawCrew(w, c, y, t, injury ? injury.age : undefined);
+        const recoil = reactionOffset('crew', c.id);
+        drawCrew(w, recoil ? { ...c, x: c.x + recoil } : c, y, t, injury ? injury.age : undefined);
         if (c.role === 'janitor' && c.litterLoad > 0 && c.state !== 'down') {
           drawLitterCarrier(w, c, y, t, !!s.upgrades.litterCarrier);
         }
@@ -2065,6 +2117,7 @@
       drawAnimalCatches(w, dt);
       drawCrossovers(w, dt);
       drawScuffles(w, dt);
+      drawSlaps(w, dt);
       drawGore(w, dt);
       drawInvasion(w, s, t);
       // incident icons + bars (top layer)
@@ -3374,7 +3427,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addBlood, clampView, feetY, alienLine, patrolLine };
+    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, clampView, feetY, alienLine, patrolLine };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

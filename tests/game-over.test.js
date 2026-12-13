@@ -9,6 +9,7 @@ const advance = (state) => sim.advance(state, 0.05, { noPeople: true, noIncident
 
 test('a tenant losing patience pays a penalty and searches for a different elevator', () => {
   const state = sim.createState(1);
+  state.difficulty = 'normal';
   const person = sim.spawnPerson(state, 8, 0, 'regular');
   Object.assign(state, { money: 1500, joyTotal: 1200 });
   state.stats.joyDay = 1100;
@@ -34,6 +35,7 @@ test('a tenant losing patience pays a penalty and searches for a different eleva
 
 test('a tenant searches for an alternative even when only their old elevator is available', () => {
   const state = sim.createState(2);
+  state.difficulty = 'normal';
   const person = sim.spawnPerson(state, 8, 0, 'regular');
   state.elevators.filter((e) => e.id !== 'A').forEach((e) => { e.oos = true; });
   Object.assign(state, { money: 30, joyTotal: 20 });

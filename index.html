@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#10151b">
     <title>The King of Elevators</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261213-training">
   </head>
   <body>
     <main class="game">
@@ -66,6 +66,14 @@
           <div class="world-footer">
             <div class="legend"><span><i class="dot dot-green"></i>Operating</span><span><i class="dot dot-red"></i>Incident</span><span><i class="dot dot-gold"></i>Selected crew</span></div>
             <div class="speed-controls">
+              <label for="difficulty">DIFFICULTY</label>
+              <select id="difficulty" class="small-button" aria-label="Difficulty">
+                <option value="casual">Casual: no cash losses</option>
+                <option value="normal">Normal: passenger fines</option>
+                <option value="hard">Hard: SHP penalty</option>
+                <option value="hardcore">Hardcore: all penalties</option>
+              </select>
+              <button id="pin-controls" class="small-button" type="button" aria-pressed="false">PIN CONTROLS</button>
               <button id="save-game" class="small-button">↓ SAVE</button>
               <button id="load-game" class="small-button">↑ LOAD</button>
               <button id="switch-language" class="small-button" type="button">POLSKI</button>
@@ -216,10 +224,10 @@
       <form method="dialog"><button class="small-button" type="submit">CLOSE</button></form>
     </dialog>
 
-    <script src="js/config.js"></script>
-    <script src="js/locale.js"></script>
-    <script src="js/sim.js"></script>
-    <script src="js/render.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/config.js?v=20261213-training"></script>
+    <script src="js/locale.js?v=20261213-training"></script>
+    <script src="js/sim.js?v=20261213-training"></script>
+    <script src="js/render.js?v=20261213-training"></script>
+    <script src="js/app.js?v=20261213-training"></script>
   </body>
 </html>

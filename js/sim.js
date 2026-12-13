@@ -184,7 +184,18 @@
 
   // Share of trip cash lost to SHP; manager-collected tips and presents are never reduced.
   function shpCashPenalty(s) {
+    if (!['hard', 'hardcore'].includes(s.difficulty)) return 0;
     return Math.min(T.shpCashPenaltyMax, Math.max(0, s.shp || 0) / T.shpCashPenaltyPer);
+  }
+
+  function passengerFine(s, amount) {
+    return ['normal', 'hardcore'].includes(s.difficulty) ? Math.min(Math.max(0, s.money), amount) : 0;
+  }
+
+  function setDifficulty(s, difficulty) {
+    if (!['casual', 'normal', 'hard', 'hardcore'].includes(difficulty)) return { ok: false, msg: 'Invalid difficulty.' };
+    s.difficulty = difficulty;
+    return { ok: true, msg: 'Difficulty changed.' };
   }
   function shpRelief(s, base) {
     return base + Math.min(T.shpReliefMax, Math.floor(Math.max(0, s.shp || 0) * T.shpReliefRate));
@@ -472,6 +483,7 @@
     opts = opts || {};
     const s = {
       version: 3,
+      difficulty: 'casual',
       seed: (seed === undefined ? Date.now() : seed) | 0,
       day: 1,
       minutes: 0,
@@ -1333,7 +1345,7 @@
     s.stats.rages = (s.stats.rages || 0) + 1;
     shitHappens(s, p.kind === 'ceo' ? 20 : 10, p.name + ' rages');
     if (p.kind === 'ceo') {
-      const fine = Math.min(Math.max(0, Math.round(s.money)), Math.round(60 + 180 * progress(s.day)));
+      const fine = passengerFine(s, Math.round(60 + 180 * progress(s.day)));
       s.money -= fine;
       s.joyTotal = Math.max(0, s.joyTotal - 150);
       emit(s, 'alarm', '💢 ' + p.name + ' is FURIOUS about the trip! Fined $' + fine + ' and -150 joy.');
@@ -1814,7 +1826,7 @@
         }
         if (p.patience <= 0 && (p.kind === 'drunk' || p.kind === 'drugvisitor')) p.patience = 60;
         if (p.patience <= 0) {
-          const fine = Math.min(1000, Math.max(0, s.money));
+          const fine = passengerFine(s, 1000);
           const joy = Math.min(1000, Math.max(0, s.joyTotal));
           s.money -= fine;
           s.joyTotal -= joy;
@@ -3236,6 +3248,9 @@
     }
     if (action === 'floor') {
       if (!Number.isInteger(floor) || !serves(e, floor)) return { ok: false, msg: 'Choose a floor served by this elevator.' };
+      if (floor === C.MIN_FLOOR && e.riders.some((id) => getAgent(s, id)?.survivalInstinct)) {
+        return { ok: false, msg: 'Survival Instinct avoids B2.' };
+      }
       if (e.managerOverride?.stage === 'ride') e.managerOverride.destination = floor;
       e.manualStop = false;
       addStop(e, floor);
@@ -3420,6 +3435,63 @@
     });
     emit(s, 'good', '🕊️ The ' + C.GHOST_TIERS[inc.tier].name + ' calmed down for ' + Math.round(T.ghostCalmSeconds / 60) +
       ' minutes and drifts to B1. Catch it with a Ghost Trap or the Spectral Crew.', { floor: inc.floor, x: inc.x });
+  }
+
+  function calmingTarget(s, intent) {
+    if (intent.kind === 'ghost') {
+      return s.incidents.find((inc) => inc.id === intent.id && inc.type === 'ghost' &&
+        !inc.hidden && !inc.detained && !inc.escortedBy && !(inc.calmT > 0) && !(inc.knockoutT > 0));
+    }
+    if (intent.kind !== 'person') return null;
+    return s.people.find((p) => p.id === intent.id && p.state === 'waiting' && !p.frozenBy &&
+      !p.escortedBy && !p.abandoned && !C.PERSON_KINDS[p.kind]?.animal &&
+      ((p.disappointments || 0) > 0 || p.mood < 50 || p.patience <= 20));
+  }
+
+  function canCalm(c, kind) {
+    return c.role === 'manager' || (kind === 'person' &&
+      (c.role === 'medic' && c.level >= 6 ||
+        c.role === 'security' && c.level >= crewLevelCap(c) && c.bonusLevels >= 2));
+  }
+
+  function calmPassenger(s, c, intent) {
+    const target = calmingTarget(s, intent);
+    if (s.over || s.won || s.dayEnded || !canCalm(c, intent.kind) || c.hp <= 0 || !target ||
+        target.floor !== c.floor || Math.abs(target.x - c.x) > 18) {
+      emit(s, 'info', 'The calming target is no longer available.');
+      return false;
+    }
+    const manager = c.role === 'manager';
+    if (manager ? s.money < T.managerCalmCost : c.stamina < T.staffCalmStamina) {
+      emit(s, 'info', manager ? 'Calming requires $10.' : 'Calming requires 10 stamina.');
+      return false;
+    }
+    if (manager) s.money -= T.managerCalmCost;
+    else c.stamina -= T.staffCalmStamina;
+    if (manager && rnd(s) < T.managerSlapChance) {
+      c.hp = Math.max(0, c.hp - 3);
+      c.hurt = Math.max(c.hurt || 0, 0.8);
+      emit(s, 'slap', null, { floor: c.floor, x: target.x, targetX: c.x, crew: c.id });
+      emit(s, 'alarm', c.name + ' was slapped while calming: -3 HP. No XP earned.', { floor: c.floor, x: c.x });
+      return false;
+    }
+    emit(s, c.role === 'security' ? 'slap' : 'calming', null,
+      { floor: c.floor, x: c.x, targetX: target.x, person: intent.kind === 'person' ? target.id : null });
+    if (intent.kind === 'ghost') calmGhost(s, target);
+    else {
+      Object.assign(target, { mood: 100, patience: 100, disappointments: 0, furious: false });
+      const inc = s.incidents.find((incident) => incident.type === 'furious' && incident.person === target.id);
+      if (inc) {
+        clearIncidentAssignments(s, inc);
+        s.incidents.splice(s.incidents.indexOf(inc), 1);
+      }
+    }
+    positiveTask(s, 1);
+    awardCrewXp(s, c, T.managerCalmXp);
+    emit(s, 'good', c.name + ' successfully calmed ' +
+      (intent.kind === 'ghost' ? C.GHOST_TIERS[target.tier].name : target.name) + ': +3 XP.', { floor: c.floor, x: c.x });
+    emit(s, 'float', '+3 XP', { floor: c.floor, x: c.x, color: '#a7f9cc', crossover: true });
+    return true;
   }
 
   function updateCalmedGhost(s, inc, dt) {
@@ -5142,7 +5214,8 @@
         spawnInjury(s, inc.floor, inc.x, pick(s, C.PEOPLE_NAMES) + ' (attacked)');
         break;
       case 'robber': {
-        const loot = Math.min(Math.max(0, Math.round(s.money)), Math.max(50, Math.round(s.money * 0.25)));
+        const loot = s.difficulty === 'hardcore' ?
+          Math.min(Math.max(0, s.money), Math.max(50, Math.round(s.money * 0.25))) : 0;
         s.money -= loot;
         shitHappens(s, 15, 'robbery');
         emit(s, 'alarm', '💰 The robber escaped with $' + loot + ' from the floor ' + floorLabel(inc.floor) + ' dispenser!');
@@ -5700,9 +5773,33 @@
     }
   }
 
+  function patrolBlocksTraffic(s) {
+    return s.invasion?.patrol?.phase !== 'gone' && (s.invasion?.patrol?.members || []).some((member) =>
+      member.hp > 0 && member.floor === C.MIN_FLOOR && !member.aboard && member.lift?.phase !== 'riding');
+  }
+
+  function trafficManager(s, r) {
+    const eligible = (c) => c.role === 'manager' && c.carRespect > 0 && c.hp > 0 &&
+      c.floor === C.MIN_FLOOR && !['riding', 'hidden', 'hospital', 'dead', 'down'].includes(c.state);
+    const held = s.crew.find((c) => c.id === r.trafficHold && eligible(c));
+    return held || s.crew.find((c) => eligible(c) &&
+      (c.carRespect >= 2 || (responderCarX(r) - c.x) * (c.face || 1) >= 0));
+  }
+
+  function carWaiting(s, r) {
+    return ['arriving', 'departing'].includes(r.phase) && (patrolBlocksTraffic(s) || !!trafficManager(s, r));
+  }
+
   function updateResponders(s, dt) {
+    const trafficBlocked = patrolBlocksTraffic(s);
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
+      if (['arriving', 'departing'].includes(r.phase)) {
+        const manager = trafficManager(s, r);
+        if (manager) r.trafficHold = manager.id;
+        else delete r.trafficHold;
+        if (trafficBlocked || manager) continue;
+      }
       if (r.phase === 'knockedOut') {
         r.knockoutT = Math.max(0, r.knockoutT - dt);
         if (r.knockoutT < 1e-7) {
@@ -6111,6 +6208,10 @@
   function commandCrew(s, crewId, floor, x, intent, recoveryOrder = false) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c) return false;
+    if (c.survivalInstinct && Math.round(floor) <= C.MIN_FLOOR) {
+      emit(s, 'info', 'Survival Instinct: ' + c.name + ' avoids B2.');
+      return false;
+    }
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
     if (!recoveryOrder && c.autoRecovery) {
       delete c.autoRecovery;
@@ -6247,6 +6348,13 @@
       c.state = 'idle';
       return;
     }
+    if (c.survivalInstinct && g.floor === C.MIN_FLOOR) {
+      releaseCrewService(s, c, c.task);
+      c.follow = null;
+      clearCrewGoal(c);
+      emit(s, 'info', 'Survival Instinct: ' + c.name + ' avoids B2.');
+      return;
+    }
     if (g.intent && g.intent.type === 'board') {
       const e = elevById(s, g.intent.elev);
       if (!e || fireActive(s)) {
@@ -6275,6 +6383,17 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g?.intent?.type === 'calmNpc') {
+      const target = calmingTarget(s, g.intent);
+      if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18)) {
+        commandCrew(s, c.id, target.floor, target.x, g.intent);
+        return;
+      }
+      c.goal = null;
+      c.state = 'idle';
+      calmPassenger(s, c, g.intent);
+      return;
+    }
     if (g && g.intent && g.intent.type === 'board') {
       const e = elevById(s, g.intent.elev);
       if (e && usable(e) && !fireActive(s) && serves(e, c.floor)) {
@@ -6568,6 +6687,7 @@
 
   // Can this crew member contribute to the incident directly?
   function canHelp(c, inc) {
+    if (c.survivalInstinct && inc.floor === C.MIN_FLOOR) return false;
     if (inc.escortedBy || inc.detained) return false;
     if (c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
     if (inc.type === 'furious') {
@@ -6927,6 +7047,21 @@
           useful: true,
         }));
     }
+    if (canCalm(c, 'person')) {
+      const targets = s.people.map((p) => ({ kind: 'person', id: p.id }))
+        .concat(c.role === 'manager' ?
+          s.incidents.filter((inc) => inc.type === 'ghost').map((inc) => ({ kind: 'ghost', id: inc.id })) : []);
+      targets.forEach((intent) => {
+        const target = calmingTarget(s, intent);
+        if (target && target.floor === floor && Math.abs(target.x - x) < 24) {
+          out.push({ icon: '🕊️', label: 'Calm ' +
+            (intent.kind === 'ghost' ? C.GHOST_TIERS[target.tier].name : target.name) +
+            (c.role === 'manager' ? ' ($10, +3 XP)' : ' (10 STA, +3 XP)'),
+            floor, x: target.x, intent: { type: 'calmNpc', ...intent },
+            useful: c.role === 'manager' ? s.money >= T.managerCalmCost : c.stamina >= T.staffCalmStamina });
+        }
+      });
+    }
     if (c.role === 'manager') {
       s.cashTips.filter((tip) => tip.floor === floor && Math.abs(tip.x - x) < 24).forEach((tip) => {
         out.push({ icon: '💵', label: 'Collect $' + tip.money + ' tip', floor, x: tip.x,
@@ -7167,6 +7302,16 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'calmNpc') {
+      const target = calmingTarget(s, action.intent);
+      if (s.over || s.won || s.dayEnded || !canCalm(c, action.intent.kind) || !target ||
+          (c.role === 'manager' ? s.money < T.managerCalmCost : c.stamina < T.staffCalmStamina)) {
+        emit(s, 'info', 'Calming unavailable: check role, level, target and cost.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, target.floor, target.x, action.intent);
+    }
     if (action.intent?.type === 'reviveDaniel') {
       const { kind, id, useKit } = action.intent;
       const target = danielKnockoutTarget(s, kind, id);
@@ -7632,7 +7777,7 @@
       const tgt = c.goal && c.goal.intent && ['incident', 'knockout'].includes(c.goal.intent.type) ? c.goal.intent.id : c.follow;
       if (tgt) {
         const inc = s.incidents.find((i) => i.id === tgt);
-        if (!inc) {
+        if (!inc || (c.survivalInstinct && inc.floor === C.MIN_FLOOR)) {
           c.follow = null;
           if (c.goal && c.goal.intent && ['incident', 'knockout'].includes(c.goal.intent.type)) clearCrewGoal(c);
         } else if (c.goal) {
@@ -7649,6 +7794,18 @@
           c.goal = { floor: inc.floor, x: inc.x, intent: { type: 'incident', id: inc.id } };
           c.state = 'walk';
           c.wx = inc.x;
+        }
+      }
+      if (c.goal?.intent?.type === 'calmNpc') {
+        const target = calmingTarget(s, c.goal.intent);
+        if (!target) {
+          clearCrewGoal(c);
+          emit(s, 'info', 'The calming target is no longer available.');
+        } else {
+          c.goal.floor = target.floor;
+          c.goal.x = target.x;
+          if (c.state === 'walk' && c.floor === target.floor) c.wx = target.x;
+          else if (!['riding', 'stairs'].includes(c.state)) routeCrew(s, c);
         }
       }
       const catchIntent = c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal' ? c.goal.intent : null;
@@ -7877,6 +8034,10 @@
     const c = s.crew.find((person) => person.id === crewId);
     if (!c || s.over || s.won || s.dayEnded || !Number.isFinite(floor) || !Number.isFinite(x)) return false;
     if (c.state === 'hidden') return false;
+    if (c.survivalInstinct && Math.round(floor) <= C.MIN_FLOOR) {
+      emit(s, 'info', 'Survival Instinct: ' + c.name + ' avoids B2.');
+      return false;
+    }
     releaseCrewService(s, c, c.task);
     c.follow = null;
     return commandCrew(s, c.id, floor, x, null);
@@ -7945,6 +8106,7 @@
     if (!Number.isInteger(floor) || floor < C.MIN_FLOOR || floor >= C.FLOORS || floor === C.STAFF_HIDEOUT_FLOOR) {
       return { ok: false, msg: 'Choose a floor to look after.' };
     }
+    if (c.survivalInstinct && floor === C.MIN_FLOOR) return { ok: false, msg: 'Survival Instinct avoids B2.' };
     if (s.over || s.won || s.dayEnded || c.hp <= 0 || c.exhausted ||
       ['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state)) {
       return { ok: false, msg: 'Only active staff can take care of a floor.' };
@@ -8230,9 +8392,33 @@
     return { ok: true, msg: rarity + ' ' + e.cabinTitle + ' installed in elevator ' + e.id + ': ' + e.abilities.join(', ') + '.' };
   }
 
-  function buyUpgrade(s, key) {
+  function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2'].includes(key)) {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      const survival = key === 'survivalInstinct';
+      const tier = key === 'managerCarRespect2' ? 2 : 1;
+      if (!survival && c.role !== 'manager') return { ok: false, msg: 'Car Respect requires a selected manager.' };
+      if (survival ? c.survivalInstinct : c.carRespect >= tier) return { ok: false, msg: 'Already owned' };
+      if (!survival && tier === 2 && c.carRespect !== 1) return { ok: false, msg: 'Train this manager in Car Respect Tier 1 first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      if (!survival) {
+        c.carRespect = tier;
+        return { ok: true, msg: 'Car Respect Tier ' + tier + ' trained: ' + c.name + '.' };
+      }
+      c.survivalInstinct = true;
+      if (c.careFloor === C.MIN_FLOOR) c.careFloor = null;
+      if (c.goal?.floor === C.MIN_FLOOR || c.floor === C.MIN_FLOOR) {
+        releaseCrewService(s, c, c.task);
+        c.follow = null;
+        commandCrew(s, c.id, 0, C.STAFF_QUARTERS_X);
+      }
+      return { ok: true, msg: 'Survival Instinct trained: ' + c.name + '.' };
+    }
     if (u.requires && !s.upgrades[u.requires]) return { ok: false, msg: 'Buy ' + C.UPGRADES[u.requires].name + ' first.' };
     if (u.unlock && s.day < u.unlock) return { ok: false, msg: u.name + ' unlocks on shift ' + u.unlock };
     if (u.crewLevel && !s.crew.some((c) => c.level >= u.crewLevel)) return { ok: false, msg: u.name + ' requires a crew member at level ' + u.crewLevel };
@@ -10145,6 +10331,7 @@
     const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    if (object(s) && s.difficulty === undefined) s.difficulty = 'hardcore';
     if (object(s) && s.construction === undefined) s.construction = null;
     if (object(s) && s.superBoostT === undefined) s.superBoostT = 0;
     if (object(s) && s.shpBurstT === undefined) s.shpBurstT = 0;
@@ -10409,7 +10596,10 @@
       a.terror.remaining <= (a.terror.kind === 'panic' ? T.darknessPanicSeconds : T.ghostTerrorSeconds) &&
       typeof a.terror.fleeing === 'boolean' && Number.isFinite(a.terror.destination) &&
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
-    const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+    const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
+      (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
+      (c.carRespect === undefined || (c.role === 'manager' && [1, 2].includes(c.carRespect))) &&
+      numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       (c.litterLoad === undefined || (c.role === 'janitor' && Number.isInteger(c.litterLoad) &&
         c.litterLoad >= 0 && c.litterLoad <= (s.upgrades?.litterCarrier ? 9 : 1))) &&
       (c.goal?.intent?.type !== 'litter' || (c.role === 'janitor' &&
@@ -10698,7 +10888,9 @@
       (i.type !== 'drugvisitor' || (s.day >= 11 && numbers(i, ['person', 'overdoseT', 'shpT', 'activityT', 'sitT']) &&
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
-    const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) && numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
+    const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) &&
+      (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
+      numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
       (Number.isFinite(r.inc) || (['vending', 'cleaning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
       (r.kind !== 'cleaning' || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
         ['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
@@ -10877,6 +11069,7 @@
         !Array.isArray(s.fireExtinguishers) || s.fireExtinguishers.length !== C.FIRE_EXTINGUISHERS.length ||
         !s.fireExtinguishers.every((cabinet, i) => position(cabinet) && cabinet.floor === C.FIRE_EXTINGUISHERS[i].floor &&
           cabinet.x === C.FIRE_EXTINGUISHERS[i].x && (cabinet.stock === 0 || cabinet.stock === 1)) ||
+        !['casual', 'normal', 'hard', 'hardcore'].includes(s.difficulty) ||
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'superBoostT', 'shpBurstT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         s.superBoostT < 0 || s.superBoostT > 60 || s.shpBurstT < 0 || s.shpBurstT > 5 ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
@@ -10994,6 +11187,7 @@
           (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
           (intent.type === 'collectTip' && !s.cashTips.some((tip) => tip.id === intent.id)) ||
+          (intent.type === 'calmNpc' && !calmingTarget(s, intent)) ||
           (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
             s.furniture[intent.index].kind !== 'present' || s.furniture[intent.index].stolen)) ||
           (intent.type === 'use' && intent.inc !== undefined && !activeIncident(intent.inc) &&
@@ -11064,7 +11258,7 @@
 
   KOE.sim = {
     ACHIEVEMENTS,
-    createState, step, advance, nextDay, serialize, deserialize,
+    createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
     commandCrew, moveCrewTo, patrolCommand, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
@@ -11077,7 +11271,7 @@
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
-    doorX, shaftX, responderCarX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
+    doorX, shaftX, responderCarX, patrolBlocksTraffic, carWaiting, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
     HALL_X, STAIRS_CX, badLuck, staffAccident, startRoofStrike, durabilityCap, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

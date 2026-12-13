@@ -31,6 +31,7 @@
   let achievementSnapshot = '';
   let achievementFocusId = null;
   let lastCrewClick = null;
+  let lastPatrolClick = null;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune', grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed' };
@@ -157,6 +158,7 @@
       if (ev.impact) renderer.view.shake = 1.2;
       if (ev.crossover) renderer.addCrossover(ev);
       if (ev.kind === 'scuffle') renderer.addScuffle(ev);
+      if (ev.kind === 'slap' || ev.kind === 'calming') renderer.addSlap(ev);
       if (ev.kind === 'blood') renderer.addBlood(ev);
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
@@ -200,6 +202,7 @@
   }
 
   function updateHeader() {
+    if (document.activeElement !== $('difficulty')) $('difficulty').value = state.difficulty;
     $('day').textContent = String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
     $('clock').textContent = sim.clockText(state);
     $('money').textContent = money(state.money);
@@ -225,7 +228,7 @@
     state.crew.forEach((c) => {
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
-      button.className = 'crew-card' + (c.id === selectedCrew || extraSelected.has(c.id) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
+      button.className = 'crew-card' + (!selectedPatrol.size && (c.id === selectedCrew || extraSelected.has(c.id)) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
       const levelCap = sim.crewLevelCap(c);
       const maxLevel = c.level >= levelCap;
@@ -275,7 +278,7 @@
       const all = document.createElement('button');
       all.type = 'button';
       all.className = 'crew-card patrol-card' + (patrol.members.every((m) => selectedPatrol.has(m.id)) ? ' selected' : '');
-      all.innerHTML = '<span class="crew-icon">🪖</span><span class="crew-copy"><strong>SELECT WHOLE STAR PATROL</strong><small>Ctrl/Shift+click members to pick two</small></span>';
+      all.innerHTML = '<span class="crew-icon">🪖</span><span class="crew-copy"><strong>SELECT WHOLE STAR PATROL</strong><small>Double-tap members to add or remove them</small></span>';
       all.addEventListener('click', () => {
         selectPatrol('all');
         $('canvas-hint').textContent = 'Star Patrol selected · click to move, click an alien to shoot.';
@@ -297,7 +300,7 @@
           if (act) {
             showToast(sim.patrolCommand(state, m.id, { type: act }).msg);
           } else {
-            selectPatrol(m.id, event.ctrlKey || event.shiftKey || event.metaKey);
+            handlePatrolSelection(m.id, event);
             $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
           }
           updateCrew();
@@ -307,7 +310,7 @@
     } else if (selectedPatrol.size) {
       selectPatrol(null);
     }
-    const c = state.crew.find((person) => person.id === selectedCrew);
+    const c = selectedPatrol.size ? null : state.crew.find((person) => person.id === selectedCrew);
     if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || state.over) trackedCrew = null;
     if (wasTracking && trackedCrew === null) $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
     $('track-crew').disabled = !c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || !!state.over;
@@ -318,6 +321,8 @@
       (c.role === 'security' ? ' Battle power: ' + sim.securityPower(c) + '.' : '') +
       (c.item ? ' Carrying: ' + C.ITEMS[c.item.type].name + '.' : '') +
       (c.torch ? ' Wearing an emergency torch.' : '') +
+      (c.survivalInstinct ? ' Survival Instinct: avoids B2.' : '') +
+      (c.carRespect ? ' Car Respect Tier ' + c.carRespect + '.' : '') +
       (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
     const liftPicker = $('crew-elevator');
@@ -431,6 +436,7 @@
     $('hide-crew').disabled = unavailable || !!(c.goal && c.goal.intent && c.goal.intent.type === 'hide');
     $('resume-crew').hidden = !c || c.state !== 'hidden';
     $('hire').disabled = state.over || state.won || !Object.keys(C.HIRE_PRICE).some((role) => sim.hireAvailability(state, role).ok);
+    updateShop();
   }
 
   const emergencyFor = { corpse: 'coroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
@@ -811,19 +817,27 @@
     const elevatorUpgrades = $('elevator-upgrade-list');
     list.innerHTML = '';
     elevatorUpgrades.innerHTML = '';
+    const trainee = selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
-      const owned = state.upgrades[key];
+      const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
+      const individual = key === 'survivalInstinct' || respect;
+      const owned = respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
+        individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = item.requires && !state.upgrades[item.requires];
+      const prerequisiteLocked = (item.requires && !state.upgrades[item.requires]) ||
+        (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
+      const requiredLabel = key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
+        item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
-      button.disabled = owned || locked || state.money < cost;
+      button.disabled = owned || locked || state.money < cost ||
+        (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
+        (respect && trainee?.role !== 'manager');
       if (owned && key === 'emergencyResponse') {
         const on = state.emergencyResponseOn !== false;
         button.textContent = on ? 'ON · DISABLE' : 'OFF · ENABLE';
@@ -833,7 +847,7 @@
         const result = owned && key === 'emergencyResponse' ?
           sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
           owned && /^inspiration[1-4]$/.test(key) ?
-            sim.useInspiration(state, key) : sim.buyUpgrade(state, key);
+            sim.useInspiration(state, key) : sim.buyUpgrade(state, key, selectedCrew);
         showToast(result.msg);
         updateUi();
       });
@@ -1062,7 +1076,6 @@
     updateCrew();
     updateIncidents();
     updateElevators();
-    updateShop();
     updateAchievements();
     updateCctv();
     $('fire-systems').disabled = !state.upgrades.fireSystems || state.sprinklerDay === state.day || !!state.over || state.won || state.dayEnded ||
@@ -1080,10 +1093,20 @@
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
       key: 'incident:' + inc.id, agent: inc, name: inc.sceneVictim ? inc.victim : inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : C.INCIDENTS[inc.type].name, person: false,
+    }))).concat((state.invasion?.aliens || []).filter((alien) => !['dead', 'arrested'].includes(alien.state)).map((alien) => ({
+      key: 'alien:' + alien.id, agent: alien, name: alien.name || 'Alien', person: false,
+    })), (state.invasion?.patrol?.members || []).filter((member) => member.hp > 0 && state.invasion.patrol.phase !== 'gone').map((member) => ({
+      key: 'patrol:' + member.id, agent: member, name: member.name, person: true,
     })));
   }
 
   function focusCctv(target) {
+    if (target.agent.lift?.phase === 'riding') {
+      const elevator = state.elevators.find((e) => e.id === target.agent.lift.id);
+      if (!elevator) return false;
+      renderer.focusElevator(elevator);
+      return true;
+    }
     if (target.person) return renderer.focusCrew(state, target.agent);
     renderer.focusFloor(target.agent.floor, target.agent.x);
     return true;
@@ -1183,6 +1206,7 @@
 
   // id null clears, 'all' selects the whole squad, additive (Ctrl/Shift) toggles one member.
   function selectPatrol(id, additive) {
+    lastPatrolClick = null;
     if (id === 'all') {
       (state.invasion?.patrol?.members || []).forEach((m) => selectedPatrol.add(m.id));
     } else if (id === null) {
@@ -1194,11 +1218,29 @@
       selectedPatrol.clear();
       selectedPatrol.add(id);
     }
+
     renderer.view.selectedPatrol = [...selectedPatrol];
     if (selectedPatrol.size) {
       extraSelected.clear();
       renderer.view.selectedExtra = [];
     }
+  }
+
+  function handlePatrolSelection(id, event) {
+    const modified = event.ctrlKey || event.shiftKey || event.metaKey;
+    const doubleTap = !modified && lastPatrolClick?.id === id &&
+      event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500;
+    if (doubleTap) {
+      selectedPatrol.clear();
+      lastPatrolClick.selection.forEach((memberId) => selectedPatrol.add(memberId));
+      selectPatrol(id, true);
+      lastPatrolClick = null;
+    } else {
+      const selection = [...selectedPatrol];
+      if (modified || !selectedPatrol.has(id)) selectPatrol(id, modified);
+      lastPatrolClick = modified ? null : { id, time: event.timeStamp, selection };
+    }
+    updateCrew();
   }
 
   // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
@@ -1315,7 +1357,7 @@
     const patrolHead = (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
       m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 && point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
     if (patrolHead) {
-      selectPatrol(patrolHead.id, event.ctrlKey || event.shiftKey || event.metaKey);
+      handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
       $('canvas-hint').textContent = patrolHead.name + ' selected · click to move, click an alien to shoot.';
       updateCrew();
@@ -1604,6 +1646,7 @@
       renderer.view.animalCatches = [];
       renderer.view.crossovers = [];
       renderer.view.scuffles = [];
+      renderer.view.slaps = [];
       renderer.view.shake = 0;
       renderer.view.zoom = 3 * (renderer.view.dpr || 1);
       renderer.focusFloor(0);
@@ -2056,6 +2099,21 @@
 
   setupCanvas();
   setupControls();
+  $('difficulty').addEventListener('change', () => {
+    showToast(sim.setDifficulty(state, $('difficulty').value).msg);
+    updateUi();
+  });
+  function measurePinnedControls() {
+    if (document.body.classList.contains('controls-pinned')) {
+      document.body.style.setProperty('--pinned-controls-height', Math.ceil(document.querySelector('.speed-controls').getBoundingClientRect().height) + 'px');
+    }
+  }
+  $('pin-controls').addEventListener('click', () => {
+    const pinned = document.body.classList.toggle('controls-pinned');
+    $('pin-controls').setAttribute('aria-pressed', String(pinned));
+    measurePinnedControls();
+  });
+  window.addEventListener('resize', measurePinnedControls);
   function measurePinnedMeters() {
     if (document.body.classList.contains('meters-pinned')) {
       document.body.style.setProperty('--pinned-meter-height', Math.ceil($('status-strip').getBoundingClientRect().height) + 'px');

@@ -92,7 +92,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
 
 test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
-  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting'].includes(key) && !key.startsWith('spectral'));
+  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting', 'survivalInstinct', 'managerCarRespect1', 'managerCarRespect2'].includes(key) && !key.startsWith('spectral'));
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
@@ -147,7 +147,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 21);
+  assert.equal(starters.length, 24);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);
@@ -204,6 +204,7 @@ test('each staff expansion unlocks another hire per specialist role and persists
 
 test('SHP trims trip cash while positive tasks give scaled relief and a little joy', () => {
   const s = sim.createState(4);
+  s.difficulty = 'hard';
   assert.equal(sim.shpCashPenalty(s), 0);
   s.shp = 1500;
   assert.equal(sim.shpCashPenalty(s), 0.15);
@@ -296,4 +297,36 @@ test('furious scuffles: staff always win and each contact rolls only once', () =
   sim.furiousTrouble(s, inc, p);
   assert.equal(s.seed, before);
   assert.ok(rolls > 0);
+});
+
+test('difficulty modes gate passenger fines, theft and SHP penalties independently', () => {
+  for (const difficulty of ['casual', 'normal', 'hard', 'hardcore']) {
+    const s = sim.createState(40);
+    assert.equal(sim.setDifficulty(s, difficulty).ok, true);
+    s.shp = 1500;
+    assert.equal(sim.shpCashPenalty(s), ['hard', 'hardcore'].includes(difficulty) ? 0.15 : 0);
+    s.money = 1500;
+    const p = sim.spawnPerson(s, 8, 0, 'regular');
+    Object.assign(p, { state: 'waiting', x: 45, patience: 0, replan: 10, elev: 'A' });
+    sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+    assert.equal(s.money, ['normal', 'hardcore'].includes(difficulty) ? 500 : 1500);
+    const robber = sim.addIncident(s, 'robber', 5, 320);
+    s.money = 1000;
+    robber.timer = 0.01;
+    sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+    assert.equal(s.money, difficulty === 'hardcore' ? 750 : 1000);
+    assert.equal(sim.deserialize(sim.serialize(s)).difficulty, difficulty);
+  }
+});
+
+test('new games default to casual, old saves retain hardcore and invalid modes are rejected', () => {
+  const s = sim.createState(41);
+  assert.equal(s.difficulty, 'casual');
+  assert.equal(sim.setDifficulty(s, 'invalid').ok, false);
+  assert.equal(s.difficulty, 'casual');
+  const old = JSON.parse(sim.serialize(s));
+  delete old.difficulty;
+  assert.equal(sim.deserialize(JSON.stringify(old)).difficulty, 'hardcore');
+  old.difficulty = 'invalid';
+  assert.throws(() => sim.deserialize(JSON.stringify(old)));
 });

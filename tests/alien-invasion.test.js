@@ -48,6 +48,31 @@ const play = (s, seconds, each) => {
   }
 };
 
+test('cars pause for a Star Patrol member on B2 and resume after they leave', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  s.upgrades.starPatrol = true;
+  assert.equal(sim.callStarPatrol(s, manager.id).ok, true);
+  const patrol = s.invasion.patrol;
+  for (let i = 0; i < 160 && patrol.phase !== 'hunt'; i++) sim.advance(s, 0.25, { noPeople: true });
+  sim.addIncident(s, 'ghost', 8, 320, { tier: 1 });
+  assert.equal(sim.callService(s, 'ghostbusters').ok, true);
+  const car = s.responders.find((r) => r.kind === 'ghostbusters');
+  car.t = 4;
+  const member = patrol.members[0];
+  Object.assign(member, { floor: -2, x: 200, order: null });
+  delete member.lift;
+  assert.equal(sim.patrolBlocksTraffic(s), true);
+  const x = sim.responderCarX(car);
+  sim.step(s, 0.5, { noPeople: true, noIncidents: true });
+  assert.equal(car.t, 4);
+  assert.equal(sim.responderCarX(car), x);
+  member.floor = -1;
+  assert.equal(sim.patrolBlocksTraffic(s), false);
+  sim.step(s, 0.5, { noPeople: true, noIncidents: true });
+  assert.equal(car.t, 3.5);
+});
+
 test('the alien invasion starts one minute into shift 2 with two Curvinoxes and two Scoorvols', () => {
   const { s } = setup();
   run(s, 50);
