@@ -103,7 +103,7 @@ test('smaller Suckodoodlers mirror profiles while walking and face front when se
     const eyes = (t = 1) => h.draw(t).filter((r) => r.color === '#e8d9bc');
     const right = eyes();
     assert.equal(right.length, 1);
-    assert.equal(right[0].renderedWidth, 1.5);
+    assert.equal(right[0].renderedWidth, 1.25);
     a.face = -1;
     const left = eyes();
     assert.equal(left.length, 1);
@@ -111,8 +111,10 @@ test('smaller Suckodoodlers mirror profiles while walking and face front when se
     a.cards.phase = 'cards';
     assert.equal(eyes().length, 2);
     const head = h.draw().find((r) => r.color === '#9eaccb' && r.width === 14);
-    assert.equal(head.renderedWidth, 10.5);
-    assert.equal(head.renderedHeight, 8.25);
+    assert.equal(head.renderedWidth, 8.75);
+    assert.equal(head.renderedHeight, 6.875);
+    const feet = h.renderer.feetY(a.floor);
+    assert.ok(feet - head.movedY < 20, 'sprite head must fit below the 20-pixel elevator height');
     a.cards.phase = 'pickup';
     assert.equal(eyes().length, 2);
     a.cards.phase = 'canteen';

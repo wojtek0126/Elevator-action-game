@@ -2473,7 +2473,7 @@
       const headY = y - 27 - sway;
       g.save();
       g.translate(x, y);
-      g.scale(0.75, 0.75);
+      g.scale(0.625, 0.625);
       g.translate(-x, -y);
 
       px(g, x - 3, y - 9 - sway, 6, 7, sweater);
