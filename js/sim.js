@@ -5221,7 +5221,15 @@
             collectCaptured(s, inc);
             continue;
           }
+          const toiletWorker = inc.type === 'toiletjam' && workers.find((c) => c.follow === inc.id);
           resolveIncident(s, inc, 'handled by ' + near.map((c) => c.name).join(' & '));
+          if (toiletWorker) {
+            const mess = dirtyToilet(s, inc.floor);
+            if (mess && !s.crew.some((c) => c !== toiletWorker &&
+                (c.follow === mess.id || c.goal?.intent?.id === mess.id))) {
+              commandCrew(s, toiletWorker.id, mess.floor, mess.x, { type: 'incident', id: mess.id });
+            }
+          }
           continue;
         }
       }
@@ -7344,9 +7352,9 @@
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
     }
-    if (s.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor && Math.abs(x - C.DIVINE_SWITCH.x) < 14) {
-      out.push({ icon: '✨', label: 'Use secret magic switch (20,000 joy)', floor, x: C.DIVINE_SWITCH.x,
-        intent: { type: 'divineReset' }, useful: s.divineResetDay !== s.day && s.joyTotal >= 20000 });
+    if (floor === C.DIVINE_SWITCH.floor && Math.abs(x - C.DIVINE_SWITCH.x) < 14) {
+      out.push({ icon: '✨', label: 'Use secret magic switch ($3,333)', floor, x: C.DIVINE_SWITCH.x,
+        intent: { type: 'divineReset' }, useful: s.divineResetDay !== s.day && s.money >= C.DIVINE_RESET_COST });
     }
     if (s.fireLockdown && !s.emergencyLightsActive && floor === C.ENGINE_PANEL.floor &&
         Math.abs(x - C.ENGINE_PANEL.x) < 14) {
@@ -7620,9 +7628,9 @@
       return commandCrew(s, crewId, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'enginePanel' });
     }
     if (action.intent?.type === 'divineReset') {
-      if (!s.upgrades.divineReset || s.over || s.won || s.dayEnded ||
-          s.divineResetDay === s.day || s.joyTotal < 20000) {
-        emit(s, 'alarm', 'The magic switch requires 20,000 joy and can be used once per shift.');
+      if (s.over || s.won || s.dayEnded ||
+          s.divineResetDay === s.day || s.money < C.DIVINE_RESET_COST) {
+        emit(s, 'alarm', 'The magic switch requires $3,333 and can be used once per shift.');
         return false;
       }
       releaseCrewService(s, c, c.task);
@@ -8861,6 +8869,7 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
     if (/^multitasking[123]$/.test(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || !['manager', 'janitor', 'technician', 'medic', 'security'].includes(c.role) ||
@@ -9028,19 +9037,20 @@
 
   function activateDivineReset(s, crewId) {
     const c = s.crew.find((worker) => worker.id === crewId);
-    if (!c || !s.upgrades.divineReset || s.over || s.won || s.dayEnded || c.hp <= 0 ||
+    if (!c || s.over || s.won || s.dayEnded || c.hp <= 0 ||
         c.exhausted || c.state !== 'idle' || c.floor !== C.DIVINE_SWITCH.floor ||
         Math.abs(c.x - C.DIVINE_SWITCH.x) > 1) return { ok: false, msg: 'An available staff member must reach the magic switch.' };
     if (s.divineResetDay === s.day) return { ok: false, msg: 'The magic switch has already been used this shift.' };
-    if (s.joyTotal < 20000) return { ok: false, msg: 'The magic switch requires 20,000 joy.' };
-    s.joyTotal -= 20000;
+    if (s.money < C.DIVINE_RESET_COST) return { ok: false, msg: 'The magic switch requires $3,333.' };
+    s.money -= C.DIVINE_RESET_COST;
     s.divineShpOffset += s.shp;
     s.shp = 0;
     s.danielMilestone = 0;
     s.marauderMilestone = 0;
     s.divineResetDay = s.day;
     unlockAchievement(s, 'event:divineReset');
-    return { ok: true, msg: c.name + ' activated Divine Reset: SHP reset to zero for 20,000 joy.' };
+    unlockAchievement(s, 'upgrade:divineReset');
+    return { ok: true, msg: c.name + ' activated Divine Reset: SHP reset to zero for $3,333.' };
   }
 
   function useInspiration(s, key) {

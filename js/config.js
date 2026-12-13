@@ -60,6 +60,7 @@
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
+  const DIVINE_RESET_COST = 3333;
   const STAFF_STORE = { floor: -1, x: 320 };
   const BIN_X = 398;
   const LITTER_LIFT_X = 438;
@@ -252,7 +253,7 @@
     extraToiletTier1: { name: 'Extra Toilets Tier 1', price: 2400, unlock: 1, icon: '🚽', desc: 'Builders install a new WC door on floor 26.' },
     extraToiletTier2: { name: 'Extra Toilets Tier 2', price: 4800, unlock: 1, requires: 'extraToiletTier1', icon: '🚽', desc: 'Builders install another WC door on floor 11.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
-    divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Reveal a secret switch in the engine room. Any staff member can use it once per shift to reset SHP for 20,000 joy.' },
+    divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },
     cleaningCrew3: { name: 'Cleaning Crew III', price: 3600, unlock: 15, requires: 'cleaningCrew2', icon: '🧼', desc: 'A third cleaner services dirty elevators.' },
@@ -592,7 +593,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

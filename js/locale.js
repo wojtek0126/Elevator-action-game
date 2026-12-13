@@ -520,6 +520,12 @@
     'Unable to locate the Star Patrol.': 'Nie można znaleźć Gwiezdnego Patrolu.',
     'No living Star Patrol members are available.': 'Brak dostępnych żyjących członków Gwiezdnego Patrolu.',
     'No selected janitor can empty this bin.': 'Żaden z wybranych sprzątaczy nie może opróżnić tego kosza.',
+    'No selected staff member can handle this job.': 'Żaden z wybranych pracowników nie może wykonać tego zadania.',
+    'Rescue trapped passengers and clear hazards before repairing this elevator.': 'Przed naprawą windy uwolnij uwięzione osoby i usuń zagrożenia.',
+    'Use secret magic switch ($3,333)': 'Użyj tajnego magicznego przełącznika (3 333 $)',
+    'The magic switch requires $3,333 and can be used once per shift.': 'Magiczny przełącznik kosztuje 3 333 $ i działa raz na zmianę.',
+    'The magic switch requires $3,333.': 'Magiczny przełącznik kosztuje 3 333 $.',
+    'The magic switch is already available on B1.': 'Magiczny przełącznik jest już dostępny na B1.',
     'AUTO ATTACK': 'AUTOMATYCZNY ATAK',
     'STOP AUTO ATTACK': 'WYŁĄCZ AUTOMATYCZNY ATAK',
     'Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.': 'Automatycznie strzelaj do pobliskich widocznych kosmitów na tym samym piętrze w wolnym czasie. Ręczne rozkazy i wstrzymanie ognia mają pierwszeństwo.',
@@ -1080,6 +1086,7 @@
     [/^(.+) · CQC execution$/, '$1 · Egzekucja w zwarciu'],
     [/^(.+) is approaching for a CQC execution\.$/, '$1 zbliża się, aby wykonać egzekucję w zwarciu.'],
     [/^(.+) enabled auto attack\.$/, '$1 włącza automatyczny atak.'],
+    [/^(.+) activated Divine Reset: SHP reset to zero for \$3,333\.$/, '$1 uruchamia Boski reset: SHP wyzerowane za 3 333 $.'],
     [/^(.+) disabled auto attack\.$/, '$1 wyłącza automatyczny atak.'],
     [/^(.+) · Drag (.+) to rubbish collection$/, '$1 · Przetransportuj: $2 do punktu odbioru śmieci'],
     [/^(.+) is going to recover (.+)\.$/, '$1 wyrusza po poległego: $2.'],
@@ -1513,6 +1520,9 @@
       return text;
     }
     if (group === 'upgrade') {
+      if (key === 'divineReset') return choose(
+        'Use the B1 magic switch for $3,333, or have purchased the former Divine Reset improvement.',
+        'Użyj magicznego przełącznika na B1 za 3 333 $ albo posiadaj dawne ulepszenie Boski reset.');
       const def = C.UPGRADES[key];
       let text = choose(`Purchase ${name} in Improvements.`, `Kup ulepszenie ${name}.`);
       if (def.unlock) text += choose(` Available from shift ${def.unlock}.`, ` Dostępne od zmiany ${def.unlock}.`);
@@ -1605,7 +1615,7 @@
     const special = {
       'event:dogs': ['Reach 4,000 SHP and trigger the dog invasion.', 'Osiągnij 4000 SHP i wywołaj inwazję psów.'],
       'event:birds': ['Reach 5,000 SHP and trigger the bird invasion.', 'Osiągnij 5000 SHP i wywołaj inwazję ptaków.'],
-      'event:divineReset': ['Purchase Engine Modifications and Divine Reset, then send a staff member to use the B1 engine-room switch for 20,000 joy.', 'Kup Modyfikacje maszynowni i Boski reset, a następnie wyślij pracownika do przełącznika w maszynowni na B1 i zapłać 20 000 radości.'],
+      'event:divineReset': ['Send a staff member to use the B1 magic switch for $3,333, once per shift.', 'Wyślij pracownika do magicznego przełącznika na B1 i zapłać 3 333 $, raz na zmianę.'],
       'event:lovers': ['Wait for the adult couple to arrive randomly in the lobby.', 'Poczekaj na losowe przybycie dorosłej pary do lobby.'],
       'event:date': ['The couple must reach their elevator destination together.', 'Para musi wspólnie dotrzeć windą do celu.'],
       'event:crewLove': ['Two eligible crew members may randomly find romance on an upward ride to the top floor or during an emergency stop between floors.', 'Dwoje odpowiednich pracowników może losowo zakochać się podczas jazdy na najwyższe piętro lub awaryjnego zatrzymania między piętrami.'],

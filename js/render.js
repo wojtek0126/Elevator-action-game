@@ -1785,7 +1785,7 @@
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
       }
-      if (s.upgrades.divineReset) {
+      {
         const x = C.DIVINE_SWITCH.x;
         const y = floorTop(C.DIVINE_SWITCH.floor);
         px(w, x - 5, y + 9, 11, 12, '#432b58');

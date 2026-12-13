@@ -410,6 +410,64 @@ async function exerciseUi() {
   click(document.querySelector('[data-crew-focus="crew-' + manager.id + '"]'));
   rightClick(bin.floor, bin.x);
   check(manager.goal?.floor === bin.floor && !manager.goal.intent, 'bin shortcut changed non-janitor movement');
+
+  {
+  const toilet = KOE.sim.toiletLocations(state).find((spot) => spot.floor === 17);
+  const jam = KOE.sim.addIncident(state, 'toiletjam', toilet.floor, toilet.x);
+  const dirty = KOE.sim.addIncident(state, 'mess', toilet.floor, toilet.x,
+    { kind: 'dirty toilet', foul: true, dirt: { poo: 60, pee: 0, vomit: 0 } });
+  Object.assign(secondJanitor, { state: 'hidden', goal: null, follow: null, task: null });
+  Object.assign(janitor, { state: 'idle', floor: toilet.floor, x: toilet.x - 25,
+    goal: null, follow: null, task: null, multitaskingOn: false, goalQueue: [] });
+  click(document.querySelector('[data-crew-focus="crew-' + janitor.id + '"]'));
+  rightClick(toilet.floor, toilet.x);
+  check(janitor.goal?.intent?.id === jam.id, 'toilet right-click did not prioritize the jam');
+  for (let i = 0; i < 30 && (state.incidents.includes(jam) || state.incidents.includes(dirty)); i++)
+    window.fixture.advance(state, 1, { noPeople: true, noIncidents: true });
+  check(!state.incidents.includes(jam) && !state.incidents.includes(dirty), 'janitor did not unblock and clean toilet');
+
+  const dirtyOnly = KOE.sim.addIncident(state, 'mess', toilet.floor, toilet.x,
+    { kind: 'dirty toilet', foul: true, dirt: { poo: 30, pee: 0, vomit: 0 } });
+  Object.assign(janitor, { state: 'idle', floor: 4, x: 200, goal: { floor: 5, x: 200, intent: null },
+    follow: null, task: null, multitaskingOn: true, goalQueue: [] });
+  rightClick(toilet.floor, toilet.x);
+  check(janitor.goalQueue[0]?.intent?.id === dirtyOnly.id, 'dirty toilet was not queued');
+
+  const tech = state.crew.find((c) => c.role === 'technician');
+  Object.assign(tech, { state: 'idle', floor: 5, x: 150, goal: null, task: null, follow: null });
+  click(document.querySelector('[data-crew-focus="crew-' + tech.id + '"]'));
+  const lift = state.elevators[0];
+  lift.riders = [];
+  KOE.sim.breakdown(state, lift, 5);
+  const malfunction = state.incidents.find((inc) => inc.type === 'malfunction' && inc.elev === lift.id);
+  rightClick(malfunction.floor, malfunction.x);
+  check(tech.goal?.intent?.id === malfunction.id, 'right-click did not order elevator repair');
+  const dispenser = state.dispensers[0];
+  dispenser.broken = true;
+  const fault = KOE.sim.addIncident(state, 'dispenserfault', dispenser.floor, dispenser.x,
+    { dispenser: state.dispensers.indexOf(dispenser) });
+  rightClick(dispenser.floor, dispenser.x);
+  check(tech.goal?.intent?.id === fault.id, 'right-click did not order dispenser repair');
+  tech.multitasking = 1;
+  tech.multitaskingOn = true;
+  tech.goalQueue = [];
+  const overheat = KOE.sim.addIncident(state, 'overheat', 13, 210);
+  rightClick(overheat.floor, overheat.x);
+  check(tech.goalQueue[0]?.intent?.id === overheat.id, 'technician repair did not queue');
+  const lights = state.incidents.find((inc) => inc.type === 'lightsout') ||
+    KOE.sim.addIncident(state, 'lightsout', -1, KOE.config.ENGINE_PANEL.x);
+  rightClick(lights.floor, lights.x);
+  check(tech.goalQueue[1]?.intent?.id === lights.id, 'right-click did not queue lights repair');
+  const p = KOE.sim.spawnPerson(state, 6, 0, 'regular');
+  lift.riders = [p.id];
+  KOE.sim.breakdown(state, lift, 6);
+  const trapped = state.incidents.find((inc) => inc.type === 'trapped' && inc.elev === lift.id);
+  const beforeUnsafe = tech.goal;
+  rightClick(trapped.floor, trapped.x);
+  check(tech.goal === beforeUnsafe && tech.goalQueue.length === 2 &&
+    document.querySelector('.toast').textContent.includes('Rescue trapped'),
+    'trapped elevator bypassed rescue or replaced technician orders');
+  }
 }
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

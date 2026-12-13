@@ -985,6 +985,7 @@
     patrolUpgrades.innerHTML = '';
     const trainee = selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
     Object.keys(C.UPGRADES).forEach((key) => {
+      if (key === 'divineReset') return;
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
@@ -1677,9 +1678,51 @@
     }
     const manager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
     const selected = state.crew.find((c) => c.id === selectedCrew);
+    const workers = [selectedCrew, ...extraSelected].map((id) => state.crew.find((c) => c.id === id)).filter(Boolean);
+    const toilet = sim.toiletLocations(state).find((spot) => spot.floor === floor && Math.abs(spot.x - point.x) < 14);
+    const toiletIssue = toilet && state.incidents.find((inc) => inc.floor === floor && inc.type === 'toiletjam') ||
+      toilet && state.incidents.find((inc) => inc.floor === floor && inc.type === 'mess' && inc.kind === 'dirty toilet');
+    const repairs = state.incidents.filter((inc) => !inc.hidden && inc.floor === floor &&
+      ['malfunction', 'dispenserfault', 'overheat', 'lightsout'].includes(inc.type) && Math.abs(inc.x - point.x) < 14)
+      .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x));
+    const trapped = state.incidents.find((inc) => inc.type === 'trapped' && inc.floor === floor &&
+      Math.abs(inc.x - point.x) < 14);
+    const issue = workers.some((c) => c.role === 'janitor') && toiletIssue ? toiletIssue :
+      workers.some((c) => c.role === 'technician') ? (trapped || repairs[0]) : null;
+    if (issue) {
+      const role = ['toiletjam', 'mess'].includes(issue.type) ? 'janitor' : 'technician';
+      const elevator = issue.elev && state.elevators.find((e) => e.id === issue.elev);
+      const unsafe = issue.type === 'trapped' || (elevator && (elevator.falling || elevator.possessed ||
+        state.incidents.some((inc) => inc.type === 'trapped' && inc.elev === elevator.id)));
+      const candidates = workers.filter((c) => c.role === role)
+        .map((worker) => ({
+          worker,
+          action: sim.crewActions(state, worker.id, issue.floor, issue.x).find((action) =>
+            action.intent?.type === 'incident' && action.intent.id === issue.id && action.useful !== false),
+        }))
+        .filter(({ worker, action }) => action && !state.incidents.some((inc) => inc.id === issue.id && inc.responder !== null) &&
+          !state.crew.some((other) => other !== worker &&
+            (other.goal?.intent?.id === issue.id || other.follow === issue.id || other.task === issue.id)))
+        .sort((a, b) => Math.abs(a.worker.floor - floor) * C.FLOOR_H + Math.abs(a.worker.x - issue.x) -
+          Math.abs(b.worker.floor - floor) * C.FLOOR_H - Math.abs(b.worker.x - issue.x));
+      $('context-menu').hidden = true;
+      let message = unsafe ? 'Rescue trapped passengers and clear hazards before repairing this elevator.' :
+        'No selected staff member can handle this job.';
+      if (!unsafe) for (const { worker, action } of candidates) {
+        const result = worker.multitaskingOn ? sim.queueCrewAction(state, worker.id, action) :
+          { ok: sim.performAction(state, worker.id, action), msg: action.label };
+        if (result.ok) {
+          message = result.msg;
+          break;
+        }
+        message = worker.multitaskingOn ? result.msg : 'That action could not be completed.';
+      }
+      showToast(message);
+      updateUi();
+      return;
+    }
     const bin = state.bins.find((b) => b.floor === floor && Math.abs(b.x - point.x) < 18);
-    const janitors = [selectedCrew, ...extraSelected].map((id) => state.crew.find((c) => c.id === id))
-      .filter((c) => c?.role === 'janitor');
+    const janitors = workers.filter((c) => c.role === 'janitor');
     if (bin && janitors.length) {
       const candidates = janitors.map((c) => ({
         worker: c,
@@ -1825,7 +1868,7 @@
     if (selectedPatrol.size && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
-    const divineClick = state.upgrades.divineReset && floor === C.DIVINE_SWITCH.floor &&
+    const divineClick = floor === C.DIVINE_SWITCH.floor &&
       Math.abs(point.x - C.DIVINE_SWITCH.x) < 14;
     const dispenserClick = state.dispensers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
     const cabinetClick = state.fireExtinguishers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);

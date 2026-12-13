@@ -178,7 +178,7 @@ test('each Inspiration tier is independently usable once per shift and persists'
 
 test('Divine Reset requires a staff member at the switch and preserves completed one-time events', () => {
   const s = sim.createState(49);
-  s.money = 100000;
+  s.money = 3333;
   s.joyTotal = 40000;
   s.shp = 6000;
   s.poisoningMilestone = 5;
@@ -186,24 +186,51 @@ test('Divine Reset requires a staff member at the switch and preserves completed
   s.harassersSpawned = true;
   s.dogInvasionSpawned = true;
   s.birdInvasionSpawned = true;
-  assert.equal(sim.buyUpgrade(s, 'engineRoom').ok, true);
-  assert.equal(sim.buyUpgrade(s, 'divineReset').ok, true);
+  s.achievements.unlocked['event:divineReset'] = true;
+  s.achievements.unlocked['upgrade:divineReset'] = true;
   const c = s.crew.find((worker) => worker.role === 'janitor');
   Object.assign(c, { floor: 0, x: 150 });
   const action = sim.crewActions(s, c.id, config.DIVINE_SWITCH.floor, config.DIVINE_SWITCH.x)
     .find((option) => option.intent?.type === 'divineReset');
-  assert.ok(action);
+  assert.ok(action?.useful);
+  s.money = 3332;
+  assert.equal(sim.performAction(s, c.id, action), false);
+  s.money = 3333;
   assert.equal(sim.performAction(s, c.id, action), true);
   assert.equal(s.shp, 6000);
   for (let i = 0; i < 2500 && s.shp !== 0; i++) advance(s, 0.05);
   assert.equal(s.shp, 0);
-  assert.equal(s.joyTotal, 20000);
+  assert.equal(s.joyTotal, 40000);
+  assert.equal(s.money, 0);
   assert.equal(s.divineResetDay, s.day);
   const loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.birdInvasionSpawned, true);
   assert.equal(loaded.dogInvasionSpawned, true);
   assert.equal(loaded.poisoningMilestone, 5);
+  loaded.money = 3333;
   assert.equal(sim.performAction(loaded, c.id, action), false);
+  loaded.day++;
+  loaded.shp = 10;
+  assert.equal(sim.performAction(loaded, c.id, action), true);
+  advance(loaded, 0.1);
+  assert.equal(loaded.shp, 0);
+  assert.equal(loaded.money, 0);
+});
+
+test('Divine Reset rechecks the price on arrival without consuming the shift', () => {
+  const s = sim.createState(50);
+  const c = s.crew.find((worker) => worker.role === 'janitor');
+  Object.assign(c, { floor: 0, x: 150 });
+  s.money = 3333;
+  s.shp = 100;
+  const action = sim.crewActions(s, c.id, -1, config.DIVINE_SWITCH.x)
+    .find((option) => option.intent?.type === 'divineReset');
+  assert.equal(sim.performAction(s, c.id, action), true);
+  s.money = 0;
+  for (let i = 0; i < 2500 && c.goal; i++) advance(s, 0.05);
+  assert.equal(s.divineResetDay, 0);
+  assert.equal(s.shp, 100);
+  assert.ok(s.events.some((event) => event.text?.includes('requires $3,333')));
 });
 
 test('voluntary rest cancels a maintenance job and can be redirected before arrival', () => {

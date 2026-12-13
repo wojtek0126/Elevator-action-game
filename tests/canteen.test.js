@@ -870,6 +870,28 @@ test('janitors can repair toilet jams through incident actions, clearing assignm
   assert.equal(p.dining.phase, 'using');
 });
 
+test('janitors continue from a completed toilet jam to its remaining dirt before queued work', () => {
+  const s = setup();
+  const toilet = config.TOILETS.find((spot) => spot.floor === 17);
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { state: 'idle', floor: toilet.floor, x: toilet.x,
+    multitasking: 1, multitaskingOn: true, goalQueue: [] });
+  const jam = sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+  jam.progress = 5;
+  const mess = sim.addIncident(s, 'mess', toilet.floor, toilet.x,
+    { kind: 'dirty toilet', foul: true, dirt: { poo: 60, pee: 0, vomit: 0 } });
+  const action = sim.crewActions(s, janitor.id, toilet.floor, toilet.x)
+    .find((option) => option.intent?.id === jam.id);
+  assert.equal(sim.queueCrewAction(s, janitor.id, action).ok, true);
+  assert.equal(sim.queueCrewAction(s, janitor.id, { floor: 4, x: 200, intent: null }).ok, true);
+  until(s, () => !s.incidents.includes(jam), 4);
+  assert.ok(s.incidents.includes(mess));
+  assert.equal(janitor.goal?.intent?.id ?? janitor.follow, mess.id);
+  assert.equal(janitor.goalQueue.length, 1);
+  until(s, () => !s.incidents.includes(mess), 8);
+  until(s, () => janitor.goal?.floor === 4, 3);
+});
+
 test('blocked-toilet visitors enter nearby passenger or service cabs, soil them and alight', () => {
   const found = new Set();
   for (const service of [false, true]) {
