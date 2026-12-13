@@ -27,6 +27,8 @@
     ...Object.entries(C.PERSON_KINDS).filter(([key]) => !['regular', 'staff', 'drunk', 'drugvisitor', 'celebrity'].includes(key))
       .map(([key, def]) => ({ id: 'visitor:' + key, group: 'Visitors', label: def.name, reward: 50 })),
     ...Object.entries(C.SERVICES).map(([key, def]) => ({ id: 'service:' + key, group: 'Services', label: def.name, reward: 50 })),
+    { id: 'roach:clear', group: 'Events', label: 'Clear a roach infestation', reward: 100 },
+    { id: 'roach:building', group: 'Events', label: 'Roach-free building', reward: 200 },
     ...Object.entries(C.UPGRADES).map(([key, def]) => ({ id: 'upgrade:' + key, group: 'Improvements', label: def.name, reward: 100 })),
     ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alien:' + key, group: 'Aliens', label: 'Spot ' + name, reward: 100 })),
     ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alienDefeat:' + key, group: 'Alien eliminations', label: 'Defeat ' + name, reward: 100 })),
@@ -559,6 +561,7 @@
       poisoningMilestone: 0,
       danielMilestone: 0,
       marauderMilestone: 0,
+      streetVisitorMilestone: 0,
       milestoneRulesV2: true,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
@@ -572,6 +575,7 @@
       upgrades: {},
       construction: null,
       inspirationUsed: {},
+      joyConversion: { remaining: 0, tick: 0, usedDay: 0 },
       divineResetDay: 0,
       divineShpOffset: 0,
       cleaningCallDay: 0,
@@ -2201,6 +2205,11 @@
     const exposure = p.cabinExposure;
     if (!exposure) return;
     delete p.cabinExposure;
+    if (exposure.roaches) {
+      visitorAccident(s, p, 'vomit', 'roach infestation');
+      p.coldT = 30;
+      emit(s, 'alarm', p.name + ' feels sick after leaving the roach-infested elevator.', { floor: p.floor, x: p.x });
+    }
     if (exposure.cold) p.coldT = 30;
     if (exposure.injury) {
       const inc = addIncident(s, 'injury', p.floor, p.x, {
@@ -2218,6 +2227,20 @@
   }
 
   function updateCabin(s, e, dt) {
+    if (dt > 0 && s.incidents.some((inc) => inc.type === 'roaches' && inc.elev === e.id)) {
+      for (const p of s.people.filter((person) => e.riders.includes(person.id) && !C.PERSON_KINDS[person.kind].animal)) {
+        p.cabinExposure = p.cabinExposure || { cold: false, fainted: false, injury: null };
+        if (p.cabinExposure.roaches) continue;
+        p.cabinExposure.roaches = true;
+        p.vomitT = T.vomitAnimationSeconds;
+        p.mood = Math.max(0, p.mood - 20);
+        if (rnd(s) < 0.15) {
+          p.cabinExposure.fainted = true;
+          if (!p.cabinExposure.injury) p.cabinExposure.injury = 'medium';
+        }
+        emit(s, 'alarm', p.name + ': ' + pick(s, ['Yuck!', 'What are these bugs?', 'Bleeee!']), { floor: Math.round(e.pos), x: doorX(e.idx) });
+      }
+    }
     const fans = s.upgrades.roofFans3 ? 45 : s.upgrades.roofFans2 ? 35 : s.upgrades.roofFans1 ? 25 : 0;
     const open = e.phase === 'open' || (e.oos && !e.riders.length && !e.broken);
     const consumption = e.broken ? 4 : powerOut(s) ? 1 : 0.045;
@@ -2503,6 +2526,12 @@
     if (e.broken) return;
     if (s.fireLockdown) return;
     if (powerOut(s)) return;
+    if (!e.possessed && !(e.dateT > 0) && s.responders.some((r) => r.kind === 'bugpatrol' && r.phase === 'work' &&
+        r.state === 'idle' && Math.abs(e.pos - r.floor) < 0.05 &&
+        s.incidents.some((inc) => inc.id === r.inc && inc.type === 'roaches' && inc.elev === e.id))) {
+      e.held = true;
+      return;
+    }
     if (e.dateT > 0) {
       const spent = Math.min(dt, e.dateT);
       e.dateT = Math.max(0, e.dateT - dt);
@@ -2754,6 +2783,11 @@
       inc.spreadT = 0;
       inc.foamT = 0;
     }
+    if (type === 'roaches') {
+      inc.elev = data?.elev || null;
+      inc.spreadT = 0;
+      inc.pulseT = 0;
+    }
     if (type === 'lightsout') {
       inc.floor = C.ENGINE_PANEL.floor;
       inc.x = C.ENGINE_PANEL.x;
@@ -2913,7 +2947,11 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
-    if (inc.type === 'mess') positiveTask(s, inc.kind === 'dirty toilet' ? 2 : 1);
+    if (inc.type === 'roaches') {
+      positiveTask(s, 50);
+      unlockAchievement(s, 'roach:clear');
+      if (!s.incidents.some((other) => other !== inc && other.type === 'roaches')) unlockAchievement(s, 'roach:building');
+    } else if (inc.type === 'mess') positiveTask(s, inc.kind === 'dirty toilet' ? 2 : 1);
     else if (inc.type !== 'cat' && how && !/^(left|escaped|fled|recovered after)/.test(how)) positiveTask(s, 2);
     if (inc.type === 'mess' && inc.kind === 'dirty toilet') {
       s.achievements.toilets = Math.min(10, s.achievements.toilets + 1);
@@ -3010,11 +3048,12 @@
     }
     if (inc.type === 'cat') {
       removeShp(s, 50);
-      const joy = s.superBoostT > 0 ? 1000 : 250;
+      const joy = s.superBoostT > 0 ? 2000 : 500;
       s.joyTotal += joy;
       s.stats.joyDay += joy;
       s.money += 40;
       emit(s, 'float', '+' + joy + ' joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
+      chargeSuper(s, 25);
     }
     if (how) emit(s, 'good', '✔ ' + def.name + ' on floor ' + floorLabel(inc.floor) + ' ' + how);
     emit(s, 'sfx', null, { sfx: 'resolve' });
@@ -3051,6 +3090,23 @@
     const detail = victim || pick(s, C.PEOPLE_NAMES) + ' (' + pick(s, C.ACCIDENT_DETAILS) + ')';
     emit(s, 'gore', null, { floor, x, size: 2, words: ['SPLAT!', 'OUCH!!', 'BONK!', 'CRUNCH!', 'OOF!'] });
     return addIncident(s, 'injury', floor, x, { victim: detail, severity, crewVictim: crewVictim === undefined ? null : crewVictim });
+  }
+
+  function trySpawnStreetVisitors(s) {
+    const milestone = Math.floor((s.shp + s.divineShpOffset) / 500);
+    if (s.streetVisitorMilestone >= milestone) return;
+    s.streetVisitorMilestone++;
+    const bum = rnd(s) < 0.25;
+    const junkie = rnd(s) < 0.3;
+    if (bum && !s.incidents.some((inc) => inc.type === 'bum')) {
+      spawnRandomIncident(s, 'bum');
+      emit(s, 'alarm', 'Extra SHP milestone arrival: a bum.');
+    }
+    if (junkie && !s.people.some((p) => p.kind === 'drugvisitor')) {
+      const visitor = spawnPerson(s, 0, rint(s, 2, C.FLOORS - 1), 'drugvisitor');
+      visitor.milestoneVisit = true;
+      emit(s, 'alarm', 'Extra SHP milestone arrival: a drug-affected visitor.');
+    }
   }
 
   function trySpawnIncidents(s, dt) {
@@ -4846,6 +4902,57 @@
     }
   }
 
+  function infestRoaches(s, floor, x, elev = null) {
+    if (s.incidents.some((inc) => inc.type === 'roaches' &&
+        (elev ? inc.elev === elev : !inc.elev && inc.floor === floor && Math.abs(inc.x - x) < 20))) return;
+    addIncident(s, 'roaches', floor, x, { elev });
+  }
+
+  function updateRoaches(s, dt) {
+    for (const p of s.people) {
+      if (p.roachReactionT > 0) {
+        p.roachReactionT = Math.max(0, p.roachReactionT - dt);
+        if (p.roachReactionT < 1e-7) delete p.roachReactionT;
+      }
+    }
+    for (const inc of s.incidents.filter((other) => other.type === 'roaches')) {
+      const e = inc.elev && elevById(s, inc.elev);
+      if (e) {
+        inc.floor = clamp(Math.round(e.pos), C.MIN_FLOOR, C.FLOORS - 1);
+        inc.x = doorX(e.idx);
+      }
+      inc.spreadT += dt;
+      inc.pulseT += dt;
+      if (inc.pulseT >= 10 - 1e-7) {
+        inc.pulseT = 0;
+        shitHappens(s, 3, 'roach infestation');
+      }
+      if (inc.spreadT >= 180 - 1e-7) {
+        inc.spreadT = 0;
+        const candidates = [
+          { floor: inc.floor, x: inc.x + 24 }, { floor: inc.floor, x: inc.x - 24 },
+          { floor: inc.floor + 1, x: inc.x }, { floor: inc.floor - 1, x: inc.x },
+        ].filter((spot) => spot.floor >= C.MIN_FLOOR && spot.floor < C.FLOORS && spot.x >= 12 &&
+          spot.x <= C.WORLD_W - 12 && !s.incidents.some((other) => other.type === 'roaches' && !other.elev &&
+            other.floor === spot.floor && Math.abs(other.x - spot.x) < 20));
+        if (candidates.length) {
+          const spot = candidates[0];
+          infestRoaches(s, spot.floor, spot.x);
+        }
+      }
+      if (e || dt <= 0) continue;
+      for (const p of s.people) {
+        if (p.roachReactionT > 0 || C.PERSON_KINDS[p.kind].animal || p.floor !== inc.floor ||
+            !['walkIn', 'walkOut', 'waiting', 'sitting', 'chatting'].includes(p.state) || Math.abs(p.x - inc.x) > 18) continue;
+        p.roachReactionT = 10;
+        p.mood = Math.max(0, p.mood - 15);
+        p.coldT = 30;
+        visitorAccident(s, p, 'vomit', 'roach infestation');
+        emit(s, 'alarm', p.name + ': ' + pick(s, ['Yuck!', 'What are these bugs?', 'Bleeee!']), { floor: p.floor, x: p.x });
+      }
+    }
+  }
+
   function updateIncidents(s, dt) {
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
@@ -5085,14 +5192,24 @@
             inc.hopT = 18;
             const options = s.elevators.filter((e) => !e.service && !e.falling);
             const e = pick(s, options);
+            if (!e) continue;
             const f = pick(s, e.floors.filter((floor) => floor >= 0));
+            if (f === undefined) continue;
             inc.floor = f;
             inc.x = doorX(e.idx) + 8;
+            if (e.dirt >= 75 && !s.incidents.some((other) => other.type === 'roaches' && other.elev === e.id) && rnd(s) < 0.3) {
+              infestRoaches(s, f, doorX(e.idx), e.id);
+            }
             if (!e.soiled) {
               e.soiled = 'stench';
               dirty(s, e, 35);
               emit(s, 'alarm', '🧔 The bum rode elevator ' + e.id + ' to floor ' + floorLabel(f) + '. The cab STINKS — no joy until cleaned!');
               shitHappens(s, 4, 'bum soiled cab ' + e.id);
+            }
+            const bin = s.bins.find((other) => other.floor === f && other.fill >= C.BIN_CAPACITY);
+            if (bin) {
+              inc.x = bin.x;
+              infestRoaches(s, f, bin.x);
             }
           }
         }
@@ -5470,6 +5587,7 @@
       return { ok: false, msg: 'Nobody needs the ' + svc.name.toLowerCase() + ' right now. Prank calls are illegal!' };
     }
     if (kind === 'ghostbusters' && s.responders.some((r) => r.kind === kind && !['leaving', 'departing'].includes(r.phase))) return { ok: false, msg: 'The spectral cleanup crew is already on its way.' };
+    if (kind === 'bugpatrol' && s.responders.some((r) => r.kind === kind && !['leaving', 'departing'].includes(r.phase))) return { ok: false, msg: 'Bug Patrol is already on its way.' };
     const price = caller ? 0 : servicePrice(s, kind);
     if (!caller && s.money < price) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(price) + ')' };
     s.money -= price;
@@ -6039,7 +6157,7 @@
       }
       let inc = s.incidents.find((other) => other.id === r.inc &&
         (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained)));
-      if (!inc && ['ghostbusters', 'firebrigade'].includes(r.kind) && !['leaving', 'box'].includes(r.phase)) {
+      if (!inc && ['ghostbusters', 'firebrigade', 'bugpatrol'].includes(r.kind) && !['leaving', 'box'].includes(r.phase)) {
         inc = r.kind === 'ghostbusters' ? spectralTarget(s, r) :
           s.incidents.find((other) => C.SERVICES[r.kind].handles.includes(other.type) && other.responder === null);
         if (inc) {
@@ -6098,6 +6216,14 @@
         if (r.kind === 'ghostbusters') spectralAttackers(s, r, inc).forEach((fighter) => { fighter.work = 0; });
         travelResponder(s, r, inc.floor, inc.x, dt);
         continue;
+      }
+      if (r.kind === 'bugpatrol' && inc.elev) {
+        const cab = elevById(s, inc.elev);
+        if (cab && (cab.falling || Math.abs(cab.pos - r.floor) > 0.05 || cab.phase === 'moving')) {
+          r.phase = 'travel';
+          r.work = 0;
+          continue;
+        }
       }
       if (r.kind === 'police' && ['drunk', 'drugvisitor', 'furious'].includes(inc.type) &&
           s.people.some((p) => p.id === inc.person && p.state === 'injured')) continue;
@@ -6192,9 +6318,10 @@
       else resolveIncident(s, inc, {
         ambulance: 'taken to hospital by paramedics', exorcist: 'exorcised by Father Exorcist',
         coroner: 'collected by the coroner', ghostbusters: 'vacuumed up by the Spectral Cleanup Crew',
+        bugpatrol: 'sprayed by Bug Patrol',
       }[r.kind]);
       r.work = 0;
-      r.phase = ['firebrigade', 'ghostbusters'].includes(r.kind) ? 'travel' : 'leaving';
+      r.phase = ['firebrigade', 'ghostbusters', 'bugpatrol'].includes(r.kind) ? 'travel' : 'leaving';
     }
     const teams = new Set(s.responders.filter((r) => r.team).map((r) => r.team));
     for (const team of teams) {
@@ -9065,6 +9192,38 @@
     return { ok: true, msg: c.name + ' activated Divine Reset: SHP reset to zero for $3,333.' };
   }
 
+  function useJoyConversion(s) {
+    if (!s.upgrades.joyConverter) return { ok: false, msg: 'Buy the Joy-to-SHP Converter first.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Joy conversion requires an active shift.' };
+    if (s.joyConversion.remaining > 0) return { ok: false, msg: 'Joy conversion is already active.' };
+    if (s.joyConversion.usedDay === s.day) return { ok: false, msg: 'Joy conversion has already been used this shift.' };
+    if (s.joyTotal < 10 || s.shp <= 0) return { ok: false, msg: 'Joy conversion requires at least 10 joy and some SHP.' };
+    Object.assign(s.joyConversion, { remaining: 600, tick: 0, usedDay: s.day });
+    emit(s, 'good', 'Joy conversion activated for ten simulation minutes.');
+    return { ok: true, msg: 'Joy conversion activated for ten simulation minutes.' };
+  }
+
+  function updateJoyConversion(s, dt) {
+    const conversion = s.joyConversion;
+    if (conversion.remaining <= 0) return;
+    const elapsed = Math.min(dt, conversion.remaining);
+    conversion.remaining = Math.max(0, conversion.remaining - elapsed);
+    if (conversion.remaining < 1e-7) conversion.remaining = 0;
+    conversion.tick += elapsed;
+    if (conversion.tick >= 1 - 1e-7 || conversion.remaining === 0) {
+      const budget = conversion.remaining === 0 ? conversion.tick : Math.floor(conversion.tick + 1e-7);
+      const removed = Math.min(budget, Math.max(0, s.shp), Math.max(0, s.joyTotal) / 10);
+      if (removed > 0) {
+        s.joyTotal = Math.max(0, s.joyTotal - removed * 10);
+        s.stats.joyDay = Math.max(0, s.stats.joyDay - removed * 10);
+        removeShp(s, removed);
+      }
+      conversion.tick = conversion.remaining === 0 ? 0 : Math.max(0, conversion.tick - budget);
+      if (conversion.tick < 1e-7) conversion.tick = 0;
+    }
+    if (conversion.remaining === 0) emit(s, 'info', 'Joy conversion finished.');
+  }
+
   function useInspiration(s, key) {
     if (!['inspiration1', 'inspiration2', 'inspiration3', 'inspiration4'].includes(key) || !s.upgrades[key]) {
       return { ok: false, msg: 'Buy that Inspiration tier first.' };
@@ -11851,6 +12010,7 @@
     if (s.shpBurstT > 0) s.shpBurstT = Math.max(0, s.shpBurstT - dt);
     if (s.restT > 0) s.restT = Math.max(0, s.restT - dt);
     coolDown(s, dt);
+    updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     updateTowerEncounter(s, dt, opts);
@@ -11859,6 +12019,7 @@
     if (!opts.noPeople) spawnPeople(s, dt);
     updateRoofStrike(s, dt, opts);
     if (!opts.noIncidents) {
+      trySpawnStreetVisitors(s);
       trySpawnIncidents(s, dt);
       trySpawnHolidayVisitors(s);
       trySpawnMarauder(s);
@@ -11883,6 +12044,7 @@
       if (s.over) return;
     }
     updatePeople(s, dt);
+    updateRoaches(s, dt);
     if (s.over) return;
     burnCrossingAgents(s, dt, before);
     updateIncidents(s, dt);
@@ -12110,8 +12272,10 @@
       if (s.dogInvasionSpawned === undefined) s.dogInvasionSpawned = false;
       if (s.birdInvasionSpawned === undefined) s.birdInvasionSpawned = false;
       if (s.inspirationUsed === undefined) s.inspirationUsed = {};
+      if (s.joyConversion === undefined) s.joyConversion = { remaining: 0, tick: 0, usedDay: 0 };
       if (s.divineResetDay === undefined) s.divineResetDay = 0;
       if (s.divineShpOffset === undefined) s.divineShpOffset = 0;
+      if (s.streetVisitorMilestone === undefined) s.streetVisitorMilestone = Math.floor((s.shp + s.divineShpOffset) / 500);
       if (s.cleaningCallDay === undefined) s.cleaningCallDay = 0;
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
       if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
@@ -12348,6 +12512,7 @@
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.milestoneVisit === undefined || (p.kind === 'drugvisitor' && p.milestoneVisit === true && s.streetVisitorMilestone > 0)) &&
       (p.blastKoT === undefined || (C.PERSON_KINDS[p.kind]?.animal && Number.isFinite(p.blastKoT) && p.blastKoT > 0 && p.blastKoT <= 3 && !p.blastDead)) &&
       (p.blastRagT === undefined || (C.PERSON_KINDS[p.kind]?.animal && Number.isFinite(p.blastRagT) && p.blastRagT >= 0 && p.blastRagT <= 0.6)) &&
       (p.blastDead === undefined || (p.blastDead === true && C.PERSON_KINDS[p.kind]?.animal &&
@@ -12355,9 +12520,11 @@
       (p.kind === 'celebrity' ? typeof p.carryingBag === 'boolean' : p.carryingBag === undefined) &&
       (p.litterT === undefined || (Number.isFinite(p.litterT) && p.litterT > 0 && p.litterT <= 0.8)) &&
       (p.coldT === undefined || (Number.isFinite(p.coldT) && p.coldT > 0 && p.coldT <= 30)) &&
+      (p.roachReactionT === undefined || (Number.isFinite(p.roachReactionT) && p.roachReactionT > 0 && p.roachReactionT <= 10)) &&
       (p.cabinExposure === undefined || (object(p.cabinExposure) && typeof p.cabinExposure.cold === 'boolean' &&
         typeof p.cabinExposure.fainted === 'boolean' && [null, 'light', 'medium', 'serious'].includes(p.cabinExposure.injury) &&
         (p.cabinExposure.airChecked === undefined || typeof p.cabinExposure.airChecked === 'boolean') &&
+        (p.cabinExposure.roaches === undefined || p.cabinExposure.roaches === true) &&
         ['riding', 'trapped'].includes(p.state) && s.elevators.some((e) => e.riders.includes(p.id)))) &&
       (p.avoidedElev === undefined || C.ELEVATORS.some((e) => !e.service && e.id === p.avoidedElev)) &&
       (p.kind === 'dog' ? known(C.DOG_BREEDS, p.breed) : p.breed === undefined) &&
@@ -12404,6 +12571,9 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
+      (i.type !== 'roaches' || (Number.isFinite(i.spreadT) && i.spreadT >= 0 && i.spreadT < 180 &&
+        Number.isFinite(i.pulseT) && i.pulseT >= 0 && i.pulseT < 10 &&
+        (i.elev === null || s.elevators.some((e) => e.id === i.elev)))) &&
       (i.kind === 'blood stain' ? i.type === 'mess' && Array.isArray(i.seenBlood) &&
         i.seenBlood.every((id) => Number.isInteger(id) && id > 0 && id < s.nextId) &&
         new Set(i.seenBlood).size === i.seenBlood.length : i.seenBlood === undefined) &&
@@ -12552,7 +12722,8 @@
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
       (i.type !== 'drunk' || Number.isFinite(i.person)) &&
       (i.type !== 'furious' || (Number.isFinite(i.person) && (i.contacts === undefined || (Array.isArray(i.contacts) && i.contacts.every((key) => typeof key === 'string'))))) &&
-      (i.type !== 'drugvisitor' || (s.day >= 11 && numbers(i, ['person', 'overdoseT', 'shpT', 'activityT', 'sitT']) &&
+      (i.type !== 'drugvisitor' || ((s.day >= 11 || s.people.some((p) => p.id === i.person && p.milestoneVisit === true)) &&
+        numbers(i, ['person', 'overdoseT', 'shpT', 'activityT', 'sitT']) &&
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) &&
@@ -12783,6 +12954,13 @@
         typeof s.harassersSpawned !== 'boolean' ||
         !Number.isInteger(s.divineResetDay) || s.divineResetDay < 0 || s.divineResetDay > s.day ||
         !Number.isInteger(s.cleaningCallDay) || s.cleaningCallDay < 0 || s.cleaningCallDay > s.day ||
+        !object(s.joyConversion) || !numbers(s.joyConversion, ['remaining', 'tick', 'usedDay']) ||
+        s.joyConversion.remaining < 0 || s.joyConversion.remaining > 600 ||
+        s.joyConversion.tick < 0 || s.joyConversion.tick >= 1 ||
+        (s.joyConversion.remaining === 0 && s.joyConversion.tick !== 0) ||
+        !Number.isInteger(s.joyConversion.usedDay) || s.joyConversion.usedDay < 0 || s.joyConversion.usedDay > s.day ||
+        (s.joyConversion.usedDay > 0 && !s.upgrades.joyConverter) ||
+        (s.joyConversion.remaining > 0 && s.joyConversion.usedDay === 0) ||
         !Number.isFinite(s.divineShpOffset) || s.divineShpOffset < 0 ||
         typeof s.dogInvasionSpawned !== 'boolean' || (s.dogInvasionSpawned && s.shp + s.divineShpOffset < 2000) ||
         typeof s.birdInvasionSpawned !== 'boolean' || (s.birdInvasionSpawned && s.shp + s.divineShpOffset < T.birdInvasionShp) ||
@@ -12846,6 +13024,8 @@
         s.milestoneRulesV2 !== true ||
         !Number.isInteger(s.danielMilestone) || s.danielMilestone < 0 || s.danielMilestone > Math.floor((s.shp + s.divineShpOffset) / 700) ||
         !Number.isInteger(s.marauderMilestone) || s.marauderMilestone < 0 || s.marauderMilestone > Math.floor((s.shp + s.divineShpOffset) / T.marauderMilestone) ||
+        !Number.isInteger(s.streetVisitorMilestone) || s.streetVisitorMilestone < 0 ||
+        s.streetVisitorMilestone > Math.floor((s.shp + s.divineShpOffset) / 500) ||
         (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'scumbag').length > T.scumbagGroupMax) ||
         (Array.isArray(s.incidents) && s.incidents.filter((inc) => inc?.type === 'daniel').length > 1) ||
         typeof s.fireLockdown !== 'boolean' || typeof s.emergencyLightsActive !== 'boolean' ||
@@ -12892,7 +13072,7 @@
           inc.type === 'injury' && inc.personVictim === p.id)) ||
         s.incidents.some((inc) => inc.personVictim !== undefined && !s.people.some((p) =>
           p.id === inc.personVictim && p.state === 'injured' && p.injury === inc.id)) ||
-        s.people.some((p) => p.kind === 'drugvisitor' && (s.day < 11 || (!p.abandoned && p.state !== 'injured' &&
+        s.people.some((p) => p.kind === 'drugvisitor' && ((s.day < 11 && p.milestoneVisit !== true) || (!p.abandoned && p.state !== 'injured' &&
           !s.incidents.some((inc) => inc.type === 'drugvisitor' && inc.person === p.id)))) ||
         s.incidents.some((inc) => inc.type === 'drugvisitor' && !s.people.some((p) => p.id === inc.person &&
           p.kind === 'drugvisitor' && (p.state === 'injured' || p.state === 'knockedOut' || (inc.mode === 'sitting' ? p.state === 'sitting' :
@@ -13057,6 +13237,7 @@
 
   KOE.sim = {
     ACHIEVEMENTS,
+    useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
     commandCrew: (s, id, floor, x, intent) => {
       const ok = commandCrew(s, id, floor, x, intent);

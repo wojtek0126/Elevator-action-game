@@ -495,6 +495,24 @@ async function exerciseUi() {
   renderer.view.cy = renderer.feetY(5) - 8;
   window.fixture.frame(performance.now() + 16);
   check(renderer.view.cy === expectedFallY, 'camera did not follow descending elevator');
+  const roaches = KOE.sim.addIncident(state, 'roaches', 0, 220);
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const bugCall = document.querySelector('[data-incident-focus="incident-action-' + roaches.id + '"]');
+  check(bugCall && !bugCall.disabled && bugCall.textContent.includes('BUG PATROL'), 'infestation did not offer Bug Patrol');
+  click(bugCall);
+  check(services.at(-1) === 'bugpatrol' && state.responders.some((r) => r.kind === 'bugpatrol'),
+    'infestation card did not dispatch Bug Patrol');
+  state.joyTotal = 100;
+  state.shp = 10;
+  const converter = () => [...document.querySelectorAll('.shop-row')]
+    .find((row) => row.textContent.includes('Joy-to-SHP Converter'))?.querySelector('button');
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(converter() && !converter().disabled, 'converter purchase unavailable');
+  click(converter());
+  check(state.upgrades.joyConverter && converter().textContent === 'USE', 'converter purchase did not expose activation');
+  click(converter());
+  check(state.joyConversion.remaining === 600 && converter().disabled && converter().textContent.includes('ACTIVE'),
+    'converter activation or active countdown missing');
 }
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

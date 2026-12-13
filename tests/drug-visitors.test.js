@@ -38,6 +38,62 @@ test('drug-affected visitors are rare, unlock on shift 11 and do not spawn anoth
   assert.equal(s.people.filter((p) => p.kind === 'drugvisitor').length, 1);
 });
 
+test('each 500 cumulative SHP rolls independent extra bum and junkie visits from shift 1', () => {
+  const counts = { bum: 0, junkie: 0, both: 0, neither: 0 };
+  for (let seed = 1; seed <= 300; seed++) {
+    const s = sim.createState(seed);
+    s.holidayRollDay = s.day;
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: globalThis.KOE.config.STAFF_HIDEOUT_X }));
+    s.shp = 499;
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.streetVisitorMilestone, 0);
+    assert.equal(s.incidents.length, 0);
+    s.shp = 500;
+    sim.step(s, 0, { noPeople: true });
+    const bum = s.incidents.some((inc) => inc.type === 'bum');
+    const junkie = s.people.some((p) => p.kind === 'drugvisitor');
+    if (bum) counts.bum++;
+    if (junkie) counts.junkie++;
+    if (bum && junkie) counts.both++;
+    if (!bum && !junkie) counts.neither++;
+    assert.equal(s.streetVisitorMilestone, 1);
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.incidents.filter((inc) => inc.type === 'bum').length, Number(bum));
+    assert.equal(s.people.filter((p) => p.kind === 'drugvisitor').length, Number(junkie));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  assert.ok(counts.bum >= 50 && counts.bum <= 100, JSON.stringify(counts));
+  assert.ok(counts.junkie >= 60 && counts.junkie <= 120, JSON.stringify(counts));
+  assert.ok(counts.both > 0 && counts.neither > 0, 'rolls must be independent');
+});
+
+test('visitor milestones persist, consume each crossed threshold and do not reroll after SHP relief', () => {
+  let s = sim.createState(31);
+  s.shp = 1500;
+  s.holidayRollDay = s.day;
+  s.danielMilestone = Math.floor(s.shp / globalThis.KOE.config.TUNING.danielMilestone);
+  s.marauderMilestone = Math.floor(s.shp / globalThis.KOE.config.TUNING.marauderMilestone);
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: globalThis.KOE.config.STAFF_HIDEOUT_X }));
+  for (let i = 1; i <= 3; i++) {
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.streetVisitorMilestone, i);
+  }
+  assert.ok(s.incidents.filter((inc) => inc.type === 'bum').length <= 1);
+  assert.ok(s.people.filter((p) => p.kind === 'drugvisitor').length <= 1);
+  s = sim.deserialize(sim.serialize(s));
+  const total = s.shp + s.divineShpOffset;
+  sim.positiveTask(s, 1000);
+  assert.equal(s.shp + s.divineShpOffset, total);
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.streetVisitorMilestone, 3);
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.streetVisitorMilestone;
+  assert.equal(sim.deserialize(JSON.stringify(legacy)).streetVisitorMilestone, Math.floor(total / 500));
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.streetVisitorMilestone = 999;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
 test('visitors generate small recurring SHP without attacking, and can leave litter or sit quietly', () => {
   const { s, p, inc } = visitor();
   inc.overdoseT = 200;

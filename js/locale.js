@@ -226,10 +226,14 @@
     'Spot Scoorvol': 'Zauważ Scoorvola',
     'Spot Doodlosaur': 'Zauważ Doodlosaurusa',
     'Spot Perveesaurus': 'Zauważ Perveesaurusa',
+    'Spot Suckodoodler': 'Zauważ ścierwiouja',
+    'Spot': 'Zauważ',
     'Defeat Curvinox': 'Pokonaj Curvinoxa',
     'Defeat Scoorvol': 'Pokonaj Scoorvola',
     'Defeat Doodlosaur': 'Pokonaj Doodlosaurusa',
     'Defeat Perveesaurus': 'Pokonaj Perveesaurusa',
+    'Defeat Suckodoodler': 'Pokonaj ścierwiouja',
+    'Defeat': 'Pokonaj',
     'Alien killed by own laser': 'Kosmita zabity własnym laserem',
     'Alien killed by another alien': 'Kosmita zabity przez innego kosmitę',
     'Alien curiosity accident': 'Śmiertelny wypadek ciekawskiego kosmity',
@@ -1455,7 +1459,34 @@
     'price rounded for display': 'cena zaokrąglona na ekranie',
     'Unlocks at crew level': 'Odblokowanie na poziomie',
   };
-  const entries = Object.assign({}, phrases, pl);
+  const entries = Object.assign({}, phrases, pl, {
+    'Extra SHP milestone arrival: a bum.': 'Dodatkowa wizyta po osiągnięciu progu PK: żul.',
+    'Extra SHP milestone arrival: a drug-affected visitor.': 'Dodatkowa wizyta po osiągnięciu progu PK: ćpun.',
+    'Joy-to-SHP Converter': 'Przetwornik radości na PK',
+    'Activate once per shift for ten simulation minutes: spend 10 joy per SHP removed, up to 1 SHP per second. Remaining time carries into the next shift; activations cannot overlap.': 'Włącz raz na zmianę na dziesięć minut symulacji: wydaje 10 radości na usunięty PK, do 1 PK na sekundę. Pozostały czas przechodzi na następną zmianę; aktywacje nie mogą się nakładać.',
+    'Buy the Joy-to-SHP Converter first.': 'Najpierw kup przetwornik radości na PK.',
+    'Joy conversion requires an active shift.': 'Przetwarzanie radości wymaga aktywnej zmiany.',
+    'Joy conversion is already active.': 'Przetwarzanie radości już trwa.',
+    'Joy conversion has already been used this shift.': 'Przetwarzanie radości już wykorzystano w tej zmianie.',
+    'Joy conversion requires at least 10 joy and some SHP.': 'Przetwarzanie wymaga co najmniej 10 radości i dodatnich PK.',
+    'Joy conversion activated for ten simulation minutes.': 'Przetwarzanie radości włączone na dziesięć minut symulacji.',
+    'Joy conversion finished.': 'Przetwarzanie radości zakończone.',
+    'ACTIVE': 'AKTYWNE',
+    'Bug Patrol': 'Patrol robali',
+    'BUG PATROL': 'PATROL ROBALI',
+    'Roach infestation': 'Plaga karaluchów',
+    'roach infestation': 'plaga karaluchów',
+    'Clear a roach infestation': 'Usuń plagę karaluchów',
+    'Roach-free building': 'Budynek bez karaluchów',
+    'Bug Patrol is already on its way.': 'Patrol robali jest już w drodze.',
+    'Yuck!': 'Fuj!',
+    'What are these bugs?': 'Co to za robale?',
+    'Bleeee!': 'Bleeee!',
+    'sprayed by Bug Patrol': 'opryskane przez patrol robali',
+    'Sprays green insecticide and clears infested areas one by one. Each cleared area removes 50 base SHP plus normal relief, clamped at zero.': 'Rozpyla zielony środek i usuwa robale obszar po obszarze. Każdy oczyszczony obszar usuwa 50 bazowych PK plus zwykłą premię, nie schodząc poniżej zera.',
+    'Bums can infest full bins and elevators at least 75% dirty. Infestations sicken visitors and spread to neighboring tiles every three minutes. Call Bug Patrol.': 'Żule mogą zarazić pełne kosze i windy zabrudzone w co najmniej 75%. Robale wywołują nudności i co trzy minuty rozprzestrzeniają się na sąsiednie pola. Wezwij patrol robali.',
+    'feels sick after leaving the roach-infested elevator.': 'czuje się chory po wyjściu z windy pełnej karaluchów.',
+  });
   const escaped = Object.keys(entries).sort((a, b) => b.length - a.length).map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const phrasePattern = new RegExp('(?<![\\p{L}\\p{N}_])(?:' + escaped.join('|') + ')(?![\\p{L}\\p{N}_])', 'gu');
   function t(value) {
@@ -1511,9 +1542,17 @@
     const [group, key] = achievement.id.split(':');
     const choose = (en, polish) => language === 'pl' ? polish : en;
     const name = t(achievement.label);
+    if (group === 'roach') return key === 'clear' ? choose(
+      'Have Bug Patrol finish spraying one infested elevator or floor tile. Calling the service alone is not enough.',
+      'Patrol robali musi ukończyć oprysk jednej zarażonej windy lub pola. Samo wezwanie nie wystarczy.') : choose(
+      'Have Bug Patrol clear the last remaining infestation in the building, including infested elevators and floor tiles.',
+      'Patrol robali musi usunąć ostatnią plagę w budynku, wliczając zarażone windy i pola.');
     if (group === 'incident') return choose(
       `The ${name} incident must appear. Resolving it is not required.`,
       `Musi pojawić się incydent: ${name}. Nie trzeba go rozwiązać.`) + '\n\n' + t(C.INCIDENTS[key].desc);
+    if (group === 'visitor' && key === 'drugvisitor') return choose(
+      'A drug-affected visitor must appear. From shift 1, each new 500 cumulative SHP gives an extra 30% arrival roll. Ordinary random arrivals remain available from shift 11. Only one can be present.',
+      'Musi pojawić się ćpun. Od zmiany 1 każde nowe 500 łącznych PK daje dodatkowe 30% szansy na wizytę. Zwykłe losowe wizyty nadal są dostępne od zmiany 11. W budynku może być tylko jeden ćpun.');
     if (group === 'visitor') return choose(
       `A ${name} must appear in the building. Available from shift ${C.PERSON_KINDS[key].unlock}; arrivals are random.`,
       `W budynku musi pojawić się: ${name}. Dostępne od zmiany ${C.PERSON_KINDS[key].unlock}; przybycie jest losowe.`);

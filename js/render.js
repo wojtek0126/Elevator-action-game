@@ -1910,8 +1910,9 @@
         const y = feetY(C.MIN_FLOOR);
         const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
           r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :
-            r.kind === 'ghostbusters' ? '#d9cfb4' : r.kind === 'petCoroner' ? '#408d91' : '#899199';
-        const van = r.kind === 'ghostbusters' || r.kind === 'petCoroner';
+            r.kind === 'ghostbusters' ? '#d9cfb4' : r.kind === 'petCoroner' ? '#408d91' :
+              r.kind === 'bugpatrol' ? '#8ead66' : '#899199';
+        const van = ['ghostbusters', 'petCoroner', 'bugpatrol'].includes(r.kind);
         px(w, x - 16, y - 11, 32, 9, '#161b20');
         px(w, x - 15, y - 10, 30, 7, color);
         px(w, x - (van ? 13 : 10), y - (van ? 17 : 15), van ? 26 : 20, van ? 7 : 6, '#161b20');
@@ -3199,24 +3200,46 @@
       px(g, cx + 2, top + 3, half, 15, '#b0bec5');
       px(g, cx + 16 - half, top + 3, half, 15, '#b0bec5');
       if (half > 0) px(g, cx + 2 + half - 1, top + 3, 1, 15, '#78909c');
-      for (let part = 0; part < C.PARTS.length; part++) {
-        const wear = 100 - e.parts[C.PARTS[part]];
-        for (let i = 0; i < Math.floor(wear / 10); i++) {
-          const dx = cx + 2 + (part * 3 + i * 7) % 13;
-          const dy = top + 3 + (part * 5 + i * 3) % 14;
-          px(g, dx, dy, 2 + (i % 2), 1, '#70442f');
-          px(g, dx, dy + 1, 1, 1, '#30343b');
-        }
-        if (wear >= 45) {
-          for (let i = 0; i < Math.floor(wear / 15); i++) {
-            px(g, cx + 3 + (part * 3 + i % 3) % 12, top + 4 + i * 2, 1, 2, '#25232a');
+      const infested = s.incidents.some((inc) => inc.type === 'roaches' && inc.elev === e.id);
+      if (half > 0) {
+        for (const side of [-1, 1]) {
+          g.save();
+          g.beginPath();
+          g.rect(side < 0 ? cx + 2 : cx + 16 - half, top + 3, half, 15);
+          g.clip();
+          g.translate(side * (7 - half), 0);
+          g.globalAlpha = 0.7;
+          for (let part = 0; part < C.PARTS.length; part++) {
+            const wear = 100 - e.parts[C.PARTS[part]];
+            for (let i = 0; i < Math.floor(wear / 15); i++) {
+              const dx = cx + 2 + (part * 3 + i * 7) % 13;
+              const dy = top + 3 + (part * 5 + i * 3) % 14;
+              px(g, dx, dy, 1 + (i % 2), 1, '#70442f');
+              px(g, dx, dy + 1, 1, 1, '#30343b');
+            }
+            if (wear >= 45) {
+              for (let i = 0; i < Math.floor(wear / 20); i++) {
+                px(g, cx + 3 + (part * 3 + i % 3) % 12, top + 4 + i * 2, 1, 1, '#25232a');
+              }
+            }
+            if (wear >= 75) px(g, cx + 2 + part * 3, top + 5 + part * 2, 2, 2, '#18191e');
           }
+          g.globalAlpha = 1;
+          if (infested) {
+            for (let i = 0; i < 12; i++) {
+              px(g, cx + 2 + (i * 5 + Math.floor(t * 2 + i)) % 14,
+                top + 4 + (i * 3 + Math.floor(t * 3 + i / 2)) % 13, 1, 1, i % 2 ? '#362a1f' : '#58412a');
+            }
+          }
+          g.restore();
         }
-        if (wear >= 75) px(g, cx + 2 + part * 3, top + 5 + part * 2, 3, 3, '#18191e');
+      }
+      if (infested && n && e.phase === 'moving') {
+        text(g, KOE.locale.t(['Yuck!', 'What are these bugs?', 'Bleeee!'][Math.floor(t / 3) % 3]), cx - 12, top - 9, '#c5d681');
       }
       if (KOE.sim.minPart(e) < 25) {
-        px(g, cx + 1, top + 18, 6, 2, '#70442f');
-        px(g, cx + 12, top + 1, 4, 2, '#18191e');
+        px(g, cx + 1, top + 18, 4, 1, '#70442f');
+        px(g, cx + 12, top + 1, 3, 1, '#18191e');
         if (Math.floor(t * 8) % 2) px(g, cx + 15, top + 17, 2, 2, '#ffc14a');
       }
       if (s.incidents.some((inc) => inc.lift?.id === e.id &&
@@ -3279,6 +3302,16 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.type === 'roaches') {
+        if (inc.elev) return;
+        for (let i = 0; i < 18; i++) {
+          const x = inc.x - 16 + (i * 7 + Math.floor(t * 3 + i)) % 32;
+          const y = feetY(inc.floor) - 1 - (i * 3 + Math.floor(t * 2 + i)) % 5;
+          px(g, x, y, 1 + i % 2, 1, i % 2 ? '#362a1f' : '#58412a');
+          if (i % 3 === 0) px(g, x - 1, y - 1, 1, 1, '#58412a');
+        }
+        return;
+      }
       if (inc.blastRagT > 0) {
         const y = feetY(inc.floor) - 4;
         g.save();
@@ -3734,7 +3767,7 @@
       } else if ((inc.type === 'scumbag' || inc.type === 'marauder') && inc.mode === 'stealing') {
         x += (inc.roomSide || 1) * 11;
       }
-      if (inc.type === 'trapped' || inc.type === 'possessed' || inc.type === 'malfunction') {
+      if (inc.type === 'trapped' || inc.type === 'possessed' || inc.type === 'malfunction' || (inc.type === 'roaches' && inc.elev)) {
         const e = s.elevators.find((k) => k.id === inc.elev);
         if (e) {
           x = C.SHAFT_X0 + e.idx * C.SHAFT_W + 12;
@@ -3799,6 +3832,7 @@
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
         vending: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
         cleaning: { shirt: '#63a699', pants: '#314b56', cap: '#d8efe8' },
+        bugpatrol: { shirt: '#b8d5a1', pants: '#314b36', cap: '#d8efe8' },
       }[r.kind];
       if (r.phase === 'knockedOut') {
         const age = T.danielKnockoutSeconds - r.knockoutT;
@@ -3831,6 +3865,23 @@
       }
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
         walk: r.terror?.fleeing ? r.x : r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
+      if (r.kind === 'bugpatrol') {
+        px(g, r.x - 5, y - 14, 4, 8, '#507d45');
+        px(g, r.x + 5, y - 9, 5, 2, '#c8d6bd');
+        if (r.phase === 'work') {
+          const target = s.incidents.find((inc) => inc.id === r.inc);
+          const direction = target && target.x < r.x ? -1 : 1;
+          g.save();
+          g.globalAlpha = 0.35;
+          for (let i = 0; i < 10; i++) {
+            const distance = (t * 14 + i * 3) % 28;
+            px(g, r.x + direction * distance, y - 10 + Math.sin(t * 5 + i) * 4,
+              4 + i % 4, 3 + i % 3, '#83c957');
+          }
+          g.restore();
+          bar(g, r.x - 7, y - 24, 14, r.work / 4, '#83c957', '#20351a');
+        }
+      }
       if (r.terror) {
         if (r.terror.kind === 'panic') drawPanicArms(g, r.x, y, t, r.id);
         text(g, '!!', r.x - 3, y - 25, '#ff5252');

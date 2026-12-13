@@ -178,6 +178,7 @@
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
+    bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 300, delay: 15, handles: ['roaches'], desc: 'Sprays green insecticide and clears infested areas one by one. Each cleared area removes 50 base SHP plus normal relief, clamped at zero.' },
   };
 
   const GHOST_TIERS = {
@@ -262,6 +263,7 @@
     inspiration2: { name: 'Inspiration II', price: 2400, unlock: 9, requires: 'inspiration1', icon: '✨', desc: 'Once per shift, restore all available crew health.' },
     inspiration3: { name: 'Inspiration III', price: 3600, unlock: 15, requires: 'inspiration2', icon: '✨', desc: 'Once per shift, restore all available crew health and stamina.' },
     inspiration4: { name: 'Inspiration IV', price: 4800, unlock: 21, requires: 'inspiration3', icon: '✨', desc: 'Once per shift, restore available crew health and stamina and clear fear, injuries and cravings.' },
+    joyConverter: { name: 'Joy-to-SHP Converter', price: 5000, icon: '✨', desc: 'Activate once per shift for ten simulation minutes: spend 10 joy per SHP removed, up to 1 SHP per second. Remaining time carries into the next shift; activations cannot overlap.' },
     vendingSync: { name: 'Vending Service Sync', price: 1200, icon: '📦', desc: 'A manager can call a vending technician to refill depleted machines in 5 seconds each.' },
     spectralCrew2: { name: 'Spectral Crew II', price: 1200, icon: '👻', desc: 'Future spectral cleanup calls bring two fighters in one vehicle.' },
     spectralCrew3: { name: 'Spectral Crew III', price: 2400, requires: 'spectralCrew2', icon: '👻', desc: 'Future spectral cleanup calls bring three fighters in one vehicle.' },
@@ -312,6 +314,7 @@
     petcorpse: { shp: 10, name: 'Deceased animal', icon: '🐾', role: null, work: 0, desc: 'Call the pet coroner to collect the animal.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
+    roaches: { shp: 15, name: 'Roach infestation', icon: '🪳', role: null, work: 0, desc: 'Bums can infest full bins and elevators at least 75% dirty. Infestations sicken visitors and spread to neighboring tiles every three minutes. Call Bug Patrol.' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     lightsout: { shp: 8, name: 'Lights out', icon: '💡', role: 'technician', work: 6, desc: 'The lights have failed. Send a technician to the B1 engine room to restore them.' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },

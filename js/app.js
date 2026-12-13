@@ -597,6 +597,7 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'roaches') return 'bugpatrol';
     if (inc.type === 'petcorpse') return 'petCoroner';
     if ((def.role === null && !availableSecurity(inc).length) ||
         (inc.type === 'ghost' && (inc.knockoutT > 0 ? !incidentCandidates(inc).length : inc.basement)) ||
@@ -606,6 +607,7 @@
     return null;
   }
   function incidentActionLabel(inc) {
+    if (inc.type === 'roaches') return 'BUG PATROL';
     if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'SCRIPTED';
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
     if (['scumbag', 'blobfish', 'dick', 'santa', 'grinch'].includes(inc.type)) {
@@ -1030,6 +1032,7 @@
       button.addEventListener('click', () => {
         const result = owned && key === 'emergencyResponse' ?
           sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
+          owned && key === 'joyConverter' ? sim.useJoyConversion(state) :
           owned && /^inspiration[1-4]$/.test(key) ?
             sim.useInspiration(state, key) : patrolTraining ? sim.trainPatrolSelfPreservation(state, patrolTrainee?.id) : sim.buyUpgrade(state, key, selectedCrew);
         showToast(result.msg);
@@ -1038,6 +1041,13 @@
       if (owned && /^inspiration[1-4]$/.test(key)) {
         button.textContent = state.inspirationUsed[key] === state.day ? 'USED THIS SHIFT' : 'USE';
         button.disabled = state.inspirationUsed[key] === state.day || !!state.over || state.won || state.dayEnded;
+      }
+      if (owned && key === 'joyConverter') {
+        const conversion = state.joyConversion;
+        button.textContent = conversion.remaining > 0 ? 'ACTIVE · ' + Math.ceil(conversion.remaining) + 's' :
+          conversion.usedDay === state.day ? 'USED THIS SHIFT' : 'USE';
+        button.disabled = conversion.remaining > 0 || conversion.usedDay === state.day ||
+          state.joyTotal < 10 || state.shp <= 0 || !!state.over || state.won || state.dayEnded;
       }
       (patrolUpgradeKeys.has(key) ? patrolUpgrades : elevatorUpgradeKeys.has(key) ? elevatorUpgrades : list).appendChild(row);
     });

@@ -64,6 +64,26 @@ test('cat work emits one catch effect at the resolved cat location', () => {
   }
 });
 
+test('lost-cat catches give more joy and charge SUPER exactly once, including during SUPER', () => {
+  for (const [boost, reward] of [[0, 500], [10, 2000]]) {
+    const s = sim.createState(719);
+    const c = s.crew.find((person) => person.role === 'janitor');
+    Object.assign(c, { floor: 5, x: 200 });
+    const cat = sim.addIncident(s, 'cat', 5, 200, { home: 200, phase: 0 });
+    Object.assign(s, { shp: 100, superBar: 0, superBoostT: boost });
+    c.follow = cat.id;
+    cat.progress = globalThis.KOE.config.INCIDENTS.cat.work - 0.05;
+    const joy = s.joyTotal;
+    sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+    assert.equal(s.joyTotal - joy, reward);
+    assert.equal(s.superBar, 25);
+    assert.equal(s.shp, 50);
+    sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+    assert.equal(s.joyTotal - joy, reward);
+    assert.equal(s.superBar, 25);
+  }
+});
+
 test('only the manager and janitor are offered animal catch actions', () => {
   const s = sim.createState(711);
   s.elevators.filter((e) => !e.service).forEach((e) => Object.assign(e, { oos: true, stops: [], phase: 'idle' }));

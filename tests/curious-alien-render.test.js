@@ -9,8 +9,23 @@ const { sim, render, config } = globalThis.KOE;
 function harness() {
   const rectangles = [];
   function context() {
+    let tx = 0, ty = 0, clip = null, path = null;
+    const stack = [];
     return new Proxy({
-      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      globalAlpha: 1,
+      save() { stack.push({ tx, ty, clip, alpha: this.globalAlpha }); },
+      restore() {
+        const saved = stack.pop();
+        if (saved) { ({ tx, ty, clip } = saved); this.globalAlpha = saved.alpha; }
+      },
+      translate(x, y) { tx += x; ty += y; },
+      beginPath() { path = null; },
+      rect(x, y, width, height) { path = { x: x + tx, y: y + ty, width, height }; },
+      clip() { clip = path; },
+      fillRect(x, y, width, height) {
+        rectangles.push({ x, y, width, height, color: this.fillStyle, movedX: x + tx,
+          movedY: y + ty, clip, alpha: this.globalAlpha });
+      },
       createRadialGradient: () => ({ addColorStop() {} }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
   }
@@ -70,6 +85,50 @@ test('elevator damage accumulates visibly and cemetery digging shakes and throws
     h.renderer.focusElevator(e);
     const point = h.renderer.worldToScreen(sim.doorX(e.idx), h.renderer.feetY(e.pos) - 8);
     assert.ok(point.y >= 0 && point.y <= h.renderer.canvas.height);
+  } finally { h.close(); }
+});
+
+test('door damage slides outward with its panel, clips to the frame and is less bold', () => {
+  const h = harness();
+  try {
+    const e = h.state.elevators[0];
+    h.state.elevators.forEach((cab) => config.PARTS.forEach((part) => { cab.parts[part] = 100; }));
+    e.parts.doors = 20;
+    const marks = () => h.draw().filter((r) => r.clip?.height === 15 && ['#70442f', '#25232a', '#18191e'].includes(r.color));
+    e.doorT = 0;
+    const closed = marks();
+    assert.ok(closed.length);
+    assert.ok(closed.every((r) => r.alpha === 0.7 && r.width <= 2 && r.height <= 2));
+    e.doorT = 0.5;
+    const open = marks();
+    assert.equal(open.length, closed.length);
+    for (let i = 0; i < open.length; i++) {
+      const side = open[i].clip.x === closed[i].clip.x ? -1 : 1;
+      assert.equal(open[i].movedX - closed[i].movedX, side * 3);
+      assert.equal(open[i].clip.width, 4);
+    }
+    e.doorT = 1;
+    assert.equal(marks().length, 0);
+  } finally { h.close(); }
+});
+
+test('roach dots move on floor tiles and doors, and Bug Patrol sprays green fog without changing state', () => {
+  const h = harness();
+  try {
+    const e = h.state.elevators[0];
+    sim.addIncident(h.state, 'roaches', 2, 220);
+    const target = sim.addIncident(h.state, 'roaches', 0, 100, { elev: e.id });
+    h.state.responders.push({ id: 900, kind: 'bugpatrol', inc: target.id, floor: 0, x: 100,
+      state: 'idle', phase: 'work', work: 2 });
+    const before = JSON.stringify(h.state);
+    const a = h.draw(1);
+    const b = h.draw(2);
+    const bugs = (rects) => rects.filter((r) => ['#362a1f', '#58412a'].includes(r.color));
+    assert.ok(bugs(a).some((r) => r.clip));
+    assert.ok(bugs(a).some((r) => !r.clip));
+    assert.notDeepEqual(bugs(a).map((r) => [r.x, r.y]), bugs(b).map((r) => [r.x, r.y]));
+    assert.ok(a.some((r) => r.color === '#83c957' && r.alpha === 0.35));
+    assert.equal(JSON.stringify(h.state), before);
   } finally { h.close(); }
 });
 

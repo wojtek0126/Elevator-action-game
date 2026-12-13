@@ -6,6 +6,19 @@ require('../js/locale.js');
 const { sim, config, locale } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
+test('Polish alien achievement labels translate spotting and defeating, including future species', () => {
+  locale.setLanguage('pl');
+  try {
+    assert.equal(locale.t('Spot Suckodoodler'), 'Zauważ ścierwiouja');
+    assert.equal(locale.t('Defeat Suckodoodler'), 'Pokonaj ścierwiouja');
+    for (const achievement of sim.ACHIEVEMENTS.filter((a) => ['alien', 'alienDefeat'].includes(a.id.split(':')[0]))) {
+      assert.doesNotMatch(locale.t(achievement.label), /\b(Spot|Defeat)\b/);
+    }
+    assert.equal(locale.t('Spot Moonvisitor'), 'Zauważ Moonvisitor');
+    assert.equal(locale.t('Defeat Moonvisitor'), 'Pokonaj Moonvisitor');
+  } finally { locale.setLanguage('en'); }
+});
+
 test('all achievement rules are available in both languages and describe key unlock conditions', () => {
   for (const language of ['en', 'pl']) {
     locale.setLanguage(language);

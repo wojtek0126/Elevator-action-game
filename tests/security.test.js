@@ -172,6 +172,7 @@ test('scumbag groups unlock at 2,000 SHP with shift-based sizes and marauders ro
   for (let seed = 0; seed < 400; seed++) {
     const world = sim.createState(seed);
     world.shp = 1332;
+    world.streetVisitorMilestone = Math.floor(world.shp / 500);
     sim.advance(world, 0.05, { noPeople: true });
     assert.equal(world.marauderMilestone, 0);
     assert.ok(!world.incidents.some((inc) => inc.type === 'marauder'));
@@ -454,10 +455,12 @@ test('Blobfish and Dick arrive together exactly at 1,000 cumulative SHP, even at
   for (let i = 0; i < config.TUNING.maxIncidentsBase + 2; i++) sim.addIncident(s, 'mess', 4, 54);
   const existing = s.incidents.length;
   s.shp = 999;
+  s.streetVisitorMilestone = 1;
   s.danielMilestone = 1;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(officeBullies(s).length, 0);
   sim.shitHappens(s, 1, 'milestone');
+  s.streetVisitorMilestone = 2;
   advance(s, 0.05);
   assert.equal(officeBullies(s).length, 0, 'noIncidents suppresses new milestone spawns');
   sim.advance(s, 0.05, { noPeople: true });
