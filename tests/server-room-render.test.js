@@ -39,6 +39,11 @@ test('server racks leave the full right-hand doors, windows and cooling units vi
             `rack at ${rack.x} overlaps an opening on floor ${floor}`);
         }
       }
+      for (let floor = 1; floor < config.FLOORS; floor++) {
+        const y = render.floorTop(floor);
+        assert.ok(!rectangles.some((r) => r.color === '#1d1d1d' && r.x === 450 &&
+          r.y === y + 6 && r.width === 10 && r.height === 16), `extra door on floor ${floor}`);
+      }
     }
   } finally {
     globalThis.document = previous;

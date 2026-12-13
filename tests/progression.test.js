@@ -55,7 +55,7 @@ test('manager gains more HP and stamina per level than other staff', () => {
   assert.equal(sim.crewMax(loaded.crew[0]), 110);
 });
 
-test('level 5 crew can earn level 6 and stop earning XP at the new cap', () => {
+test('level 5 crew can earn level 6 and continue earning XP at the cap', () => {
   const s = sim.createState(13);
   const c = s.crew[0];
   Object.assign(c, { floor: 5, x: 320, level: 5, xp: 290, hp: 140, stamina: 140 });
@@ -65,10 +65,65 @@ test('level 5 crew can earn level 6 and stop earning XP at the new cap', () => {
     assert.equal(sim.applyItem(s, c, { inc: inc.id }), true);
   }
   assert.equal(c.level, 6);
-  assert.equal(c.xp, 300);
+  assert.equal(c.xp, 310);
+  assert.equal(c.bonusXp, 10);
   assert.equal(c.hp, 150);
   assert.equal(c.stamina, 150);
   assert.equal(sim.deserialize(sim.serialize(s)).crew[0].level, 6);
+});
+
+test('post-cap XP carries across levels and repeatedly increases and restores both maxima', () => {
+  const s = sim.createState(14);
+  const c = s.crew[0];
+  Object.assign(c, { floor: 5, x: 320, level: 5, xp: 299, hp: 100, stamina: 90 });
+  const work = () => {
+    const inc = sim.addIncident(s, 'mess', 5, 320);
+    c.item = { type: 'mop', uses: 1 };
+    assert.equal(sim.applyItem(s, c, { inc: inc.id }), true);
+  };
+  work();
+  assert.equal(c.level, 6);
+  assert.equal(c.bonusXp, 9);
+  for (let i = 0; i < 8; i++) work();
+  assert.equal(c.bonusXp, 89);
+  assert.equal(c.bonusLevels, 0);
+  c.hp = 80;
+  c.stamina = 70;
+  work();
+  assert.equal(c.level, 6);
+  assert.equal(c.bonusXp, 9);
+  assert.equal(c.bonusLevels, 1);
+  assert.equal(c.hp, 151);
+  assert.equal(c.stamina, 151);
+  assert.equal(s.events.filter((event) => event.text === 'LEVEL UP!' && event.crossover).length, 2);
+  let restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.crew[0].bonusXp, 9);
+  assert.equal(sim.crewMax(restored.crew[0]), 151);
+  for (let i = 0; i < 9; i++) work();
+  assert.equal(c.bonusLevels, 2);
+  assert.equal(c.bonusXp, 9);
+  assert.equal(c.hp, 152);
+  assert.equal(c.stamina, 152);
+  restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.crew[0].bonusLevels, 2);
+});
+
+test('older capped saves retain their health and start a fresh bonus bar', () => {
+  const s = sim.createState(15);
+  const c = s.crew[0];
+  Object.assign(c, { level: 6, xp: 307, hp: 77, stamina: 65 });
+  const old = JSON.parse(sim.serialize(s));
+  delete old.crew[0].bonusXp;
+  delete old.crew[0].bonusLevels;
+  const restored = sim.deserialize(JSON.stringify(old));
+  assert.equal(restored.crew[0].xp, 307);
+  assert.equal(restored.crew[0].hp, 77);
+  assert.equal(restored.crew[0].stamina, 65);
+  assert.equal(restored.crew[0].bonusXp, 0);
+  assert.equal(restored.crew[0].bonusLevels, 0);
+  const invalid = JSON.parse(sim.serialize(restored));
+  invalid.crew[0].bonusXp = sim.crewBonusXpRequired(restored.crew[0]);
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
 });
 
 test('higher levels move and complete incident work faster without rewarding unsuccessful actions', () => {

@@ -225,9 +225,10 @@
       const levelCap = sim.crewLevelCap(c);
       const maxLevel = c.level >= levelCap;
       const previous = C.TUNING.crewXpThresholds[c.level - 1];
-      const needed = maxLevel ? 1 : C.TUNING.crewXpThresholds[c.level] - previous;
-      const earned = maxLevel ? 1 : c.xp - previous;
-      const xp = maxLevel ? 'MAX LEVEL · ' + c.xp + ' TOTAL XP' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
+      const needed = maxLevel ? sim.crewBonusXpRequired(c) : C.TUNING.crewXpThresholds[c.level] - previous;
+      const earned = maxLevel ? c.bonusXp : c.xp - previous;
+      const xp = maxLevel ? 'MAX LEVEL' + (c.bonusLevels ? ' · BONUS +' + c.bonusLevels : '') +
+        ' · ' + earned + '/' + needed + ' XP TO BONUS' : earned + '/' + needed + ' XP TO LV ' + (c.level + 1);
       const task = c.goal?.intent;
       const restocking = task?.type === 'restockDispenser' && task.stage === 'working';
       const spraying = task?.type === 'use' && task.progress !== undefined && c.item?.type === 'extinguisher';

@@ -922,11 +922,14 @@
     }
     const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
     if (p.litterT > 0) {
-      const face = p.face || 1;
+      const face = Math.sign(C.BIN_X - p.x) || p.face || 1;
       const swing = Math.floor(t * 8) % 2;
+      const progress = 1 - p.litterT / 0.8;
+      const litterX = Math.round(p.x + (C.BIN_X - p.x) * progress);
+      const litterY = Math.round(y - 12 - Math.sin(Math.PI * progress) * 8);
       px(ctx, p.x + face * 3 - (face < 0 ? 4 : 0), y - 10 - swing, 4, 2, '#efc39a');
-      px(ctx, p.x + face * (7 + swing * 2) - 1, y - 12 - swing, 3, 2, '#f2e8c8');
-      px(ctx, p.x + face * (8 + swing * 2), y - 11 - swing, 1, 1, '#a99572');
+      px(ctx, litterX - 1, litterY, 3, 2, '#f2e8c8');
+      px(ctx, litterX, litterY + 1, 1, 1, '#a99572');
     }
     if (p.terror?.kind === 'panic') drawPanicArms(ctx, p.x, y, t, p.id);
     if (harasser) {

@@ -103,6 +103,25 @@ test('passing visitors fill bins and leave litter when the bin is full', () => {
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('visitors near the original upper-floor doors can still use the bins', () => {
+  const { s } = setup();
+  const bin = s.bins.find((b) => b.floor === 5);
+  const person = sim.spawnPerson(s, 5, 0, 'regular');
+  for (let i = 0; i < 5000 && !bin.fill; i++) {
+    Object.assign(person, { state: 'walkIn', floor: 5, x: 352, tx: sim.HALL_X });
+    advance(s, 0.05);
+  }
+  assert.ok(bin.fill > 0);
+});
+
+test('older saves reroute visitors leaving through the removed door', () => {
+  const { s } = setup();
+  const person = sim.spawnPerson(s, 0, 5, 'regular');
+  Object.assign(person, { floor: 5, state: 'walkOut', x: 410, tx: 455, dining: null });
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.people.find((p) => p.id === person.id).tx, 352);
+});
+
 test('scumbags can ignite litter in a nearby bin', () => {
   const { s } = setup();
   const bin = s.bins.find((b) => b.floor === 4);

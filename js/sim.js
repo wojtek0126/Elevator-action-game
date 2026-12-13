@@ -97,9 +97,10 @@
   const STAINABLE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', ...TOWER_ACTORS];
   const STAIN_TILE_WIDTH = 16;
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
+  const crewBonusXpRequired = (c) => T.crewXpThresholds[crewLevelCap(c) - 1] - T.crewXpThresholds[crewLevelCap(c) - 2];
   const securityPower = (c) => c.role === 'security' ? T.securityPower[(c.level || 1) - 1] : 0;
   const crewLevelHealthGain = (c) => c.role === 'manager' || c.role === 'security' ? 10 : 5;
-  const crewMax = (c) => 100 + crewLevelHealthGain(c) * ((c.level || 1) - 1);
+  const crewMax = (c) => 100 + crewLevelHealthGain(c) * ((c.level || 1) - 1) + (c.bonusLevels || 0);
   const crewSpeed = (s, c) => (1 + (c.role === 'security' ? 0.2 : 0.05) * ((c.level || 1) - 1)) *
     (c.speedBurst > 0 ? 1.5 : 1) * (c.role === 'security' && c.donutT >= T.donutCravingSeconds ? 0.8 : 1) *
     (isDark(s) && !c.torch ? 0.85 : 1) * (s.superBoostT > 0 ? 1.1 : 1);
@@ -131,8 +132,9 @@
   }
 
   function awardCrewXp(s, c, amount) {
-    if (c.level >= crewLevelCap(c)) return;
-    c.xp += amount === undefined ? T.crewXpPerJob : amount;
+    const earned = amount === undefined ? T.crewXpPerJob : amount;
+    const wasMax = c.level >= crewLevelCap(c);
+    c.xp += earned;
     while (c.level < crewLevelCap(c) && c.xp >= T.crewXpThresholds[c.level]) {
       c.level++;
       c.hp = crewMax(c);
@@ -140,6 +142,18 @@
       c.hurt = 0;
       clearHealingAssignments(s, c);
       emit(s, 'good', '⭐ ' + c.name + ' reached crew level ' + c.level + '!');
+      emit(s, 'float', 'LEVEL UP!', { floor: c.floor, x: c.x, color: '#ffe082', crossover: true });
+    }
+    if (c.level < crewLevelCap(c)) return;
+    c.bonusXp += wasMax ? earned : Math.max(0, c.xp - T.crewXpThresholds[crewLevelCap(c) - 1]);
+    while (c.bonusXp >= crewBonusXpRequired(c)) {
+      c.bonusXp -= crewBonusXpRequired(c);
+      c.bonusLevels++;
+      c.hp = crewMax(c);
+      c.stamina = crewMax(c);
+      c.hurt = 0;
+      clearHealingAssignments(s, c);
+      emit(s, 'good', '⭐ ' + c.name + ' earned a bonus level: +1 maximum health and stamina!');
       emit(s, 'float', 'LEVEL UP!', { floor: c.floor, x: c.x, color: '#ffe082', crossover: true });
     }
   }
@@ -403,6 +417,8 @@
       trappedHeartAttackRolled: false,
       level: 1,
       xp: 0,
+      bonusXp: 0,
+      bonusLevels: 0,
       abilityCooldowns: { rescue: 0, ambulance: 0, revive: 0, speed: 0 },
       speedBurst: 0,
       exorcismDay: 0,
@@ -1586,7 +1602,8 @@
       if (p.stains && !p.dining) startNPCWash(s, p);
       if (p.terror || p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.state === 'injured' || p.state === 'knockedOut' || p.abandoned) continue;
       if (p.dining?.washing) continue;
-      if (!kd.animal && !p.litterT && ['walkIn', 'walkOut'].includes(p.state) && Math.abs(p.x - C.BIN_X) < 25 && rnd(s) < dt / 10) {
+      if (!kd.animal && !p.dining && !p.litterT && ['walkIn', 'walkOut'].includes(p.state) &&
+          Math.abs(p.x - C.BIN_X) < 55 && rnd(s) < dt / 10) {
         const bin = s.bins.find((b) => b.floor === p.floor);
         if (bin) {
           p.litterT = 0.8;
@@ -9989,6 +10006,8 @@
     if (object(s) && Array.isArray(s.crew)) s.crew.forEach((c) => {
       if (object(c) && c.level === undefined && c.xp === undefined) { c.level = 1; c.xp = 0; }
       if (!object(c)) return;
+      if (c.bonusXp === undefined) c.bonusXp = 0;
+      if (c.bonusLevels === undefined) c.bonusLevels = 0;
       if (c.abilityCooldowns === undefined) c.abilityCooldowns = { rescue: 0, ambulance: 0, revive: 0, speed: 0 };
       if (c.speedBurst === undefined) c.speedBurst = 0;
       if (c.exorcismDay === undefined) c.exorcismDay = 0;
@@ -10018,6 +10037,7 @@
     if (object(s) && Array.isArray(s.people)) s.people.forEach((p) => {
       if (object(p) && p.hp === undefined) p.hp = 100;
       if (object(p) && p.invasionEntry === 282) p.invasionEntry = C.WORLD_W - 102;
+      if (object(p) && p.floor > 0 && p.state === 'walkOut' && !p.dining && p.tx === 455) p.tx = 352;
       if (object(p) && p.kind === 'dog' && p.breed === undefined) p.breed = 'mixed';
       if (object(p) && object(p.dining) && p.dining.triedToilets === undefined) {
         p.dining.triedToilets = p.dining.phase === 'using' ? [p.dining.toilet] : [];
@@ -10267,6 +10287,11 @@
       Number.isInteger(c.level) && c.level >= 1 && c.level <= crewLevelCap(c) &&
       Number.isInteger(c.xp) && c.xp >= T.crewXpThresholds[c.level - 1] &&
       (c.level === crewLevelCap(c) || c.xp < T.crewXpThresholds[c.level]) &&
+      Number.isSafeInteger(c.bonusXp) && c.bonusXp >= 0 && c.bonusXp < crewBonusXpRequired(c) &&
+      Number.isSafeInteger(c.bonusLevels) && c.bonusLevels >= 0 &&
+      (c.level === crewLevelCap(c) ?
+        c.xp >= T.crewXpThresholds[c.level - 1] + c.bonusXp + c.bonusLevels * crewBonusXpRequired(c) :
+        c.bonusXp === 0 && c.bonusLevels === 0) &&
       (c.state !== 'hidden' || (c.floor === C.STAFF_HIDEOUT_FLOOR && c.x === C.STAFF_HIDEOUT_X &&
         c.hp > 0 && !c.exhausted && c.sleepRemaining === 0 && c.goal === null && c.task === null)) &&
       (c.terrified === undefined || (Number.isFinite(c.terrified) && c.terrified >= 0 && c.terrified <= T.ghostFearSeconds)) &&
@@ -10864,7 +10889,7 @@
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize,
     commandCrew, moveCrewTo, patrolCommand, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
-    reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
+    reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,

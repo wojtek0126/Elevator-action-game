@@ -53,7 +53,7 @@
   const SHAFT_X0 = 112;
   const SHAFT_W = 24;
   const LEFT_DOORS = [30, 54, 78];
-  const RIGHT_DOORS = [300, 326, 352, 455];
+  const RIGHT_DOORS = [300, 326, 352];
   const STAFF_QUARTERS_FLOOR = 0;
   const STAFF_QUARTERS_X = 62;
   const STAFF_HIDEOUT_FLOOR = 1;

@@ -97,7 +97,8 @@ test('guards move slowly, gain four levels of speed and power, and save at their
   guard.item = { type: 'medkit', uses: 1 };
   manager.hp = 80;
   assert.equal(sim.applyItem(s, guard, { crew: manager.id }), true);
-  assert.equal(guard.xp, xp);
+  assert.equal(guard.xp, xp + 10);
+  assert.equal(guard.bonusXp, 15);
   guard.x = 30;
   sim.commandCrew(s, guard.id, 5, 95);
   advance(s, 1);
@@ -107,6 +108,22 @@ test('guards move slowly, gain four levels of speed and power, and save at their
   invalid.crew.at(-1).level = 5;
   invalid.crew.at(-1).xp = 210;
   assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
+test('security guards gain repeatable health and stamina bonuses after 60 XP at the cap', () => {
+  const { s, guard } = setup(812);
+  const manager = s.crew[0];
+  Object.assign(guard, { floor: 5, x: 320, level: 4, xp: 185, bonusXp: 50, hp: 80, stamina: 70 });
+  Object.assign(manager, { floor: 5, x: 320, hp: 80, hurt: 1 });
+  guard.item = { type: 'medkit', uses: 1 };
+  assert.equal(sim.applyItem(s, guard, { crew: manager.id }), true);
+  assert.equal(guard.level, 4);
+  assert.equal(guard.bonusXp, 0);
+  assert.equal(guard.bonusLevels, 1);
+  assert.equal(guard.hp, 131);
+  assert.equal(guard.stamina, 131);
+  assert.equal(sim.securityPower(guard), 20);
+  assert.equal(sim.deserialize(sim.serialize(s)).crew.at(-1).bonusLevels, 1);
 });
 
 test('CCTV patrol works from guard level 1, avoids duplicate jobs and respects manual orders', () => {
