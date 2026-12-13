@@ -2798,6 +2798,8 @@
         px(g, x - 10, y - 5, 16, 5, coat);
         px(g, x + 5, y - 7, 7, 6, skin);
         px(g, x + 10, y - 5, 2, 1, '#231d2b');
+        px(g, x + 8, y - 3, 4, 2, '#321626');
+        px(g, x + 8, y - 1, 4, 1, '#8b668f');
         if (a.state === 'ko') drawKnockoutStars(g, x, y - 7, t);
         g.restore();
         return;
@@ -2813,17 +2815,29 @@
       px(g, x - 6, y - 14, 5, 10, '#795781');
       px(g, x + f * 6 - 1, y - 13, 3, 7, skin);
       px(g, x - 6, y - 24, 11, 11, skin);
-      px(g, x - 5, y - 25, 8, 2, '#776583');
-      for (let ridge = 0; ridge < 3; ridge++) px(g, x - 6 + ridge * 4, y - 28, 2, 5, '#c2b35e');
-      px(g, x + f * 4 - 2, y - 21, 7, 5, skin);
+      px(g, x - 4, y - 25, 7, 2, skin);
+      px(g, x - 3, y - 24, 5, 1, '#d7c3e3');
+      const jawDrop = Math.floor(t * 3 + a.id) % 2;
       if (moving) {
-        px(g, x + f * 3 - 1, y - 22, 3, 2, '#231d2b');
+        const side = (dx, dy, width, height, color) =>
+          px(g, x + (f > 0 ? dx : -dx - width), y + dy, width, height, color);
+        side(3, -21, 4, 5, skin);
+        side(2, -22, 3, 2, '#231d2b');
         px(g, x + f * 3, y - 22, 1, 1, '#fff3d4');
+        side(0, -17, 8, 5 + jawDrop, '#321626');
+        side(2, -17, 4, 1, '#e8ddc8');
+        side(3, -14, 4, 2, '#bf7188');
+        side(1, -12 + jawDrop, 7, 2, '#8b668f');
+        side(2, -11 + jawDrop, 6, 2, skin);
       } else {
         px(g, x - 4, y - 22, 2, 2, '#231d2b');
         px(g, x + 2, y - 22, 2, 2, '#231d2b');
+        px(g, x - 5, y - 17, 10, 5 + jawDrop, '#321626');
+        px(g, x - 4, y - 17, 8, 1, '#e8ddc8');
+        px(g, x - 3, y - 14, 6, 2, '#bf7188');
+        px(g, x - 5, y - 12 + jawDrop, 10, 2, '#8b668f');
+        px(g, x - 4, y - 11 + jawDrop, 8, 2, skin);
       }
-      px(g, x + f * 5, y - 17, 3, 1, '#543950');
       px(g, x - 2, y - 12, 2, 2, '#c2b35e');
       g.restore();
     }

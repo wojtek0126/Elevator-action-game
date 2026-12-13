@@ -437,16 +437,29 @@ test('Santa and Grinch have mirrored profiles and retain front-facing idle poses
   } finally { h.close(); }
 });
 
-test('Perveesaurus has an original ridged sprite and visible knockout pose', () => {
+test('Perveesaurus has a bare head and an open hanging jaw in both profiles and at rest', () => {
   const h = harness();
   try {
-    h.state.invasion.aliens = [alien({ type: 'perveesaurus', mode: 'wander' })];
+    const a = alien({ type: 'perveesaurus', mode: 'wander' });
+    h.state.invasion.aliens = [a];
     const before = JSON.stringify(h.state);
     const standing = h.draw();
     assert.ok(standing.some((r) => r.color === '#baa0cf'));
-    assert.ok(standing.some((r) => r.color === '#c2b35e'));
+    const mouth = (rects) => rects.find((r) => r.color === '#321626' &&
+      r.movedX >= a.x - 8 && r.movedX < a.x + 8);
+    const right = mouth(standing);
+    assert.ok(right && right.width === 8 && right.height >= 5);
+    assert.ok(standing.some((r) => r.color === '#bf7188'));
+    assert.ok(standing.some((r) => r.color === '#8b668f'));
+    assert.ok(!standing.some((r) => r.color === '#776583'));
+    assert.ok(!standing.some((r) => r.color === '#c2b35e' && r.width === 2 && r.height === 5));
     assert.equal(JSON.stringify(h.state), before);
-    h.state.invasion.aliens[0].state = 'ko';
+    a.face = -1;
+    const left = mouth(h.draw());
+    assert.ok(Math.abs((right.movedX - a.x) - (a.x - left.movedX - left.renderedWidth)) < 1e-8);
+    a.mode = 'party';
+    assert.equal(mouth(h.draw()).width, 10);
+    a.state = 'ko';
     const knockedOut = h.draw();
     assert.notDeepEqual(knockedOut.filter((r) => r.color === '#baa0cf'),
       standing.filter((r) => r.color === '#baa0cf'));
