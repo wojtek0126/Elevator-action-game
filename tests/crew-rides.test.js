@@ -73,6 +73,52 @@ test('six staff can share the service cab while the seventh waits', () => {
   assert.equal(s.crew.filter((c) => c.state === 'waitLift').length, 1);
 });
 
+test('staff use the service elevator for adjacent floors, including underground, and complete their orders', () => {
+  for (const [from, to] of [[0, 1], [1, 0], [-2, -1], [5, 6]]) {
+    const s = sim.createState(820);
+    const c = s.crew[0];
+    const e = s.elevators.find((lift) => lift.id === 'S');
+    Object.assign(e, { pos: from, phase: 'open', doorT: 1, timer: 2 });
+    Object.assign(c, { floor: from, x: sim.doorX(e.idx) });
+    assert.ok(sim.commandCrew(s, c.id, to, 320));
+    assert.equal(c.via, 'lift');
+    assert.equal(c.liftId, 'S');
+    advance(s, 0.1);
+    assert.equal(c.state, 'riding');
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(loaded, 20);
+    const worker = loaded.crew.find((crew) => crew.id === c.id);
+    assert.equal(worker.floor, to);
+    assert.equal(worker.state, 'idle');
+  }
+});
+
+test('staff fall back to stairs when the service elevator is unavailable or stops while waiting', () => {
+  for (const condition of ['broken', 'oos', 'manualStop', 'fire', 'blackout']) {
+    const s = sim.createState(821);
+    const c = s.crew[0];
+    const e = s.elevators.find((lift) => lift.id === 'S');
+    c.floor = 0;
+    if (condition === 'fire') sim.addIncident(s, 'fire', 4, 320);
+    else if (condition === 'blackout') s.blackout = 10;
+    else e[condition] = true;
+    sim.commandCrew(s, c.id, 1, 320);
+    assert.equal(c.via, 'stairs', condition);
+  }
+  const s = sim.createState(822);
+  const c = s.crew[0];
+  const e = s.elevators.find((lift) => lift.id === 'S');
+  Object.assign(c, { floor: 0, x: sim.doorX(e.idx) });
+  Object.assign(e, { pos: 5, phase: 'idle' });
+  sim.commandCrew(s, c.id, 1, 320);
+  advance(s, 0.05);
+  assert.equal(c.state, 'waitLift');
+  e.manualStop = true;
+  advance(s, 0.05);
+  assert.equal(c.via, 'stairs');
+  assert.equal(c.state, 'walk');
+});
+
 test('crew leave a shared ride to tackle their separate top-floor incidents', () => {
   const { s, e, pair } = prepareRide(1);
   const mess = sim.addIncident(s, 'mess', 29, 330);

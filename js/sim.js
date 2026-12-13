@@ -6148,8 +6148,8 @@
       return;
     }
     const se = elevById(s, c.preferredLift);
-    const lift = se && usable(se) && !se.held && !fireActive(s) && !s.fireLockdown && !powerOut(s) && serves(se, c.floor) && serves(se, g.floor) &&
-      (Math.abs(g.floor - c.floor) > 1 || c.preferredLift !== 'S');
+    const lift = se && usable(se) && !se.held && !se.manualStop && !fireActive(s) && !s.fireLockdown &&
+      !powerOut(s) && serves(se, c.floor) && serves(se, g.floor);
     c.liftId = lift ? se.id : null;
     c.state = 'walk';
     c.wx = lift ? doorX(se.idx) : STAIRS_CX;
@@ -7533,7 +7533,8 @@
         if (walk(c, c.wx, speed, dt)) {
           if (c.goal && c.floor !== c.goal.floor) {
             const se = elevById(s, c.liftId);
-            if (c.via === 'lift' && se && usable(se) && !fireActive(s) && !powerOut(s) && serves(se, c.goal.floor)) {
+            if (c.via === 'lift' && se && usable(se) && !se.manualStop && !fireActive(s) &&
+                !s.fireLockdown && !powerOut(s) && serves(se, c.floor) && serves(se, c.goal.floor)) {
               c.state = 'waitLift';
               c.liftFloor = c.floor;
               c.liftTarget = c.goal.floor;
@@ -7553,7 +7554,7 @@
         }
       } else if (c.state === 'waitLift') {
         const se = elevById(s, c.liftId);
-        if (!se || !usable(se) || fireActive(s) || s.fireLockdown || powerOut(s)) {
+        if (!se || !usable(se) || se.manualStop || fireActive(s) || s.fireLockdown || powerOut(s)) {
           if (!c.goal) {
             c.state = 'idle';
             c.liftId = null;
