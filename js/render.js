@@ -3054,10 +3054,13 @@
       bar(g, x + 3, roofY + 8, 18, KOE.sim.minPart(e) / 100, healthColor(KOE.sim.minPart(e) / 100));
       // cable
       let top = cabTop(e.pos);
-      if (e.falling) top = Math.min(top, C.WORLD_H - 22);
-      const shakeX = e.possessed ? Math.round(Math.sin(t * 40)) : e.loveT > 0 || e.dateT > 0 ? Math.round(Math.sin(t * 24) * 2) : 0;
+      const digging = e.falling && e.pos <= C.MIN_FLOOR - 0.5;
+      const shakeX = digging ? Math.round(Math.sin(t * 63) * 2) :
+        e.possessed ? Math.round(Math.sin(t * 40)) : e.loveT > 0 || e.dateT > 0 ? Math.round(Math.sin(t * 24) * 2) : 0;
+      if (digging) top += Math.round(Math.cos(t * 47));
       if (e.loveT > 0) top += Math.round(Math.sin(t * 18));
-      if (!e.falling) px(g, x + 11, C.ROOF_H - 6, 1, Math.max(0, top - C.ROOF_H + 6), '#666');
+      if (!e.falling) px(g, x + 11, C.ROOF_H - 6, 1, Math.max(0, top - C.ROOF_H + 6),
+        e.abilities.includes('unbreacable') ? '#78e6d4' : '#666');
       // pending hall calls: tiny lit buttons
       e.stops.forEach((f) => {
         const y = floorTop(f);
@@ -3065,6 +3068,7 @@
       });
       const cx = x + 3 + shakeX;
       const color = e.service ? '#8d8d3a' : m.color;
+      if (digging) px(g, cx - 3, UNDER_Y + 12, 24, Math.max(2, top + 20 - UNDER_Y - 12), '#241a19');
       px(g, cx, top, 18, 20, '#000');
       px(g, cx + 1, top + 1, 16, 18, color);
       px(g, cx + 1, top + 1, 16, 1, lerpColor(color, '#ffffff', 0.25));
@@ -3149,6 +3153,26 @@
       px(g, cx + 2, top + 3, half, 15, '#b0bec5');
       px(g, cx + 16 - half, top + 3, half, 15, '#b0bec5');
       if (half > 0) px(g, cx + 2 + half - 1, top + 3, 1, 15, '#78909c');
+      for (let part = 0; part < C.PARTS.length; part++) {
+        const wear = 100 - e.parts[C.PARTS[part]];
+        for (let i = 0; i < Math.floor(wear / 10); i++) {
+          const dx = cx + 2 + (part * 3 + i * 7) % 13;
+          const dy = top + 3 + (part * 5 + i * 3) % 14;
+          px(g, dx, dy, 2 + (i % 2), 1, '#70442f');
+          px(g, dx, dy + 1, 1, 1, '#30343b');
+        }
+        if (wear >= 45) {
+          for (let i = 0; i < Math.floor(wear / 15); i++) {
+            px(g, cx + 3 + (part * 3 + i % 3) % 12, top + 4 + i * 2, 1, 2, '#25232a');
+          }
+        }
+        if (wear >= 75) px(g, cx + 2 + part * 3, top + 5 + part * 2, 3, 3, '#18191e');
+      }
+      if (KOE.sim.minPart(e) < 25) {
+        px(g, cx + 1, top + 18, 6, 2, '#70442f');
+        px(g, cx + 12, top + 1, 4, 2, '#18191e');
+        if (Math.floor(t * 8) % 2) px(g, cx + 15, top + 17, 2, 2, '#ffc14a');
+      }
       if (s.incidents.some((inc) => inc.lift?.id === e.id &&
           inc.lift.phase === 'riding' && inc.bodilyKind === 'pee')) {
         text(g, 'PSS!', cx + 1, top - 7, '#fdd835');
@@ -3176,6 +3200,17 @@
       }
       if (e.falling) {
         for (let i = 0; i < 4; i++) px(g, cx + 2 + i * 5, top - 6 - (Math.floor(t * 20) + i) % 6, 1, 4, '#fff');
+        if (digging) {
+          for (let i = 0; i < 12; i++) {
+            const age = (t * 2 + i / 12) % 1;
+            const side = i % 2 ? 1 : -1;
+            const dx = cx + 8 + side * (8 + age * 18);
+            const dy = top + 15 - Math.sin(age * Math.PI) * 18;
+            px(g, dx, dy, 2 + i % 3, 2, i % 3 ? '#8b6850' : '#b8a28b');
+          }
+          px(g, cx - 5, top + 16, 4, 3, '#afa696');
+          px(g, cx + 19, top + 12, 3, 4, '#afa696');
+        }
       }
       if (s.fireLockdown && !e.falling) {
         const red = Math.floor(t * 4) % 2 ? '#ff1744' : '#a72d29';

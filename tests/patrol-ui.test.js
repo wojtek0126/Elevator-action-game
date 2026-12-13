@@ -32,6 +32,11 @@ function installFixture() {
     return state;
   };
   sim.advance = () => {};
+  const requestFrame = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback) => {
+    if (callback.name === 'frame') window.fixture.frame = callback;
+    return requestFrame(callback);
+  };
   const createRenderer = KOE.render.create;
   KOE.render.create = (canvas) => (window.fixture.renderer = createRenderer(canvas));
   const patrolCommand = sim.patrolCommand;
@@ -468,6 +473,19 @@ async function exerciseUi() {
     document.querySelector('.toast').textContent.includes('Rescue trapped'),
     'trapped elevator bypassed rescue or replaced technician orders');
   }
+  const fallingCab = state.elevators[1];
+  fallingCab.pos = 5;
+  KOE.sim.startFall(state, fallingCab);
+  window.fixture.frame(performance.now());
+  check(renderer.view.cy === renderer.feetY(fallingCab.pos) - 8 &&
+    document.querySelector('#canvas-hint').textContent.includes('falling elevator'),
+    'cable snap did not start camera tracking');
+  fallingCab.pos = 1;
+  renderer.focusElevator(fallingCab);
+  const expectedFallY = renderer.view.cy;
+  renderer.view.cy = renderer.feetY(5) - 8;
+  window.fixture.frame(performance.now() + 16);
+  check(renderer.view.cy === expectedFallY, 'camera did not follow descending elevator');
 }
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

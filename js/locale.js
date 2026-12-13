@@ -526,6 +526,8 @@
     'The magic switch requires $3,333 and can be used once per shift.': 'Magiczny przełącznik kosztuje 3 333 $ i działa raz na zmianę.',
     'The magic switch requires $3,333.': 'Magiczny przełącznik kosztuje 3 333 $.',
     'The magic switch is already available on B1.': 'Magiczny przełącznik jest już dostępny na B1.',
+    'Unbrea-cable': 'Niezrywalna lina',
+    'Following the falling elevator into the cemetery.': 'Śledzenie spadającej windy aż do cmentarza.',
     'AUTO ATTACK': 'AUTOMATYCZNY ATAK',
     'STOP AUTO ATTACK': 'WYŁĄCZ AUTOMATYCZNY ATAK',
     'Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.': 'Automatycznie strzelaj do pobliskich widocznych kosmitów na tym samym piętrze w wolnym czasie. Ręczne rozkazy i wstrzymanie ognia mają pierwszeństwo.',
@@ -1086,6 +1088,7 @@
     [/^(.+) · CQC execution$/, '$1 · Egzekucja w zwarciu'],
     [/^(.+) is approaching for a CQC execution\.$/, '$1 zbliża się, aby wykonać egzekucję w zwarciu.'],
     [/^(.+) enabled auto attack\.$/, '$1 włącza automatyczny atak.'],
+    [/^Elevator (.+) is digging into the cemetery!$/, 'Winda $1 wbija się w ziemię cmentarza!'],
     [/^(.+) activated Divine Reset: SHP reset to zero for \$3,333\.$/, '$1 uruchamia Boski reset: SHP wyzerowane za 3 333 $.'],
     [/^(.+) disabled auto attack\.$/, '$1 wyłącza automatyczny atak.'],
     [/^(.+) · Drag (.+) to rubbish collection$/, '$1 · Przetransportuj: $2 do punktu odbioru śmieci'],
@@ -1595,16 +1598,19 @@
       if (rules[key]) return choose(...rules[key]);
     }
     if (group === 'elevatorAbility' && C.CABIN_ABILITIES.includes(key)) {
+      if (key === 'unbreacable') return choose(
+        'Buy a legendary mystery cabin and roll Unbrea-cable. It prevents cable-snap and overload falls, not ordinary breakdowns.',
+        'Kup legendarną tajemniczą kabinę i wylosuj niezrywalną linę. Chroni przed upadkiem po zerwaniu liny i przeciążeniu, nie przed zwykłymi awariami.');
       const abilityNames = {
         oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy',
         clean: 'Slow cleaning', repair: 'Slow repair', unjammable: 'Unjammable',
         claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
-        grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed',
+        grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable',
       };
       const ability = t(abilityNames[key]);
       return choose(
-        `Buy a mystery cabin and roll ${ability}. One-ability rare cabins draw from the basic ability pool; ultra-rare and legendary cabins draw from all abilities.`,
-        `Kup tajemniczą kabinę i wylosuj zdolność: ${ability}. Rzadkie kabiny z jedną zdolnością losują z podstawowej puli; bardzo rzadkie i legendarne ze wszystkich zdolności.`);
+        `Buy a mystery cabin and roll ${ability}. One-ability rares draw from the basic pool; ultra-rare and legendary cabins use the expanded pool, with Unbrea-cable restricted to legendary cabins.`,
+        `Kup tajemniczą kabinę i wylosuj zdolność: ${ability}. Rzadkie kabiny losują z podstawowej puli, bardzo rzadkie i legendarne z rozszerzonej; niezrywalna lina jest tylko dla legendarnych.`);
     }
     if (group === 'super') return choose(
       `Fill the SUPER bar with happy trips. ${name} must be randomly selected and triggered.`,

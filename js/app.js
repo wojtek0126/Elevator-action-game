@@ -40,7 +40,7 @@
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
   const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
-    unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune', grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed' };
+    unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
   const tuningDescriptions = { speed: '+6% speed per tier', oxygen: 'Improves oxygen recovery', music: '+4% trip joy per tier',
     motor: '12% less normal motor wear per tier', cable: '12% less normal cable wear per tier',
@@ -169,6 +169,15 @@
     let revoltMessage = null;
     for (const ev of state.events) {
       addLog(ev);
+      if (ev.elevatorFall && !state.over) {
+        tenantFocus = null;
+        trackedCctv = null;
+        trackedCrew = null;
+        trackedElevator = ev.elevatorFall;
+        canvas.scrollIntoView({ block: 'nearest' });
+        $('canvas-hint').textContent = 'Following the falling elevator into the cemetery.';
+        updateElevators();
+      }
       if (ev.roofStrike && !state.over) {
         trackedCctv = null;
         trackedCrew = null;
@@ -2576,6 +2585,14 @@
       updateUi();
     }
     collectEvents();
+    const fallingElevator = !state.over && state.elevators.find((e) => e.falling);
+    if (fallingElevator) {
+      tenantFocus = null;
+      trackedCctv = null;
+      trackedCrew = null;
+      trackedElevator = fallingElevator.id;
+      if (fallingElevator.pos <= C.MIN_FLOOR - 0.5) renderer.view.shake = Math.max(renderer.view.shake, 0.7);
+    }
     if (trackedCctv !== null) {
       const target = cctvTargets().find((entry) => entry.key === trackedCctv);
       const scripted = target && (['towerEngineer', 'towerSaboteur'].includes(target.agent.type) || target.agent.sceneVictim);

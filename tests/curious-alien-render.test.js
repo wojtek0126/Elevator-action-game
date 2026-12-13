@@ -30,6 +30,33 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('elevator damage accumulates visibly and cemetery digging shakes and throws debris', () => {
+  const h = harness();
+  try {
+    const e = h.state.elevators[0];
+    const marks = () => h.draw().filter((r) => ['#70442f', '#25232a', '#18191e'].includes(r.color));
+    config.PARTS.forEach((part) => { e.parts[part] = 100; });
+    const clean = marks().length;
+    e.parts.motor = 50;
+    const worn = marks().length;
+    config.PARTS.forEach((part) => { e.parts[part] = 10; });
+    assert.ok(worn > clean && marks().length > worn);
+    config.PARTS.forEach((part) => { e.parts[part] = 100; });
+    assert.equal(marks().length, clean);
+    Object.assign(e, { falling: true, pos: config.MIN_FLOOR - 1 });
+    const before = JSON.stringify(h.state);
+    const digging = h.draw(1);
+    assert.ok(digging.some((r) => r.color === '#241a19' && r.height >= 8));
+    assert.ok(digging.some((r) => r.color === '#b8a28b'));
+    assert.notDeepEqual(h.draw(1.05).filter((r) => r.color === '#241a19'),
+      digging.filter((r) => r.color === '#241a19'));
+    assert.equal(JSON.stringify(h.state), before);
+    h.renderer.focusElevator(e);
+    const point = h.renderer.worldToScreen(sim.doorX(e.idx), h.renderer.feetY(e.pos) - 8);
+    assert.ok(point.y >= 0 && point.y <= h.renderer.canvas.height);
+  } finally { h.close(); }
+});
+
 test('Doodlosaur shows curiosity, accidents and dynamite without changing simulation state', () => {
   const h = harness();
   try {

@@ -10,7 +10,7 @@
   const CABIN_ABILITY_NAMES = {
     oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
-    grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed',
+    grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable',
   };
   const ALIEN_KILL_LABELS = {
     selfLaser: 'Alien killed by own laser', alienLaser: 'Alien killed by another alien', accident: 'Alien curiosity accident',
@@ -2131,13 +2131,13 @@
     e.parts.cable -= 0.04 * w * (1 - 0.12 * e.tuning.cable) * (0.5 + rnd(s));
     e.parts.brakes -= 0.015 * w * (1 - 0.12 * e.tuning.brakes) * (0.5 + rnd(s));
     C.PARTS.forEach((p) => (e.parts[p] = Math.max(0, e.parts[p])));
-    if (e.parts.cable <= 0) {
+    if (e.parts.cable <= 0 && !e.abilities.includes('unbreacable')) {
       startFall(s, e);
       return true;
     }
     if (over > 0) {
       const weakest = minPart(e);
-      if (weakest < T.overloadFallBelow && rnd(s) < T.overloadFallChance * over * (1 - weakest / T.overloadFallBelow + 0.2)) {
+      if (!e.abilities.includes('unbreacable') && weakest < T.overloadFallBelow && rnd(s) < T.overloadFallChance * over * (1 - weakest / T.overloadFallBelow + 0.2)) {
         emit(s, 'alarm', '⚖️💥 Overloaded elevator ' + e.id + ' with worn parts gives way!');
         startFall(s, e);
         return true;
@@ -2184,13 +2184,13 @@
   }
 
   function startFall(s, e) {
-    if (e.falling) return;
+    if (e.falling || e.abilities.includes('unbreacable')) return;
     e.falling = true;
     e.fallV = 0;
     e.phase = 'idle';
     emit(s, 'sfx', null, { sfx: 'fall' });
     emit(s, 'gore', null, { floor: Math.round(e.pos), x: doorX(e.idx), size: 3, words: ['AAAAAA!', 'NOOOO!'] });
-    emit(s, 'alarm', 'CABLE SNAPPED! Elevator ' + e.id + ' is falling!!!');
+    emit(s, 'alarm', 'CABLE SNAPPED! Elevator ' + e.id + ' is falling!!!', { elevatorFall: e.id });
   }
 
   function releaseCabinExposure(s, p) {
@@ -2474,8 +2474,14 @@
   function updateElevator(s, e, dt) {
     e.loveT = Math.max(0, e.loveT - dt);
     if (e.falling) {
-      e.fallV += 25 * dt;
+      const ground = C.MIN_FLOOR - 0.5;
+      const previous = e.pos;
+      e.fallV = e.pos <= ground ? 0.8 : e.fallV + 25 * dt;
       e.pos -= e.fallV * dt;
+      if (previous > ground && e.pos <= ground) {
+        e.pos = ground;
+        emit(s, 'alarm', 'Elevator ' + e.id + ' is digging into the cemetery!', { impact: true, floor: e.pos, x: doorX(e.idx) });
+      }
       if (e.pos <= C.MIN_FLOOR - 2) {
         e.pos = C.MIN_FLOOR - 2;
         gameOver(s, 'fall', 'Elevator ' + e.id + ' plunged into the old cemetery below. The building finally got what it wanted...', { x: doorX(e.idx), floor: e.pos });
@@ -8857,7 +8863,8 @@
     installElevatorModel(s, e, 'campaign' + tier);
     const roll = rnd(s);
     const count = roll < 0.05 ? 3 : roll < 0.25 ? 2 : 1;
-    const pool = (count === 1 ? C.RARE_CABIN_ABILITIES : C.CABIN_ABILITIES).slice();
+    const pool = (count === 1 ? C.RARE_CABIN_ABILITIES :
+      C.CABIN_ABILITIES.filter((ability) => count === 3 || ability !== 'unbreacable')).slice();
     for (let i = 0; i < count; i++) e.abilities.push(pool.splice(Math.floor(rnd(s) * pool.length), 1)[0]);
     e.cabinTitle = pick(s, C.MYSTERY_NAMES[count]);
     e.repairPart = repairPart;

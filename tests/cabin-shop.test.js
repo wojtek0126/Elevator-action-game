@@ -167,13 +167,14 @@ test('mystery cabins improve the selected model and draw unique abilities at all
 
 test('new abilities are drawn only by ultra-rare and legendary cabins and persist across saves', () => {
   const found = { 2: new Set(), 3: new Set() };
-  const extra = config.CABIN_ABILITIES.filter((ability) => !config.RARE_CABIN_ABILITIES.includes(ability));
+  const extra = config.CABIN_ABILITIES.filter((ability) => !config.RARE_CABIN_ABILITIES.includes(ability) && ability !== 'unbreacable');
   for (let seed = 1; seed <= 4000; seed++) {
     const s = sim.createState(seed);
     s.money = 100000;
     s.seed = seed;
     assert.equal(sim.buyMysteryElevator(s, 0, 'motor').ok, true);
     const e = s.elevators[0];
+    if (e.abilities.length < 3) assert.ok(!e.abilities.includes('unbreacable'));
     if (e.abilities.length === 1) assert.ok(e.abilities.every((ability) => config.RARE_CABIN_ABILITIES.includes(ability)));
     else e.abilities.filter((ability) => extra.includes(ability)).forEach((ability) => found[e.abilities.length].add(ability));
     if (e.abilities.some((ability) => extra.includes(ability))) {
@@ -182,6 +183,49 @@ test('new abilities are drawn only by ultra-rare and legendary cabins and persis
     if ([2, 3].every((rarity) => extra.every((ability) => found[rarity].has(ability)))) break;
   }
   for (const rarity of [2, 3]) for (const ability of extra) assert.ok(found[rarity].has(ability), rarity + ': ' + ability);
+});
+
+test('legendary Unbrea-cable is drawable and protects worn cables while preserving other failures', () => {
+  let drawn;
+  for (let seed = 1; seed <= 4000 && !drawn; seed++) {
+    const s = sim.createState(seed);
+    s.money = 100000;
+    s.seed = seed;
+    sim.buyMysteryElevator(s, 0, 'motor');
+    if (s.elevators[0].abilities.includes('unbreacable')) drawn = s;
+  }
+  assert.ok(drawn);
+  const e = drawn.elevators[0];
+  assert.equal(e.abilities.length, 3);
+  assert.equal(sim.deserialize(sim.serialize(drawn)).elevators[0].abilities.includes('unbreacable'), true);
+  e.parts.cable = 0;
+  sim.startFall(drawn, e);
+  assert.equal(e.falling, false);
+  Object.assign(e, { pos: 0.1, phase: 'moving', dir: 1, stops: [5] });
+  advance(drawn, 1);
+  assert.equal(e.falling, false);
+  assert.ok(e.pos > 0.1);
+  sim.breakdown(drawn, e, e.pos);
+  assert.equal(e.broken, true);
+  assert.equal(e.falling, false);
+});
+
+test('cable-snap falls enter a slower cemetery dig before the existing game-over', () => {
+  const s = sim.createState(22);
+  const e = s.elevators[0];
+  e.pos = 5;
+  sim.startFall(s, e);
+  assert.ok(s.events.some((event) => event.elevatorFall === e.id));
+  for (let i = 0; i < 100 && e.pos > config.MIN_FLOOR - 0.5; i++) advance(s, 0.05);
+  assert.equal(e.pos, config.MIN_FLOOR - 0.5);
+  assert.equal(s.over, null);
+  assert.ok(s.events.some((event) => event.impact && /digging/.test(event.text)));
+  advance(s, 0.5);
+  assert.ok(e.pos < config.MIN_FLOOR - 0.5 && e.pos > config.MIN_FLOOR - 2);
+  assert.equal(s.over, null);
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(restored, 3);
+  assert.equal(restored.over.reason, 'fall');
 });
 
 test('unjammable cabins avoid breakdowns but still wear and can fall if their cable fails', () => {

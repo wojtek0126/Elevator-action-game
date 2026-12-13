@@ -126,7 +126,7 @@
   const MYSTERY_PRICE = 18000;
   const TUNING_PRICES = { speed: 750, oxygen: 650, music: 500, motor: 550, cable: 550, brakes: 550, doors: 550 };
   const RARE_CABIN_ABILITIES = ['oxygen', 'temperature', 'joy', 'clean', 'repair'];
-  const CABIN_ABILITIES = RARE_CABIN_ABILITIES.concat(['unjammable', 'claustro', 'fire', 'cold', 'grandpa', 'seraphim']);
+  const CABIN_ABILITIES = RARE_CABIN_ABILITIES.concat(['unjammable', 'claustro', 'fire', 'cold', 'grandpa', 'seraphim', 'unbreacable']);
   const CONSTRUCTION = { arrival: 15, setup: 6, work: 45, replacement: 15 };
   const MYSTERY_NAMES = {
     1: ['The Lucky Lift', 'Captain Upwards', 'The Gilded Ding'],
