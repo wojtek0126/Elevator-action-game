@@ -144,6 +144,7 @@
   // Vending dispensers (role-restricted like a workplace vending machine).
   const DISPENSER_FLOORS = [0, 5, 10, 14, 19, 25];
   const DISPENSER_COOLDOWN = 30; // seconds
+  const COFFEE_MACHINES = [0, 1, 10, 23].map((floor) => ({ floor, x: 374 }));
   // Items sit in the dispensers (limited stock, replenished by crew). A crew member
   // fetches one, carries it (one item in hand) and then USES it on a target.
   const ITEMS = {
@@ -196,6 +197,11 @@
     engineOverride1: { name: 'Engine Override Tier 1', price: 4500, requires: 'engineRoom', icon: '🚀', desc: 'Unlock a technician-operated override: elevators move 15% faster and normal wear per operation increases by 15%.' },
     advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers to revive knocked-down staff, whatever the cause.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
+    autoFireSystems: { name: 'Automatic Fire Systems', price: 1200, requires: 'fireSystems', icon: '🚿', desc: 'Automatically activate sprinklers at the first non-server fire each shift.' },
+    betterDispensers: { name: 'Better Dispensers', price: 900, icon: '📦', desc: 'Double the capacity of every dispenser item slot. Restock to fill the extra space.' },
+    betterCoffeeMachines: { name: 'Better Coffee Machines', price: 900, icon: '☕', desc: 'Coffee restores 30 stamina instead of 20; spills and breakdowns are less likely.' },
+    passiveStamina: { name: 'Staff Stamina Replenishment', price: 300, icon: '☕', desc: 'Available staff gradually recover 5 stamina per game hour, even while working.' },
+    superCharger: { name: 'SUPER Charger', price: 1800, icon: '✨', desc: 'Gradually charge the SUPER meter during active shifts, even when trips are quiet.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     emergencyResponse: { name: 'Emergency Response', price: 450, unlock: 1, icon: '🚨', desc: 'Idle medics rush to serious injuries on their own, one after another, and the rescue team is called automatically for people stuck in elevators (normal call fee). Can be switched on and off once bought.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
@@ -524,7 +530,7 @@
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, COFFEE_MACHINES, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -204,8 +204,8 @@
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
     $('shp').textContent = Math.floor(state.shp).toLocaleString();
     const superPct = Math.min(100, Math.floor(state.superBar || 0));
-    $('super').textContent = state.superT > 0 ? 'ACTIVE' : superPct + '%';
-    $('super-fill').style.width = (state.superT > 0 ? 100 : superPct) + '%';
+    $('super').textContent = state.superBoostT > 0 ? 'ACTIVE · ' + Math.ceil(state.superBoostT) + 's' : state.superT > 0 ? 'ACTIVE' : superPct + '%';
+    $('super-fill').style.width = (state.superBoostT > 0 || state.superT > 0 ? 100 : superPct) + '%';
     $('incident-count').textContent = state.incidents.length;
     $('hud-incident-count').textContent = state.incidents.length;
     document.querySelector('[data-hud-section="incidents-section"]').classList.toggle('has-incidents', state.incidents.length > 0);

@@ -1613,6 +1613,23 @@
         px(w, x - 4, y - 4, 8, 2, '#212121');
         if (d.cooldown > 0) bar(w, x - 6, y - 20, 12, 1 - d.cooldown / C.DISPENSER_COOLDOWN, '#4fc3f7', '#102030');
       });
+      s.coffeeMachines.forEach((machine) => {
+        const x = machine.x;
+        const y = feetY(machine.floor);
+        px(w, x - 5, y - 15, 10, 15, '#282b31');
+        px(w, x - 4, y - 14, 8, 8, machine.broken ? '#8b3131' : '#9a7652');
+        px(w, x - 3, y - 12, 6, 1, '#e3d2a7');
+        px(w, x - 2, y - 5, 4, 3, '#ece6d8');
+        if (machine.cooldown > 0) bar(w, x - 6, y - 19, 12, 1 - machine.cooldown / 10, '#cda870', '#282b31');
+        if (machine.service) {
+          const progress = machine.service.progress / 15;
+          const floor = machine.service.phase === 'working' ? machine.floor :
+            Math.min(machine.floor, Math.floor(progress * (machine.floor + 1)));
+          const workerX = machine.service.phase === 'working' ? machine.x - 12 : 8;
+          drawHuman(w, workerX, feetY(floor), [2, 1, 3], 'm',
+            { time: t, shirt: '#735239', cap: '#e8d1a3', walk: machine.service.phase === 'arriving' ? t * 10 : 0, working: machine.service.phase === 'working' });
+        }
+      });
 
       // Installed stops and toilets are dynamic; the static tower only draws original fixtures.
       s.elevators.forEach((e) => e.floors.filter((floor) => !C.ELEVATORS[e.idx].floors.includes(floor)).forEach((floor) => {
@@ -1969,9 +1986,17 @@
           px(w, x, floorTop(f) + 1, 1, len, '#8b0000');
         }
       }
-      if (s.superT > 0 && Math.floor(t * 4) % 2) {
+      if ((s.superT > 0 || s.superBoostT > 0) && Math.floor(t * 4) % 2) {
         // golden hour sparkle
         for (let i = 0; i < 30; i++) px(w, (i * 131 + Math.floor(t * 60)) % C.WORLD_W, C.ROOF_H + ((i * 389 + Math.floor(t * 40)) % (C.FLOORS * FH)), 1, 1, '#ffd700');
+      }
+      if (s.superBoostT > 0) {
+        s.crew.filter((c) => !['dead', 'hidden', 'hospital', 'riding'].includes(c.state)).forEach((c) => {
+          const y = feetY(c.floor);
+          const offset = Math.floor(t * 5 + c.id) % 3;
+          px(w, c.x - 7 + offset * 2, y - 22 - offset, 2, 2, '#fff0a0');
+          px(w, c.x + 5, y - 15 - offset, 2, 2, '#ffe04a');
+        });
       }
 
       if (s.over && s.over.location) {

@@ -19,6 +19,21 @@ function reach(s, predicate, limit = 80) {
   assert.ok(predicate(), 'Expected lovers phase was not reached');
 }
 
+test('lovers charge SUPER and their date joy is quadrupled while SUPER is active', () => {
+  const { s, date } = setup(1033);
+  assert.equal(s.superBar, 10);
+  reach(s, () => date.phase === 'riding');
+  const e = s.elevators.find((cab) => cab.id === date.lift);
+  reach(s, () => date.phase === 'celebrating');
+  assert.ok(s.superBar >= 10);
+  sim.superEvent(s, 'investor');
+  const before = s.joyTotal;
+  const remaining = e.dateT;
+  advance(s, 2);
+  assert.ok(Math.abs(s.joyTotal - before - 400) < 1e-5);
+  assert.ok(e.dateT < remaining);
+});
+
 test('rare couples participate in normal spawning and respect noPeople suppression', () => {
   for (const noPeople of [false, true]) {
     const s = sim.createState(1000);

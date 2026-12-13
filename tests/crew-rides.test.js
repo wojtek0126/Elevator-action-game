@@ -200,6 +200,7 @@ test('love rolls exactly at the 15% boundary from lobby or floor 1, restores lev
       assert.equal(e.loveT > 0, success);
       assert.equal(e.lovePairs.length, 0);
       assert.equal(s.events.filter((ev) => ev.text && ev.text.startsWith('Love in elevator')).length, success ? 1 : 0);
+      assert.equal(s.superBar, success ? 10 : 0);
       if (success) {
         for (const c of pair) {
           assert.equal(c.hp, sim.crewMax(c));

@@ -102,9 +102,9 @@
   const crewMax = (c) => 100 + crewLevelHealthGain(c) * ((c.level || 1) - 1);
   const crewSpeed = (s, c) => (1 + (c.role === 'security' ? 0.2 : 0.05) * ((c.level || 1) - 1)) *
     (c.speedBurst > 0 ? 1.5 : 1) * (c.role === 'security' && c.donutT >= T.donutCravingSeconds ? 0.8 : 1) *
-    (isDark(s) && !c.torch ? 0.85 : 1);
+    (isDark(s) && !c.torch ? 0.85 : 1) * (s.superBoostT > 0 ? 1.1 : 1);
   const crewWork = (s, c) => (1 + (c.role === 'security' ? 0.25 : 0.08) * ((c.level || 1) - 1)) *
-    (isDark(s) && !c.torch ? 0.85 : 1);
+    (isDark(s) && !c.torch ? 0.85 : 1) * (s.superBoostT > 0 ? 1.1 : 1);
   const animalCatchXp = (animal) => animal.kind === 'dog' ? 3 : 7;
 
   function emit(s, kind, text, extra) {
@@ -155,7 +155,8 @@
     s.shp = (s.shp || 0) + pts;
     s.stats.shpDay = (s.stats.shpDay || 0) + pts;
     s.combo = 0;
-    s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp);
+    s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp * (s.shpBurstT > 0 ? 2 : 1));
+    s.shpBurstT = 5;
     emit(s, 'shp', '💩 +' + pts + ' SHP' + (why ? ' — ' + why : ''), { pts });
     if (hadMult) emit(s, 'alarm', '💔 Joy multiplier lost! Back to ×1.');
   }
@@ -184,6 +185,11 @@
     return (s.idleT || 0) > T.coolGrace;
   }
 
+  function chargeSuper(s, amount) {
+    s.superBar += amount;
+    if (s.superBar >= 100) superEvent(s);
+  }
+
   function dirty(s, e, amount) {
     const before = e.dirt || 0;
     e.dirt = Math.min(100, before + amount);
@@ -199,6 +205,8 @@
     const ev = C.SUPER_EVENTS[key];
     unlockAchievement(s, 'super:' + key);
     s.superBar = 0;
+    s.superBoostT = 60;
+    for (const c of s.crew) if (c.state !== 'dead') c.stamina = crewMax(c);
     s.lastSuper = key;
     s.stats.supers = (s.stats.supers || 0) + 1;
     if (key === 'golden') s.superT = 40;
@@ -212,8 +220,8 @@
         .filter((i) => C.INCIDENTS[i.type].horror || i.type === 'malfunction')
         .forEach((i) => resolveIncident(s, i, 'blessed away by the Guardian Angel'));
     } else if (key === 'celebrity') {
-      s.joyTotal += 500;
-      s.stats.joyDay += 500;
+      s.joyTotal += 2000;
+      s.stats.joyDay += 2000;
       s.money += 250;
       s.stats.moneyDay += 250;
     } else if (key === 'investor') {
@@ -351,14 +359,18 @@
     };
   }
 
-  function refillDispenser(d) {
-    Object.keys(C.ITEMS).forEach((key) => { d.stock[key] = C.ITEMS[key].stock; });
+  function dispenserCapacity(s, key) {
+    return C.ITEMS[key].stock * (s.upgrades?.betterDispensers ? 2 : 1);
+  }
+
+  function refillDispenser(s, d) {
+    Object.keys(C.ITEMS).forEach((key) => { d.stock[key] = dispenserCapacity(s, key); });
   }
 
   function restock(s) {
     s.dispensers.forEach((d) => {
       d.stock = {};
-      refillDispenser(d);
+      refillDispenser(s, d);
     });
   }
 
@@ -435,6 +447,8 @@
       combo: 0, // utterly happy trips in a row
       superBar: 0, // 0..100, SUUUPER event when fully loaded
       superT: 0, // golden hour seconds left
+      superBoostT: 0,
+      shpBurstT: 0,
       restT: 0, // eternal rest seconds left
       lastSuper: null,
       idleT: 0, // seconds since the last utterly happy trip (bars cool down)
@@ -465,6 +479,7 @@
       milestoneRulesV2: true,
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
+      coffeeMachines: C.COFFEE_MACHINES.map((spot) => ({ ...spot, cooldown: 0, broken: false, service: null })),
       fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
       fireLockdown: false,
       sprinklerDay: 0,
@@ -1209,8 +1224,9 @@
       if (kd.animal) {
         // animals do not care, but somebody's lost pet found its way: a tiny bit of joy
         if (!ew) {
-          s.joyTotal += 10;
-          s.stats.joyDay += 10;
+          const joy = s.superBoostT > 0 ? 40 : 10;
+          s.joyTotal += joy;
+          s.stats.joyDay += joy;
         }
         return;
       }
@@ -1240,11 +1256,14 @@
         emit(s, 'sfx', null, { sfx: 'combo' });
       }
       s.superBar = (s.superBar || 0) + T.superPerTrip * joyMultiplier(s) * (p.kind === 'claustro' ? 2 : 1);
+    } else if (p.mood >= 60) {
+      s.idleT = 0;
+      s.superBar += T.superPerTrip * 0.5;
     } else if (p.mood < 30) {
       shitHappens(s, 2, p.name + ' arrived grumpy');
     }
     joy *= joyMultiplier(s);
-    if (s.superT > 0) joy *= 2;
+    joy *= s.superBoostT > 0 ? 4 : s.superT > 0 ? 2 : 1;
     if (cab) joy *= 1 - (cab.dirt || 0) / 250; // nobody enjoys a filthy cab
     joy = Math.round(joy);
     const cash = joy / 8;
@@ -1837,6 +1856,8 @@
     s.lovers = { ids: pair.map((p) => p.id), phase: 'seeking', lift: null, destination: null, age: 0 };
     s.loversDay = s.day;
     unlockAchievement(s, 'event:lovers');
+    s.idleT = 0;
+    chargeSuper(s, 10);
     emit(s, 'info', 'An adult couple entered the lobby, looking for an empty elevator.',
       { floor: 0, x: 24 });
     return s.lovers;
@@ -2124,6 +2145,8 @@
         e.phase = 'idle';
         e.doorT = 0;
         C.PARTS.forEach((part) => { e.parts[part] = Math.max(0, e.parts[part] - 10); });
+        s.idleT = 0;
+        chargeSuper(s, 10);
         emit(s, 'good', 'Love in elevator ' + e.id + '! A private date: +600 joy over 12 seconds, -10% durability.',
           { floor: f, x: doorX(e.idx) });
       }
@@ -2328,7 +2351,7 @@
     if (e.dateT > 0) {
       const spent = Math.min(dt, e.dateT);
       e.dateT = Math.max(0, e.dateT - dt);
-      const joy = T.loversJoy * spent / T.loversJamSeconds;
+      const joy = T.loversJoy * spent / T.loversJamSeconds * (s.superBoostT > 0 ? 4 : 1);
       s.joyTotal += joy;
       s.stats.joyDay += joy;
       if (e.dateT < 1e-7) {
@@ -2462,6 +2485,8 @@
           }
           e.loveT = T.crewLoveSeconds;
           unlockAchievement(s, 'event:crewLove');
+          s.idleT = 0;
+          chargeSuper(s, 10);
           emit(s, 'good', 'Love in elevator ' + e.id + ': ' + a.name + ' and ' + b.name +
             ' found a spark. Full health and stamina; HR has left the chat.');
         }
@@ -2821,9 +2846,10 @@
     }
     if (inc.type === 'cat') {
       removeShp(s, 50);
-      s.joyTotal += 250;
+      const joy = s.superBoostT > 0 ? 1000 : 250;
+      s.joyTotal += joy;
       s.money += 40;
-      emit(s, 'float', '+250 joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
+      emit(s, 'float', '+' + joy + ' joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
     }
     if (how) emit(s, 'good', '✔ ' + def.name + ' on floor ' + floorLabel(inc.floor) + ' ' + how);
     emit(s, 'sfx', null, { sfx: 'resolve' });
@@ -3120,6 +3146,8 @@
             }
             e.loveT = T.emergencyLoveSeconds;
             unlockAchievement(s, 'event:crewLove');
+            s.idleT = 0;
+            chargeSuper(s, 10);
             emit(s, 'good', 'Love between floors in elevator ' + e.id + ': ' + a.name + ' and ' + b.name + ' found a spark. Full health and stamina; the emergency stop found romance.');
           }
         }
@@ -5099,7 +5127,7 @@
     }
 
     if (s.responders.some((r) => r.kind === 'vending')) return { ok: false, msg: 'The vending service is already on its way.' };
-    if (!s.dispensers.some((d) => needsRestock(d, 'dispenser'))) return { ok: false, msg: 'All dispensers are already full.' };
+    if (!s.dispensers.some((d) => needsRestock(s, d, 'dispenser'))) return { ok: false, msg: 'All dispensers are already full.' };
     const cost = servicePrice(s, 'vending');
     if (s.money < cost) return { ok: false, msg: 'Not enough money for the vending service.' };
     s.money -= cost;
@@ -5556,7 +5584,7 @@
         }
         if (r.phase !== 'leaving') {
           while (r.vendingIndex < s.dispensers.length &&
-              !needsRestock(s.dispensers[r.vendingIndex], 'dispenser')) {
+              !needsRestock(s, s.dispensers[r.vendingIndex], 'dispenser')) {
             r.vendingIndex++;
             r.work = 0;
           }
@@ -5573,7 +5601,7 @@
               Object.assign(r, { phase: 'work', state: 'idle', goal: null });
               r.work += dt;
               if (r.work >= 5 - 1e-7) {
-                refillDispenser(machine);
+                refillDispenser(s, machine);
                 r.vendingIndex++;
                 r.work = 0;
                 r.phase = 'travel';
@@ -5932,8 +5960,8 @@
     return kind === 'dispenser' ? s.dispensers : s.fireExtinguishers;
   }
 
-  function needsRestock(target, kind) {
-    return kind === 'dispenser' ? Object.keys(C.ITEMS).some((key) => target.stock[key] < C.ITEMS[key].stock) : target.stock === 0;
+  function needsRestock(s, target, kind) {
+    return kind === 'dispenser' ? Object.keys(C.ITEMS).some((key) => target.stock[key] < dispenserCapacity(s, key)) : target.stock === 0;
   }
 
   function restockHelpers(s, kind, index) {
@@ -5942,7 +5970,7 @@
     if (index !== undefined && (!Number.isInteger(index) || !locations[index])) return [];
     if (s.crew.some((c) => c.goal?.intent?.type === 'restockDispenser' && c.goal.intent.kind === kind)) return [];
     const targets = index === undefined ? locations : [locations[index]];
-    if (!targets.some((target) => needsRestock(target, kind))) return [];
+    if (!targets.some((target) => needsRestock(s, target, kind))) return [];
     return s.crew.filter((c) => ['janitor', 'manager'].includes(c.role) && c.hp > 0 && c.stamina > 0 &&
       !c.exhausted && !c.fleeing && c.state === 'idle' && !c.goal && !c.task &&
       !(c.follow && s.incidents.some((inc) => inc.id === c.follow)));
@@ -5958,7 +5986,7 @@
         'A dispenser restocking route is already in progress.' : 'An extinguisher restocking route is already in progress.' };
     }
     const targets = index === undefined ? locations.map((_, i) => i) : [index];
-    if (!targets.some((i) => needsRestock(locations[i], kind))) {
+    if (!targets.some((i) => needsRestock(s, locations[i], kind))) {
       return { ok: false, msg: index === undefined ? 'All selected supplies are already full.' : 'This location is already fully stocked.' };
     }
     const available = restockHelpers(s, kind, index).filter((c) => crewId === undefined || c.id === crewId);
@@ -6131,6 +6159,26 @@
     if (g && g.intent && g.intent.type === 'dispenser') {
       emit(s, 'vending', null, { crew: c.id, dispenser: g.intent.index });
     }
+    if (g?.intent?.type === 'coffeeMachine') {
+      const machine = s.coffeeMachines[g.intent.index];
+      if (!machine || machine.floor !== c.floor || Math.abs(machine.x - c.x) > 2 || machine.broken || machine.cooldown > 0) {
+        emit(s, 'alarm', 'The coffee machine is unavailable. Try again later.');
+      } else {
+        const improved = !!s.upgrades.betterCoffeeMachines;
+        const restored = improved ? 30 : 20;
+        c.stamina = Math.min(crewMax(c), c.stamina + restored);
+        machine.cooldown = 10;
+        emit(s, 'good', c.name + ' drank coffee: +' + restored + ' stamina.');
+        if (rnd(s) < (improved ? 0.025 : 0.05)) {
+          addIncident(s, 'mess', machine.floor, machine.x - 12, { kind: 'spilled coffee' });
+        }
+        if (rnd(s) < (improved ? 0.015 : 0.03)) {
+          machine.broken = true;
+          machine.service = { phase: 'arriving', progress: 0 };
+          emit(s, 'alarm', 'A coffee machine broke. The coffee repair crew is on its way.', { floor: machine.floor, x: machine.x });
+        }
+      }
+    }
     if (g && g.intent && g.intent.type === 'enginePanel') {
       if (enginePanelReach(s, c)) emit(s, 'enginePanel', null, { crew: c.id });
       else emit(s, 'alarm', 'An available technician must be at the unlocked engine panel.');
@@ -6147,7 +6195,7 @@
       const task = g.intent;
       if (task.stage === 'collect') {
         nextRestockTarget(s, c, task);
-      } else if (needsRestock(restockTargets(s, task.kind)[task.targets[task.current]], task.kind)) {
+      } else if (needsRestock(s, restockTargets(s, task.kind)[task.targets[task.current]], task.kind)) {
         task.stage = 'working';
         task.progress = 0;
         c.goal = g;
@@ -6668,6 +6716,12 @@
         out.push({ icon: '🥤', label: 'Use the dispenser' + (d.cooldown > 0 ? ' (cooldown ' + Math.ceil(d.cooldown) + ' s)' : ''), floor, x: d.x, intent: { type: 'dispenser', index: i }, useful: true });
       }
     });
+    s.coffeeMachines.forEach((machine, index) => {
+      if (machine.floor === floor && Math.abs(machine.x - x) < 14) {
+        out.push({ icon: '☕', label: 'Drink coffee from the machine', floor, x: machine.x,
+          intent: { type: 'coffeeMachine', index }, useful: !machine.broken && machine.cooldown <= 0 });
+      }
+    });
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
     }
@@ -7087,6 +7141,10 @@
         continue;
       }
       if (c.state === 'dead' || c.state === 'down') continue;
+      if (s.upgrades.passiveStamina && c.hp > 0 &&
+          !(c.state === 'riding' && s.elevators.some((e) => e.broken && e.riders.includes(c.id)))) {
+        c.stamina = Math.min(crewMax(c), c.stamina + 5 * dt * T.gameMinutesPerSecond / 60);
+      }
       if (updateTerror(s, c, dt)) continue;
       if (c.state === 'hidden') {
         const hours = dt * T.gameMinutesPerSecond / 60;
@@ -7250,10 +7308,10 @@
         c.goal.intent.stage === 'working' ? c.goal.intent : null;
       if (restocking) {
         const target = restockTargets(s, restocking.kind)[restocking.targets[restocking.current]];
-        if (needsRestock(target, restocking.kind)) restocking.progress += dt;
-        if (!needsRestock(target, restocking.kind) || restocking.progress >= C.RESTOCK_SECONDS - 1e-7) {
-          if (needsRestock(target, restocking.kind)) {
-            if (restocking.kind === 'dispenser') refillDispenser(target);
+        if (needsRestock(s, target, restocking.kind)) restocking.progress += dt;
+        if (!needsRestock(s, target, restocking.kind) || restocking.progress >= C.RESTOCK_SECONDS - 1e-7) {
+          if (needsRestock(s, target, restocking.kind)) {
+            if (restocking.kind === 'dispenser') refillDispenser(s, target);
             else target.stock = 1;
             emit(s, 'good', c.name + (restocking.kind === 'dispenser' ?
               ' checked and restocked the dispenser on floor ' : ' restocked the extinguisher cabinet on floor ') + floorLabel(target.floor) + '.');
@@ -8031,6 +8089,22 @@
   function dispenserReach(s, c, index) {
     const d = s.dispensers[index];
     return d && !c.exhausted && c.floor === d.floor && Math.abs(c.x - d.x) <= 16 && (c.state === 'idle' || c.state === 'walk');
+  }
+
+  function updateCoffeeMachines(s, dt) {
+    for (const machine of s.coffeeMachines) {
+      machine.cooldown = Math.max(0, machine.cooldown - dt);
+      if (!machine.service) continue;
+      machine.service.progress += dt;
+      if (machine.service.phase === 'arriving' && machine.service.progress >= 15) {
+        machine.service = { phase: 'working', progress: 0 };
+        emit(s, 'info', 'Coffee repair crew has arrived on floor ' + floorLabel(machine.floor) + '.');
+      } else if (machine.service.phase === 'working' && machine.service.progress >= 10) {
+        machine.broken = false;
+        machine.service = null;
+        emit(s, 'good', 'Coffee repair crew fixed the machine on floor ' + floorLabel(machine.floor) + '.');
+      }
+    }
   }
 
   function buyItem(s, crewId, index, itemKey) {
@@ -9659,14 +9733,22 @@
     updateStains(s, before);
     s.sprayT = Math.max(0, s.sprayT - dt);
     syncFireLockdown(s);
+    if (s.upgrades.autoFireSystems && s.upgrades.fireSystems && s.sprinklerDay !== s.day &&
+        s.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers')) {
+      useFireSystems(s);
+    }
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
+    updateCoffeeMachines(s, dt);
     for (const c of s.crew) {
       for (const kind of Object.keys(c.abilityCooldowns)) c.abilityCooldowns[kind] = Math.max(0, c.abilityCooldowns[kind] - dt);
     }
     if (s.blackout > 0) s.blackout = Math.max(0, s.blackout - dt);
     if (s.superT > 0) s.superT = Math.max(0, s.superT - dt);
+    if (s.superBoostT > 0) s.superBoostT = Math.max(0, s.superBoostT - dt);
+    if (s.shpBurstT > 0) s.shpBurstT = Math.max(0, s.shpBurstT - dt);
     if (s.restT > 0) s.restT = Math.max(0, s.restT - dt);
     coolDown(s, dt);
+    if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
@@ -9740,6 +9822,11 @@
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
     if (object(s) && s.construction === undefined) s.construction = null;
+    if (object(s) && s.superBoostT === undefined) s.superBoostT = 0;
+    if (object(s) && s.shpBurstT === undefined) s.shpBurstT = 0;
+    if (object(s) && s.coffeeMachines === undefined) {
+      s.coffeeMachines = C.COFFEE_MACHINES.map((spot) => ({ ...spot, cooldown: 0, broken: false, service: null }));
+    }
     if (object(s) && s.version === 1) {
       if (Array.isArray(s.crew)) s.crew.forEach((c) => {
         if (!object(c)) return;
@@ -9879,7 +9966,7 @@
         if (object(d) && object(d.stock) && d.stock.torch === undefined) d.stock.torch = C.ITEMS.torch.stock;
         if (object(d) && object(d.stock) && d.stock.ghosttrap === undefined) d.stock.ghosttrap = C.ITEMS.ghosttrap.stock;
         if (object(d) && object(d.stock)) Object.keys(C.ITEMS).forEach((key) => {
-          if (Number.isFinite(d.stock[key]) && d.stock[key] >= 0) d.stock[key] = Math.min(d.stock[key], C.ITEMS[key].stock);
+          if (Number.isFinite(d.stock[key]) && d.stock[key] >= 0) d.stock[key] = Math.min(d.stock[key], dispenserCapacity(s, key));
         });
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
@@ -10309,7 +10396,13 @@
       (a.state === 'escorted' || a.state === 'riding'));
     const validDispenser = (d, i) => position(d) && d.floor === C.DISPENSER_FLOORS[i] &&
       Number.isFinite(d.cooldown) && object(d.stock) && Object.keys(C.ITEMS).every((key) =>
-        Number.isInteger(d.stock[key]) && d.stock[key] >= 0 && d.stock[key] <= C.ITEMS[key].stock);
+        Number.isInteger(d.stock[key]) && d.stock[key] >= 0 && d.stock[key] <= dispenserCapacity(s, key));
+    const validCoffeeMachine = (machine, i) => position(machine) && machine.floor === C.COFFEE_MACHINES[i].floor &&
+      machine.x === C.COFFEE_MACHINES[i].x && Number.isFinite(machine.cooldown) &&
+      machine.cooldown >= 0 && machine.cooldown <= 10 && typeof machine.broken === 'boolean' &&
+      (machine.service === null ? !machine.broken : machine.broken && object(machine.service) &&
+        ['arriving', 'working'].includes(machine.service.phase) && Number.isFinite(machine.service.progress) &&
+        machine.service.progress >= 0 && machine.service.progress < (machine.service.phase === 'arriving' ? 15 : 10));
     if (!object(s) || (s.version !== 2 && s.version !== 3) ||
         !object(s.achievements) || !object(s.achievements.unlocked) ||
         typeof s.achievements.upgradesIndexed !== 'boolean' ||
@@ -10425,7 +10518,8 @@
         !Array.isArray(s.fireExtinguishers) || s.fireExtinguishers.length !== C.FIRE_EXTINGUISHERS.length ||
         !s.fireExtinguishers.every((cabinet, i) => position(cabinet) && cabinet.floor === C.FIRE_EXTINGUISHERS[i].floor &&
           cabinet.x === C.FIRE_EXTINGUISHERS[i].x && (cabinet.stock === 0 || cabinet.stock === 1)) ||
-        !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
+        !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'superBoostT', 'shpBurstT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
+        s.superBoostT < 0 || s.superBoostT > 60 || s.shpBurstT < 0 || s.shpBurstT > 5 ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
         (s.disruptorAttemptDay !== undefined && (!Number.isInteger(s.disruptorAttemptDay) || s.disruptorAttemptDay < 0 || s.disruptorAttemptDay > s.day)) ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
@@ -10474,6 +10568,7 @@
         !Array.isArray(s.responders) || !s.responders.every(validResponder) ||
         !s.people.every(validEscort) || !s.incidents.every(validEscort) ||
         !Array.isArray(s.dispensers) || s.dispensers.length !== C.DISPENSER_FLOORS.length || !s.dispensers.every(validDispenser) ||
+        !Array.isArray(s.coffeeMachines) || s.coffeeMachines.length !== C.COFFEE_MACHINES.length || !s.coffeeMachines.every(validCoffeeMachine) ||
         !Array.isArray(s.usedNames) || !s.usedNames.every((name) => typeof name === 'string') || !object(s.upgrades) ||
         typeof s.won !== 'boolean' || typeof s.dayEnded !== 'boolean' ||
         (s.over !== null && (!object(s.over) || typeof s.over.text !== 'string' || typeof s.over.clock !== 'string' ||
