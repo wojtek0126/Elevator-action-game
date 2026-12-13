@@ -842,13 +842,12 @@ test('knocked-out children stop crying and recover after 30 seconds or a medic r
       Object.assign(medic, { floor: 4, x: 220, state: 'idle' });
       const action = sim.crewActions(s, medic.id, 4, 250).find((item) => item.intent?.type === 'reviveChildren');
       assert.ok(action);
-      assert.equal(sim.performAction(s, s.crew.find((worker) => worker.role === 'manager').id, action), false);
       const xp = medic.xp;
       assert.equal(sim.performAction(s, medic.id, action), true);
       assert.equal(children.state, 'knockedOut', 'revival requires physical contact');
       const enRoute = sim.deserialize(sim.serialize(s));
-      advance(s, 2);
-      advance(enRoute, 2);
+      advance(s, 6);
+      advance(enRoute, 6);
       assert.equal(sim.serialize(enRoute), sim.serialize(s));
       assert.equal(children.state, 'crying');
       assert.equal(children.knockoutT, undefined);

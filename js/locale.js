@@ -42,6 +42,33 @@
     'Double-tap members to add or remove them': 'Dotknij członka dwa razy, aby dodać go lub usunąć',
     'Staff Training: Survival Instinct': 'Szkolenie personelu: instynkt przetrwania',
     'Staff Training: Loot Lust': 'Szkolenie personelu: żądza łupów',
+    'Staff Training: Multitasking Tier 1': 'Szkolenie personelu: wielozadaniowość poziom 1',
+    'Staff Training: Multitasking Tier 2': 'Szkolenie personelu: wielozadaniowość poziom 2',
+    'Staff Training: Multitasking Tier 3': 'Szkolenie personelu: wielozadaniowość poziom 3',
+    'MULTITASKING': 'WIELOZADANIOWOŚĆ',
+    'STOP MULTITASKING': 'WYŁĄCZ WIELOZADANIOWOŚĆ',
+    'Multitasking Tier': 'Wielozadaniowość poziom',
+    'queued goals': 'celów w kolejce',
+    'Right-click to queue up to 3, 6 or 9 goals. Disabling clears pending goals, not the current task.': 'Prawym przyciskiem dodawaj do 3, 6 lub 9 celów. Wyłączenie usuwa oczekujące cele, ale nie przerywa bieżącego zadania.',
+    'Train this staff member to queue up to 3 orders, including the current order.': 'Naucz tego pracownika kolejkować do 3 poleceń, wliczając bieżące polecenie.',
+    'Train this staff member to queue up to 6 orders; requires their Tier 1.': 'Naucz tego pracownika kolejkować do 6 poleceń; wymaga jego szkolenia poziomu 1.',
+    'Train this staff member to queue up to 9 orders; requires their Tier 2.': 'Naucz tego pracownika kolejkować do 9 poleceń; wymaga jego szkolenia poziomu 2.',
+    'Buy Multitasking training first.': 'Najpierw kup szkolenie z wielozadaniowości.',
+    'Train this staff member in the previous Multitasking tier first.': 'Najpierw kup temu pracownikowi poprzedni poziom wielozadaniowości.',
+    'enabled multitasking.': 'włącza wielozadaniowość.',
+    'stopped multitasking.': 'wyłącza wielozadaniowość.',
+    'Order started.': 'Rozpoczęto polecenie.',
+    'Order queued.': 'Dodano polecenie do kolejki.',
+    'Multitasking queue is full.': 'Kolejka wielozadaniowości jest pełna.',
+    'REQUIRES MULTITASKING TIER': 'WYMAGA WIELOZADANIOWOŚCI POZIOM',
+    'Choose whether multitasking is enabled.': 'Wybierz, czy wielozadaniowość ma być włączona.',
+    'Enable trained Multitasking first.': 'Najpierw włącz wyuczoną wielozadaniowość.',
+    'This staff member cannot accept orders now.': 'Ten pracownik nie może teraz przyjmować poleceń.',
+    'Invalid queued action.': 'Nieprawidłowe polecenie w kolejce.',
+    'Only valid movement and location actions can be queued.': 'Do kolejki można dodawać tylko prawidłowe cele ruchu i działania w określonym miejscu.',
+    'That action or target is unavailable for this staff member.': 'To działanie lub cel jest niedostępny dla tego pracownika.',
+    'Unable to start that order.': 'Nie można rozpocząć tego polecenia.',
+    'skipped a queued order: target or action is no longer available.': 'pomija polecenie z kolejki: cel lub działanie nie jest już dostępne.',
     'Train the selected manager to seek tips, presents and celebrity bags when idle. Manual orders and recovery take priority.': 'Naucz wybranego kierownika szukać napiwków, prezentów i toreb celebrytów w wolnym czasie. Ręczne polecenia i odpoczynek mają pierwszeństwo.',
     'Loot Lust requires a selected manager.': 'Żądza łupów wymaga wybranego kierownika.',
     'Loot Lust: seeks collectibles.': 'Żądza łupów: szuka zdobyczy.',
@@ -200,6 +227,7 @@
     'Alien killed by another alien': 'Kosmita zabity przez innego kosmitę',
     'Alien curiosity accident': 'Śmiertelny wypadek ciekawskiego kosmity',
     'Alien killed by Star Patrol gunfire': 'Kosmita zastrzelony przez Gwiezdny Patrol',
+    'Alien killed by CQC execution': 'Kosmita zabity w egzekucji w zwarciu',
     'Alien killed by grenade': 'Kosmita zabity granatem',
     'Alien killed by bomb': 'Kosmita zabity bombą',
     'Alien killed by dynamite': 'Kosmita zabity dynamitem',
@@ -490,6 +518,27 @@
     'Double-click to focus': 'Kliknij dwa razy, aby wyśrodkować',
     'Double-tap the card to add or remove a member.': 'Dotknij karty dwa razy, aby dodać lub usunąć członka patrolu.',
     'Unable to locate the Star Patrol.': 'Nie można znaleźć Gwiezdnego Patrolu.',
+    'No living Star Patrol members are available.': 'Brak dostępnych żyjących członków Gwiezdnego Patrolu.',
+    'No selected janitor can empty this bin.': 'Żaden z wybranych sprzątaczy nie może opróżnić tego kosza.',
+    'AUTO ATTACK': 'AUTOMATYCZNY ATAK',
+    'STOP AUTO ATTACK': 'WYŁĄCZ AUTOMATYCZNY ATAK',
+    'Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.': 'Automatycznie strzelaj do pobliskich widocznych kosmitów na tym samym piętrze w wolnym czasie. Ręczne rozkazy i wstrzymanie ognia mają pierwszeństwo.',
+    'Choose whether auto attack is enabled.': 'Wybierz, czy automatyczny atak ma być włączony.',
+    'SPACE AMBULANCE': 'KOSMICZNA KARETKA',
+    'In space ambulance': 'W kosmicznej karetce',
+    'Awaiting space ambulance': 'Oczekiwanie na kosmiczną karetkę',
+    'Carrier on the way': 'Ratownik w drodze',
+    'Being dragged to rubbish collection': 'Transport do punktu odbioru śmieci',
+    'Fallen: drag to rubbish collection': 'Poległ: przetransportuj do punktu odbioru śmieci',
+    'Deliver fallen Star Patrol to rubbish collection for space ambulance revival.': 'Przetransportuj poległego członka Gwiezdnego Patrolu do punktu odbioru śmieci, aby ożywić go w kosmicznej karetce.',
+    'Rescue requires an active shift.': 'Ratunek wymaga aktywnej zmiany.',
+    'That body is unavailable.': 'Nie można teraz zabrać tych zwłok.',
+    'Choose an available carrier.': 'Wybierz dostępnego ratownika.',
+    'That patrol member is unavailable.': 'Ten członek patrolu jest niedostępny.',
+    'That staff member is unavailable.': 'Ten pracownik jest niedostępny.',
+    'That Star Patrol member is not alive.': 'Ten członek Gwiezdnego Patrolu nie żyje.',
+    'CQC execution requires level 3 and an available alien.': 'Egzekucja w zwarciu wymaga poziomu 3 i dostępnego kosmity.',
+    'The whole squad must be alive for the trick.': 'Cała drużyna musi żyć, aby rozpocząć sztuczkę.',
     'Focused on the whole Star Patrol · drag to pan the building.': 'Wyśrodkowano cały Gwiezdny Patrol · przeciągnij, aby przesunąć widok budynku.',
     'Star Patrol selected · click to move, click an alien to shoot.': 'Wybrano Gwiezdny Patrol · kliknij, aby iść, lub kliknij kosmitę, aby strzelić.',
     'Dynamite fuse (3–120 seconds)': 'Lont dynamitu (3–120 sekund)',
@@ -987,6 +1036,8 @@
     'The children no longer need revival.': 'Dzieci nie potrzebują już pomocy.',
     'A medic and knocked-out children are needed for revival.': 'Do ocucenia dzieci potrzebny jest medyk.',
     'A medic or medikit is needed to revive this knockout victim.': 'Do ocucenia potrzebny jest medyk lub apteczka.',
+    'Knocked-out children are needed for revival.': 'Do ocucenia potrzebne są znokautowane dzieci.',
+    'The knockout victim or selected medikit is unavailable.': 'Znokautowana osoba lub wybrana apteczka jest niedostępna.',
     'The knockout victim is no longer available for revival.': 'Znokautowana osoba nie wymaga już pomocy.',
     'The Advanced Medikit is for knocked-down staff or Daniel S. knockout victims.': 'Zaawansowana apteczka służy do ratowania pracowników i ofiar nokautu Daniela S.',
     'The children recovered from the knockout.': 'Dzieci odzyskały przytomność po nokaucie.',
@@ -1022,8 +1073,19 @@
     'duszę się od tego smrodu', 'drogi pamiętniczku...', 'la la la... drogi pamiętniczku...',
     'la la la...', 'Hmmm, a cóż to pamiętniczku', 'interesujące', 'o kurwa',
     'wyłaź mamy helikopter', 'za mądry na to jestem', 'tepy chuj',
+    'juz nic sie nie da zrobić!', 'wstrzykuję substancję pozakosmiczną', 'udało się',
+    'będziesz miał kutasa zamiast kciuka', 'albo nosa, heehee', 'spowrotem na front żołnieżu',
   ]);
   const rules = [
+    [/^(.+) · CQC execution$/, '$1 · Egzekucja w zwarciu'],
+    [/^(.+) is approaching for a CQC execution\.$/, '$1 zbliża się, aby wykonać egzekucję w zwarciu.'],
+    [/^(.+) enabled auto attack\.$/, '$1 włącza automatyczny atak.'],
+    [/^(.+) disabled auto attack\.$/, '$1 wyłącza automatyczny atak.'],
+    [/^(.+) · Drag (.+) to rubbish collection$/, '$1 · Przetransportuj: $2 do punktu odbioru śmieci'],
+    [/^(.+) is going to recover (.+)\.$/, '$1 wyrusza po poległego: $2.'],
+    [/^(.+) has fallen\. Bring them to the waste lift for the space ambulance\.$/, '$1 poległ. Przetransportuj go do windy na śmieci, aby zabrała go kosmiczna karetka.'],
+    [/^(.+) is waiting for the space ambulance\.$/, '$1 czeka na kosmiczną karetkę.'],
+    [/^(.+) has been revived by the space ambulance\.$/, '$1 został ożywiony w kosmicznej karetce.'],
     [/^Locked WC · hostages: (\d+) · (\d+)s left(?: · (Negotiating|Bomb breach in progress))?(\.)?$/, (_, count, seconds, phase, dot) =>
       'Zamknięta toaleta · zakładnicy: ' + count + ' · pozostało ' + seconds + ' s' +
       (phase ? ' · ' + (phase === 'Negotiating' ? 'Trwają negocjacje' : 'Trwa wysadzanie drzwi') : '') + (dot || '')],
@@ -1454,7 +1516,13 @@
       const def = C.UPGRADES[key];
       let text = choose(`Purchase ${name} in Improvements.`, `Kup ulepszenie ${name}.`);
       if (def.unlock) text += choose(` Available from shift ${def.unlock}.`, ` Dostępne od zmiany ${def.unlock}.`);
-      if (def.requires) text += choose(` Requires ${t(C.UPGRADES[def.requires].name)} first.`, ` Najpierw wymagane: ${t(C.UPGRADES[def.requires].name)}.`);
+      if (def.requires && !/^multitasking[1-3]$/.test(key)) text += choose(` Requires ${t(C.UPGRADES[def.requires].name)} first.`, ` Najpierw wymagane: ${t(C.UPGRADES[def.requires].name)}.`);
+      if (/^multitasking[1-3]$/.test(key)) {
+        const tier = Number(key.slice(-1));
+        text += choose(' Purchased separately for the selected staff member.', ' Kupowane osobno dla wybranego pracownika.');
+        if (tier > 1) text += choose(` Requires Multitasking Tier ${tier - 1} on that same worker.`,
+          ` Wymaga wielozadaniowości poziomu ${tier - 1} u tego samego pracownika.`);
+      }
       if (def.crewLevel) text += choose(` Requires a level ${def.crewLevel} crew member.`, ` Wymaga pracownika na poziomie ${def.crewLevel}.`);
       return text;
     }
@@ -1484,6 +1552,7 @@
         alienLaser: ['An alien must die from another alien’s laser during a brawl.', 'Kosmita musi zginąć od lasera innego kosmity podczas bójki.'],
         accident: ['A Doodlosaur must die in a curiosity accident.', 'Doodlosaurus musi zginąć w wypadku spowodowanym ciekawością.'],
         patrolGun: ['An alien must die from Star Patrol gunfire, including the invasion finale.', 'Kosmita musi zginąć od strzałów Gwiezdnego Patrolu, także podczas finału inwazji.'],
+        cqc: ['A level-3 Star Patrol member must complete a CQC execution.', 'Członek Gwiezdnego Patrolu na poziomie 3 musi ukończyć egzekucję w zwarciu.'],
         grenade: ['Purchase Patrol Grenades and kill an alien with a grenade. Normal weapon cooldowns apply.', 'Kup Granaty patrolu i zabij kosmitę granatem. Obowiązuje zwykły czas odnowienia broni.'],
         bomb: ['Purchase Patrol Bomb and kill an alien with a bomb. Normal weapon cooldowns apply.', 'Kup Bombę patrolu i zabij kosmitę bombą. Obowiązuje zwykły czas odnowienia broni.'],
         dynamite: ['Purchase Patrol Back-Dynamite and kill an alien with dynamite. Normal weapon cooldowns apply.', 'Kup Dynamit na plecy i zabij kosmitę dynamitem. Obowiązuje zwykły czas odnowienia broni.'],

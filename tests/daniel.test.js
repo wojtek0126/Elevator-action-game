@@ -119,7 +119,7 @@ test('ordinary Daniel knockout victims recover after 30 seconds or earlier with 
           assert.ok(action, treatment);
           assert.equal(sim.performAction(s, worker.id, action), true);
         }
-        advance(s, treatment === 'medic' ? 6 : 0.1);
+        advance(s, treatment === 'medic' ? 6 : 6.1);
       }
       assert.ok(!s.incidents.includes(injury), treatment);
       assert.notEqual(p.state, 'injured');
@@ -149,8 +149,9 @@ test('medics and medikits can revive Daniel knockout victims without removing th
       assert.ok(action, kind + '/' + treatment);
       assert.equal(sim.performAction(s, worker.id, action), true);
       const restored = sim.deserialize(sim.serialize(s));
-      advance(s, 2);
-      advance(restored, 2);
+      const duration = treatment === 'medic' ? 4 : 7;
+      advance(s, duration);
+      advance(restored, duration);
       assert.equal(sim.serialize(s), sim.serialize(restored));
       assert.equal(target.knockoutT, undefined);
       if (kind === 'person') assert.equal(target.state, 'waiting');
@@ -163,7 +164,109 @@ test('medics and medikits can revive Daniel knockout victims without removing th
   }
 });
 
-test('Daniel-knocked-out ghosts can be revived, but other knockout causes cannot', () => {
+test('all staff revive knocked-out visitors in role-specific time and preserve their journey', () => {
+  for (const [role, duration] of [['medic', 3], ['manager', 6], ['janitor', 10], ['technician', 10], ['security', 10]]) {
+    const s = setup();
+    const p = visitor(s, 'ceo');
+    Object.assign(p, { state: 'knockedOut', knockoutState: 'waiting', knockoutT: 30, knockoutCause: 'santa' });
+    if (role === 'security') {
+      s.day = 3;
+      s.money = 100000;
+      s.upgrades.cctv = true;
+      s.upgrades.securityBooth = true;
+    }
+    const worker = role === 'security' ? sim.hire(s, 'security').crew : s.crew.find((c) => c.role === role);
+    Object.assign(worker, { state: 'idle', floor: 4, x: 200 });
+    const action = sim.crewActions(s, worker.id, 4, 200).find((a) =>
+      a.intent?.type === 'reviveDaniel' && a.intent.id === p.id && !a.intent.useKit);
+    assert.ok(action, role);
+    assert.equal(sim.performAction(s, worker.id, action), true);
+    advance(s, 0.05);
+    assert.equal(worker.goal?.intent?.progress, 0);
+    advance(s, duration - 0.1);
+    assert.equal(p.state, 'knockedOut', role);
+    const restored = sim.deserialize(sim.serialize(s));
+    advance(s, 0.1);
+    advance(restored, 0.1);
+    assert.equal(sim.serialize(restored), sim.serialize(s), role);
+    assert.ok(s.people.includes(p), role);
+    assert.equal(p.state, 'waiting', role);
+    assert.equal(p.dest, 8, role);
+    assert.equal(p.knockoutCause, undefined);
+  }
+});
+
+test('staff revival of ordinary knockout injuries takes role-specific time and keeps the visitor', () => {
+  for (const [role, duration] of [['medic', 3], ['manager', 6], ['janitor', 10]]) {
+    const s = setup();
+    const p = visitor(s);
+    const injury = sim.addIncident(s, 'injury', 4, p.x, {
+      severity: 'medium', victim: p.name, personVictim: p.id, danielKnockoutT: 30,
+    });
+    Object.assign(p, { state: 'injured', injury: injury.id });
+    const worker = s.crew.find((c) => c.role === role);
+    Object.assign(worker, { state: 'idle', floor: 4, x: p.x });
+    const action = sim.crewActions(s, worker.id, 4, p.x).find((a) => a.intent?.type === 'incident' && a.intent.id === injury.id);
+    assert.ok(action, role);
+    assert.equal(sim.performAction(s, worker.id, action), true);
+    advance(s, 0.05);
+    const started = injury.progress;
+    advance(s, duration - 0.15);
+    assert.ok(s.incidents.includes(injury), role);
+    assert.ok(injury.progress > started, role);
+    advance(s, 0.2);
+    assert.ok(!s.incidents.includes(injury), role);
+    assert.ok(s.people.includes(p), role);
+    assert.notEqual(p.state, 'injured', role);
+    assert.equal(p.dest, 8, role);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('replacing a revival order interrupts treatment and leaves the target in place', () => {
+  const s = setup();
+  const p = visitor(s, 'ceo');
+  Object.assign(p, { state: 'knockedOut', knockoutState: 'waiting', knockoutT: 30 });
+  const worker = s.crew.find((c) => c.role === 'manager');
+  Object.assign(worker, { state: 'idle', floor: 4, x: 200 });
+  const action = sim.crewActions(s, worker.id, 4, 200).find((a) => a.intent?.type === 'reviveDaniel' && a.intent.id === p.id);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  advance(s, 2);
+  assert.ok(worker.goal.intent.progress > 0);
+  assert.equal(sim.commandCrew(s, worker.id, 4, 350), true);
+  advance(s, 7);
+  assert.equal(p.state, 'knockedOut');
+  assert.ok(s.people.includes(p));
+});
+
+test('medikit revival waits for treatment, persists mid-action and consumes the kit only on success', () => {
+  const s = setup();
+  const p = visitor(s);
+  const injury = sim.addIncident(s, 'injury', 4, p.x, {
+    severity: 'medium', victim: p.name, personVictim: p.id, danielKnockoutT: 30,
+  });
+  Object.assign(p, { state: 'injured', injury: injury.id });
+  const worker = s.crew.find((c) => c.role === 'manager');
+  Object.assign(worker, { state: 'idle', floor: 4, x: p.x, item: { type: 'medkit', uses: 1 } });
+  const action = sim.crewActions(s, worker.id, 4, p.x).find((a) => a.intent?.type === 'use' && a.intent.inc === injury.id);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  advance(s, 0.05);
+  advance(s, 5.9);
+  assert.ok(s.incidents.includes(injury));
+  assert.equal(worker.item.type, 'medkit');
+  const restored = sim.deserialize(sim.serialize(s));
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.crew.find((c) => c.id === worker.id).goal.intent.progress = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  advance(s, 0.1);
+  advance(restored, 0.1);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  assert.ok(!s.incidents.includes(injury));
+  assert.ok(s.people.includes(p));
+  assert.equal(worker.item, null);
+});
+
+test('Daniel-knocked-out ghosts and visitors knocked out by Santa can be revived', () => {
   const s = setup();
   const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
   ghost.knockoutT = 20;
@@ -174,10 +277,10 @@ test('Daniel-knocked-out ghosts can be revived, but other knockout causes cannot
   const action = sim.crewActions(s, medic.id, 4, 200).find((option) =>
     option.intent?.type === 'reviveDaniel' && option.intent.id === ghost.id);
   assert.ok(action);
-  assert.ok(!sim.crewActions(s, medic.id, 4, 220).some((option) =>
+  assert.ok(sim.crewActions(s, medic.id, 4, 220).some((option) =>
     option.intent?.type === 'reviveDaniel' && option.intent.id === santaVictim.id));
   assert.equal(sim.performAction(s, medic.id, action), true);
-  advance(s, 2);
+  advance(s, 4);
   assert.equal(ghost.knockoutT, undefined);
   assert.ok(s.incidents.includes(ghost));
   assert.equal(santaVictim.state, 'knockedOut');

@@ -13,6 +13,7 @@ function installFixture() {
   const sim = KOE.sim;
   const createState = sim.createState;
   const advance = sim.advance;
+  window.fixture.advance = advance;
   sim.createState = () => {
     const state = createState(31);
     state.day = 2;
@@ -36,8 +37,12 @@ function installFixture() {
   const patrolCommand = sim.patrolCommand;
   sim.patrolCommand = (state, id, command) => {
     window.fixture.commands.push({ id, ...command });
-    if (['negotiate', 'doorBomb'].includes(command.type)) return patrolCommand(state, id, command);
+    if (['negotiate', 'doorBomb', 'autoAttack'].includes(command.type)) return patrolCommand(state, id, command);
     return { ok: true, msg: 'Order accepted' };
+  };
+  sim.dragPatrolMember = (state, carrierId, memberId) => {
+    window.fixture.drags.push({ carrierId, memberId });
+    return { ok: true, msg: 'Recovery order accepted.' };
   };
   const callService = sim.callService;
   sim.callService = (state, service) => {
@@ -61,6 +66,8 @@ async function exerciseUi() {
   const openAlien = () => {
     const alien = state.invasion.aliens[0];
     Object.assign(alien, { floor: 8, x: 200, state: 'active' });
+    delete alien.lift;
+    state.invasion.patrol.holdFire = false;
     renderer.focusFloor(alien.floor, alien.x);
     const point = renderer.worldToScreen(alien.x, renderer.feetY(alien.floor) - 8);
     const rect = renderer.canvas.getBoundingClientRect();
@@ -111,9 +118,28 @@ async function exerciseUi() {
   click(cards()[1].querySelector('.crew-icon'));
   check(document.querySelector('#special-forces-upgrade-list').children.length === 5, 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
+  const autoAttack = () => cards()[1].querySelector('[data-act="autoAttack"]');
+  check(autoAttack()?.getAttribute('aria-pressed') === 'false', 'auto attack must default off');
+  autoAttack().focus();
+  autoAttack().click();
+  check(members[0].autoAttack && !members[1].autoAttack && !members[2].autoAttack, 'auto attack must be per member');
+  check(autoAttack().getAttribute('aria-pressed') === 'true' && autoAttack().textContent === 'STOP AUTO ATTACK',
+    'enabled auto attack is not reflected in roster');
+  check(document.activeElement === autoAttack(), 'auto attack toggle lost keyboard focus');
+  autoAttack().click();
+  check(!members[0].autoAttack && autoAttack().getAttribute('aria-pressed') === 'false', 'auto attack did not switch off');
 
   const alien = openAlien();
   check(option('Throw grenade · 3s fuse') && option('Drop bomb · 6s fuse') && option('Use dynamite'), 'weapon options');
+  check(!option(members[0].name + ' · CQC execution'), 'CQC unlocked before level 3');
+  Object.assign(members[0], { level: 3, xp: 25 });
+  openAlien();
+  check(option(members[0].name + ' · CQC execution'), 'level 3 CQC option missing');
+  option(members[0].name + ' · CQC execution').click();
+  check(commands.at(-1).type === 'execution' && commands.at(-1).id === members[0].id &&
+    commands.at(-1).target === alien.id, 'CQC order targeted the wrong member or alien');
+  Object.assign(members[0], { level: 2, xp: 18 });
+  openAlien();
   option('Throw grenade · 3s fuse').click();
   check(commands.at(-1).type === 'grenade' && commands.at(-1).target === alien.id && commands.at(-1).fuse === 3, 'grenade command');
   openAlien();
@@ -130,6 +156,41 @@ async function exerciseUi() {
   check(commands.at(-1).type === 'dynamite' && commands.at(-1).fuse === 120, 'dynamite command');
   document.querySelector('#patrol-mine').click();
   check(commands.at(-1).type === 'mine' && !('target' in commands.at(-1)), 'mine command');
+
+  const rightClick = (floor, x) => {
+    renderer.focusFloor(floor, x);
+    const point = renderer.worldToScreen(x, renderer.feetY(floor) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: rect.left + point.x, clientY: rect.top + point.y,
+    }));
+  };
+  const weaponKeys = ['patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine'];
+  weaponKeys.forEach((key) => { state.upgrades[key] = false; });
+  state.invasion.patrol.holdFire = false;
+  delete alien.lift;
+  rightClick(alien.floor, alien.x);
+  check(commands.at(-1).type === 'shoot' && commands.at(-1).target === alien.id, 'right-click did not attack alien');
+  check(document.querySelector('#context-menu').hidden, 'single attack unnecessarily opened menu');
+  state.upgrades.patrolGrenades = true;
+  Object.assign(members[0], { level: 3, xp: 25 });
+  click(cards()[1].querySelector('.crew-icon'));
+  const beforeChoice = commands.length;
+  rightClick(alien.floor, alien.x);
+  check(commands.length === beforeChoice + 1 && commands.at(-1).type === 'shoot' && document.querySelector('#context-menu').hidden,
+    'right-click with unlocked weapons did not attack directly');
+  alien.state = 'ko';
+  rightClick(alien.floor, alien.x);
+  check(commands.at(-1).type === 'finish' && commands.at(-1).target === alien.id,
+    'right-click on a KOed alien did not order a finish-off');
+  alien.state = 'active';
+  state.invasion.patrol.holdFire = true;
+  const beforeCeasefire = commands.length;
+  rightClick(alien.floor, alien.x);
+  check(commands.length === beforeCeasefire && document.querySelector('#context-menu').hidden, 'right-click bypassed cease-fire');
+  state.invasion.patrol.holdFire = false;
+  Object.assign(members[0], { level: 2, xp: 18 });
+  weaponKeys.forEach((key) => { state.upgrades[key] = true; });
 
   const multiIcon = cards()[1].querySelector('.crew-icon');
   multiIcon.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 10 }));
@@ -225,11 +286,135 @@ async function exerciseUi() {
   check(!shopRow('#shop-list', 'Extra Toilets Tier 1').querySelector('button').disabled, 'tier 1 WC shift gate');
   check(shopRow('#shop-list', 'Extra Toilets Tier 2').querySelector('button').disabled, 'tier 2 WC prerequisite bypassed');
   check(!shopRow('#elevator-upgrade-list', 'Extra Elevator Stop').querySelector('button').disabled, 'elevator stop shift gate');
+  const manager = state.crew.find((c) => c.role === 'manager');
+  click(document.querySelector('[data-crew-focus="crew-' + manager.id + '"]'));
+  const otherAlien = state.invasion.aliens[1];
+  Object.assign(otherAlien, { state: 'active', floor: 8, x: 200 });
+  delete otherAlien.lift;
+  const previousCommands = commands.length;
+  rightClick(8, 200);
+  check(commands.length === previousCommands + members.length &&
+    commands.slice(previousCommands).every((command) => command.type === 'shoot' && command.target === otherAlien.id),
+    'right-click without a Patrol selection did not use the whole squad');
+  const train = (tier) => shopRow('#shop-list', 'Multitasking Tier ' + tier).querySelector('button');
+  check(!train(1).disabled && train(2).disabled && train(3).disabled, 'multitasking prerequisites');
+  train(1).click();
+  check(manager.multitasking === 1 && !train(2).disabled && train(3).disabled, 'tier 1 purchase did not unlock tier 2');
+  train(2).click();
+  train(3).click();
+  check(manager.multitasking === 3 && !document.querySelector('#multitasking-crew').disabled, 'per-worker training');
+  if (!manager.multitaskingOn) document.querySelector('#multitasking-crew').click();
+  rightClick(5, 210);
+  rightClick(6, 210);
+  rightClick(7, 210);
+  check(manager.goal?.floor === 5 && manager.goalQueue.length === 2, 'right-click goals replaced instead of queuing');
+  check(document.querySelector('#crew-detail').textContent.includes('2 queued goals'), 'pending goals not displayed');
+  for (let floor = 8; floor <= 13; floor++) rightClick(floor, 290);
+  check(manager.goalQueue.length === 8, 'tier 3 did not allow nine goals including the current order');
+  rightClick(14, 290);
+  check(manager.goalQueue.length === 8, 'right-click exceeded tier 3 capacity');
+  document.querySelector('#multitasking-crew').click();
+  check(!manager.multitaskingOn && manager.goalQueue.length === 0 && manager.goal?.floor === 5,
+    'disabling multitasking interrupted current task or retained queue');
+  const janitor = state.crew.find((c) => c.role === 'janitor');
+  click(document.querySelector('[data-crew-focus="crew-' + janitor.id + '"]'));
+  check(!train(1).disabled && train(2).disabled, 'another worker inherited purchased training');
+  train(1).click();
+  if (!janitor.multitaskingOn) document.querySelector('#multitasking-crew').click();
+  rightClick(4, 290);
+  const mess = KOE.sim.addIncident(state, 'mess', 5, 210);
+  rightClick(5, 210);
+  check(janitor.goal?.floor === 4 && janitor.goalQueue.length === 1,
+    'right-click job interrupted the current goal');
+  check(janitor.goalQueue[0].intent?.type === 'incident' && janitor.goalQueue[0].intent.id === mess.id,
+    'right-click incident queued movement instead of the job');
+
+  const fallen = members[0];
+  Object.assign(fallen, { hp: 0, state: 'dead', floor: 9, x: 230, lift: null, draggedBy: null });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(cards()[1].textContent.includes('Fallen: drag to rubbish collection'), 'fallen status missing from roster');
+  check(!cards()[1].querySelector('[data-act="burger"]') && !cards()[1].querySelector('[data-act="trick"]'),
+    'fallen member retained combat or food controls');
+  check(!cards()[1].querySelector('[data-act="autoAttack"]'), 'fallen member retained auto attack control');
+  cards()[1].querySelector('[data-act="drag"]').click();
+  const recoveryOption = (carrier) => option(carrier.name + ' · Drag ' + fallen.name + ' to rubbish collection');
+  check(recoveryOption(manager) && recoveryOption(members[1]) && !recoveryOption(fallen),
+    'ordinary staff and surviving Patrol must be offered as carriers, never the corpse');
+  recoveryOption(manager).click();
+  check(window.fixture.drags.at(-1)?.carrierId === manager.id &&
+    window.fixture.drags.at(-1)?.memberId === fallen.id, 'ordinary staff recovery command');
+  rightClick(fallen.floor, fallen.x);
+  recoveryOption(members[1]).click();
+  check(window.fixture.drags.at(-1)?.carrierId === members[1].id, 'Patrol corpse right-click recovery command');
+  document.querySelector('#context-menu').hidden = true;
+  click(cards()[0]);
+  check(!renderer.view.selectedPatrol.includes(fallen.id) && renderer.view.selectedPatrol.length === members.length - 1,
+    'whole-squad selection included a corpse');
+  const beforeLivingAttack = commands.length;
+  weaponKeys.forEach((key) => { state.upgrades[key] = false; });
+  state.invasion.patrol.holdFire = false;
+  rightClick(otherAlien.floor, otherAlien.x);
+  check(commands.length === beforeLivingAttack + members.length - 1 &&
+    commands.slice(beforeLivingAttack).every((command) => command.id !== fallen.id), 'dead Patrol member received an attack');
+  fallen.state = 'reviving';
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(cards()[1].textContent.includes('In space ambulance') && !cards()[1].querySelector('[data-act="drag"]'),
+    'reviving patient was offered another pickup');
+  state.invasion.patrol.phase = 'gone';
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(cards()[1]?.textContent.includes('In space ambulance'), 'recovering member disappeared after squad departure');
+
+  state.invasion = null;
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  click(document.querySelector('[data-crew-focus="crew-' + janitor.id + '"]'));
+  const bin = state.bins.find((b) => b.floor === 12);
+  Object.assign(bin, { fill: 2, dirty: true });
+  janitor.multitaskingOn = true;
+  janitor.goalQueue = [];
+  rightClick(bin.floor, bin.x);
+  check(janitor.goalQueue.length === 1 && janitor.goalQueue[0].intent?.type === 'litter' &&
+    janitor.goalQueue[0].intent.action === 'empty', 'right-click did not queue bin emptying ahead of cleaning choices');
+  document.querySelector('#multitasking-crew').click();
+  Object.assign(janitor, { state: 'idle', floor: bin.floor, x: bin.x, goal: null, task: null, follow: null });
+  rightClick(bin.floor, bin.x);
+  check(janitor.goal?.intent?.type === 'litter' && janitor.goal.intent.action === 'empty',
+    'right-click did not directly order bin emptying');
+  window.fixture.advance(state, 4, { noPeople: true, noIncidents: true });
+  check(bin.fill === 0 && bin.dirty && janitor.litterLoad === 1, 'right-click job did not collect the bin bag');
+  const previousGoal = janitor.goal;
+  rightClick(bin.floor, bin.x);
+  check(janitor.goal === previousGoal, 'right-click on an empty bin replaced the current assignment');
+  check(document.querySelector('.toast').textContent.includes('No selected janitor'), 'empty bin did not report unavailability');
+  bin.fill = 2;
+  rightClick(bin.floor, bin.x);
+  check(janitor.goal === previousGoal, 'a janitor with a full cart accepted another bin');
+
+  const secondJanitor = KOE.sim.hire(state, 'janitor').crew;
+  check(secondJanitor, 'could not hire a second janitor');
+  Object.assign(janitor, { litterLoad: 0, state: 'idle', floor: bin.floor, x: bin.x,
+    goal: { floor: 4, x: 200, intent: null }, multitaskingOn: true,
+    goalQueue: [{ floor: 5, x: 200, intent: null }, { floor: 6, x: 200, intent: null }] });
+  Object.assign(secondJanitor, { state: 'idle', floor: bin.floor, x: bin.x + 10, goal: null, task: null });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  document.querySelector('[data-crew-focus="crew-' + secondJanitor.id + '"]').dispatchEvent(
+    new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+  rightClick(bin.floor, bin.x);
+  check(janitor.goalQueue.length === 2 && secondJanitor.goal?.intent?.action === 'empty',
+    'full queue prevented another selected janitor from emptying the bin');
+  click(document.querySelector('[data-crew-focus="crew-' + janitor.id + '"]'));
+  const reservedGoal = janitor.goal;
+  rightClick(bin.floor, bin.x);
+  check(janitor.goal === reservedGoal && janitor.goalQueue.length === 2 &&
+    document.querySelector('.toast').textContent.includes('No selected janitor'), 'reserved bin was accepted');
+
+  click(document.querySelector('[data-crew-focus="crew-' + manager.id + '"]'));
+  rightClick(bin.floor, bin.x);
+  check(manager.goal?.floor === bin.floor && !manager.goal.intent, 'bin shortcut changed non-janitor movement');
 }
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const fixture = `<script>window.fixture={commands:[],services:[],shots:0};(${installFixture})();</script>`;
+  const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
   const run = `<script>(async () => { try { await (${exerciseUi})(); document.body.dataset.uiTest = 'pass'; } catch (e) { document.body.dataset.uiTest = 'FAIL: ' + e.message; } })();</script>`;
   const page = html.replace('<script src="js/app.js', fixture + '<script src="js/app.js').replace('</body>', run + '</body>');
   const server = http.createServer((req, res) => {

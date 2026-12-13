@@ -2230,6 +2230,7 @@
       drawSlaps(w, dt);
       drawGore(w, dt);
       drawInvasion(w, s, t);
+      drawSpaceAmbulance(w, s, t);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
       // thought clouds
@@ -2440,7 +2441,12 @@
     function drawAlien(g, a, t) {
       const f = a.face || 1;
       const fy = feetY(a.floor);
-      if (a.flip > 0) {
+      if (a.heldBy) {
+        g.save();
+        g.translate(0, -11);
+        drawAlienBody(g, a, t);
+        g.restore();
+      } else if (a.flip > 0) {
         const prog = 1 - a.flip;
         g.save();
         g.translate(Math.round(a.x), fy - 8);
@@ -2467,11 +2473,6 @@
         drawAlienBody(g, a, t);
         g.restore();
         if (Math.floor(t * 8) % 2) px(g, bx + f * 9, fy - 3, 2, 1, '#ffe082');
-      } else if (a.heldBy) {
-        g.save();
-        g.translate(0, -11);
-        drawAlienBody(g, a, t);
-        g.restore();
       } else drawAlienBody(g, a, t);
       if (a.dynamite) drawAttachedDynamite(g, a, t);
     }
@@ -2747,6 +2748,19 @@
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);
       const y = feetY(m.floor);
+      if (m.state === 'reviving') return;
+      if (m.state === 'dead' || m.hp === 0) {
+        drawHuman(g, x0, y, [0, 0, 0], 'm', { lying: true, shirt: m.rank === 'captain' ? '#c2c2ce' : '#385f2e',
+          pants: '#383e48', skin: '#bd8b81' });
+        px(g, x0 - 5, y - 3, 5, 2, '#8e283c');
+        px(g, x0 + 5, y - 4, 3, 2, '#e3dfe9');
+        if (m.draggedBy) {
+          px(g, x0 - 10, y - 2, 6, 1, '#d7c6a1');
+          px(g, x0 - 11, y - 2, 2, 3, '#d7c6a1');
+        }
+        text(g, 'SOS', x0 - 5, y - 12, '#ffc477');
+        return;
+      }
       const f = m.face || 1;
       // each shot kicks the whole body and the gun back, easing out over the shot
       const kick = m.recoil > 0 ? Math.min(1, m.recoil / 0.12) : 0;
@@ -2778,6 +2792,24 @@
       px(g, x - 1, headY + 3, 3, 1, '#8a4a3a');
       px(g, x - 2 - b, headY + 1, 1, 1, '#111');
       px(g, x + 2 + b, headY + 1, 1, 1, '#111');
+      const health = m.maxHp ? m.hp / m.maxHp : 1;
+      if (health <= 0.5) {
+        px(g, x - 3 - b, y - 10, 3, 2, '#8e283c');
+        px(g, x + 2 + b, y - 7, 2, 3, '#a5464e');
+        px(g, x - 2, headY + 3, 2, 1, '#773145');
+        px(g, x + 1, headY - 2, 1, 3, '#49505d');
+        px(g, x - 3, y - 3, 2, 1, '#38414d');
+      }
+      if (health <= 0.2) {
+        px(g, x - 4 - b, y - 13, 3, 5, '#713042');
+        px(g, x - 2, y - 8, 4, 3, '#9d3547');
+        px(g, x + 1, headY + 2, 3, 2, '#b05b66');
+        px(g, x - 3, headY + 2, 3, 1, '#ece4cd');
+        px(g, x - 3, headY + 3, 1, 2, '#ece4cd');
+        px(g, x + 2 + b, headY - 2, 1, 3, '#272e3a');
+        px(g, x + 3 + b, headY - 1, 1, 2, '#272e3a');
+        px(g, x + 1, y - 3, 3, 2, '#713042');
+      }
       const recoil = Math.round(kick * 3);
       const gx = x + f * (3 + b) - f * recoil;
       if (m.coverEarsT > 0) {
@@ -2790,6 +2822,10 @@
         px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
         px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
         px(g, gx + f * 3 - (f < 0 ? 1 : 0), y - 5, 3, 2, '#111');
+        if (m.order?.type === 'execution') {
+          px(g, gx + f * 2 - (f < 0 ? 4 : 0), y - 4, 4, 3, '#4b4d50');
+          px(g, gx + f * 3 - (f < 0 ? 3 : 0), y - 3, 3, 2, '#242529');
+        }
         if (m.minigun) {
           for (let i = 0; i < 3; i++) px(g, Math.min(gx + f * 3, gx + f * 10), y - 8 + i * 2, 7, 1, '#666d72');
           px(g, gx + f * 8 - (f < 0 ? 1 : 0), y - 8, 2, 5, '#242930');
@@ -2831,6 +2867,52 @@
         bar(g, x - 6, y - 2 - 20, 12, m.hp / m.maxHp, healthColor(m.hp / m.maxHp));
         bar(g, x - 6, y - 2 - 18, 12, m.stamina / m.maxStamina, '#4fc3f7');
       }
+    }
+
+    function drawSpaceAmbulance(g, s, t) {
+      const amb = s.spaceAmbulance;
+      if (!amb || amb.phase === 'idle') return;
+      const arriving = amb.phase === 'arriving';
+      const arrival = Math.min(1, amb.timer / C.TUNING.spaceAmbulanceArrival);
+      const x = Math.round(C.LITTER_LIFT_X + (arriving ? (1 - arrival) * 90 : 0));
+      const y = feetY(-2) - 7;
+      const pulse = Math.floor(t * 8) % 2;
+      if (!arriving) {
+        const top = feetY(-1) - 2;
+        px(g, x - 8, top, 16, y - 22 - top, '#164c5b');
+        for (let i = 0; i < 3; i++) {
+          px(g, x - 9, top + (Math.floor(t * 12) + i * 7) % Math.max(1, y - 22 - top), 18, 1, '#79e9dc');
+        }
+      }
+      for (const side of [-1, 1]) {
+        px(g, x + side * 23 - 4, y - 1, 8, 3 + pulse, '#70dfd6');
+        px(g, x + side * 25 - 4, y - 7, 8, 6, '#526b85');
+      }
+      px(g, x - 33, y - 15, 66, 9, '#344c68');
+      px(g, x - 27, y - 23, 54, 16, '#d6e5ec');
+      px(g, x - 24, y - 25, 48, 3, '#90a9bc');
+      px(g, x - 12, y - 28, 24, 4, '#a7f6ed');
+      px(g, x - 10, y - 22, 20, 10, '#286475');
+      px(g, x - 7, y - 21, 14, 8, '#7bcbbe');
+      if (!arriving) {
+        px(g, x - 5, y - 17, 10, 3, '#c2c2ce');
+        px(g, x - 6, y - 19, 3, 3, '#d8b49d');
+        px(g, x - 1, y - 19, 1, 7, '#ecf7f5');
+        px(g, x - 4, y - 16, 7, 1, '#ecf7f5');
+      }
+      px(g, x - 23, y - 20, 9, 7, '#415a79');
+      px(g, x - 22, y - 19, 6, 2, '#8ee9e1');
+      px(g, x + 17, y - 21, 3, 10, '#d94c68');
+      px(g, x + 14, y - 18, 9, 3, '#d94c68');
+      px(g, x - 28, y - 26, 6, 3, pulse ? '#6fdcf2' : '#cc3d68');
+      px(g, x + 22, y - 26, 6, 3, pulse ? '#cc3d68' : '#6fdcf2');
+      px(g, x - 25, y - 7, 50, 2, '#7e92b0');
+      if (!arriving) {
+        const duration = C.TUNING.spaceAmbulanceTreatment;
+        bar(g, x - 19, y - 4, 38, amb.timer / duration, '#79e9dc');
+        text(g, Math.ceil(Math.max(0, duration - amb.timer)) + 's', x - 6, y + 6, '#b9fff0');
+      }
+      if (amb.quote) alienBubble(g, x, y - 43, amb.quote, '#286475');
     }
 
     function drawInvasion(g, s, t) {

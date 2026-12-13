@@ -14,7 +14,8 @@
   };
   const ALIEN_KILL_LABELS = {
     selfLaser: 'Alien killed by own laser', alienLaser: 'Alien killed by another alien', accident: 'Alien curiosity accident',
-    patrolGun: 'Alien killed by Star Patrol gunfire', grenade: 'Alien killed by grenade', bomb: 'Alien killed by bomb',
+    patrolGun: 'Alien killed by Star Patrol gunfire', cqc: 'Alien killed by CQC execution',
+    grenade: 'Alien killed by grenade', bomb: 'Alien killed by bomb',
     dynamite: 'Alien killed by dynamite', mine: 'Alien killed by poo mine', police: 'Alien killed by police',
     negotiation: 'Alien killed after negotiation',
   };
@@ -463,6 +464,9 @@
       x: 180 + rint(s, 0, 40),
       state: 'idle',
       goal: null,
+      multitasking: 0,
+      multitaskingOn: false,
+      goalQueue: [],
       wx: null,
       hp: 100,
       stamina: 100,
@@ -544,6 +548,7 @@
       curiousBusTriggered: false,
       patrolXp: { captain: 0, slim: 0, fat: 0 },
       invasion: null,
+      spaceAmbulance: { phase: 'idle', patientId: null, queue: [], timer: 0, quote: null, quoteIndex: -1 },
       crew: [],
       incidents: [],
       harassersSpawned: false,
@@ -2828,7 +2833,7 @@
 
   function danielKnockoutTarget(s, kind, id) {
     if (kind === 'person') return s.people.find((p) => p.id === id && p.state === 'knockedOut' &&
-      p.knockoutCause === undefined && !p.escortedBy && !policeHoldingPerson(s, p));
+      !p.escortedBy && !policeHoldingPerson(s, p));
     if (kind === 'incident') return s.incidents.find((inc) => inc.id === id && inc.knockoutT > 0 &&
       inc.knockoutCause === undefined && !inc.hidden && !inc.escortedBy && !inc.detained && !policeHolding(s, inc));
     return null;
@@ -2855,9 +2860,12 @@
       if (target.type === 'marauder') target.age = Math.min(target.age, T.marauderVisitSeconds - 1e-6);
     }
     delete target.knockoutT;
+    delete target.knockoutCause;
     emit(s, 'good', worker.name + ' revived ' + (target.name || C.INCIDENTS[target.type].name) + '.',
       { floor: target.floor, x: target.x });
   }
+
+  const knockoutRevivalSeconds = (c) => c.role === 'medic' ? 3 : c.role === 'manager' ? 6 : 10;
 
   function clearIncidentAssignments(s, inc, preserveAdvancedKit = false) {
     clearDanielRevivalAssignments(s, 'incident', inc.id);
@@ -2964,7 +2972,7 @@
     if (inc.type === 'injury' && inc.personVictim !== undefined) {
       const p = s.people.find((person) => person.id === inc.personVictim);
       if (p) {
-        if (injurySeverity(inc) === 'serious' && !(inc.furnitureAttack && ['ceo', 'bigot', 'drunk', 'drugvisitor'].includes(p.kind))) {
+        if (injurySeverity(inc) === 'serious' && !reviveInPlace && !(inc.furnitureAttack && ['ceo', 'bigot', 'drunk', 'drugvisitor'].includes(p.kind))) {
           s.people.splice(s.people.indexOf(p), 1);
         } else {
           if (inc.furnitureAttack) p.hp = 70;
@@ -3454,6 +3462,8 @@
     if (inc.escortedBy || inc.detained || inc.lift?.phase === 'riding') return [];
     return s.crew.filter((c) => c.state === 'idle' && !c.terror && !c.exhausted && !c.awaitingOrders &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
+      !['reviveDaniel', 'reviveChildren'].includes(c.goal?.intent?.type) &&
+      !c.goal?.intent?.revival &&
       !(c.goal?.intent?.type === 'use' && c.item?.type === 'extinguisher') &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'restockDispenser') &&
       c.floor === inc.floor && Math.abs(c.x - inc.x) <= radius);
@@ -4663,7 +4673,7 @@
     emit(s, 'alarm', manager.name + ' tackled the troublemaker and lost 50 HP.');
     if (manager.hp > 0) return true;
     releaseCrewService(s, manager, manager.task);
-    Object.assign(manager, { state: 'dead', goal: null, task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
+    Object.assign(manager, { state: 'dead', goal: null, goalQueue: [], task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
     s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== manager.id); });
     addIncident(s, 'corpse', manager.floor, manager.x, { crewVictim: manager.id, victim: manager.name });
     gameOver(s, 'death', 'The manager died tackling the troublemaker. The tower has no ruler.', { floor: manager.floor, x: manager.x });
@@ -5097,7 +5107,10 @@
         inc.x = person.x;
         if (inc.type === 'furious') furiousTrouble(s, inc, person);
       }
-      const near = inc.hidden || (inc.type === 'ghost' && inc.basement) ? [] : crewNear(s, inc, 18);
+        const npcKnockout = inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
+        (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium');
+      const near = (inc.hidden || (inc.type === 'ghost' && inc.basement) ? [] : crewNear(s, inc, 18))
+        .filter((c) => !npcKnockout || c.role === 'medic' || c.follow === inc.id || c.goal?.intent?.id === inc.id);
       if (inc.type !== 'injury' || !inc.stabilized) near.forEach((c) => (c.task = inc.id));
       if (workSecurity(s, inc, dt)) continue;
       let paused = false;
@@ -5150,7 +5163,15 @@
         if (injurySeverity(inc) === 'light' && Math.floor((inc.age - dt) / 20) < Math.floor(inc.age / 20)) {
           shitHappens(s, 1, inc.victim + ' is still waiting for help');
         }
-        if (!inc.stabilized && work > 0) {
+        if (npcKnockout && !inc.stabilized && workers.length) {
+          const worker = workers.reduce((best, c) => knockoutRevivalSeconds(c) < knockoutRevivalSeconds(best) ? c : best);
+          inc.progress += def.work * dt / knockoutRevivalSeconds(worker);
+          if (inc.progress >= def.work - 1e-7) {
+            awardCrewXp(s, worker);
+            resolveIncident(s, inc, 'revived by the crew', true);
+            continue;
+          }
+        } else if (!inc.stabilized && work > 0) {
           inc.progress += work * dt;
           if (inc.progress >= def.work) {
             workers.forEach((c) => awardCrewXp(s, c));
@@ -5276,7 +5297,7 @@
             break;
           }
           releaseCrewService(s, c, c.task);
-          Object.assign(c, { state: 'dead', hp: 0, goal: null, task: null, follow: null, exhausted: false, sleepRemaining: 0, terrified: 0, item: null, buff: 0, floor: inc.floor, x: inc.x });
+          Object.assign(c, { state: 'dead', hp: 0, goal: null, goalQueue: [], task: null, follow: null, exhausted: false, sleepRemaining: 0, terrified: 0, item: null, buff: 0, floor: inc.floor, x: inc.x });
           c.seat = null;
           c.socialRemaining = 0;
           s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== c.id); });
@@ -6316,6 +6337,7 @@
       return false;
     }
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (c.goal?.intent?.type === 'dragPatrol' && (intent?.type !== 'dragPatrol' || intent.id !== c.goal.intent.id)) releasePatrolCarrier(s, c.id);
     if (!recoveryOrder && c.autoRecovery) {
       delete c.autoRecovery;
       emit(s, 'info', c.name + "'s automatic recovery was interrupted by a new order.");
@@ -6477,7 +6499,7 @@
       return;
     }
     const se = elevById(s, c.preferredLift);
-    const lift = se && usable(se) && !se.held && !se.manualStop && !fireActive(s) && !s.fireLockdown &&
+    const lift = !s.invasion?.patrol?.members.some((m) => m.draggedBy === c.id) && se && usable(se) && !se.held && !se.manualStop && !fireActive(s) && !s.fireLockdown &&
       !powerOut(s) && serves(se, c.floor) && serves(se, g.floor);
     c.liftId = lift ? se.id : null;
     c.state = 'walk';
@@ -6487,6 +6509,20 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g?.intent?.type === 'dragPatrol') {
+      const body = patrolMember(s, g.intent.id);
+      if (!body || body.state !== 'dead') { clearCrewGoal(c); return; }
+      if (body.draggedBy === c.id) {
+        deliverPatrolBody(s, body);
+        clearCrewGoal(c);
+      } else if (body.draggedBy === null && body.floor === c.floor && Math.abs(body.x - c.x) <= 2) {
+        body.draggedBy = c.id;
+        commandCrew(s, c.id, -1, C.LITTER_LIFT_X, g.intent);
+      } else if (body.draggedBy === null) {
+        commandCrew(s, c.id, body.floor, body.x, g.intent);
+      } else clearCrewGoal(c);
+      return;
+    }
     if (g?.intent?.type === 'calmNpc') {
       const target = calmingTarget(s, g.intent);
       if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18)) {
@@ -6539,19 +6575,19 @@
       const { kind, id, useKit } = g.intent;
       const target = danielKnockoutTarget(s, kind, id);
       if (!target || target.floor !== c.floor || Math.abs(target.x - c.x) > 24 ||
-          (useKit ? !['medkit', 'advancedMedkit'].includes(c.item?.type) : c.role !== 'medic')) {
+          (useKit && !['medkit', 'advancedMedkit'].includes(c.item?.type))) {
         emit(s, 'info', 'The knockout victim is no longer available for revival.');
         return;
       }
-      recoverDanielKnockout(s, kind, target, c);
-      awardCrewXp(s, c);
-      if (useKit) useItem(c, c.item.type);
+      c.goal = g;
+      g.intent.progress = 0;
       return;
     }
     if (g?.intent?.type === 'reviveChildren') {
       const children = s.cryingChildren.find((group) => group.koId === g.intent.id && group.state === 'knockedOut');
-      if (c.role === 'medic' && children && children.floor === c.floor && Math.abs(children.x - c.x) <= 18) {
-        recoverChildren(s, children, c);
+      if (children && children.floor === c.floor && Math.abs(children.x - c.x) <= 18) {
+        c.goal = g;
+        g.intent.progress = 0;
       } else emit(s, 'info', 'The children no longer need revival.');
       return;
     }
@@ -6848,6 +6884,7 @@
         return c.role === 'technician';
       case 'injury':
         if (inc.carAccident) return c.role === 'medic';
+        if (Number.isInteger(inc.personVictim) && (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium')) return true;
         return c.role === 'medic' || (c.role === 'janitor' && c.level >= 3 && injurySeverity(inc) === 'light') ||
           (c.level >= 3 && Number.isInteger(inc.crewVictim) && c.id !== inc.crewVictim);
       case 'mess':
@@ -6909,6 +6946,8 @@
   function needsText(inc) {
     if (inc.type === 'ghost' && inc.knockoutT > 0 && inc.tier <= 2) return 'janitor';
     if (inc.type === 'injury' && inc.carAccident) return 'medic / ambulance / Advanced Medikit';
+    if (inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
+        (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium')) return 'any staff member';
     if (inc.type === 'injury') return injurySeverity(inc) === 'serious' ? 'medic / ambulance' : 'medic';
     const svc = Object.keys(C.SERVICES).filter((k) => C.SERVICES[k].handles.indexOf(inc.type) !== -1).map((k) => C.SERVICES[k].name.toLowerCase());
     const def = C.INCIDENTS[inc.type];
@@ -7037,6 +7076,26 @@
       if (!inc || inc.hidden || inc.escortedBy || inc.detained || !near(inc.floor, inc.x) || (ITEM_TARGETS[c.item.type] || []).indexOf(inc.type) === -1) {
         emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
         return false;
+      }
+      if (inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
+          (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium') &&
+          ['medkit', 'advancedMedkit'].includes(c.item.type)) {
+        if (c.item.type === 'advancedMedkit' && !advancedMedkitTarget(s, inc)) {
+          emit(s, 'info', 'The Advanced Medikit is for knocked-down staff or Daniel S. knockout victims.');
+          return false;
+        }
+        if (!intent.revival) {
+          c.goal = { floor: c.floor, x: c.x, intent: { type: 'use', inc: inc.id, revival: true, progress: 0 } };
+          c.state = 'idle';
+          c.follow = null;
+          c.task = null;
+          return true;
+        }
+        if (intent.progress < knockoutRevivalSeconds(c) - 1e-7) {
+          c.goal = { floor: c.floor, x: c.x, intent };
+          c.state = 'idle';
+          return true;
+        }
       }
       if (c.item.type === 'extinguisher') {
         const spraying = c.goal?.intent;
@@ -7313,7 +7372,7 @@
     if (floor === C.STAFF_HIDEOUT_FLOOR && Math.abs(C.STAFF_HIDEOUT_X - x) < 14) {
       out.push({ icon: '🚪', label: 'Hide in staff quarters until released', floor, x: C.STAFF_HIDEOUT_X, intent: { type: 'hide' }, useful: true });
     }
-    if (c.role === 'medic') {
+    {
       for (const [kind, targets] of [['person', s.people], ['incident', s.incidents]]) {
         targets.filter((target) => target.floor === floor && Math.abs(target.x - x) < 40 &&
           danielKnockoutTarget(s, kind, target.id)).forEach((target) => out.push({
@@ -7326,6 +7385,8 @@
         out.push({ icon: '🩹', label: 'Revive knocked-out children', floor, x: children.x,
           intent: { type: 'reviveChildren', id: children.koId }, useful: true });
       });
+    }
+    if (c.role === 'medic') {
       s.crew.forEach((k) => {
         if (k === c || k.floor !== floor || Math.abs(k.x - x) > 30 || k.hp >= crewMax(k) || k.state === 'dead' || k.state === 'hidden' || k.state === 'hospital' || k.state === 'down') return;
         out.push({ icon: '💉', label: 'Heal ' + k.name + ' (' + Math.round(k.hp) + ' HP)', floor, x: k.x + 6, intent: { type: 'heal', crew: k.id }, useful: true });
@@ -7435,7 +7496,15 @@
     return { ok: true, crew: c.id, msg: c.name + ' dispatched to ' + C.INCIDENTS[inc.type].name.toLowerCase() + '.' };
   }
 
-  function performAction(s, crewId, action) {
+  function performAction(s, crewId, action, preserveQueue = false) {
+    const c = s.crew.find((member) => member.id === crewId);
+    const previousGoal = c?.goal;
+    const result = performActionImpl(s, crewId, action);
+    if (result && !preserveQueue && c && c.goal !== previousGoal) c.goalQueue = [];
+    return result;
+  }
+
+  function performActionImpl(s, crewId, action) {
     if (action.restockKind !== undefined) return dispatchRestock(s, action.restockKind, action.restockIndex).ok;
     if (action.restockDispenser !== undefined) return dispatchRestock(s, 'dispenser', action.restockDispenser).ok;
     const c = s.crew.find((k) => k.id === crewId);
@@ -7461,8 +7530,8 @@
       const { kind, id, useKit } = action.intent;
       const target = danielKnockoutTarget(s, kind, id);
       if (s.over || s.won || s.dayEnded || !target || typeof useKit !== 'boolean' ||
-          (useKit ? !['medkit', 'advancedMedkit'].includes(c.item?.type) : c.role !== 'medic')) {
-        emit(s, 'alarm', 'A medic or medikit is needed to revive this knockout victim.');
+          (useKit && !['medkit', 'advancedMedkit'].includes(c.item?.type))) {
+        emit(s, 'alarm', 'The knockout victim or selected medikit is unavailable.');
         return false;
       }
       releaseCrewService(s, c, c.task);
@@ -7470,8 +7539,8 @@
     }
     if (action.intent?.type === 'reviveChildren') {
       const children = s.cryingChildren.find((group) => group.koId === action.intent.id && group.state === 'knockedOut');
-      if (s.over || s.won || s.dayEnded || c.role !== 'medic' || !children) {
-        emit(s, 'alarm', 'A medic and knocked-out children are needed for revival.');
+      if (s.over || s.won || s.dayEnded || !children) {
+        emit(s, 'alarm', 'Knocked-out children are needed for revival.');
         return false;
       }
       releaseCrewService(s, c, c.task);
@@ -7642,12 +7711,145 @@
     return commandCrew(s, crewId, action.floor, action.x, action.intent);
   }
 
+  const queueIntentFields = {
+    incident: ['id'], knockout: ['id'], use: ['inc', 'crew', 'elev'],
+    catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
+    collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
+    extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
+    litter: ['action', 'stage', 'progress'], enginePanel: [], divineReset: [],
+    emergencyLights: [], sit: ['seat'], toilet: [], meal: [], sleep: [], hide: [],
+    reviveDaniel: ['kind', 'id', 'useKit'], reviveChildren: ['id'], heal: ['crew'],
+    clean: ['elev'], maint: ['elev'],
+  };
+
+  function validQueuedAction(action) {
+    if (!action || typeof action !== 'object' || Array.isArray(action) ||
+        Object.keys(action).some((key) => !['floor', 'x', 'intent'].includes(key)) ||
+        !Number.isInteger(action.floor) || action.floor < C.MIN_FLOOR || action.floor >= C.FLOORS ||
+        !Number.isFinite(action.x) || action.x < 6 || action.x > C.WORLD_W - 6) return false;
+    const intent = action.intent;
+    if (intent === null) return true;
+    if (!intent || typeof intent !== 'object' || Array.isArray(intent) ||
+        !Object.prototype.hasOwnProperty.call(queueIntentFields, intent.type)) return false;
+    const fields = queueIntentFields[intent.type];
+    if (Object.keys(intent).some((key) => key !== 'type' && !fields.includes(key))) return false;
+    if (intent.type === 'use') {
+      if (['inc', 'crew', 'elev'].filter((key) => intent[key] !== undefined).length !== 1) return false;
+    } else if (fields.some((key) => intent[key] === undefined)) return false;
+    for (const [key, value] of Object.entries(intent)) {
+      if (['id', 'person', 'inc', 'crew'].includes(key) && (!Number.isInteger(value) || value <= 0)) return false;
+      if (key === 'index' && (!Number.isInteger(value) || value < 0)) return false;
+      if (key === 'elev' && (typeof value !== 'string' || !C.ELEVATORS.some((e) => e.id === value))) return false;
+      if (key === 'seat' && (!value || typeof value !== 'object' || Array.isArray(value) ||
+          Object.keys(value).some((k) => !['floor', 'x'].includes(k)) ||
+          !C.REST_CHAIRS.some((seat) => seat.floor === value.floor && seat.x === value.x))) return false;
+    }
+    if (intent.type === 'litter' && (!['empty', 'clean'].includes(intent.action) || intent.stage !== 'travel' || intent.progress !== 0)) return false;
+    if (intent.type === 'calmNpc' && !['person', 'ghost'].includes(intent.kind)) return false;
+    if (intent.type === 'reviveDaniel' && (!['person', 'incident'].includes(intent.kind) || typeof intent.useKit !== 'boolean')) return false;
+    return true;
+  }
+
+  function sameQueueIntent(a, b) {
+    if (!a || !b || a.type !== b.type) return false;
+    const keys = Object.keys(a).sort();
+    return keys.length === Object.keys(b).length && keys.every((key) => {
+      if (key === 'seat') return a.seat?.floor === b.seat?.floor && a.seat?.x === b.seat?.x;
+      return a[key] === b[key];
+    });
+  }
+
+  function queuedActionAvailable(s, c, action) {
+    if (!validQueuedAction(action) || (c.survivalInstinct && action.floor === C.MIN_FLOOR)) return null;
+    if (!action.intent) return action;
+    const intent = action.intent;
+    let target;
+    if (['incident', 'knockout'].includes(intent.type) || (intent.type === 'use' && intent.inc)) {
+      target = s.incidents.find((inc) => inc.id === (intent.id || intent.inc) && !inc.hidden);
+      if (!target) return null;
+    } else if (intent.type === 'catchAnimal') target = s.people.find((p) => p.id === intent.person);
+    else if (intent.type === 'calmNpc') target = calmingTarget(s, intent);
+    else if (intent.type === 'collectTip') target = s.cashTips.find((p) => p.id === intent.id);
+    else if (intent.type === 'collectCelebrityBag') target = s.celebrityBags.find((p) => p.id === intent.id);
+    else if (intent.type === 'openGift') target = s.reindeerGifts.find((p) => p.id === intent.id);
+    else if (intent.type === 'openTreeGift') target = s.furniture[intent.index];
+    else if (intent.type === 'heal' || (intent.type === 'use' && intent.crew)) target = s.crew.find((p) => p.id === intent.crew);
+    else if (intent.type === 'reviveDaniel') target = danielKnockoutTarget(s, intent.kind, intent.id);
+    else if (intent.type === 'reviveChildren') target = s.cryingChildren.find((p) => p.koId === intent.id && p.state === 'knockedOut');
+    const movingTypes = ['incident', 'knockout', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
+      'openGift', 'openTreeGift', 'heal', 'reviveDaniel', 'reviveChildren'];
+    if ((movingTypes.includes(intent.type) || (intent.type === 'use' && (intent.inc || intent.crew))) && !target) return null;
+    const floor = target ? target.floor : action.floor;
+    const x = target ? target.x : action.x;
+    if (c.survivalInstinct && floor === C.MIN_FLOOR) return null;
+    const match = crewActions(s, c.id, floor, x).find((candidate) =>
+      candidate.useful !== false && sameQueueIntent(intent, candidate.intent));
+    if (!match) return null;
+    if (['clean', 'maint'].includes(intent.type)) {
+      const e = elevById(s, intent.elev);
+      if (!e || e.broken || e.possessed || e.falling || s.fireLockdown) return null;
+    }
+    return { floor: match.floor, x: match.x, intent: match.intent };
+  }
+
+  function setMultitasking(s, crewId, enabled) {
+    const c = s.crew.find((member) => member.id === crewId);
+    if (!c || !c.multitasking) return { ok: false, msg: 'Buy Multitasking training first.' };
+    if (typeof enabled !== 'boolean') return { ok: false, msg: 'Choose whether multitasking is enabled.' };
+    c.multitaskingOn = enabled;
+    if (!enabled) c.goalQueue = [];
+    return { ok: true, msg: c.name + (enabled ? ' enabled' : ' stopped') + ' multitasking.' };
+  }
+
+  function queueCrewAction(s, crewId, action) {
+    const c = s.crew.find((member) => member.id === crewId);
+    if (!c || !c.multitasking || !c.multitaskingOn) return { ok: false, msg: 'Enable trained Multitasking first.' };
+    if (s.over || s.won || s.dayEnded || c.hp <= 0 || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state) || c.exhausted)
+      return { ok: false, msg: 'This staff member cannot accept orders now.' };
+    if (!action || typeof action !== 'object' || Array.isArray(action)) return { ok: false, msg: 'Invalid queued action.' };
+    const descriptor = { floor: action.floor, x: action.x, intent: action.intent == null ? null : action.intent };
+    if (!validQueuedAction(descriptor)) return { ok: false, msg: 'Only valid movement and location actions can be queued.' };
+    const available = queuedActionAvailable(s, c, descriptor);
+    if (!available) return { ok: false, msg: 'That action or target is unavailable for this staff member.' };
+    const busy = !!(c.goal || c.follow || c.task || c.autoRecovery);
+    if (c.goalQueue.length + (busy ? 1 : 0) >= c.multitasking * 3)
+      return { ok: false, msg: 'Multitasking queue is full.' };
+    if (!busy && !c.goalQueue.length && c.state === 'idle') {
+      if (!performAction(s, crewId, available, true)) return { ok: false, msg: 'Unable to start that order.' };
+      return { ok: true, msg: 'Order started.' };
+    }
+    c.goalQueue.push(JSON.parse(JSON.stringify(available)));
+    return { ok: true, msg: 'Order queued.' };
+  }
+
+  function updateMultitasking(s) {
+    for (const c of s.crew) {
+      if (c.hp <= 0 || c.state === 'dead') {
+        c.goalQueue = [];
+        continue;
+      }
+      if (!c.multitaskingOn || !c.goalQueue.length || c.autoRecovery || c.exhausted ||
+          c.state !== 'idle' || c.goal || c.task || c.follow || c.fleeing || c.awaitingOrders || heldHostage(s, c.id)) continue;
+      while (c.goalQueue.length && !c.goal && !c.follow && c.state === 'idle') {
+        const action = c.goalQueue.shift();
+        const available = queuedActionAvailable(s, c, action);
+        if (!available || !performAction(s, c.id, available, true)) {
+          emit(s, 'info', c.name + ' skipped a queued order: target or action is no longer available.');
+        }
+      }
+    }
+  }
+
   function updateAutomaticRecovery(s, c, dt, previousTask) {
     if (!s.upgrades.autoRecovery) return;
     if (!c.autoRecovery) {
       if (c.stamina > crewMax(c) * 0.25 || c.hp <= 0 || c.exhausted || c.fleeing || c.terror ||
           !['idle', 'walk', 'waitLift'].includes(c.state) || c.goal?.intent?.type === 'flee') return;
       let resume = c.goal ? JSON.parse(JSON.stringify(c.goal)) : null;
+      if (resume?.intent?.type === 'dragPatrol') {
+        releasePatrolCarrier(s, c.id);
+        resume = null;
+      }
       const target = !resume && s.incidents.find((inc) => inc.id === (c.follow || previousTask));
       if (target) resume = { floor: target.floor, x: target.x, intent: { type: 'incident', id: target.id } };
       releaseCrewService(s, c, previousTask);
@@ -7667,7 +7869,7 @@
         c.item = null;
         const purchase = buyItem(s, c.id, recovery.index, 'coffee');
         if (purchase.ok) {
-          performAction(s, c.id, { drink: true });
+          performAction(s, c.id, { drink: true }, true);
           c.item = carried;
           recovery.stage = 'chair';
           recovery.index = -1;
@@ -7708,7 +7910,7 @@
       c.seat = null;
       emit(s, 'good', c.name + ' recovered and is resuming work.');
       if (resume) {
-        if (!performAction(s, c.id, resume)) emit(s, 'alarm', c.name + ' could not resume the previous assignment.');
+        if (!performAction(s, c.id, resume, true)) emit(s, 'alarm', c.name + ' could not resume the previous assignment.');
         else if (resume.intent?.lootLust && c.goal?.intent) c.goal.intent.lootLust = true;
       }
     }
@@ -7759,7 +7961,7 @@
           c.trappedHeartAttackRolled = true;
           if (rnd(s) < T.trappedCrewHeartAttackChance) {
             releaseCrewService(s, c, previousTask);
-            Object.assign(c, { state: 'dead', goal: null, task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
+            Object.assign(c, { state: 'dead', goal: null, goalQueue: [], task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
             emit(s, 'alarm', c.name + ' died of a heart attack trapped in elevator ' + trappedLift.id + '. Call the rescue team.');
             if (c.role === 'manager') {
               gameOver(s, 'death', 'The manager died of a heart attack trapped in elevator ' + trappedLift.id + '. The tower has no ruler.', { floor: c.floor, x: c.x });
@@ -7885,6 +8087,43 @@
         }
       }
       const spraying = c.goal?.intent;
+      if (spraying?.type === 'use' && spraying.revival && c.state === 'idle' && !c.exhausted) {
+        const target = s.incidents.find((inc) => inc.id === spraying.inc && inc.type === 'injury');
+        if (!target || target.floor !== c.floor || Math.abs(target.x - c.x) > 24 ||
+            !['medkit', 'advancedMedkit'].includes(c.item?.type)) {
+          clearCrewGoal(c);
+          emit(s, 'info', 'The knockout victim or selected medikit is unavailable.');
+        } else {
+          spraying.progress += dt;
+          if (spraying.progress >= knockoutRevivalSeconds(c) - 1e-7) {
+            applyItem(s, c, spraying);
+            clearCrewGoal(c);
+          }
+        }
+      }
+      const revival = c.goal?.intent;
+      if (revival && ['reviveDaniel', 'reviveChildren'].includes(revival.type) &&
+          revival.progress !== undefined && c.state === 'idle' && !c.exhausted) {
+        const target = revival.type === 'reviveChildren' ?
+          s.cryingChildren.find((group) => group.koId === revival.id && group.state === 'knockedOut') :
+          danielKnockoutTarget(s, revival.kind, revival.id);
+        const reach = revival.type === 'reviveChildren' ? 18 : 24;
+        if (!target || target.floor !== c.floor || Math.abs(target.x - c.x) > reach ||
+            (revival.useKit && !['medkit', 'advancedMedkit'].includes(c.item?.type))) {
+          clearCrewGoal(c);
+          emit(s, 'info', 'The knockout victim is no longer available for revival.');
+        } else {
+          revival.progress += dt;
+          if (revival.progress >= knockoutRevivalSeconds(c) - 1e-7) {
+            if (revival.type === 'reviveChildren') recoverChildren(s, target, c);
+            else {
+              recoverDanielKnockout(s, revival.kind, target, c);
+              awardCrewXp(s, c);
+              if (revival.useKit) useItem(c, c.item.type);
+            }
+          }
+        }
+      }
       if (spraying?.type === 'use' && spraying.progress !== undefined && c.item?.type === 'extinguisher') {
         const target = s.incidents.find((inc) => inc.id === spraying.inc && inc.type === 'fire');
         if (!target || c.state !== 'idle' || c.floor !== target.floor || Math.abs(c.x - target.x) > 64) {
@@ -8205,7 +8444,9 @@
     }
     releaseCrewService(s, c, c.task);
     c.follow = null;
-    return commandCrew(s, c.id, floor, x, null);
+    const result = commandCrew(s, c.id, floor, x, null);
+    if (result) c.goalQueue = [];
+    return result;
   }
 
   function setCrewPatrol(s, crewId, enabled) {
@@ -8620,6 +8861,23 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (/^multitasking[123]$/.test(key)) {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || !['manager', 'janitor', 'technician', 'medic', 'security'].includes(c.role) ||
+          c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) {
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      }
+      const tier = Number(key.slice(-1));
+      if ((c.multitasking || 0) >= tier) return { ok: false, msg: 'Already owned' };
+      if ((c.multitasking || 0) !== tier - 1) return { ok: false, msg: 'Train this staff member in the previous Multitasking tier first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.multitasking = tier;
+      if (tier === 1) c.multitaskingOn = true;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2', 'lootLust'].includes(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select a living staff member during an active shift.' };
@@ -9341,7 +9599,8 @@
     const aliens = types.map((type, i) => makeAlien(s, type, i));
     for (const type of new Set(types)) unlockAchievement(s, 'alien:' + type);
     const inv = s.invasion;
-    if (!inv || (inv.phase === 'done' && !inv.explosives.length && !inv.aliens.some((a) => a.dynamite))) {
+    if (!inv || (inv.phase === 'done' && !inv.explosives.length && !inv.aliens.some((a) => a.dynamite) &&
+        !inv.patrol?.members.some((m) => m.state === 'dead' || m.state === 'reviving'))) {
       s.invasion = { day: s.day, phase: 'landing', t: 0, partyT: 0, tick: 0, chatterT: 0,
         shipKind, shipT: 0, aliens, patrol: null, police: null, explosives: [] };
     } else {
@@ -9556,9 +9815,9 @@
   function patrolTeam(s, a) {
     const p = s.invasion?.patrol;
     if (!p || !p.members.includes(a)) return [a];
-    if (a.grouped) return p.members;
+    if (a.grouped) return p.members.filter((m) => m.state === 'active');
     if (a.team && a.team.length > 1) {
-      const team = p.members.filter((m) => a.team.includes(m.id));
+      const team = p.members.filter((m) => m.state === 'active' && a.team.includes(m.id));
       if (team.includes(a)) return team;
     }
     return [a];
@@ -9832,6 +10091,7 @@
     if (a.flip > 0) a.flip = Math.max(0, a.flip - dt);
     if (a.accidentT > 0) a.accidentT = Math.max(0, a.accidentT - dt);
     if (a.cabinSayT > 0) a.cabinSayT = Math.max(0, a.cabinSayT - dt);
+    if (a.heldBy) return;
     if (a.type === 'doodlosaur' && alienNeedsRescue(s, a)) {
       a.complaintT = (a.complaintT || 0) - dt;
       const e = elevById(s, a.lift.id);
@@ -10257,7 +10517,7 @@
   // Everyone fires at once (the scripted finale).
   function patrolFire(s, p, target, dt) {
     let killed = false;
-    for (const m of p.members) if (!killed && patrolShootOne(s, m, target, dt)) killed = true;
+    for (const m of p.members) if (m.state === 'active' && !killed && patrolShootOne(s, m, target, dt)) killed = true;
     return killed;
   }
 
@@ -10273,6 +10533,12 @@
     const inv = s.invasion;
     const f = p.finale;
     const a = inv.aliens.find((al) => al.id === f.id);
+    if (p.members.some((m) => m.state !== 'active')) {
+      p.finale = null;
+      p.members.forEach((m) => { m.firing = false; });
+      if (a && a.state === 'active') { a.mode = 'wander'; a.fallen = false; }
+      return;
+    }
     if (!a || !aliveAlien(a) || (a.state !== 'active' && f.stage !== 'shoot')) {
       p.members.forEach((m) => { m.firing = false; });
       return;
@@ -10348,6 +10614,7 @@
       const max = m.rank === 'captain' ? 200 : 100;
       Object.assign(m, { name: m.name || ({ captain: 'Tytus', slim: 'Piotrek', fat: 'Michal' })[m.rank], hp: max, maxHp: max, stamina: max, maxStamina: max, eatT: 0, order: null });
     }
+    if (m.state !== 'active') { m.firing = false; m.sayT = 0; return; }
     if (m.sayT > 0) m.sayT = Math.max(0, m.sayT - dt);
     if (m.blastRagT > 0) m.blastRagT = Math.max(0, m.blastRagT - dt);
     // the trick scene is scripted: no other quotes from the squad
@@ -10402,6 +10669,13 @@
     });
   }
 
+  function patrolAutoTargetAvailable(s, m, a) {
+    return a?.state === 'active' && a.mode !== 'drop' && a.mode !== 'surrender' && !a.fallen &&
+      a.lift?.phase !== 'riding' &&
+      !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) &&
+      a.floor === m.floor && Math.abs(a.x - m.x) <= T.patrolRange;
+  }
+
   function updatePatrolOrders(s, p, dt) {
     const inv = s.invasion;
     const lone = patrolLone(s);
@@ -10410,22 +10684,32 @@
       if (lone.type !== 'doodlosaur') lone.mode = 'flee';
       lone.cornered = false;
       alienSay(lone, 'AAAH!', 2);
-      p.members.forEach((m) => { m.firing = false; m.order = null; patrolDropHeld(s, m); });
+      p.members.forEach((m) => { m.firing = false; if (m.order?.type !== 'drag') m.order = null; patrolDropHeld(s, m); });
       p.members[0].say = 'wstrzymac ogien!';
       p.members[0].sayT = 2.4;
       emit(s, 'good', 'Last alien left! Tytus can now ask it for a trick when he is close enough.');
     } else if (!lone && p.holdFire) p.holdFire = false;
     p.members.forEach((m) => {
       m.firing = false;
-      if (m.hp <= 0) { m.order = null; return; }
+      if (m.state !== 'active' || m.hp <= 0) { m.order = null; return; }
       if (m.blastRagT > 0) return;
       if (m.eatT > 0) {
         m.eatT = Math.max(0, m.eatT - dt);
         m.stamina = Math.min(m.maxStamina, m.stamina + T.patrolBurgerRate * dt);
         return;
       }
+      if (m.order?.autoAttack && (!m.autoAttack || p.holdFire || m.lift || m.aboard ||
+          !patrolAutoTargetAvailable(s, m, inv.aliens.find((a) => a.id === m.order.target)))) {
+        m.order = null;
+      }
+      if (m.autoAttack && !m.order && !p.holdFire && !m.lift && !m.aboard && m.stamina > 0) {
+        const target = inv.aliens.filter((a) => patrolAutoTargetAvailable(s, m, a))
+          .sort((a, b) => Math.abs(a.x - m.x) - Math.abs(b.x - m.x))[0];
+        if (target) m.order = { type: 'shoot', target: target.id, autoAttack: true };
+      }
       const o = m.order;
       if (!o) return;
+      if (o.type === 'drag') return;
       if (m.stamina <= 0) {
         m.order = null;
         patrolDropHeld(s, m);
@@ -10441,7 +10725,7 @@
       }
       if (o.type === 'trick') {
         const a = patrolLone(s);
-        if (!a || !p.holdFire) {
+        if (!a || !p.holdFire || p.members.some((member) => member.state !== 'active')) {
           m.order = null;
           return;
         }
@@ -10462,6 +10746,46 @@
         return;
       }
       if (t.lift?.phase === 'riding') return;
+      if (o.type === 'execution') {
+        if (['locked', 'negotiating', 'breach'].includes(t.hostage?.phase) ||
+            (t.heldBy && t.heldBy !== m.id)) {
+          m.order = null;
+          patrolDropHeld(s, m);
+          return;
+        }
+        if (t.heldBy !== m.id) {
+          if (m.floor !== t.floor || m.lift || Math.abs(t.x - m.x) > 10) {
+            patrolMoveTo(s, m, t.floor, t.x, dt);
+            m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+            return;
+          }
+          m.face = Math.sign(t.x - m.x) || m.face || 1;
+          t.heldBy = m.id;
+          t.ragT = 0;
+          o.shots = 0;
+          o.shotTimer = 0;
+        }
+        t.floor = m.floor;
+        t.x = clamp(m.x + (m.face || 1) * 9, 6, C.WORLD_W - 6);
+        o.shotTimer -= dt;
+        while (o.shotTimer <= 0 && o.shots < 9) {
+          o.shots++;
+          o.shotTimer += T.patrolFireInterval;
+          m.firing = true;
+          m.recoil = 0.12;
+          m.beam = { x: t.x, ox: m.x, floor: m.floor, t: 0.18, d: 0.18, hit: true };
+          emit(s, 'sfx', null, { sfx: 'gunfire', floor: m.floor, x: m.x });
+        }
+        if (o.shots === 9) {
+          killAlien(s, t, 'was executed by the Star Patrol', m.id, 'cqc');
+          unlockAchievement(s, 'alienKill:patrolGun');
+          m.order = null;
+          const captain = p.members.find((member) => member.rank === 'captain' && member.state === 'active');
+          if (captain) patrolKillCelebration(p, 'tepy chuj');
+          else m.firing = false;
+        }
+        return;
+      }
       if (o.type === 'negotiate' || o.type === 'doorBomb') {
         const h = t.hostage;
         if (!h || h.phase !== 'locked' || o.type === 'negotiate' && h.attempted ||
@@ -10539,15 +10863,27 @@
     });
   }
 
-  // Player orders for the Star Patrol: move, shoot, finish, burger (any member) and trick (captain).
+  // Player orders and per-member automatic targeting for the Star Patrol.
   function patrolCommand(s, id, cmd) {
     const p = s.invasion?.patrol;
     if (!p || p.phase !== 'hunt') return { ok: false, msg: 'The Star Patrol is not ready for orders.' };
     const m = p.members.find((member) => member.id === id);
     if (!m || !cmd) return { ok: false, msg: 'Select a Star Patrol member.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The Star Patrol requires an active shift.' };
+    if (m.state !== 'active' || m.hp <= 0) return { ok: false, msg: 'That Star Patrol member is not alive.' };
+    if (cmd.type === 'autoAttack') {
+      if (typeof cmd.enabled !== 'boolean') return { ok: false, msg: 'Choose whether auto attack is enabled.' };
+      m.autoAttack = cmd.enabled;
+      if (!cmd.enabled && m.order?.autoAttack) {
+        m.order = null;
+        m.firing = false;
+      }
+      return { ok: true, msg: m.name + (cmd.enabled ? ' enabled auto attack.' : ' disabled auto attack.') };
+    }
+    if (cmd.type === 'drag') return dragPatrolMember(s, id, cmd.target);
     if (cmd.type === 'burger') {
       if (m.stamina > 0 || m.eatT > 0) return { ok: false, msg: m.name + ' can only eat a hamburger at 0 stamina.' };
+      releasePatrolCarrier(s, id);
       m.order = null;
       patrolDropHeld(s, m);
       m.eatT = T.patrolBurgerSeconds;
@@ -10563,8 +10899,10 @@
     if (cmd.type === 'trick') {
       const a = patrolLone(s);
       if (m.rank !== 'captain') return { ok: false, msg: 'Only Tytus can ask for a trick.' };
+      if (p.members.some((member) => member.state !== 'active')) return { ok: false, msg: 'The whole squad must be alive for the trick.' };
       if (!p.holdFire || !a) return { ok: false, msg: 'There must be exactly one active alien left.' };
       if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       if (a.lift?.phase !== 'riding' && a.floor === m.floor && Math.abs(a.x - m.x) <= T.patrolTrickRange) {
         startPatrolTrick(s, p, m, a);
@@ -10585,6 +10923,7 @@
           m.stamina < PATROL_WEAPONS.bomb.stamina || m.cooldowns.bomb > 0)) {
         return { ok: false, msg: 'A bomb requires an empty toilet, the upgrade, stamina and a ready weapon.' };
       }
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: cmd.type, target: a.id };
       return { ok: true, msg: 'Tytus is approaching the toilet.' };
@@ -10608,6 +10947,7 @@
       if (alienNeedsRescue(s, a)) return { ok: false, msg: 'Wait for the rescue team to free that alien.' };
       if (p.holdFire && a.state === 'active') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
       if (cmd.type === 'dynamite' && a.dynamite) return { ok: false, msg: 'That alien already has dynamite attached.' };
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: cmd.type, target: a.id, ...(cmd.type === 'dynamite' ? { fuse: cmd.fuse } : {}) };
       return { ok: true, msg: m.name + ' is preparing ' + cmd.type + '.' };
@@ -10615,25 +10955,33 @@
     if (cmd.type === 'goto') {
       const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: 'goto', target: a.id };
       return { ok: true, msg: m.name + ' is moving up to the alien.' };
     }
     if (cmd.type === 'move') {
       if (!Number.isFinite(cmd.floor) || !Number.isFinite(cmd.x)) return { ok: false, msg: 'Choose a place to go.' };
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: 'move', floor: cmd.floor, x: cmd.x, stairs: !!cmd.stairs };
       return { ok: true, msg: m.name + ' is on the way.' };
     }
-    if (cmd.type === 'shoot' || cmd.type === 'finish') {
+    if (cmd.type === 'shoot' || cmd.type === 'finish' || cmd.type === 'execution') {
       const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
       if (alienNeedsRescue(s, a)) return { ok: false, msg: 'Wait for the rescue team to free that alien.' };
-      if (cmd.type === 'shoot' && p.holdFire && a.state === 'active') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
+      if (['shoot', 'execution'].includes(cmd.type) && p.holdFire && a.state === 'active') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
       if (cmd.type === 'finish' && a.state !== 'ko') return { ok: false, msg: 'Only knocked-out aliens can be finished off.' };
+      if (cmd.type === 'execution' && (m.level < 3 || a.heldBy ||
+          ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase))) {
+        return { ok: false, msg: 'CQC execution requires level 3 and an available alien.' };
+      }
+      releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: cmd.type, target: a.id };
-      return { ok: true, msg: m.name + (cmd.type === 'shoot' ? ' opens fire.' : ' goes to finish the alien.') };
+      return { ok: true, msg: m.name + (cmd.type === 'shoot' ? ' opens fire.' :
+        cmd.type === 'execution' ? ' is approaching for a CQC execution.' : ' goes to finish the alien.') };
     }
     return { ok: false, msg: 'Unknown order.' };
   }
@@ -10644,7 +10992,7 @@
     p.t += dt;
     p.members.forEach((m) => {
       updatePatrolMember(s, m, dt);
-      actorRiding(s, m, dt);
+      if (m.state === 'active') actorRiding(s, m, dt);
     });
     if (p.queued && (p.queued.t -= dt) <= 0) {
       p.members[0].say = p.queued.text;
@@ -10663,6 +11011,7 @@
       // the squad walks to the elevator area by itself, then the player takes over
       let arrived = true;
       p.members.forEach((m, i) => {
+        if (m.state !== 'active') return;
         if (!patrolMoveTo(s, m, TOP_FLOOR, doorX(0) + 8 + i * 12, dt)) arrived = false;
       });
       if (arrived) {
@@ -10679,6 +11028,7 @@
         return;
       }
       if (!liveAliens(s).length) {
+        if (p.members.some((m) => m.state !== 'active' || m.order?.type === 'drag')) return;
         p.members.forEach((m) => { m.order = null; m.firing = false; m.grouped = true; m.eatT = 0; patrolDropHeld(s, m); });
         p.phase = 'leaving';
         p.t = 0;
@@ -10695,6 +11045,7 @@
       let home = true;
       for (const m of p.members) {
         m.firing = false;
+        if (m.state !== 'active') continue;
         if (m.aboard) continue;
         if (m === p.members[0] && !p.lecimy && m.floor === TOP_FLOOR && Math.abs(m.x - EAGLE_X) < 30) {
           p.lecimy = true;
@@ -10747,11 +11098,169 @@
         maxStamina: max + (patrolLevel(s.patrolXp[rank]) - 1) * T.patrolLevelBonus, eatT: 0, order: null,
         cooldowns: { grenade: 0, bomb: 0, dynamite: 0, mine: 0 },
         actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
-        spitT: 0, recoil: 0, firing: false,
+        spitT: 0, recoil: 0, firing: false, autoAttack: false, state: 'active', draggedBy: null, rescueCarrier: null,
       })),
     };
     emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X, towerSceneFocus: true });
     return { ok: true, msg: 'Star Patrol called' };
+  }
+
+  const AMBULANCE_QUOTES = [
+    'juz nic sie nie da zrobić!', 'wstrzykuję substancję pozakosmiczną', 'udało się',
+    'będziesz miał kutasa zamiast kciuka', 'albo nosa, heehee', 'spowrotem na front żołnieżu',
+  ];
+  const patrolMember = (s, id) => s.invasion?.patrol?.members.find((m) => m.id === id);
+
+  function releasePatrolCarrier(s, id) {
+    for (const body of s.invasion?.patrol?.members || []) {
+      if (body.rescueCarrier !== id && body.draggedBy !== id) continue;
+      body.rescueCarrier = null;
+      body.draggedBy = null;
+    }
+  }
+
+  function killPatrolMember(s, m) {
+    if (m.state !== 'active') return;
+    releasePatrolCarrier(s, m.id);
+    if (m.lift?.phase === 'riding') {
+      const e = elevById(s, m.lift.id);
+      if (e) m.floor = clamp(Math.round(e.pos), C.MIN_FLOOR, C.FLOORS - 1);
+    }
+    s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== m.id); });
+    delete m.lift;
+    Object.assign(m, { hp: 0, state: 'dead', draggedBy: null, rescueCarrier: null,
+      order: null, firing: false, beam: null, eatT: 0, aboard: false, grouped: false });
+    patrolDropHeld(s, m);
+    if (s.invasion.patrol.finale) {
+      const a = s.invasion.aliens.find((alien) => alien.id === s.invasion.patrol.finale.id);
+      if (a && a.state === 'active') { a.mode = 'wander'; a.fallen = false; }
+      s.invasion.patrol.finale = null;
+      s.invasion.patrol.members.forEach((member) => { member.firing = false; });
+    }
+    emit(s, 'alarm', m.name + ' has fallen. Bring them to the waste lift for the space ambulance.', { floor: m.floor, x: m.x });
+  }
+
+  function dragPatrolMember(s, carrierId, memberId) {
+    const body = patrolMember(s, memberId);
+    const crew = s.crew.find((c) => c.id === carrierId);
+    const soldier = patrolMember(s, carrierId);
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Rescue requires an active shift.' };
+    if (!body || body.state !== 'dead' || body.rescueCarrier !== null ||
+        s.spaceAmbulance.patientId === memberId || s.spaceAmbulance.queue.includes(memberId)) return { ok: false, msg: 'That body is unavailable.' };
+    if (carrierId === memberId || (!crew && !soldier)) return { ok: false, msg: 'Choose an available carrier.' };
+    if (soldier) {
+      if (soldier.state !== 'active' || soldier.hp <= 0 || soldier.stamina <= 0 || soldier.eatT > 0 ||
+          soldier.aboard || s.invasion.patrol.finale) return { ok: false, msg: 'That patrol member is unavailable.' };
+      releasePatrolCarrier(s, carrierId);
+      patrolDropHeld(s, soldier);
+      if (soldier.lift?.phase !== 'riding') delete soldier.lift;
+      soldier.team = null;
+      soldier.grouped = false;
+      soldier.order = { type: 'drag', target: memberId };
+    } else {
+      if (!commandCrew(s, carrierId, body.floor, body.x, { type: 'dragPatrol', id: memberId }))
+        return { ok: false, msg: 'That staff member is unavailable.' };
+      crew.goalQueue = [];
+    }
+    body.rescueCarrier = carrierId;
+    return { ok: true, msg: (crew || soldier).name + ' is going to recover ' + body.name + '.' };
+  }
+
+  function deliverPatrolBody(s, body) {
+    body.floor = -1;
+    body.x = C.LITTER_LIFT_X;
+    body.draggedBy = null;
+    body.rescueCarrier = null;
+    if (!s.spaceAmbulance.queue.includes(body.id)) s.spaceAmbulance.queue.push(body.id);
+    emit(s, 'info', body.name + ' is waiting for the space ambulance.', { floor: -1, x: body.x });
+  }
+
+  function updatePatrolRescue(s, dt) {
+    const members = s.invasion?.patrol?.members || [];
+    for (const body of members) {
+      if (body.state !== 'dead' || body.rescueCarrier === null) continue;
+      const crew = s.crew.find((c) => c.id === body.rescueCarrier);
+      const soldier = members.find((m) => m.id === body.rescueCarrier);
+      const carrier = crew || soldier;
+      const assigned = crew ? crew.hp > 0 && !crew.exhausted && !['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(crew.state) &&
+        crew.goal?.intent?.type === 'dragPatrol' && crew.goal.intent.id === body.id :
+        soldier && soldier.state === 'active' && soldier.hp > 0 && soldier.order?.type === 'drag' && soldier.order.target === body.id;
+      if (!carrier || !assigned) { releasePatrolCarrier(s, body.rescueCarrier); continue; }
+      if (soldier) {
+        if (s.invasion.phase === 'done') actorRiding(s, soldier, dt);
+        if (soldier.lift?.phase === 'riding') continue;
+        if (body.draggedBy === soldier.id) {
+          if (soldier.floor !== -1 && !soldier.lift) soldier.stairsOnly = true;
+          if (patrolMoveTo(s, soldier, -1, C.LITTER_LIFT_X, dt)) {
+            deliverPatrolBody(s, body);
+            soldier.order = null;
+            continue;
+          }
+        } else if (patrolMoveTo(s, soldier, body.floor, body.x, dt)) {
+          body.draggedBy = soldier.id;
+        }
+      }
+      if (body.draggedBy === carrier.id) {
+        body.floor = carrier.floor;
+        body.x = carrier.x;
+      }
+    }
+    const amb = s.spaceAmbulance;
+    if (amb.phase === 'idle' && amb.queue.length) {
+      amb.patientId = amb.queue.shift();
+      amb.phase = 'arriving';
+      amb.timer = 0;
+      amb.quote = null;
+      amb.quoteIndex = -1;
+    }
+    if (amb.phase === 'idle') return;
+    const patient = patrolMember(s, amb.patientId);
+    if (!patient) return;
+    let remaining = dt;
+    if (amb.phase === 'arriving') {
+      const amount = Math.min(remaining, Math.max(0, T.spaceAmbulanceArrival - amb.timer));
+      amb.timer += amount;
+      remaining -= amount;
+      if (amb.timer + 1e-9 < T.spaceAmbulanceArrival) return;
+      amb.phase = 'treating';
+      amb.timer = 0;
+      patient.state = 'reviving';
+    }
+    amb.timer = Math.min(T.spaceAmbulanceTreatment, amb.timer + remaining);
+    const index = Math.min(5, Math.floor(amb.timer / (T.spaceAmbulanceTreatment / 6)));
+    while (amb.quoteIndex < index) {
+      amb.quoteIndex++;
+      amb.quote = AMBULANCE_QUOTES[amb.quoteIndex];
+      emit(s, 'info', amb.quote, { floor: -2, x: C.LITTER_LIFT_X });
+    }
+    if (amb.timer + 1e-9 < T.spaceAmbulanceTreatment) return;
+    Object.assign(patient, { state: 'active', hp: patient.maxHp, stamina: patient.maxStamina,
+      floor: -1, x: C.LITTER_LIFT_X, draggedBy: null, rescueCarrier: null, order: null, aboard: false });
+    Object.assign(amb, { phase: 'idle', patientId: null, timer: 0, quote: null, quoteIndex: -1 });
+    emit(s, 'good', patient.name + ' has been revived by the space ambulance.', { floor: -1, x: C.LITTER_LIFT_X });
+  }
+
+  function updateCurvinoxRetaliation(s, dt) {
+    const p = s.invasion?.patrol;
+    if (!p) return;
+    for (const a of s.invasion.aliens) {
+      if (a.type !== 'curvinox' || a.state !== 'active' || a.mode === 'drop' || a.mode === 'surrender' ||
+          a.lift || a.fallen || a.hostage?.phase === 'locked') continue;
+      const target = p.members.find((m) => m.state === 'active' && m.hp > 0 && !m.lift && !m.aboard &&
+        m.floor === a.floor && Math.abs(m.x - a.x) <= 110 &&
+        ((m.order?.type === 'shoot' && m.order.target === a.id) || (p.finale?.id === a.id && m.firing)));
+      if (!target) continue;
+      a.retaliationT = (a.retaliationT || 0) + dt;
+      if (a.retaliationT < T.curvinoxRetaliationInterval) continue;
+      a.retaliationT -= T.curvinoxRetaliationInterval;
+      if (rnd(s) >= T.curvinoxRetaliationChance) continue;
+      const hit = rnd(s) < T.curvinoxRetaliationHitChance;
+      alienBeam(s, a, hit ? target.x : target.x + 18, 0.35);
+      if (!hit) continue;
+      target.hp = Math.max(0, target.hp - T.curvinoxPatrolDamage);
+      emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: Math.sign(target.x - a.x) || 1, big: target.hp <= 0 });
+      if (target.hp <= 0) killPatrolMember(s, target);
+    }
   }
 
   function callAlienPolice(s) {
@@ -10885,6 +11394,7 @@
     const live = liveAliens(s);
     if (inv.patrol) {
       updateStarPatrol(s, dt);
+      updateCurvinoxRetaliation(s, dt);
       if (inv.phase === 'done') return;
     } else if (!live.length) {
       inv.phase = 'done';
@@ -11103,6 +11613,7 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    updateMultitasking(s);
     const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
       .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode, roomSide: a.roomSide }]));
     s.cryingChildren.forEach((a) => before.set(a, { floor: a.floor, x: a.x, state: a.state,
@@ -11149,6 +11660,7 @@
     updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
+    updatePatrolRescue(s, dt);
     updateEmergencyResponse(s, dt);
     if (s.over) return;
     for (const e of s.elevators) {
@@ -11174,6 +11686,7 @@
       trySpawnDogInvasion(s);
       trySpawnBirdInvasion(s);
     }
+    updateMultitasking(s);
     updateAnimalWatch(s);
     updateFloorCare(s);
     updatePatrol(s, dt);
@@ -11205,6 +11718,7 @@
     const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    if (object(s) && s.spaceAmbulance === undefined) s.spaceAmbulance = { phase: 'idle', patientId: null, queue: [], timer: 0, quote: null, quoteIndex: -1 };
     if (object(s) && s.difficulty === undefined) s.difficulty = 'hardcore';
     if (object(s) && s.construction === undefined) s.construction = null;
     if (object(s) && s.superBoostT === undefined) s.superBoostT = 0;
@@ -11234,6 +11748,9 @@
     if (object(s) && Array.isArray(s.crew)) s.crew.forEach((c) => {
       if (object(c) && c.level === undefined && c.xp === undefined) { c.level = 1; c.xp = 0; }
       if (!object(c)) return;
+      if (c.multitasking === undefined) c.multitasking = 0;
+      if (c.multitaskingOn === undefined) c.multitaskingOn = false;
+      if (c.goalQueue === undefined) c.goalQueue = [];
       if (c.bonusXp === undefined) c.bonusXp = 0;
       if (c.bonusLevels === undefined) c.bonusLevels = 0;
       if (c.abilityCooldowns === undefined) c.abilityCooldowns = { rescue: 0, ambulance: 0, revive: 0, speed: 0 };
@@ -11302,6 +11819,10 @@
         if (inv.explosives === undefined) inv.explosives = [];
         if (Array.isArray(inv.patrol?.members)) inv.patrol.members.forEach((m) => {
           if (!object(m)) return;
+          if (m.state === undefined) m.state = m.hp <= 0 ? 'dead' : 'active';
+          if (m.draggedBy === undefined) m.draggedBy = null;
+          if (m.rescueCarrier === undefined) m.rescueCarrier = null;
+          if (m.autoAttack === undefined) m.autoAttack = false;
           if (m.xp === undefined) m.xp = 0;
           if (m.level === undefined) m.level = patrolLevel(m.xp);
           if (m.cooldowns === undefined) m.cooldowns = { grenade: 0, bomb: 0, dynamite: 0, mine: 0 };
@@ -11495,6 +12016,10 @@
       typeof a.terror.fleeing === 'boolean' && Number.isFinite(a.terror.destination) &&
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
+      Number.isInteger(c.multitasking) && c.multitasking >= 0 && c.multitasking <= 3 &&
+      typeof c.multitaskingOn === 'boolean' && (!c.multitaskingOn || c.multitasking > 0) &&
+      Array.isArray(c.goalQueue) && c.goalQueue.length <= c.multitasking * 3 &&
+      (c.multitaskingOn || c.goalQueue.length === 0) && c.goalQueue.every(validQueuedAction) &&
       (c.blastRagT === undefined || (Number.isFinite(c.blastRagT) && c.blastRagT >= 0 && c.blastRagT <= 0.6)) &&
       (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
@@ -11564,10 +12089,15 @@
       known(C.ROLES, c.role) && typeof c.name === 'string' && typeof c.state === 'string' &&
       (c.task === null || typeof c.task === 'string' || Number.isFinite(c.task)) &&
       (c.goal === null || (position(c.goal) && (c.goal.intent === null || object(c.goal.intent)))) &&
+      (!['reviveDaniel', 'reviveChildren'].includes(c.goal?.intent?.type) || c.goal.intent.progress === undefined ||
+        (Number.isFinite(c.goal.intent.progress) && c.goal.intent.progress >= 0 &&
+          c.goal.intent.progress < knockoutRevivalSeconds(c) && c.state === 'idle')) &&
       (!(c.goal?.intent?.type === 'use' && c.goal.intent.progress !== undefined) ||
-        (c.item?.type === 'extinguisher' && c.state === 'idle' && c.floor === c.goal.floor &&
-          c.x === c.goal.x && Number.isFinite(c.goal.intent.progress) && c.goal.intent.progress >= 0 &&
-          c.goal.intent.progress < C.EXTINGUISH_SECONDS)) &&
+        (c.state === 'idle' && c.floor === c.goal.floor && c.x === c.goal.x &&
+          Number.isFinite(c.goal.intent.progress) && c.goal.intent.progress >= 0 &&
+          (c.goal.intent.revival === true ? ['medkit', 'advancedMedkit'].includes(c.item?.type) &&
+            c.goal.intent.progress < knockoutRevivalSeconds(c) :
+            c.item?.type === 'extinguisher' && c.goal.intent.progress < C.EXTINGUISH_SECONDS))) &&
       validRestock(c) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
     const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving'].includes(d.phase) &&
@@ -11871,6 +12401,7 @@
     const validAlien = (a) => position(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
       Number.isInteger(a.floor) && a.x >= 0 && a.x <= C.WORLD_W &&
       Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
+      (a.retaliationT === undefined || Number.isFinite(a.retaliationT) && a.retaliationT >= 0) &&
       ['active', 'ko', 'dead', 'arrested'].includes(a.state) && Array.isArray(a.seen) &&
       (a.type === 'perveesaurus' ? (object(a.hostage) &&
         ['travel', 'wait', 'locked', 'negotiating', 'breach'].includes(a.hostage.phase) &&
@@ -11905,6 +12436,19 @@
       (a.accidentT === undefined || (Number.isFinite(a.accidentT) && a.accidentT >= 0 && a.accidentT <= 1 &&
         ['shock', 'burn', 'bump', 'dirty'].includes(a.accidentKind)));
     const validPatrolMember = (m) => position(m) && Number.isInteger(m.floor) && ['captain', 'slim', 'fat'].includes(m.rank) &&
+      ['active', 'dead', 'reviving'].includes(m.state) && typeof m.autoAttack === 'boolean' &&
+      (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
+        Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&
+        (m.order.shots === undefined ? m.order.shotTimer === undefined :
+          Number.isInteger(m.order.shots) && m.order.shots >= 1 && m.order.shots < 9 &&
+          Number.isFinite(m.order.shotTimer) && m.order.shotTimer > 0 && m.order.shotTimer <= T.patrolFireInterval + 1e-7 &&
+          s.invasion.aliens.some((a) => a.id === m.order.target && a.heldBy === m.id)))) &&
+      (m.state === 'active' ? m.hp > 0 && m.draggedBy === null && m.rescueCarrier === null : m.hp === 0) &&
+      (m.draggedBy === null || Number.isInteger(m.draggedBy) && m.draggedBy === m.rescueCarrier) &&
+      (m.rescueCarrier === null || Number.isInteger(m.rescueCarrier) &&
+        (s.crew.some((c) => c.id === m.rescueCarrier && c.goal?.intent?.type === 'dragPatrol' && c.goal.intent.id === m.id) ||
+        s.invasion.patrol.members.some((carrier) => carrier.id === m.rescueCarrier && carrier.state === 'active' &&
+          carrier.order?.type === 'drag' && carrier.order.target === m.id))) &&
       (m.blastRagT === undefined || (Number.isFinite(m.blastRagT) && m.blastRagT >= 0 && m.blastRagT <= 0.6)) &&
       Number.isInteger(m.xp) && m.xp >= 0 && m.level === patrolLevel(m.xp) && s.patrolXp[m.rank] === m.xp &&
       Number.isFinite(m.hp) && m.hp >= 0 && m.hp <= m.maxHp && Number.isFinite(m.stamina) && m.stamina >= 0 && m.stamina <= m.maxStamina &&
@@ -11917,7 +12461,27 @@
       charge.remaining <= PATROL_WEAPONS[charge.type].fuse && Number.isInteger(charge.owner) &&
       s.invasion.patrol?.members.some((m) => m.id === charge.owner) && typeof charge.armed === 'boolean' &&
       Number.isFinite(charge.sniffT) && charge.sniffT >= 0 && charge.sniffT < 3;
-    if (!object(s) || (s.version !== 2 && s.version !== 3) ||
+    const validAmbulance = () => {
+      const a = s.spaceAmbulance;
+      if (!object(a) || !['idle', 'arriving', 'treating'].includes(a.phase) || !Array.isArray(a.queue) ||
+          new Set(a.queue).size !== a.queue.length || !Number.isFinite(a.timer) || a.timer < 0 ||
+          !Number.isInteger(a.quoteIndex) || a.quoteIndex < -1 || a.quoteIndex > 5 ||
+          (a.quoteIndex === -1 ? a.quote !== null : a.quote !== AMBULANCE_QUOTES[a.quoteIndex])) return false;
+      const members = s.invasion?.patrol?.members || [];
+      if (members.some((m) => m.state === 'reviving' && (a.phase !== 'treating' || a.patientId !== m.id))) return false;
+      const reservations = members.filter((m) => m.rescueCarrier !== null).map((m) => m.rescueCarrier);
+      if (new Set(reservations).size !== reservations.length) return false;
+      if (!a.queue.every((id) => members.some((m) => m.id === id && m.state === 'dead' && m.rescueCarrier === null &&
+          m.floor === -1 && m.x === C.LITTER_LIFT_X))) return false;
+      if (a.phase === 'idle') return a.patientId === null && a.timer === 0 && a.quoteIndex === -1;
+      const patient = members.find((m) => m.id === a.patientId);
+      return !!patient && !a.queue.includes(a.patientId) && patient.rescueCarrier === null &&
+        patient.floor === -1 && patient.x === C.LITTER_LIFT_X &&
+        (a.phase === 'arriving' ? patient.state === 'dead' && a.timer < T.spaceAmbulanceArrival && a.quoteIndex === -1 :
+          patient.state === 'reviving' && a.timer < T.spaceAmbulanceTreatment &&
+          a.quoteIndex === Math.min(5, Math.floor(a.timer / (T.spaceAmbulanceTreatment / 6))));
+    };
+    if (!object(s) || (s.version !== 2 && s.version !== 3) || !validAmbulance() ||
         !object(s.achievements) || !object(s.achievements.unlocked) ||
         typeof s.achievements.upgradesIndexed !== 'boolean' || typeof s.achievements.collectionIndexed !== 'boolean' ||
         !Object.entries(s.achievements.unlocked).every(([id, value]) => Object.prototype.hasOwnProperty.call(ACHIEVEMENT_BY_ID, id) && value === true) ||
@@ -12235,6 +12799,9 @@
       for (const key of Object.keys(C.UPGRADES)) {
         if (s.upgrades[key]) s.achievements.unlocked['upgrade:' + key] = true;
       }
+      for (const c of s.crew) {
+        for (let tier = 1; tier <= c.multitasking; tier++) s.achievements.unlocked['upgrade:multitasking' + tier] = true;
+      }
       s.achievements.upgradesIndexed = true;
     }
     if (!s.achievements.collectionIndexed) {
@@ -12253,10 +12820,14 @@
   KOE.sim = {
     ACHIEVEMENTS,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
-    commandCrew, moveCrewTo, patrolCommand, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    commandCrew: (s, id, floor, x, intent) => {
+      const ok = commandCrew(s, id, floor, x, intent);
+      if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
+      return ok;
+    }, moveCrewTo, patrolCommand, dragPatrolMember, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
-    setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, loungeSafe, startFire, hasChatPartner, battleWorkers,
+    setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,

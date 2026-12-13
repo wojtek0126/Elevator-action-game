@@ -333,16 +333,22 @@
       list.appendChild(button);
     });
     const patrol = state.invasion?.patrol;
-    if (patrol?.phase === 'hunt') {
+    if (patrol && (patrol.phase === 'hunt' || patrol.members.some((m) => m.hp <= 0))) {
+      for (const id of selectedPatrol) {
+        if (!patrol.members.some((m) => m.id === id && m.hp > 0 && m.state !== 'reviving')) selectedPatrol.delete(id);
+      }
+      renderer.view.selectedPatrol = [...selectedPatrol];
+      const activeMembers = patrol.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
       const all = document.createElement('button');
       all.type = 'button';
-      all.className = 'crew-card patrol-card' + (patrol.members.every((m) => selectedPatrol.has(m.id)) ? ' selected' : '');
+      all.className = 'crew-card patrol-card' + (activeMembers.length && activeMembers.every((m) => selectedPatrol.has(m.id)) ? ' selected' : '');
+      all.disabled = !activeMembers.length || patrol.phase !== 'hunt';
       all.dataset.crewFocus = 'patrol-all';
       all.setAttribute('aria-label', locale.t('Select whole Star Patrol. Double-click to focus the group.'));
       all.innerHTML = '<span class="crew-icon">🪖</span><span class="crew-copy"><strong>SELECT WHOLE STAR PATROL</strong><small>Double-click to focus the group</small></span>';
       all.addEventListener('click', (event) => {
         selectPatrol('all');
-        if (event.detail === 0 || patrolFocusDoubleClick('all', event)) focusPatrol(patrol.members);
+        if (event.detail === 0 || patrolFocusDoubleClick('all', event)) focusPatrol(activeMembers);
         else $('canvas-hint').textContent = 'Star Patrol selected · click to move, click an alien to shoot.';
         updateCrew();
       });
@@ -350,9 +356,18 @@
       patrol.members.forEach((m) => {
         const card = document.createElement('div');
         card.className = 'crew-card patrol-card' + (selectedPatrol.has(m.id) ? ' selected' : '');
-        const order = m.eatT > 0 ? 'eating a hamburger' : m.order ? m.order.type : 'idle';
-        const burger = m.stamina <= 0 && !(m.eatT > 0);
-        const trick = m.rank === 'captain' && patrol.holdFire && !patrol.finale;
+        const fallen = m.hp <= 0 || m.state === 'dead';
+        const reviving = m.state === 'reviving';
+        const ambulance = state.spaceAmbulance;
+        const awaitingAmbulance = ambulance?.patientId === m.id || ambulance?.queue.includes(m.id);
+        const assignedCarrier = m.rescueCarrier != null;
+        const order = reviving ? 'In space ambulance · ' +
+          Math.ceil(Math.max(0, C.TUNING.spaceAmbulanceTreatment - ambulance.timer)) + 's' :
+          fallen ? awaitingAmbulance ? 'Awaiting space ambulance' : m.draggedBy ? 'Being dragged to rubbish collection' :
+          assignedCarrier ? 'Carrier on the way' : 'Fallen: drag to rubbish collection' :
+          m.eatT > 0 ? 'eating a hamburger' : m.order ? m.order.type : 'idle';
+        const burger = !fallen && !reviving && m.stamina <= 0 && !(m.eatT > 0);
+        const trick = !fallen && !reviving && m.rank === 'captain' && patrol.holdFire && !patrol.finale;
         const level = Math.max(1, Math.min(9, m.level || 1));
         const thresholds = C.TUNING.patrolXpThresholds || [0, 10, 25, 45, 70, 100, 140, 190, 250];
         const maxLevel = level === 9;
@@ -360,7 +375,13 @@
         const needed = maxLevel ? 1 : thresholds[level] - thresholds[level - 1];
         const xp = maxLevel ? 'MAX LEVEL · ' + (m.xp || 0) + ' XP' : earned + '/' + needed + ' XP TO LV ' + (level + 1);
         card.innerHTML = '<button type="button" class="crew-icon" data-focus-icon="true" data-crew-focus="patrol-icon-' + m.id + '" aria-label="' + escapeHtml(locale.t('Double-click to focus') + ' ' + m.name) + '" title="' + escapeHtml(locale.t('Double-click to focus')) + '">🪖</button><span class="crew-copy"><strong>' + escapeHtml(m.name) + ' · LV ' + level + '</strong><small>Star Patrol ' + (m.rank === 'captain' ? 'captain' : 'recruit') + ' · ' + escapeHtml(order) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + (maxLevel ? 1 : earned) + '" max="' + needed + '" aria-label="' + escapeHtml(m.name + ' level progress: ' + xp) + '"></progress>' +
-          '<span class="crew-conditions">' + (burger ? '<button type="button" data-act="burger">🍔 BURGER</button>' : '') + (trick ? '<button type="button" data-act="trick">ASK FOR TRICK</button>' : '') + '</span></span>' +
+          '<span class="crew-conditions">' + (fallen && !reviving && !assignedCarrier && !awaitingAmbulance ? '<button type="button" data-act="drag">SPACE AMBULANCE</button>' : '') +
+          (!fallen && !reviving ? '<button type="button" data-act="autoAttack" data-crew-focus="patrol-auto-' + m.id +
+            '" aria-pressed="' + !!m.autoAttack + '" title="' +
+            escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
+            '"' + (patrol.phase !== 'hunt' || state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
+            (m.autoAttack ? 'STOP AUTO ATTACK' : 'AUTO ATTACK') + '</button>' : '') +
+          (burger ? '<button type="button" data-act="burger">🍔 BURGER</button>' : '') + (trick ? '<button type="button" data-act="trick">ASK FOR TRICK</button>' : '') + '</span></span>' +
           '<span class="crew-health">HP ' + Math.ceil(m.hp) + '/' + m.maxHp + '<br>STA ' + Math.ceil(m.stamina) + '/' + m.maxStamina + '</span>';
         card.tabIndex = 0;
         card.setAttribute('role', 'group');
@@ -369,8 +390,14 @@
         card.dataset.crewFocus = 'patrol-card-' + m.id;
         card.addEventListener('click', (event) => {
           const act = event.target.dataset && event.target.dataset.act;
-          if (act) {
+          if (act === 'drag') {
+            openPatrolRescueMenu(event.clientX, event.clientY, m);
+          } else if (act === 'autoAttack') {
+            showToast(sim.patrolCommand(state, m.id, { type: 'autoAttack', enabled: !m.autoAttack }).msg);
+          } else if (act) {
             showToast(sim.patrolCommand(state, m.id, { type: act }).msg);
+          } else if (fallen || reviving) {
+            if (!reviving) focusPatrol([m]);
           } else if (event.target.closest('[data-focus-icon]')) {
             if (event.detail === 0 || patrolFocusDoubleClick('member-' + m.id, event)) {
               selectPatrol(m.id);
@@ -388,6 +415,10 @@
         card.addEventListener('keydown', (event) => {
           if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
           event.preventDefault();
+          if (fallen || reviving) {
+            if (!reviving) openPatrolRescueMenu(event.clientX || 20, event.clientY || 100, m);
+            return;
+          }
           selectPatrol(m.id);
           $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
           updateCrew();
@@ -412,6 +443,7 @@
       (c.torch ? ' Wearing an emergency torch.' : '') +
       (c.survivalInstinct ? ' Survival Instinct: avoids B2.' : '') +
       (c.lootLust ? (c.lootLustOn !== false ? ' Loot Lust: seeks collectibles.' : ' Loot Lust: disabled.') : '') +
+      (c.multitasking ? ' Multitasking Tier ' + c.multitasking + ': ' + (c.goalQueue?.length || 0) + ' queued goals.' : '') +
       (c.carRespect ? ' Car Respect Tier ' + c.carRespect + '.' : '') +
       (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
     const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
@@ -440,6 +472,12 @@
     $('loot-lust-crew').disabled = !c || c.role !== 'manager' || !c.lootLust || !!state.over || state.dayEnded || state.won ||
       (!looting && unavailable);
     $('loot-lust-crew').title = 'Requires Loot Lust training. The manager seeks collectibles when idle; manual orders take priority.';
+    const multitasking = !!c?.multitaskingOn;
+    $('multitasking-crew').textContent = multitasking ? 'STOP MULTITASKING' : 'MULTITASKING';
+    $('multitasking-crew').setAttribute('aria-pressed', String(multitasking));
+    $('multitasking-crew').disabled = !c?.multitasking || !!state.over || state.dayEnded || state.won ||
+      (!multitasking && unavailable);
+    $('multitasking-crew').title = 'Right-click to queue up to 3, 6 or 9 goals. Disabling clears pending goals, not the current task.';
     $('animal-watch-crew').textContent = c && c.animalWatch ? 'STOP ANIMAL WATCH' : 'ANIMAL WATCH';
     $('animal-watch-crew').setAttribute('aria-pressed', String(!!c && c.animalWatch));
     $('animal-watch-crew').disabled = !c || c.role !== 'janitor' || !!state.over || state.dayEnded || state.won ||
@@ -949,17 +987,21 @@
     Object.keys(C.UPGRADES).forEach((key) => {
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
-      const individual = key === 'survivalInstinct' || respect || key === 'lootLust';
-      const owned = respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
+      const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
+      const individual = key === 'survivalInstinct' || respect || key === 'lootLust' || !!multitaskingTier;
+      const owned = multitaskingTier ? trainee?.multitasking >= multitaskingTier :
+        respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = (item.requires && !state.upgrades[item.requires]) ||
+      const prerequisiteLocked = (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
+        (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
+      const requiredLabel = multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
+        key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
@@ -1356,7 +1398,9 @@
   function selectPatrol(id, additive) {
     lastPatrolClick = null;
     if (id === 'all') {
-      (state.invasion?.patrol?.members || []).forEach((m) => selectedPatrol.add(m.id));
+      selectedPatrol.clear();
+      (state.invasion?.patrol?.members || []).filter((m) => m.hp > 0 && m.state !== 'reviving')
+        .forEach((m) => selectedPatrol.add(m.id));
     } else if (id === null) {
       selectedPatrol.clear();
     } else if (additive) {
@@ -1443,7 +1487,8 @@
   }
 
   function patrolWeaponOrder(type, target, fuse) {
-    const members = (state.invasion?.patrol?.members || []).filter((m) => selectedPatrol.has(m.id));
+    const members = (state.invasion?.patrol?.members || []).filter((m) =>
+      m.hp > 0 && m.state !== 'reviving' && selectedPatrol.has(m.id));
     if (!members.length) {
       showToast('Select a Star Patrol member.');
       return;
@@ -1460,7 +1505,8 @@
     const h = alien.hostage;
     if (alien.state !== 'active' || !h || !['locked', 'negotiating', 'breach'].includes(h.phase)) return;
     const patrol = state.invasion?.patrol;
-    const captain = patrol?.phase === 'hunt' && patrol.members.find((member) => member.rank === 'captain');
+    const captain = patrol?.phase === 'hunt' && patrol.members.find((member) =>
+      member.rank === 'captain' && member.hp > 0 && member.state !== 'reviving');
     const unavailable = !captain || !!patrol.finale || captain.eatT > 0 || captain.stamina <= 0 ||
       !!state.over || state.won || state.dayEnded;
     const options = [{
@@ -1490,10 +1536,38 @@
     $('canvas-hint').textContent = 'Locked WC · hostages: ' + h.hostageIds.length + ' · ' + Math.ceil(h.remaining) + 's left.';
   }
 
+  function openPatrolRescueMenu(x, y, member) {
+    if (member.hp > 0 || member.state === 'reviving') return;
+    const ambulance = state.spaceAmbulance;
+    if (member.rescueCarrier != null || ambulance?.patientId === member.id || ambulance?.queue.includes(member.id)) {
+      openMenu(x, y, [{ label: member.rescueCarrier != null ? 'Carrier on the way' : 'Awaiting space ambulance', useful: false }]);
+      return;
+    }
+    const available = !state.over && !state.won && !state.dayEnded;
+    const staff = state.crew.filter((c) => c.hp > 0 && !c.exhausted &&
+      !['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state));
+    const patrol = state.invasion?.patrol;
+    const survivors = (patrol?.members || []).filter((m) =>
+      m.id !== member.id && m.hp > 0 && m.stamina > 0 && m.state !== 'reviving' && !m.aboard &&
+      !(m.eatT > 0) && !patrol.finale);
+    openMenu(x, y, [...staff, ...survivors].map((carrier) => ({
+      label: carrier.name + ' · Drag ' + member.name + ' to rubbish collection',
+      useful: available,
+      run: () => { showToast(sim.dragPatrolMember(state, carrier.id, member.id).msg); updateUi(); },
+    })));
+    $('canvas-hint').textContent = 'Deliver fallen Star Patrol to rubbish collection for space ambulance revival.';
+  }
+
+  function fallenPatrolAt(point, floor) {
+    return state.invasion?.patrol?.members.find((m) => m.hp <= 0 && m.state !== 'reviving' &&
+      m.lift?.phase !== 'riding' && m.floor === floor && Math.abs(m.x - point.x) <= 12);
+  }
+
   // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
   function patrolOrderAt(point, floor, stairs) {
     const p = state.invasion?.patrol;
-    const members = (p?.members || []).filter((member) => selectedPatrol.has(member.id));
+    const members = (p?.members || []).filter((member) =>
+      member.hp > 0 && member.state !== 'reviving' && selectedPatrol.has(member.id));
     if (!members.length) return false;
     const team = members.length > 1 ? members.map((member) => member.id) : null;
     const msgs = members.map((m, i) => sim.patrolCommand(state, m.id,
@@ -1504,24 +1578,42 @@
   }
 
   // Left click on an alien (also a knocked-out one) opens attack / trick / finish-off actions.
-  function patrolAlienMenu(event, point, floor) {
+  function patrolAlienMenu(event, point, floor, quick = false) {
     const p = state.invasion?.patrol;
     if (p?.phase !== 'hunt') return false;
-    const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && Math.abs(a.x - point.x) < 9 &&
+    const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && a.lift?.phase !== 'riding' &&
+      !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && Math.abs(a.x - point.x) < 9 &&
       a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
     if (!alien) return false;
-    const chosen = p.members.filter((m) => selectedPatrol.has(m.id));
-    const squad = chosen.length ? chosen : p.members;
+    const living = p.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
+    const chosen = living.filter((m) => selectedPatrol.has(m.id));
+    const squad = chosen.length ? chosen : living;
+    if (!squad.length) {
+      showToast('No living Star Patrol members are available.');
+      return true;
+    }
     const team = squad.length > 1 ? squad.map((m) => m.id) : null;
     const order = (type) => () => {
       const msgs = squad.map((m) => sim.patrolCommand(state, m.id, { type, target: alien.id, team }));
       showToast((msgs.find((r) => r.ok) || msgs[0]).msg);
       updateCrew();
     };
+    if (quick) {
+      if (p.holdFire && alien.state === 'active') showToast('Hold fire! Ask the last alien for a trick.');
+      else order(alien.state === 'ko' ? 'finish' : 'shoot')();
+      $('context-menu').hidden = true;
+      return true;
+    }
     const options = [];
     if (alien.state === 'ko') options.push({ label: 'Finish off KOed alien', run: order('finish') });
-    else options.push({ label: 'Attack alien', run: order('shoot') });
-    if (chosen.length) {
+    else if (!p.holdFire) options.push({ label: 'Attack alien', run: order('shoot') });
+    if ((!p.holdFire || alien.state === 'ko') && !p.finale && !alien.heldBy) {
+      squad.filter((m) => m.level >= 3).forEach((m) => options.push({
+        label: m.name + ' · CQC execution',
+        run: () => { showToast(sim.patrolCommand(state, m.id, { type: 'execution', target: alien.id }).msg); updateCrew(); },
+      }));
+    }
+    if (chosen.length && (!p.holdFire || alien.state === 'ko') && !p.finale) {
       if (state.upgrades.patrolGrenades) options.push({ label: 'Throw grenade · 3s fuse', run: () => patrolWeaponOrder('grenade', alien.id, 3) });
       if (state.upgrades.patrolBomb) options.push({ label: 'Drop bomb · 6s fuse', run: () => patrolWeaponOrder('bomb', alien.id, 6) });
       if (state.upgrades.patrolDynamite) options.push({ label: 'Use dynamite', fuse: true, run: (fuse) => patrolWeaponOrder('dynamite', alien.id, fuse) });
@@ -1563,30 +1655,99 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    const fallen = fallenPatrolAt(point, floor);
+    if (fallen) {
+      openPatrolRescueMenu(event.clientX, event.clientY, fallen);
+      return;
+    }
+    const hostageAlien = (state.invasion?.aliens || []).find((a) => {
+      const h = a.hostage;
+      const toilet = h && sim.toiletLocations(state)[h.toiletIndex];
+      return a.state === 'active' && h && ['locked', 'negotiating', 'breach'].includes(h.phase) &&
+        toilet?.floor === floor && Math.abs(toilet.x - point.x) < 12;
+    });
+    if (hostageAlien) {
+      openHostageMenu(event.clientX, event.clientY, hostageAlien);
+      return;
+    }
+    if (patrolAlienMenu(event, point, floor, true)) return;
     if (selectedPatrol.size && patrolOrderAt(point, floor)) {
       $('context-menu').hidden = true;
       return;
     }
     const manager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
+    const selected = state.crew.find((c) => c.id === selectedCrew);
+    const bin = state.bins.find((b) => b.floor === floor && Math.abs(b.x - point.x) < 18);
+    const janitors = [selectedCrew, ...extraSelected].map((id) => state.crew.find((c) => c.id === id))
+      .filter((c) => c?.role === 'janitor');
+    if (bin && janitors.length) {
+      const candidates = janitors.map((c) => ({
+        worker: c,
+        action: sim.crewActions(state, c.id, floor, bin.x).find((a) =>
+          a.intent?.type === 'litter' && a.intent.action === 'empty' && a.useful !== false),
+      })).filter(({ action }) => action)
+        .sort((a, b) => Math.abs(a.worker.floor - floor) * C.FLOOR_H + Math.abs(a.worker.x - bin.x) -
+          Math.abs(b.worker.floor - floor) * C.FLOOR_H - Math.abs(b.worker.x - bin.x));
+      $('context-menu').hidden = true;
+      let message = 'No selected janitor can empty this bin.';
+      for (const { worker, action } of candidates) {
+        const result = worker.multitaskingOn ? sim.queueCrewAction(state, worker.id, action) :
+          { ok: sim.performAction(state, worker.id, action), msg: action.label };
+        if (result.ok) {
+          message = result.msg;
+          break;
+        }
+        message = worker.multitaskingOn ? result.msg : 'That action could not be completed.';
+      }
+      showToast(message);
+      updateUi();
+      return;
+    }
+    if (selected?.multitaskingOn && !extraSelected.size) {
+      const actions = sim.crewActions(state, selected.id, floor, point.x)
+        .filter((action) => action.useful !== false && (action.intent || action.inc !== undefined) &&
+          Math.abs(action.x - point.x) <= 12);
+      const queue = (action) => {
+        showToast(sim.queueCrewAction(state, selected.id, action).msg);
+        updateUi();
+      };
+      if (actions.length === 1) {
+        queue(actions[0]);
+        $('context-menu').hidden = true;
+        return;
+      }
+      if (actions.length > 1) {
+        openMenu(event.clientX, event.clientY, actions.map((action) => ({ label: action.label, run: () => queue(action) })));
+        return;
+      }
+    }
     const targetAction = manager && sim.crewActions(state, manager.id, floor, point.x)
       .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal', 'collectCelebrityBag'].includes(action.intent?.type) &&
         Math.abs(action.x - point.x) <= 10)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
     if (targetAction) {
       $('context-menu').hidden = true;
-      showToast(sim.performAction(state, manager.id, targetAction) ? targetAction.label : 'That action could not be completed.');
+      showToast(manager.multitaskingOn ? sim.queueCrewAction(state, manager.id, targetAction).msg :
+        sim.performAction(state, manager.id, targetAction) ? targetAction.label : 'That action could not be completed.');
       updateUi();
       return;
     }
     const ids = [selectedCrew, ...extraSelected].filter((id) => state.crew.some((c) => c.id === id));
-    const moved = ids.filter((id) => sim.moveCrewTo(state, id, floor, point.x));
+    const results = ids.map((id) => {
+      const c = state.crew.find((person) => person.id === id);
+      return { id, result: c.multitaskingOn ? sim.queueCrewAction(state, id, { floor, x: point.x }) :
+        { ok: sim.moveCrewTo(state, id, floor, point.x) } };
+    });
+    const moved = results.filter(({ result }) => result.ok).map(({ id }) => id);
     $('context-menu').hidden = true;
     if (!moved.length) {
-      showToast('Selected staff cannot move right now.');
+      showToast(results.find(({ result }) => result.msg)?.result.msg || 'Selected staff cannot move right now.');
       return;
     }
     const names = moved.map((id) => state.crew.find((c) => c.id === id).name);
-    showToast(names.join(', ') + (names.length > 1 ? ' are' : ' is') + ' heading to floor ' + sim.floorLabel(floor) + '.');
+    showToast(results.find(({ result }) => !result.ok && result.msg)?.result.msg ||
+      results.find(({ result }) => result.msg)?.result.msg ||
+      names.join(', ') + (names.length > 1 ? ' are' : ' is') + ' heading to floor ' + sim.floorLabel(floor) + '.');
     updateUi();
   }
 
@@ -1618,6 +1779,11 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    const fallen = fallenPatrolAt(point, floor);
+    if (fallen) {
+      openPatrolRescueMenu(event.clientX, event.clientY, fallen);
+      return;
+    }
     const lockedToilet = sim.toiletLocations(state).find((spot) => spot.floor === floor && spot.lockedBy != null && Math.abs(spot.x - point.x) < 14);
     const hostageAlien = lockedToilet && state.invasion?.aliens.find((alien) => alien.id === lockedToilet.lockedBy &&
       ['locked', 'negotiating', 'breach'].includes(alien.hostage?.phase));
@@ -1626,7 +1792,8 @@
       return;
     }
     const patrolHead = (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
-      m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 && point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
+      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 &&
+      point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
@@ -2019,6 +2186,11 @@
       const c = state.crew.find((person) => person.id === selectedCrew);
       const result = sim.setLootLust(state, selectedCrew, c ? c.lootLustOn === false : true);
       showToast(result.msg);
+      updateUi();
+    });
+    $('multitasking-crew').addEventListener('click', () => {
+      const c = state.crew.find((person) => person.id === selectedCrew);
+      showToast(sim.setMultitasking(state, selectedCrew, !c?.multitaskingOn).msg);
       updateUi();
     });
     $('animal-watch-crew').addEventListener('click', () => {

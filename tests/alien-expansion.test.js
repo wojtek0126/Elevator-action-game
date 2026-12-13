@@ -65,6 +65,60 @@ function tuning(values, run) {
   try { return run(); } finally { Object.assign(T, before); }
 }
 
+test('level-3 CQC execution chases, holds and fires exactly nine shots before crediting the kill', () => {
+  const { s, p, a } = fight();
+  const m = p.members[1];
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'execution', target: a.id }).ok, false);
+  Object.assign(m, { level: 3, xp: 25, maxHp: 140, hp: 140, maxStamina: 140, stamina: 140, floor: 4, x: 120 });
+  s.patrolXp.slim = 25;
+  Object.assign(a, { state: 'ko', koT: 120, floor: 4, x: 220 });
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'execution', target: a.id }).ok, true);
+  advance(s, 0.1);
+  assert.notEqual(a.heldBy, m.id, 'member must travel before contact');
+  for (let i = 0; i < 500 && !a.heldBy; i++) advance(s, 0.05);
+  assert.equal(a.heldBy, m.id);
+  assert.equal(m.order.shots, 1);
+  const before = m.xp;
+  advance(s, 0.6);
+  assert.ok(m.order.shots < 9 && a.state !== 'dead');
+  const loaded = sim.deserialize(sim.serialize(s));
+  const start = s.events.filter((e) => e.sfx === 'gunfire').length;
+  const shotsAlready = m.order.shots;
+  advance(s, 2);
+  advance(loaded, 2);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.equal(shotsAlready + s.events.filter((e) => e.sfx === 'gunfire').length - start, 9);
+  assert.equal(a.state, 'dead');
+  assert.equal(m.xp, before + 5);
+  assert.equal(p.members[0].say, 'tepy chuj');
+  assert.ok(s.achievements.unlocked['alienKill:cqc']);
+  assert.ok(s.achievements.unlocked['alienKill:patrolGun']);
+});
+
+test('CQC execution respects cease-fire, locks, interruption and member level', () => {
+  const { s, p, a } = fight();
+  const m = p.members[0];
+  Object.assign(m, { level: 3, xp: 25, maxHp: 240, hp: 240, maxStamina: 240, stamina: 240, x: 195 });
+  s.patrolXp.captain = 25;
+  Object.assign(a, { state: 'active', floor: 4, x: 200 });
+  p.holdFire = true;
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'execution', target: a.id }).ok, false);
+  p.holdFire = false;
+  a.heldBy = p.members[1].id;
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'execution', target: a.id }).ok, false);
+  a.heldBy = null;
+  a.state = 'ko';
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'execution', target: a.id }).ok, true);
+  sim.step(s, 0, opts);
+  assert.equal(a.heldBy, m.id);
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'move', floor: 4, x: 260 }).ok, true);
+  assert.equal(a.heldBy, null);
+  assert.equal(a.state, 'ko');
+  advance(s, 2);
+  assert.notEqual(a.state, 'dead');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('milestone waves begin on shift 3, roll once and preserve existing invasion actors', () => {
   tuning({ alienWaveChance: 1 }, () => {
     const early = state(2);

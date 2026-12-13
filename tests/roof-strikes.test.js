@@ -111,6 +111,7 @@ test('injured tenants stop travelling and return after first aid, or leave with 
       const medic = s.crew.find((c) => c.role === 'medic');
       Object.assign(medic, { floor: inc.floor, x: inc.x, item: { type: 'medkit', uses: 1 } });
       assert.equal(sim.applyItem(s, medic, { inc: inc.id }), true);
+      if (inc.severity === 'medium') advance(s, 3.1);
       if (inc.severity === 'serious') {
         assert.equal(p.state, 'injured');
         assert.equal(inc.stabilized, true);

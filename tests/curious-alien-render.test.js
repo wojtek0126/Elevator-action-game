@@ -193,6 +193,61 @@ test('patrol covers ears, uses multi-barrel gun and explosion effects expire', (
   } finally { h.close(); }
 });
 
+test('Patrol damage appears at half HP, worsens at low HP and fallen members stop standing', () => {
+  const h = harness();
+  try {
+    const member = { id: 1, x: 170, floor: 1, face: 1, rank: 'member', minigun: true,
+      hp: 51, maxHp: 100, stamina: 100, maxStamina: 100, state: 'active' };
+    h.state.invasion.patrol = { phase: 'hunt', t: 1, members: [member] };
+    assert.ok(!h.draw().some((r) => r.color === '#a5464e'));
+    member.hp = 50;
+    const battered = h.draw();
+    assert.ok(battered.some((r) => r.color === '#a5464e'));
+    assert.ok(!battered.some((r) => r.color === '#713042'));
+    member.hp = 20;
+    const before = JSON.stringify(h.state);
+    assert.ok(h.draw().some((r) => r.color === '#713042'));
+    assert.equal(JSON.stringify(h.state), before);
+    Object.assign(member, { hp: 0, state: 'dead', draggedBy: 20 });
+    const fallen = h.draw();
+    assert.ok(!fallen.some((r) => r.color === '#666d72'));
+    assert.ok(fallen.some((r) => r.color === '#d7c6a1'));
+    assert.notDeepEqual(fallen, battered);
+    member.state = 'reviving';
+    const hidden = h.draw();
+    assert.ok(!hidden.some((r) => r.color === '#666d72' || r.color === '#d7c6a1' || r.color === '#8e283c'));
+  } finally { h.close(); }
+});
+
+test('space ambulance arrives below B1 and treats hidden patients after the invasion ends', () => {
+  const h = harness();
+  try {
+    const patient = { id: 1, x: config.LITTER_LIFT_X, floor: -1, rank: 'member',
+      hp: 0, state: 'dead', maxHp: 100, stamina: 0, maxStamina: 100 };
+    Object.assign(h.state.invasion, { phase: 'done', patrol: { phase: 'gone', members: [patient] } });
+    h.state.spaceAmbulance = { phase: 'arriving', patientId: 1, queue: [], timer: 0, quote: null, quoteIndex: -1 };
+    const approaching = h.draw().find((r) => r.color === '#d6e5ec' && r.width === 54);
+    assert.ok(approaching);
+    assert.equal(approaching.y, h.renderer.feetY(-2) - 30);
+    h.state.spaceAmbulance.timer = config.TUNING.spaceAmbulanceArrival;
+    const parked = h.draw().find((r) => r.color === '#d6e5ec' && r.width === 54);
+    assert.equal(parked.x, config.LITTER_LIFT_X - 27);
+    assert.ok(approaching.x > parked.x);
+    Object.assign(h.state.spaceAmbulance, { phase: 'treating', timer: 10, quote: 'udało się', quoteIndex: 2 });
+    patient.state = 'reviving';
+    const before = JSON.stringify(h.state);
+    const treating = h.draw();
+    assert.equal(JSON.stringify(h.state), before);
+    assert.ok(treating.some((r) => r.color === '#79e9dc'));
+    assert.ok(treating.some((r) => r.color === '#fff8dc'));
+    assert.ok(!treating.some((r) => r.color === '#8e283c'));
+    h.state.invasion = null;
+    assert.ok(h.draw().some((r) => r.color === '#d6e5ec' && r.width === 54));
+    h.state.spaceAmbulance.phase = 'idle';
+    assert.ok(!h.draw().some((r) => r.color === '#d6e5ec' && r.width === 54));
+  } finally { h.close(); }
+});
+
 test('fatal alien blasts show body parts while blood-stain mess remains after particles fade', () => {
   const h = harness();
   try {
