@@ -54,9 +54,41 @@ test('Suckodoodlers have elephant features, cards and their own rocket', () => {
       cards: { phase: 'cards', seat: 0 } })];
     const before = JSON.stringify(h.state);
     const rectangles = h.draw();
-    assert.ok(rectangles.some((r) => r.color === '#9eaccb' && r.width === 2 && r.height === 5));
+    assert.ok(rectangles.some((r) => r.color === '#9eaccb' && r.width === 14 && r.height === 11));
+    assert.ok(rectangles.some((r) => r.color === '#6b517b' && r.width === 6 && r.height === 7));
+    assert.ok(rectangles.some((r) => r.color === '#34303b' && r.width === 4));
     assert.ok(rectangles.some((r) => r.color === '#f4ead4' && r.width === 5));
     assert.ok(rectangles.some((r) => r.color === '#ad7fbe'));
+    assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
+test('Suckodoodler walking, card play, held and knockout poses animate without changing state', () => {
+  const h = harness();
+  try {
+    const a = alien({ id: 8, type: 'suckodoodler', look: 1, cards: { phase: 'canteen', seat: 0 } });
+    h.state.invasion.aliens = [a];
+    const before = JSON.stringify(h.state);
+    const skin = (rects) => rects.filter((r) => ['#caa69b', '#9e796f', '#ead1c1', '#446878', '#77a1a1', '#30364b'].includes(r.color))
+      .map((r) => [r.x, r.y, r.width, r.height]);
+    assert.notDeepEqual(skin(h.draw(1)), skin(h.draw(1.13)), 'walk and trunk should move');
+    a.cards.phase = 'cards';
+    const card = (t) => h.draw(t).find((r) => r.color === '#f4ead4' && r.width === 5);
+    assert.notEqual(card(1).y, card(1.5).y, 'card hand should move');
+    a.cards.phase = 'roof';
+    const standing = h.draw().find((r) => r.color === '#caa69b' && r.width === 14);
+    a.heldBy = 23;
+    const held = h.draw().find((r) => r.color === '#caa69b' && r.width === 14);
+    assert.ok(held.movedY < standing.movedY, 'execution lifts the elephant sprite');
+    delete a.heldBy;
+    a.state = 'ko';
+    const ko = h.draw();
+    assert.ok(ko.some((r) => r.color === '#ffeb3b'), 'knockout stars remain visible');
+    a.state = 'active';
+    a.dynamite = { remaining: 5 };
+    assert.ok(h.draw().some((r) => r.color === '#9d343d'), 'attached dynamite remains visible');
+    delete a.dynamite;
+    a.cards.phase = 'canteen';
     assert.equal(JSON.stringify(h.state), before);
   } finally { h.close(); }
 });

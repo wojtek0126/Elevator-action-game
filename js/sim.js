@@ -11080,6 +11080,7 @@
           m.recoil = 0.12;
           m.beam = { x: t.x, ox: m.x, floor: m.floor, t: 0.18, d: 0.18, hit: true };
           emit(s, 'sfx', null, { sfx: 'gunfire', floor: m.floor, x: m.x });
+          emit(s, 'blood', null, { floor: t.floor, x: t.x, dir: m.face || 1, big: true });
         }
         if (o.shots === 9) {
           killAlien(s, t, 'was executed by the Star Patrol', m.id, 'cqc');

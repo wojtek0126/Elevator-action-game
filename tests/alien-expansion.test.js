@@ -78,6 +78,10 @@ test('level-3 CQC execution chases, holds and fires exactly nine shots before cr
   for (let i = 0; i < 500 && !a.heldBy; i++) advance(s, 0.05);
   assert.equal(a.heldBy, m.id);
   assert.equal(m.order.shots, 1);
+  let blood = s.events.filter((e) => e.kind === 'blood');
+  assert.equal(blood.length, 1);
+  assert.deepEqual({ floor: blood[0].floor, x: blood[0].x, dir: blood[0].dir, big: blood[0].big },
+    { floor: a.floor, x: a.x, dir: m.face, big: true });
   const before = m.xp;
   advance(s, 0.6);
   assert.ok(m.order.shots < 9 && a.state !== 'dead');
@@ -88,6 +92,9 @@ test('level-3 CQC execution chases, holds and fires exactly nine shots before cr
   advance(loaded, 2);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
   assert.equal(shotsAlready + s.events.filter((e) => e.sfx === 'gunfire').length - start, 9);
+  blood = s.events.filter((e) => e.kind === 'blood');
+  assert.equal(blood.length, 9);
+  assert.ok(blood.every((e) => e.big && e.floor === a.floor && e.dir === m.face));
   assert.equal(a.state, 'dead');
   assert.equal(m.xp, before + 5);
   assert.equal(p.members[0].say, 'tepy chuj');

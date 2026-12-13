@@ -2450,42 +2450,98 @@
       text(g, '7777', x - 8, y - 4, '#fff4dc');
     }
 
-    function drawAlien(g, a, t) {
-      if (a.type === 'suckodoodler') {
-        const x = Math.round(a.x);
-        const y = feetY(a.floor);
-        const skin = ['#9eaccb', '#caa69b', '#98bfa8'][a.look % 3];
-        const seated = a.cards?.phase === 'cards';
-        px(g, x - 5, y - 18, 10, 8, skin);
-        px(g, x - 7, y - 15, 2, 3, skin);
-        px(g, x + 5, y - 15, 2, 3, skin);
-        px(g, x - 3, y - 16, 1, 1, '#151722');
-        px(g, x + 2, y - 16, 1, 1, '#151722');
-        px(g, x + (a.face || 1) * 4, y - 12, 2, 5, skin);
-        px(g, x - 5, y - 10, 10, 7, '#6b517b');
-        px(g, x - 4, y - 3, 3, seated ? 2 : 3, '#30364b');
-        px(g, x + 1, y - 3, 3, seated ? 2 : 3, '#30364b');
-        px(g, x + (a.face || 1) * 6, y - 8, 4, 2, '#384450');
-        if (seated) {
-          px(g, x + (a.cards.seat ? -10 : 6), y - 7, 5, 4, '#f4ead4');
-          px(g, x + (a.cards.seat ? -9 : 7), y - 6, 1, 2, '#b63c51');
-        }
-        return;
+    function drawSuckodoodler(g, a, t) {
+      const x = Math.round(a.x);
+      const y = feetY(a.floor);
+      const f = a.face || 1;
+      const palette = [
+        ['#9eaccb', '#7584a6', '#d2d8e5', '#6b517b', '#9d7ca6'],
+        ['#caa69b', '#9e796f', '#ead1c1', '#446878', '#77a1a1'],
+        ['#98bfa8', '#6d977e', '#c9e2c7', '#8a554f', '#c48d6a'],
+      ][(a.look || 0) % 3];
+      const [skin, shade, light, sweater, trim] = palette;
+      const seated = a.cards?.phase === 'cards' && !a.heldBy;
+      const moving = !a.heldBy && !seated && ['toilet', 'canteen', 'roof'].includes(a.cards?.phase) &&
+        (!a.lift || a.lift.phase === 'walking');
+      const stride = moving ? Math.round(Math.sin(t * 11 + a.id) * 2) : 0;
+      const sway = seated ? Math.round(Math.sin(t * 3 + a.id) * 1) : moving ? Math.abs(stride) : Math.round(Math.sin(t * 2 + a.id) * 0.5);
+      const headY = y - 27 - sway;
+
+      px(g, x - 3, y - 9 - sway, 6, 7, sweater);
+      px(g, x - 3, y - 4 - sway, 6, 1, trim);
+      px(g, x - 2, y - 8 - sway, 1, 4, trim);
+      px(g, x + 1, y - 8 - sway, 1, 4, trim);
+      if (seated) {
+        px(g, x - 5, y - 3, 5, 2, '#30364b');
+        px(g, x + 1, y - 3, 5, 2, '#30364b');
+      } else {
+        px(g, x - 3 + stride, y - 3, 2, 3, '#30364b');
+        px(g, x + 1 - stride, y - 3, 2, 3, '#30364b');
+        px(g, x - 4 + stride, y - 1, 3, 1, '#1d2434');
+        px(g, x + 1 - stride, y - 1, 3, 1, '#1d2434');
       }
+      const arm = seated ? Math.round(Math.sin(t * 4 + a.id) * 2) : stride;
+      px(g, x - 5, y - 9 - sway + arm, 2, 5, sweater);
+      px(g, x + 3, y - 9 - sway - arm, 2, 5, sweater);
+      px(g, x - 5, y - 5 - sway + arm, 2, 2, skin);
+      px(g, x + 3, y - 5 - sway - arm, 2, 2, skin);
+
+      px(g, x - 8, headY + 2, 16, 12, shade);
+      px(g, x - 7, headY + 1, 14, 11, skin);
+      px(g, x - 6, headY, 12, 2, light);
+      px(g, x - 10, headY + 5, 3, 4, skin);
+      px(g, x + 7, headY + 5, 3, 4, skin);
+      px(g, x - 9, headY + 6, 1, 2, shade);
+      px(g, x + 8, headY + 6, 1, 2, shade);
+      px(g, x - 5, headY + 4, 4, 1, '#34303b');
+      px(g, x - 4, headY + 5, 3, 1, '#34303b');
+      px(g, x + 1, headY + 4, 4, 1, '#34303b');
+      px(g, x + 1, headY + 5, 3, 1, '#34303b');
+      px(g, x - 3, headY + 6, 2, 1, '#e8d9bc');
+      px(g, x + 2, headY + 6, 2, 1, '#e8d9bc');
+      px(g, x - 2 + f, headY + 7, 1, 1, '#151722');
+      px(g, x + 2 + f, headY + 7, 1, 1, '#151722');
+      const trunkSway = Math.round(Math.sin(t * (moving ? 8 : 3) + a.id) * 1);
+      px(g, x - 2 + f, headY + 8, 4, 3, shade);
+      px(g, x - 1 + f + trunkSway, headY + 10, 3, 4, skin);
+      px(g, x + f + trunkSway, headY + 13, 3, 2, shade);
+      px(g, x - 4, headY + 10, 2, 2, light);
+      px(g, x + 4, headY + 10, 2, 2, light);
+
+      if (seated) {
+        const handX = x + (a.cards.seat ? -10 : 5);
+        px(g, handX, y - 9 - sway + arm, 5, 4, '#f4ead4');
+        px(g, handX + 1, y - 8 - sway + arm, 1, 2, '#b63c51');
+      } else if (a.beam) {
+        px(g, x + f * 5 - (f < 0 ? 5 : 0), y - 10 - sway, 5, 2, '#384450');
+        px(g, x + f * 9 - (f < 0 ? 2 : 0), y - 10 - sway, 2, 1, '#f48a85');
+      }
+    }
+
+    function drawAlien(g, a, t) {
+      const body = a.type === 'suckodoodler' ? drawSuckodoodler : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
       if (a.heldBy) {
         g.save();
         g.translate(0, -11);
-        drawAlienBody(g, a, t);
+        body(g, a, t);
         g.restore();
+      } else if (a.type === 'suckodoodler' && (a.state === 'ko' || a.fallen)) {
+        g.save();
+        g.translate(Math.round(a.x), fy - 3);
+        g.rotate(f * Math.PI / 2);
+        g.translate(-Math.round(a.x), -(fy - 3));
+        body(g, a, t);
+        g.restore();
+        if (a.state === 'ko') drawKnockoutStars(g, a.x, fy - 8, t);
       } else if (a.flip > 0) {
         const prog = 1 - a.flip;
         g.save();
         g.translate(Math.round(a.x), fy - 8);
         g.rotate(-f * Math.PI * 2 * prog);
         g.translate(-Math.round(a.x), -(fy - 8) - Math.round(Math.sin(prog * Math.PI) * 14));
-        drawAlienBody(g, a, t);
+        body(g, a, t);
         g.restore();
       } else if (a.ragT > 0 && a.state === 'active') {
         const prog = 1 - a.ragT / 0.4;
@@ -2494,7 +2550,7 @@
         g.translate(Math.round(a.x), fy - 6);
         g.rotate(tilt);
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
-        drawAlienBody(g, a, t);
+        body(g, a, t);
         g.restore();
       } else if (a.searching && a.state === 'active') {
         const bx = Math.round(a.x);
@@ -2503,10 +2559,10 @@
         g.scale(1, 0.72);
         g.rotate(f * (0.2 + Math.sin(t * 9) * 0.07));
         g.translate(-bx, -fy);
-        drawAlienBody(g, a, t);
+        body(g, a, t);
         g.restore();
         if (Math.floor(t * 8) % 2) px(g, bx + f * 9, fy - 3, 2, 1, '#ffe082');
-      } else drawAlienBody(g, a, t);
+      } else body(g, a, t);
       if (a.dynamite) drawAttachedDynamite(g, a, t);
     }
 
