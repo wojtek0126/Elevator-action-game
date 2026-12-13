@@ -147,7 +147,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 20);
+  assert.equal(starters.length, 21);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);
@@ -200,4 +200,55 @@ test('each staff expansion unlocks another hire per specialist role and persists
     }
   }
   assert.equal(state.crew.filter((c) => c.role === 'manager').length, 1);
+});
+
+test('SHP trims trip cash while positive tasks give scaled relief and a little joy', () => {
+  const s = sim.createState(4);
+  assert.equal(sim.shpCashPenalty(s), 0);
+  s.shp = 1500;
+  assert.equal(sim.shpCashPenalty(s), 0.15);
+  s.shp = 9000;
+  assert.equal(sim.shpCashPenalty(s), config.TUNING.shpCashPenaltyMax);
+  s.shp = 2000;
+  const joy = s.joyTotal;
+  sim.positiveTask(s, 2);
+  assert.equal(s.shp, 2000 - 2 - 8);
+  assert.equal(s.joyTotal, joy + config.TUNING.positiveTaskJoy);
+  s.shp = 0;
+  sim.positiveTask(s, 2);
+  assert.equal(s.shp, 0);
+});
+
+test('managers collect SHP-proof tips that persist and expire', () => {
+  const s = sim.createState(5);
+  s.shp = 5000;
+  const manager = s.crew.find((c) => c.role === 'manager');
+  s.cashTips.push({ id: s.nextId++, floor: manager.floor, x: manager.x + 60, money: 20, age: 0 });
+  const action = sim.crewActions(s, manager.id, manager.floor, manager.x + 60).find((item) => item.intent?.type === 'collectTip');
+  assert.ok(action);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.cashTips.length, 1);
+  const money = s.money;
+  manager.x += 60;
+  sim.updateCashTips(s, 0.1);
+  assert.equal(s.cashTips.length, 0);
+  assert.equal(s.money, money + 20);
+  loaded.cashTips[0].age = config.TUNING.tipSeconds - 0.05;
+  sim.updateCashTips(loaded, 0.1);
+  assert.equal(loaded.cashTips.length, 0);
+});
+
+test('relief lovers can visit again at high SHP and every love event removes extra SHP', () => {
+  const s = sim.createState(6);
+  s.loversDay = s.day;
+  assert.equal(sim.spawnLovers(s), null);
+  s.shp = 1000;
+  const date = sim.spawnLovers(s, true);
+  assert.equal(date.relief, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const fresh = sim.createState(7);
+  fresh.shp = 1000;
+  assert.equal(sim.spawnLovers(fresh, true).relief, true);
+  assert.equal(fresh.loversDay, 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(fresh)));
 });

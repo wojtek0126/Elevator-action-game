@@ -182,6 +182,24 @@
     if (removed) emit(s, 'good', '-' + removed + ' SHP');
   }
 
+  // Share of trip cash lost to SHP; manager-collected tips and presents are never reduced.
+  function shpCashPenalty(s) {
+    return Math.min(T.shpCashPenaltyMax, Math.max(0, s.shp || 0) / T.shpCashPenaltyPer);
+  }
+  function shpRelief(s, base) {
+    return base + Math.min(T.shpReliefMax, Math.floor(Math.max(0, s.shp || 0) * T.shpReliefRate));
+  }
+  // Completed positive work removes more SHP when SHP is high and brightens the tower a little.
+  function positiveTask(s, base) {
+    removeShp(s, shpRelief(s, base));
+    const joy = T.positiveTaskJoy * (s.superBoostT > 0 ? 4 : 1);
+    s.joyTotal += joy;
+    s.stats.joyDay += joy;
+  }
+  function loveRelief(s, base) {
+    removeShp(s, Math.min(T.loveReliefMax, Math.round(base + Math.max(0, s.shp || 0) * 0.01)));
+  }
+
   // Nothing nice happening? The SUPER bar and the joy multiplier slowly cool down.
   function coolDown(s, dt) {
     s.idleT = (s.idleT || 0) + dt;
@@ -477,6 +495,7 @@
       furniture: C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false })),
       holidayRollDay: 0,
       reindeerGifts: [],
+      cashTips: [],
       cryingChildren: [],
       lovers: null,
       loversDay: 0,
@@ -1284,7 +1303,7 @@
     joy *= s.superBoostT > 0 ? 4 : s.superT > 0 ? 2 : 1;
     if (cab) joy *= 1 - (cab.dirt || 0) / 250; // nobody enjoys a filthy cab
     joy = Math.round(joy);
-    const cash = joy / 8;
+    const cash = joy / 8 * (1 - shpCashPenalty(s));
     s.joyTotal += joy;
     s.money += cash;
     s.stats.delivered++;
@@ -1292,6 +1311,18 @@
     s.stats.joyDay += joy;
     s.stats.moneyDay += cash;
     if (joy >= 90) emit(s, 'float', '+' + joy, { floor: p.floor, x: p.x, color: '#ffe066' });
+    if (p.mood >= T.utterlyHappy) {
+      if (s.shp > 0) {
+        const relief = Math.min(s.shp, 1);
+        s.shp -= relief;
+        s.divineShpOffset += relief;
+      }
+      if (s.cashTips.length < T.tipMax && rnd(s) < T.tipChance) {
+        const money = Math.round(rint(s, 10, 25) * (1 + progress(s.day)));
+        s.cashTips.push({ id: s.nextId++, floor: p.floor, x: clamp(p.x, 20, C.WORLD_W - 20), money, age: 0 });
+        emit(s, 'info', '💵 ' + p.name + ' left a $' + money + ' tip. The manager can collect it.', { floor: p.floor, x: p.x });
+      }
+    }
     if (s.superBar >= 100) superEvent(s);
   }
 
@@ -1883,8 +1914,8 @@
       other.floor === person.floor && Math.abs(other.x - person.x) <= 30);
   }
 
-  function spawnLovers(s) {
-    if (s.over || s.won || s.dayEnded || s.lovers || s.loversDay === s.day || s.people.length > 138) return null;
+  function spawnLovers(s, relief = false) {
+    if (s.over || s.won || s.dayEnded || s.lovers || (!relief && s.loversDay === s.day) || s.people.length > 138) return null;
     const pair = [
       spawnPerson(s, 0, 2, 'regular'),
       spawnPerson(s, 0, 2, 'regular'),
@@ -1894,12 +1925,13 @@
       state: 'loverWalk', x: 20 + i * 7, elev: null, leg: null, chatted: true,
     }));
     s.lovers = { ids: pair.map((p) => p.id), phase: 'seeking', lift: null, destination: null, age: 0 };
-    s.loversDay = s.day;
+    if (relief) s.lovers.relief = true;
+    else s.loversDay = s.day;
     unlockAchievement(s, 'event:lovers');
     s.idleT = 0;
     chargeSuper(s, 10);
-    emit(s, 'info', 'An adult couple entered the lobby, looking for an empty elevator.',
-      { floor: 0, x: 24 });
+    emit(s, 'info', relief ? '💞 Despite the chaos, an adult couple entered the lobby, looking for an empty elevator.' :
+      'An adult couple entered the lobby, looking for an empty elevator.', { floor: 0, x: 24 });
     return s.lovers;
   }
 
@@ -2189,6 +2221,7 @@
         chargeSuper(s, 10);
         emit(s, 'good', 'Love in elevator ' + e.id + '! A private date: +600 joy over 12 seconds, -10% durability.',
           { floor: f, x: doorX(e.idx) });
+        loveRelief(s, date.relief ? T.loveReliefBase * 2 : T.loveReliefBase);
       }
       return false;
     }
@@ -2529,6 +2562,7 @@
           chargeSuper(s, 10);
           emit(s, 'good', 'Love in elevator ' + e.id + ': ' + a.name + ' and ' + b.name +
             ' found a spark. Full health and stamina; HR has left the chat.');
+          loveRelief(s, T.loveReliefBase);
         }
       }
       e.lovePairs = [];
@@ -2792,7 +2826,8 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
-    if (inc.type === 'mess') removeShp(s, inc.kind === 'dirty toilet' ? 2 : 1);
+    if (inc.type === 'mess') positiveTask(s, inc.kind === 'dirty toilet' ? 2 : 1);
+    else if (inc.type !== 'cat' && how && !/^(left|escaped|fled|recovered after)/.test(how)) positiveTask(s, 2);
     if (inc.type === 'mess' && inc.kind === 'dirty toilet') {
       s.achievements.toilets = Math.min(10, s.achievements.toilets + 1);
       unlockAchievement(s, 'toilet:1');
@@ -3189,6 +3224,7 @@
             s.idleT = 0;
             chargeSuper(s, 10);
             emit(s, 'good', 'Love between floors in elevator ' + e.id + ': ' + a.name + ' and ' + b.name + ' found a spark. Full health and stamina; the emergency stop found romance.');
+            loveRelief(s, T.loveReliefBase);
           }
         }
       }
@@ -5544,7 +5580,7 @@
         if (r.work >= 4 - 1e-7) {
           cab.dirt = 0;
           cab.soiled = null;
-          removeShp(s, 3);
+          positiveTask(s, 3);
           clearElevatorAssignments(s, cab, 'clean');
           r.cleanTarget = null;
           r.work = 0;
@@ -6216,6 +6252,7 @@
       return;
     }
     if (g?.intent?.type === 'openGift') openReindeerGift(s, c, g.intent.id);
+    if (g?.intent?.type === 'collectTip') collectCashTip(s, c, g.intent.id);
     if (g?.intent?.type === 'openTreeGift') openTreeGift(s, c, g.intent.index);
     if (g?.intent?.type === 'knockout') {
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
@@ -6403,6 +6440,33 @@
     const kind = gift.source === 'santa' ? 'Santa' : gift.source === 'recovered' ? 'recovered' : 'reindeer';
     emit(s, 'good', c.name + ' opened a ' + kind + ' present: +$' + gift.money + '!', { floor: gift.floor, x: gift.x });
     emit(s, 'float', '+$' + gift.money, { floor: gift.floor, x: gift.x, color: '#ffd700' });
+  }
+
+  function collectCashTip(s, c, id) {
+    const tip = s.cashTips.find((item) => item.id === id);
+    if (!tip || c.role !== 'manager' || c.floor !== tip.floor || Math.abs(c.x - tip.x) > 18) {
+      emit(s, 'info', 'Only the manager can collect a nearby tip.');
+      return;
+    }
+    s.cashTips.splice(s.cashTips.indexOf(tip), 1);
+    s.money += tip.money;
+    s.stats.moneyDay += tip.money;
+    emit(s, 'good', c.name + ' collected a $' + tip.money + ' tip. SHP cannot touch it!', { floor: tip.floor, x: tip.x });
+    emit(s, 'float', '+$' + tip.money, { floor: tip.floor, x: tip.x, color: '#9cff9c' });
+  }
+
+  function updateCashTips(s, dt) {
+    for (let i = s.cashTips.length - 1; i >= 0; i--) {
+      const tip = s.cashTips[i];
+      tip.age += dt;
+      if (tip.age >= T.tipSeconds) {
+        s.cashTips.splice(i, 1);
+        continue;
+      }
+      const manager = s.crew.find((c) => c.role === 'manager' && c.floor === tip.floor && Math.abs(c.x - tip.x) <= 6 &&
+        ['idle', 'walk', 'walking'].includes(c.state));
+      if (manager) collectCashTip(s, manager, tip.id);
+    }
   }
 
   function openTreeGift(s, c, index) {
@@ -6721,7 +6785,7 @@
       if (c.item.type === 'mop' && e && near(c.floor, doorX(e.idx)) && Math.abs(e.pos - c.floor) < 0.05 && !e.falling && (e.dirt > 0 || e.soiled)) {
         e.dirt = 0;
         e.soiled = null;
-        removeShp(s, 3);
+        positiveTask(s, 3);
         clearElevatorAssignments(s, e, 'clean');
         emit(s, 'good', '✨ ' + c.name + ' turbo-mopped elevator ' + e.id + '. Sparkling!');
         ok = true;
@@ -6780,6 +6844,10 @@
         }));
     }
     if (c.role === 'manager') {
+      s.cashTips.filter((tip) => tip.floor === floor && Math.abs(tip.x - x) < 24).forEach((tip) => {
+        out.push({ icon: '💵', label: 'Collect $' + tip.money + ' tip', floor, x: tip.x,
+          intent: { type: 'collectTip', id: tip.id }, useful: true });
+      });
       s.reindeerGifts.filter((gift) => gift.floor === floor && Math.abs(gift.x - x) < 24).forEach((gift) => {
         out.push({ icon: '🎁', label: gift.source ? 'Open Christmas present' : 'Open reindeer present', floor, x: gift.x,
           intent: { type: 'openGift', id: gift.id }, useful: true });
@@ -7043,6 +7111,15 @@
       }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, inc.floor, inc.x, { type: 'knockout', id: inc.id });
+    }
+    if (action.intent?.type === 'collectTip') {
+      const tip = s.cashTips.find((item) => item.id === action.intent.id);
+      if (s.over || s.won || s.dayEnded || c.role !== 'manager' || !tip) {
+        emit(s, 'info', 'Only the manager can collect a nearby tip.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, tip.floor, tip.x, { type: 'collectTip', id: tip.id });
     }
     if (action.intent?.type === 'openGift') {
       const gift = s.reindeerGifts.find((item) => item.id === action.intent.id);
@@ -7455,12 +7532,13 @@
           const bin = s.bins.find((b) => b.floor === c.floor);
           if (bin && litter.action === 'clean' && bin.dirty) {
             bin.dirty = false;
-            removeShp(s, 1);
+            positiveTask(s, 1);
             emit(s, 'good', c.name + ' cleaned the dirty bin.');
           } else if (bin && litter.action === 'empty' && bin.fill > 0 &&
               (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1)) {
             bin.fill = 0;
             c.litterLoad = (c.litterLoad || 0) + 1;
+            positiveTask(s, 0);
             emit(s, 'good', c.name + ' collected a litter bag.');
           }
           nextLitterJob(s, c);
@@ -7695,7 +7773,7 @@
         e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * crewWork(s, c));
         if (e.dirt <= 0) {
           e.soiled = null;
-          removeShp(s, 3);
+          positiveTask(s, 3);
           awardCrewXp(s, c);
         }
         if (e.dirt <= 0 && e.autoReturn === 'clean') {
@@ -9920,7 +9998,11 @@
     }
     updatePoisoning(s);
     trySpawnDaniel(s);
-    if (!opts.noPeople && !s.lovers && s.loversDay !== s.day && rnd(s) < dt / T.loversSpawnSeconds) spawnLovers(s);
+    if (!opts.noPeople && !s.lovers) {
+      if (s.loversDay !== s.day && rnd(s) < dt / T.loversSpawnSeconds) spawnLovers(s);
+      else if (s.shp >= T.loveReliefShp && isCooling(s) && rnd(s) < dt / T.loveReliefSeconds) spawnLovers(s, true);
+    }
+    updateCashTips(s, dt);
     updateLovers(s, dt);
     for (const e of s.elevators) e.held = false;
     updateCrew(s, dt, opts);
@@ -10071,6 +10153,7 @@
       });
       if (s.holidayRollDay === undefined) s.holidayRollDay = s.day;
       if (s.reindeerGifts === undefined) s.reindeerGifts = [];
+      if (s.cashTips === undefined) s.cashTips = [];
       if (s.cryingChildren === undefined) s.cryingChildren = [];
       if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
         if (object(children) && children.state === undefined) {
@@ -10599,7 +10682,8 @@
           !s.lovers.ids.every(Number.isInteger) || s.lovers.ids[0] === s.lovers.ids[1] ||
           !['seeking', 'riding', 'celebrating'].includes(s.lovers.phase) ||
           !Number.isFinite(s.lovers.age) || s.lovers.age < 0 || s.lovers.age >= T.loversWaitSeconds ||
-          s.loversDay === 0 || !Array.isArray(s.people) ||
+          (s.loversDay === 0 && s.lovers.relief !== true) || (s.lovers.relief !== undefined && s.lovers.relief !== true) ||
+          !Array.isArray(s.people) ||
           !s.lovers.ids.every((id) => s.people.some((p) => object(p) && p.id === id && p.kind === 'regular')) ||
           (s.lovers.lift !== null && !C.ELEVATORS.some((e) => e.id === s.lovers.lift && !e.service && e.floors.includes(0))) ||
           (s.lovers.phase !== 'seeking' && (!Number.isInteger(s.lovers.destination) ||
@@ -10650,6 +10734,12 @@
           !s.upgrades[key] || !Number.isInteger(day) || day < 1 || day > s.day) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
+        !Array.isArray(s.cashTips) || s.cashTips.length > T.tipMax ||
+        !s.cashTips.every((tip) => position(tip) && Number.isInteger(tip.floor) && tip.floor >= 0 && tip.floor < C.FLOORS &&
+          tip.x >= 0 && tip.x <= C.WORLD_W && Number.isInteger(tip.id) && tip.id > 0 && tip.id < s.nextId &&
+          Number.isInteger(tip.money) && tip.money >= 10 && tip.money <= 50 &&
+          Number.isFinite(tip.age) && tip.age >= 0 && tip.age < T.tipSeconds) ||
+        new Set(s.cashTips.map((tip) => tip.id)).size !== s.cashTips.length ||
         !Array.isArray(s.reindeerGifts) ||
         !s.reindeerGifts.every((gift) => position(gift) && Number.isInteger(gift.floor) && gift.floor >= 0 &&
           gift.x >= 0 && gift.x <= C.WORLD_W && Number.isInteger(gift.id) && gift.id > 0 && gift.id < s.nextId &&
@@ -10818,6 +10908,7 @@
           (intent.type === 'reviveDaniel' && !danielKnockoutTarget(s, intent.kind, intent.id)) ||
           (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||
+          (intent.type === 'collectTip' && !s.cashTips.some((tip) => tip.id === intent.id)) ||
           (intent.type === 'openTreeGift' && (!s.furniture[intent.index] ||
             s.furniture[intent.index].kind !== 'present' || s.furniture[intent.index].stolen)) ||
           (intent.type === 'use' && intent.inc !== undefined && !activeIncident(intent.inc) &&
@@ -10898,7 +10989,7 @@
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
-    planRoute, spawnPerson, spawnLovers, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
+    planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, responderCarX, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,

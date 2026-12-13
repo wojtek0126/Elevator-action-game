@@ -144,7 +144,9 @@
         renderer.focusFloor(ev.floor, ev.x);
         canvas.scrollIntoView({ block: 'nearest' });
       }
-      if (ev.tenantRevolt && !state.over) {
+      if (ev.tenantRevolt && !state.over && state.upgrades.focusUnderPressure) {
+        revoltMessage = ev.text;
+      } else if (ev.tenantRevolt && !state.over) {
         const previous = tenantFocus ? tenantFocus.previous : {
           cx: renderer.view.cx, cy: renderer.view.cy, zoom: renderer.view.zoom,
         };
@@ -203,6 +205,9 @@
     $('money').textContent = money(state.money);
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
     $('shp').textContent = Math.floor(state.shp).toLocaleString();
+    const cashPenalty = Math.round(sim.shpCashPenalty(state) * 100);
+    $('shp').title = cashPenalty ? locale.t('Trip cash reduced by SHP: -') + cashPenalty + '%' : '';
+    $('shp').classList.toggle('shp-draining', cashPenalty > 0);
     const superPct = Math.min(100, Math.floor(state.superBar || 0));
     $('super').textContent = state.superBoostT > 0 ? 'ACTIVE · ' + Math.ceil(state.superBoostT) + 's' : state.superT > 0 ? 'ACTIVE' : superPct + '%';
     $('super-fill').style.width = (state.superBoostT > 0 || state.superT > 0 ? 100 : superPct) + '%';
@@ -1369,6 +1374,7 @@
     $('canvas-hint').textContent = 'Choose a staff member and action on floor ' + sim.floorLabel(floor) + '.';
   }
 
+  let suppressTapUntil = 0;
   function setupCanvas() {
     renderer.resize();
     renderer.view.selected = selectedCrew;
@@ -1402,7 +1408,7 @@
     canvas.addEventListener('pointerup', (event) => {
       const wasDrag = dragging && dragging.moved;
       dragging = null;
-      if (event.button === 2) return;
+      if (event.button === 2 || pinch || performance.now() < suppressTapUntil) return;
       if (!wasDrag) handleCanvasClick(event);
     });
     canvas.addEventListener('contextmenu', (event) => {
@@ -1420,6 +1426,43 @@
       }
     });
     canvas.addEventListener('pointercancel', () => { dragging = null; });
+    let pinch = null;
+    const touchDistance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+    canvas.addEventListener('touchstart', (event) => {
+      if (event.touches.length !== 2) return;
+      event.preventDefault();
+      dragging = null;
+      tenantFocus = null;
+      const [a, b] = event.touches;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (a.clientX + b.clientX) / 2 - rect.left;
+      const my = (a.clientY + b.clientY) / 2 - rect.top;
+      pinch = { distance: touchDistance(a, b), zoom: renderer.view.zoom, world: renderer.screenToWorld(mx, my) };
+      $('context-menu').hidden = true;
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (event) => {
+      if (!pinch || event.touches.length !== 2) return;
+      event.preventDefault();
+      const [a, b] = event.touches;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (a.clientX + b.clientX) / 2 - rect.left;
+      const my = (a.clientY + b.clientY) / 2 - rect.top;
+      renderer.view.zoom = pinch.zoom * touchDistance(a, b) / pinch.distance;
+      renderer.clampView();
+      const now = renderer.screenToWorld(mx, my);
+      renderer.view.cx += pinch.world.x - now.x;
+      renderer.view.cy += pinch.world.y - now.y;
+      renderer.clampView();
+    }, { passive: false });
+    const endPinch = (event) => {
+      if (!pinch) return;
+      if (event.touches.length < 2) {
+        pinch = null;
+        suppressTapUntil = performance.now() + 350;
+      }
+    };
+    canvas.addEventListener('touchend', endPinch);
+    canvas.addEventListener('touchcancel', endPinch);
     canvas.addEventListener('wheel', (event) => {
       tenantFocus = null;
       event.preventDefault();
@@ -1476,6 +1519,34 @@
       $('context-menu').hidden = true;
       section.scrollIntoView({ block: 'start' });
     });
+    let sectionSyncQueued = false;
+    const syncMobileSection = () => {
+      sectionSyncQueued = false;
+      if (!window.matchMedia('(max-width: 760px)').matches) return;
+      const select = $('mobile-section');
+      const navBottom = document.querySelector('.mobile-nav').getBoundingClientRect().bottom;
+      const threshold = navBottom + Math.max(24, (window.innerHeight - navBottom) * 0.35);
+      let current = null;
+      let currentTop = -Infinity;
+      for (const option of select.options) {
+        const section = $(option.value);
+        if (!section || !section.getClientRects().length) continue;
+        const rect = section.getBoundingClientRect();
+        if (rect.top <= threshold && rect.bottom > navBottom && rect.top > currentTop) {
+          current = option.value;
+          currentTop = rect.top;
+        }
+      }
+      if (current && select.value !== current) select.value = current;
+    };
+    const queueSectionSync = () => {
+      if (sectionSyncQueued) return;
+      sectionSyncQueued = true;
+      requestAnimationFrame(syncMobileSection);
+    };
+    window.addEventListener('scroll', queueSectionSync, { passive: true });
+    window.addEventListener('resize', queueSectionSync);
+    queueSectionSync();
     $('tower-pan').addEventListener('click', () => {
       const enabled = canvas.classList.toggle('tower-pan-enabled');
       $('tower-pan').setAttribute('aria-pressed', String(enabled));

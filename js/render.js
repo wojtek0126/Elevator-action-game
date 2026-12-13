@@ -1888,6 +1888,15 @@
           px(w, x + 5, y - 5, 2, 1, '#80deea');
         }
       }
+      for (const tip of s.cashTips || []) {
+        const x = Math.round(tip.x);
+        const y = feetY(tip.floor);
+        const bob = Math.floor(t * 2 + tip.id) % 2;
+        px(w, x - 3, y - 3 - bob, 7, 3, '#3f9d4b');
+        px(w, x - 2, y - 2 - bob, 5, 1, '#9be29b');
+        px(w, x, y - 3 - bob, 1, 3, '#1f5f2a');
+        if (Math.floor(t * 4 + tip.id) % 4 === 0) px(w, x + 4, y - 7, 1, 1, '#fff4bd');
+      }
       for (const gift of s.reindeerGifts) {
         const x = Math.round(gift.x);
         const y = feetY(gift.floor);

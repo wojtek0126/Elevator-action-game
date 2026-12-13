@@ -251,3 +251,4 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .world-controls { gap: 4px; }
   .legend { gap: 7px; }
 }
+#shp.shp-draining { color: #ff9f80; }

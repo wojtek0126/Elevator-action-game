@@ -228,6 +228,7 @@
     hideoutUpgrade: { name: 'Improved Staff Hideout', price: 2400, unlock: 10, icon: '🏠', desc: 'Hidden staff regain 10 extra stamina and 6 extra HP per game hour, in addition to existing hideout upgrades.' },
     restEquipment: { name: 'Rest Room Equipment', price: 1800, unlock: 8, icon: '🛏️', desc: 'Staff resting in the lobby recover stamina 50% faster and regain 12 HP per game hour.' },
     autoRecovery: { name: 'Automatic Staff Recovery', price: 1200, unlock: 2, icon: '☕', desc: 'At 25% stamina, staff buy coffee, then use a recovery chair until at least 75% before resuming their orders.' },
+    focusUnderPressure: { name: 'Focus Under Pressure', price: 300, icon: '🎯', desc: 'The camera no longer jumps to disappointed elevator passengers.' },
     managementIntelligence: { name: 'Management Intelligence', price: 300, unlock: 2, icon: '🧠', desc: 'Choose an eligible staff member or the nearest available worker when an incident has multiple assignment options.' },
     managerOverride1: { name: 'Manager Override Tier 1', price: 1200, icon: '🔑', desc: 'Request priority pickup for a selected manager from an elevator card. Other stops wait until the manager boards.' },
     managerOverride2: { name: 'Manager Override Tier 2', price: 2400, requires: 'managerOverride1', icon: '🔑', desc: 'Keep priority after pickup: the manager controls the elevator until leaving, then queued trips resume.' },
@@ -355,6 +356,18 @@
     crewLoveSeconds: 6,
     emergencyLoveChance: 0.25,
     emergencyLoveSeconds: 30,
+    loveReliefShp: 300, // relief dates can appear when SHP is at least this high and joy has gone quiet
+    loveReliefSeconds: 360,
+    loveReliefBase: 20,
+    loveReliefMax: 80,
+    shpCashPenaltyPer: 10000, // trip cash loses 1% per 100 SHP...
+    shpCashPenaltyMax: 0.3, // ...up to 30%
+    shpReliefRate: 0.004, // extra SHP removed by positive tasks, as a share of current SHP
+    shpReliefMax: 12,
+    positiveTaskJoy: 15,
+    tipChance: 0.08,
+    tipSeconds: 240,
+    tipMax: 10,
     loversSpawnSeconds: 1800,
     loversWaitSeconds: 90,
     loversJamSeconds: 12,
