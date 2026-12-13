@@ -203,7 +203,7 @@ test('Doodlosaur shows curiosity, accidents and dynamite without changing simula
   try {
     h.state.invasion.aliens = [alien()];
     const normal = h.draw();
-    assert.ok(normal.some((r) => r.color === '#62d1bd'));
+    assert.ok(normal.some((r) => r.color === '#17171d'));
     h.state.invasion.aliens[0] = alien({
       curiosity: { kind: 'tree', index: 0, phase: 'sit', t: 1 },
       accidentT: 0.5, accidentKind: 'shock', dynamite: { remaining: 2, owner: 5 },
@@ -213,13 +213,13 @@ test('Doodlosaur shows curiosity, accidents and dynamite without changing simula
     assert.equal(JSON.stringify(h.state), before);
     assert.ok(seated.some((r) => r.color === '#ffe870'));
     assert.ok(seated.some((r) => r.color === '#fff080'));
-    assert.notDeepEqual(seated.filter((r) => r.color === '#62d1bd'), normal.filter((r) => r.color === '#62d1bd'));
+    assert.notDeepEqual(seated.filter((r) => r.color === '#17171d'), normal.filter((r) => r.color === '#17171d'));
     h.state.invasion.aliens[0] = alien({ mode: 'singing' });
     assert.ok(h.draw().some((r) => r.color === '#d38ff2'));
     h.state.invasion.aliens[0] = alien({ mode: 'peeing' });
     assert.ok(h.draw().some((r) => r.color === '#e7dc65'));
     h.state.invasion.aliens[0] = alien({ state: 'ko' });
-    assert.notDeepEqual(h.draw().filter((r) => r.color === '#62d1bd'), normal.filter((r) => r.color === '#62d1bd'));
+    assert.notDeepEqual(h.draw().filter((r) => r.color === '#17171d'), normal.filter((r) => r.color === '#17171d'));
   } finally { h.close(); }
 });
 
@@ -272,15 +272,138 @@ test('tree and bin inspection animate from curiosity timing alone', () => {
   } finally { h.close(); }
 });
 
-test('ordinary aliens retain their existing sprite', () => {
+test('Curvinox retains its colors and attached dynamite', () => {
   const h = harness();
   try {
     h.state.invasion.aliens = [alien({ type: 'curvinox', look: 0 })];
     const rectangles = h.draw();
     assert.ok(rectangles.some((r) => r.color === '#3a6fd0'));
-    assert.ok(!rectangles.some((r) => r.color === '#62d1bd'));
+    assert.ok(!rectangles.some((r) => r.color === '#17171d'));
     h.state.invasion.aliens[0].dynamite = { remaining: 2, owner: 5 };
     assert.ok(h.draw(1.125).some((r) => r.color === '#fff080'));
+  } finally { h.close(); }
+});
+
+test('alien faces change between idle and mirrored profiles', () => {
+  const h = harness();
+  try {
+    for (const [type, color, width] of [
+      ['doodlosaur', '#f2f1e8', 4],
+      ['curvinox', '#000', 3],
+      ['scoorvol', '#fff', 2],
+      ['perveesaurus', '#231d2b', 3],
+    ]) {
+      const a = alien({ type, look: 0, mode: 'party' });
+      h.state.invasion.aliens = [a];
+      const fy = h.renderer.feetY(a.floor);
+      const features = () => h.draw().filter((r) => r.color === color && r.width === width &&
+        r.movedX >= a.x - 7 && r.movedX < a.x + 7 && r.movedY >= fy - 20 && r.movedY < fy);
+      const idle = features();
+      a.mode = 'wander';
+      const right = features();
+      a.face = -1;
+      const left = features();
+      assert.notDeepEqual(right, idle, `${type} idle differs from profile`);
+      assert.notDeepEqual(left, right, `${type} faces both directions`);
+    }
+  } finally { h.close(); }
+});
+
+test('Perveesaurus fits below an elevator and aliens lift a foot on stairs', () => {
+  const h = harness();
+  try {
+    const a = alien({ type: 'perveesaurus', mode: 'wander' });
+    h.state.invasion.aliens = [a];
+    const fy = h.renderer.feetY(a.floor);
+    const body = h.draw().filter((r) => ['#baa0cf', '#593d65', '#c2b35e'].includes(r.color) &&
+      r.movedX > a.x - 15 && r.movedX < a.x + 15 && r.movedY < fy);
+    assert.ok(body.length);
+    assert.ok(Math.min(...body.map((r) => r.movedY)) > fy - 20);
+    for (const type of ['curvinox', 'scoorvol', 'doodlosaur', 'perveesaurus']) {
+      Object.assign(a, { type, look: 0, stairsT: 0 });
+      const ground = h.draw(1);
+      a.stairsT = 0.5;
+      const stairs = h.draw(1);
+      // Check several animation frames, since only one step of the gait is raised.
+      if (JSON.stringify(ground) === JSON.stringify(stairs)) {
+        a.stairsT = 0;
+        const nextGround = h.draw(1.2);
+        a.stairsT = 0.5;
+        assert.notDeepEqual(h.draw(1.2), nextGround, `${type} stair step`);
+      }
+    }
+  } finally { h.close(); }
+});
+
+test('Mammoth Marauder and passengers render directional and stair poses', () => {
+  const h = harness();
+  try {
+    const marauder = sim.addIncident(h.state, 'marauder', 4, 200, { targetFloor: 4, targetX: 250 });
+    marauder.mode = 'roaming';
+    marauder.face = 1;
+    const right = h.draw();
+    marauder.face = -1;
+    assert.notDeepEqual(h.draw(), right);
+    marauder.mode = 'stealing';
+    assert.notDeepEqual(h.draw(), right);
+    h.state.incidents = [];
+    for (const kind of ['regular', 'dog', 'chicken', 'reindeer']) {
+      h.state.people = [];
+      const p = sim.spawnPerson(h.state, 2, 4, kind);
+      Object.assign(p, { x: 200, state: 'walkIn', face: 1, stairsT: 0, stairsDir: 1 });
+      const ground = h.draw(1);
+      p.state = 'stairs';
+      const before = JSON.stringify(h.state);
+      const stairs = h.draw(1);
+      assert.notDeepEqual(stairs, ground, `${kind} stair pose`);
+      assert.equal(JSON.stringify(h.state), before);
+    }
+  } finally { h.close(); }
+});
+
+test('waiting passengers cycle through different idle poses without moving their feet', () => {
+  const h = harness();
+  try {
+    h.state.people = [];
+    const person = sim.spawnPerson(h.state, 2, 4, 'regular');
+    Object.assign(person, { x: 200, state: 'waiting', face: 1 });
+    const fy = h.renderer.feetY(person.floor);
+    const sprite = (t) => h.draw(t).filter((r) =>
+      r.x >= person.x - 6 && r.x < person.x + 7 && r.y >= fy - 16 && r.y < fy);
+    const poses = [sprite(0.1), sprite(3.1), sprite(6.1)];
+    assert.notDeepEqual(poses[0], poses[1]);
+    assert.notDeepEqual(poses[1], poses[2]);
+    const feet = (pose) => pose.filter((r) => r.color === '#171c28' && r.y === fy - 1);
+    assert.deepEqual(feet(poses[0]), feet(poses[1]));
+    assert.deepEqual(feet(poses[1]), feet(poses[2]));
+  } finally { h.close(); }
+});
+
+test('Star Patrol faces forward at rest and has directional walking and stair poses', () => {
+  const h = harness();
+  try {
+    const member = { id: 1, x: 170, floor: 1, face: 1, rank: 'member',
+      hp: 100, maxHp: 100, state: 'active' };
+    h.state.invasion.patrol = { phase: 'hunt', t: 1, members: [member] };
+    const fy = h.renderer.feetY(member.floor);
+    const eyes = () => h.draw().filter((r) => r.color === '#111' && r.width === 1 && r.height === 1 &&
+      r.x >= member.x - 4 && r.x <= member.x + 4 && r.y >= fy - 16 && r.y < fy - 7);
+    assert.equal(eyes().length, 2);
+    member.order = { type: 'move', floor: 2, x: 170 };
+    const right = eyes();
+    assert.equal(right.length, 1);
+    member.face = -1;
+    const left = eyes();
+    assert.equal(left.length, 1);
+    assert.ok(left[0].x < right[0].x);
+    const ground = h.draw().filter((r) => r.color === '#171c28' && r.x >= 165 && r.x <= 175 &&
+      r.y >= fy - 3 && r.y < fy);
+    member.stairsT = 0.5;
+    const before = JSON.stringify(h.state);
+    const stairs = h.draw().filter((r) => r.color === '#171c28' && r.x >= 165 && r.x <= 175 &&
+      r.y >= fy - 3 && r.y < fy);
+    assert.notDeepEqual(stairs, ground);
+    assert.equal(JSON.stringify(h.state), before);
   } finally { h.close(); }
 });
 
@@ -449,7 +572,7 @@ test('broken dispensers and cabin complaints are visible only while active', () 
     const cabinX = config.SHAFT_X0 + lift.idx * config.SHAFT_W + 12;
     const cabinY = config.ROOF_H + (config.FLOORS - 1 - lift.pos) * config.FLOOR_H + 2;
     assert.ok(visible.some((r) => r.color === '#fff8dc' && r.x === cabinX - 8 && r.y === cabinY - 11));
-    assert.ok(!visible.some((r) => r.color === '#62d1bd'));
+    assert.ok(!visible.some((r) => r.color === '#17171d'));
     dispenser.broken = false;
     h.state.invasion.aliens[0].cabinSayT = 0;
     const hidden = h.draw(1.25);

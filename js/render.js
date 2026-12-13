@@ -476,6 +476,10 @@
     const blink = opts.time !== undefined && phase % 4.5 > 4.35;
     const lift = moving ? gait % 2 : !opts.sitting && opts.time !== undefined && Math.sin(phase * 2) > 0.92 ? 1 : 0;
     const swing = moving ? stride : opts.working ? Math.floor(phase * 5) % 2 : 0;
+    const idlePose = !moving && !opts.working && !opts.sitting && opts.time !== undefined ?
+      ((Math.floor(phase / 3) % 3) + 3) % 3 : 0;
+    const leftArm = swing - (idlePose === 1 ? 2 : 0);
+    const rightArm = -swing - (idlePose === 2 ? 2 : 0);
     const big = opts.big ? 1 : 0;
     const outline = '#171c28';
     const shirtShadow = lerpColor(shirt, outline, 0.3);
@@ -510,15 +514,15 @@
       px(ctx, x - 1 - big + stride, y - legH, 1 + big, legH, pants);
       px(ctx, x + 1 - stride, y - legH, 1 + big, legH, pants);
     }
-    px(ctx, x - 2 - big + stride, y - 1, 2 + big, 1, outline);
-    px(ctx, x + 1 - stride, y - 1, 2 + big, 1, outline);
+    px(ctx, x - 2 - big + stride, y - 1 - (opts.stairs && gait % 2 ? 2 : 0), 2 + big, 1, outline);
+    px(ctx, x + 1 - stride, y - 1 - (opts.stairs && !(gait % 2) ? 2 : 0), 2 + big, 1, outline);
     px(ctx, bodyX, bodyTop, bodyW, bodyH, shirt);
     px(ctx, bodyX, bodyTop, 1, bodyH - 1, lerpColor(shirt, '#ffffff', 0.2));
     px(ctx, bodyX + bodyW - 1, bodyTop + 1, 1, bodyH - 1, shirtShadow);
-    px(ctx, bodyX - 1, bodyTop + 1 + swing, 1, bodyH - 1, shirtShadow);
-    px(ctx, bodyX + bodyW, bodyTop + 1 - swing, 1, bodyH - 1, shirtShadow);
-    px(ctx, bodyX - 1, bodyTop + bodyH + swing, 1, 1, skin);
-    px(ctx, bodyX + bodyW, bodyTop + bodyH - swing, 1, 1, skin);
+    px(ctx, bodyX - 1, bodyTop + 1 + leftArm, 1, bodyH - 1, shirtShadow);
+    px(ctx, bodyX + bodyW, bodyTop + 1 + rightArm, 1, bodyH - 1, shirtShadow);
+    px(ctx, bodyX - 1, bodyTop + bodyH + leftArm, 1, 1, skin);
+    px(ctx, bodyX + bodyW, bodyTop + bodyH + rightArm, 1, 1, skin);
     if (opts.sitting) px(ctx, x + 2, y - 1, 3, 1, pants);
     const headY = bodyTop - 3 - big - lift;
     const hairExtra = gender === 'f' ? 1 : 0;
@@ -531,9 +535,16 @@
       px(ctx, x - 2 - big, headY, 1, 4 + big, hair);
       px(ctx, x + 2 + big, headY, 1, 4 + big, hair);
     }
-    px(ctx, bodyX, headY + 1, 1, 1, blink ? skinShadow : '#111720');
-    px(ctx, bodyX + bodyW - 1, headY + 1, 1, 1, blink ? skinShadow : '#111720');
-    px(ctx, x, headY + 2 + big, 1, 1, lerpColor(skin, '#5d3440', 0.4));
+    if (opts.profile && !opts.sitting) {
+      const face = opts.face || 1;
+      px(ctx, x + face * (1 + big), headY + 1, 1, 1, blink ? skinShadow : '#111720');
+      px(ctx, x + face * (2 + big), headY + 2, 1, 1, skin);
+      px(ctx, x - face * (1 + big), headY + 2, 1, 1, skinShadow);
+    } else {
+      px(ctx, bodyX, headY + 1, 1, 1, blink ? skinShadow : '#111720');
+      px(ctx, bodyX + bodyW - 1, headY + 1, 1, 1, blink ? skinShadow : '#111720');
+      px(ctx, x, headY + 2 + big, 1, 1, lerpColor(skin, '#5d3440', 0.4));
+    }
     if (opts.cap) {
       px(ctx, x - 3 - big, headY - 3, 7 + big * 2, 3, outline);
       px(ctx, x - 2 - big, headY - 2, 5 + big * 2, 2, opts.cap);
@@ -544,14 +555,20 @@
       px(ctx, x, bodyTop, 1, 3, opts.tie);
     }
     if (opts.angry) {
-      px(ctx, x - 1 - big, headY + 1, 1, 1, '#000');
-      px(ctx, x + 1 + big, headY + 1, 1, 1, '#000');
-      px(ctx, x - 1 - big, headY + 2 + big, 3 + big * 2, 1, '#b71c1c');
+      if (opts.profile && !opts.sitting) {
+        const face = opts.face || 1;
+        px(ctx, x + face * (1 + big), headY, 1, 1, '#000');
+        px(ctx, x + face * (1 + big), headY + 2 + big, 2, 1, '#b71c1c');
+      } else {
+        px(ctx, x - 1 - big, headY + 1, 1, 1, '#000');
+        px(ctx, x + 1 + big, headY + 1, 1, 1, '#000');
+        px(ctx, x - 1 - big, headY + 2 + big, 3 + big * 2, 1, '#b71c1c');
+      }
     }
     return headY;
   }
 
-  function drawDog(ctx, x, y, t, face, breed) {
+  function drawDog(ctx, x, y, t, face, breed, stairs = false) {
     x = Math.round(x);
     y = Math.round(y);
     const f = face || 1;
@@ -567,11 +584,11 @@
     px(ctx, x + f * 2, y - (breed === 'shepherd' ? 8 : 7), 1, breed === 'labrador' ? 4 : 3, colors.ear);
     px(ctx, x + f * 4, y - 5, 1, 1, '#151b26');
     px(ctx, x + f * 6, y - 5, 1, 1, '#000');
-    px(ctx, x - 3 - bodyOffset + step, y - 1, 1, 1, colors.ear);
+    px(ctx, x - 3 - bodyOffset + step, y - 1 - (stairs ? step * 2 : 0), 1, 1, colors.ear);
     px(ctx, x + 2 + (f < 0 ? long : 0) - step, y - 1, 1, 1, colors.ear);
     px(ctx, x - f * (4 + long), y - 6 + step, 1, 2, colors.coat);
   }
-  function drawChicken(ctx, x, y, t, face) {
+  function drawChicken(ctx, x, y, t, face, stairs = false) {
     x = Math.round(x);
     y = Math.round(y);
     const f = face || 1;
@@ -584,11 +601,11 @@
     px(ctx, x + f * 1, y - 5 - bob, 1, 1, '#151b26');
     px(ctx, x + f * 1, y - 7 - bob, 2, 1, '#e53935');
     px(ctx, x + f * 3 - (f < 0 ? 1 : 0), y - 5 - bob, 1, 1, '#ffb300');
-    px(ctx, x - 1 + bob, y - 1, 1, 1, '#ffb300');
+    px(ctx, x - 1 + bob, y - 1 - (stairs ? bob * 2 : 0), 1, 1, '#ffb300');
     px(ctx, x + 1 - bob, y - 1, 1, 1, '#ffb300');
   }
 
-  function drawReindeer(ctx, x, y, t, face) {
+  function drawReindeer(ctx, x, y, t, face, stairs = false) {
     x = Math.round(x);
     y = Math.round(y);
     const f = face || 1;
@@ -596,7 +613,8 @@
     px(ctx, x - 6, y - 10, 12, 6, '#915832');
     px(ctx, x - 3, y - 5, 6, 2, '#c39466');
     for (const leg of [-5, -2, 2, 4]) {
-      px(ctx, x + leg + (leg < 0 ? step : -step), y - 4, 1, 4, '#633b27');
+      const raised = stairs && (leg < 0 ? step : !step);
+      px(ctx, x + leg + (leg < 0 ? step : -step), y - 4, 1, raised ? 2 : 4, '#633b27');
     }
     px(ctx, x + f * 5 - 1, y - 15, 3, 10, '#915832');
     px(ctx, x + f * 6 - 2, y - 16, 5, 4, '#b57b4a');
@@ -655,7 +673,7 @@
     const skin = santa ? '#e5b094' : '#81c34a';
     const headY = y - (santa ? 23 : 21) + (inc.antic === 'vomit' ? 3 : 0);
     if (!(santa && inc.antic === 'binPoo' && inc.anticT > 0)) {
-      px(ctx, x - 5, y - 4, 4, 3 - stride, '#20232a');
+        px(ctx, x - 5, y - 4, 4, 3 - stride - (inc.mode === 'stairs' && stride ? 1 : 0), '#20232a');
       px(ctx, x + 2, y - 4 + stride, 4, 3 - stride, '#20232a');
     }
     px(ctx, x - (santa ? 7 : 4), y - 16, santa ? 15 : 9, 12, coat);
@@ -664,8 +682,13 @@
     px(ctx, x - (santa ? 7 : 4), y - 8, santa ? 15 : 9, 2, '#24232c');
     px(ctx, x - 1, y - 8, 3, 2, '#ffd56c');
     px(ctx, x - 4, headY, 9, 7, skin);
-    px(ctx, x - 3, headY + 2, 2, 1, '#25262b');
-    px(ctx, x + 2, headY + 2, 2, 1, '#25262b');
+    if (moving) {
+      px(ctx, x + f * 2 - (f < 0 ? 1 : 0), headY + 2, 2, 1, '#25262b');
+      px(ctx, x + f * 4, headY + 3, 2, 2, skin);
+    } else {
+      px(ctx, x - 3, headY + 2, 2, 1, '#25262b');
+      px(ctx, x + 2, headY + 2, 2, 1, '#25262b');
+    }
     if (santa) {
       px(ctx, x - 4, headY + 4, 9, 3, '#fff6e3');
       px(ctx, x - 2, headY + 7, 5, 2, '#fff6e3');
@@ -673,10 +696,15 @@
     } else {
       px(ctx, x - 6, headY + 1, 3, 3, '#699f35');
       px(ctx, x + 5, headY + 1, 3, 3, '#699f35');
-      px(ctx, x - 3, headY + 2, 3, 2, '#fff080');
-      px(ctx, x + 2, headY + 2, 3, 2, '#fff080');
-      px(ctx, x - 2, headY + 2, 1, 2, '#28242b');
-      px(ctx, x + 3, headY + 2, 1, 2, '#28242b');
+      if (moving) {
+        px(ctx, x + (f > 0 ? 1 : -4), headY + 2, 3, 2, '#fff080');
+        px(ctx, x + f * 2, headY + 2, 1, 2, '#28242b');
+      } else {
+        px(ctx, x - 3, headY + 2, 3, 2, '#fff080');
+        px(ctx, x + 2, headY + 2, 3, 2, '#fff080');
+        px(ctx, x - 2, headY + 2, 1, 2, '#28242b');
+        px(ctx, x + 3, headY + 2, 1, 2, '#28242b');
+      }
       px(ctx, x - 4, headY, 4, 1, '#365829');
       px(ctx, x + 2, headY, 4, 1, '#365829');
       px(ctx, x - 3, headY + 5, 7, 1, '#273c28');
@@ -742,7 +770,12 @@
     }
   }
 
-  function drawCat(ctx, x, y, t) {
+  function drawCat(ctx, x, y, t, face = 1, stairs = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(face || 1, 1);
+    x = 0;
+    y = 0;
     px(ctx, x - 3, y - 4, 7, 4, '#56371d');
     px(ctx, x + 1, y - 6, 4, 4, '#56371d');
     px(ctx, x - 2, y - 3, 5, 2, '#ff9800');
@@ -751,6 +784,10 @@
     px(ctx, x + 2, y - 6, 1, 1, '#ff9800');
     px(ctx, x + 3, y - 4, 1, 1, '#253238');
     px(ctx, x - 3, y - 5 + (Math.floor(t * 4) % 2), 1, 2, '#ff9800');
+    const step = Math.floor(t * 8) % 2;
+    px(ctx, x - 2, y - 1 - (stairs && step ? 2 : 0), 1, 1, '#56371d');
+    px(ctx, x + 2, y - 1 - (stairs && !step ? 2 : 0), 1, 1, '#56371d');
+    ctx.restore();
   }
 
   function drawBurningPerson(ctx, x, y, t) {
@@ -880,6 +917,8 @@
         return;
       }
       const action = p.animalAction?.kind;
+      const animalTime = ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state) ||
+        p.terror?.fleeing ? t : 0;
       if (action === 'jump') y -= Math.round(3 * Math.sin(Math.PI * p.animalAction.timer / 0.6));
       if (p.kind === 'dog' && ['sit', 'lie'].includes(action)) {
         ctx.save();
@@ -887,10 +926,10 @@
         ctx.scale(1, action === 'lie' ? 0.5 : 0.7);
         drawDog(ctx, 0, 0, 0, p.face, p.breed);
         ctx.restore();
-      } else if (p.kind === 'dog') drawDog(ctx, p.x, y, t, p.face, p.breed);
-      else if (p.kind === 'reindeer') drawReindeer(ctx, p.x, y, t, p.face);
+      } else if (p.kind === 'dog') drawDog(ctx, p.x, y, animalTime, p.face, p.breed, p.state === 'stairs');
+      else if (p.kind === 'reindeer') drawReindeer(ctx, p.x, y, animalTime, p.face, p.state === 'stairs');
       else {
-        drawChicken(ctx, p.x, y, t, p.face);
+        drawChicken(ctx, p.x, y, animalTime, p.face, p.state === 'stairs');
         if (p.kind === 'duck') px(ctx, p.x - 2, y - 4, 4, 2, '#cdbb78');
         if (p.kind === 'goose') {
           px(ctx, p.x + (p.face || 1), y - 10, 2, 5, '#f5f5f5');
@@ -901,7 +940,8 @@
       return;
     }
     const moving = p.terror?.fleeing || ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
-    const o = { time: t, seed: p.id, walk: moving ? p.state === 'fleeLobby' && p.floor > 0 ? t * 20 : p.x : 0,
+    const o = { time: t, seed: p.id, face: p.face, profile: moving, stairs: p.state === 'stairs',
+      walk: moving ? p.state === 'stairs' || p.state === 'fleeLobby' && p.floor > 0 ? t * 20 + p.id : p.x : 0,
       lying: p.state === 'knockedOut' || !!p.cabinExposure?.fainted, sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating',
       angry: p.mood <= 0 };
     if (p.dining?.sick) o.skin = '#b7c889';
@@ -1004,15 +1044,20 @@
       return;
     }
     const run = opts.run || 0;
-    px(ctx, x - 2 - run, y - 2, 2, 2, outline);
+    px(ctx, x - 2 - run, y - 2 - (opts.stairs && run ? 2 : 0), 2, 2, outline);
     px(ctx, x + 1 + run, y - 2, 2, 2, outline);
     px(ctx, x - 3, y - 6, 7, 4, outline);
     px(ctx, x - 2, y - 5, 5, 2, shirt);
     px(ctx, x - 3, y - 10, 6, 5, outline);
     px(ctx, x - 2, y - 9, 4, 1, hair);
     px(ctx, x - 2, y - 8, 4, 2, '#efc39a');
-    px(ctx, x - 2, y - 7, 1, 1, outline);
-    px(ctx, x + 1, y - 7, 1, 1, outline);
+    if (opts.profile) {
+      px(ctx, x + (opts.face < 0 ? -2 : 1), y - 7, 1, 1, outline);
+      px(ctx, x + (opts.face < 0 ? -3 : 2), y - 6, 1, 1, '#efc39a');
+    } else {
+      px(ctx, x - 2, y - 7, 1, 1, outline);
+      px(ctx, x + 1, y - 7, 1, 1, outline);
+    }
     drawStains(ctx, x, y + 1, opts.stains);
   }
 
@@ -1031,7 +1076,7 @@
     technician: { shirt: '#ef6c00', pants: '#37474f', cap: '#ffca28', skirt: '#37474f' },
     security: { shirt: '#203b66', pants: '#172844', cap: '#172844', skirt: '#203b66' },
   };
-  function drawGuardFace(ctx, x, headY, f, look, female, id) {
+  function drawGuardFace(ctx, x, headY, f, look, female, id, profile) {
     const skin = SKIN[look[0] % SKIN.length];
     const hair = HAIR[look[1] % HAIR.length];
     const outline = '#171c28';
@@ -1046,11 +1091,17 @@
       }
       px(ctx, x - 3, headY, 1, 5, hair);
       px(ctx, x + 3, headY, 1, 5, hair);
-      px(ctx, x - 2, headY, 1, 1, '#111720');
-      px(ctx, x + 2, headY, 1, 1, '#111720');
-      px(ctx, x - 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
-      px(ctx, x + 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
-      px(ctx, x - 1, headY + 3, 3, 1, '#c2185b');
+      if (profile) {
+        px(ctx, x + f * 2, headY, 1, 1, '#111720');
+        px(ctx, x + f * 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
+        px(ctx, x + f * 2, headY + 3, 1, 1, '#c2185b');
+      } else {
+        px(ctx, x - 2, headY, 1, 1, '#111720');
+        px(ctx, x + 2, headY, 1, 1, '#111720');
+        px(ctx, x - 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
+        px(ctx, x + 2, headY + 2, 1, 1, lerpColor(skin, '#f06292', 0.45));
+        px(ctx, x - 1, headY + 3, 3, 1, '#c2185b');
+      }
       px(ctx, x - 3, headY + 3, 1, 1, '#ffd54f');
       px(ctx, x + 3, headY + 3, 1, 1, '#ffd54f');
     } else {
@@ -1070,6 +1121,8 @@
 
   function drawCrew(ctx, c, y, t, knockoutAge) {
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
+      face: c.face, profile: c.state === 'walk' || c.state === 'stairs',
+      stairs: c.state === 'stairs',
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
       lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
@@ -1127,7 +1180,7 @@
       px(ctx, x - shoulder + 1, y - 8, shoulder * 2 - 2, 3, '#203b66');
       px(ctx, x - f * 3, y - 8, 2, 2, '#f4d35e');
       const step = moving ? Math.round(Math.sin(phase)) : 0;
-      px(ctx, x - 5 + step, y - 3, 3, 2, '#172844');
+      px(ctx, x - 5 + step, y - 3 - (c.state === 'stairs' && step > 0 ? 2 : 0), 3, 2, '#172844');
       px(ctx, x + 3 - step, y - 3, 3, 2, '#172844');
       for (let row = 0; row < 6; row++) {
         const half = radius + [-2, 0, 1, 1, 0, -2][row];
@@ -1147,7 +1200,7 @@
           px(ctx, x + offset, chestY, 3, 1, '#7594bb');
         }
       }
-      drawGuardFace(ctx, x, headY, f, look, female, c.id);
+      drawGuardFace(ctx, x, headY, f, look, female, c.id, moving);
       if (c.donutT >= T.donutCravingSeconds) {
         const bubbleX = x - 23;
         const bubbleY = y - 38 + Math.round(Math.sin(t * 4));
@@ -2088,7 +2141,8 @@
           }
           const run = children.state === 'chasing' ? Math.floor(t * 10 + i) % 2 : 0;
           drawSlip(w, x, y, children.slipAnim, () => {
-            drawChild(w, x, y, i, { run, stains: children.childStains?.[i] });
+            drawChild(w, x, y, i, { run, stairs: !!children.stairsDir, profile: children.state === 'chasing',
+              face: children.face || 1, stains: children.childStains?.[i] });
             if (fighting) {
               const swing = Math.floor(t * 10 + i) % 2;
               const direction = grinch ? Math.sign(grinch.x - x) || 1 : 1;
@@ -2486,7 +2540,7 @@
       } else {
         px(g, x - 3 + stride, y - 3, 2, 3, '#30364b');
         px(g, x + 1 - stride, y - 3, 2, 3, '#30364b');
-        px(g, x - 4 + stride, y - 1, 3, 1, '#1d2434');
+        px(g, x - 4 + stride, y - 1 - (a.stairsT > 0 && stride > 0 ? 3 : 0), 3, 1, '#1d2434');
         px(g, x + 1 - stride, y - 1, 3, 1, '#1d2434');
       }
       const arm = seated ? Math.round(Math.sin(t * 4 + a.id) * 2) : stride;
@@ -2654,28 +2708,30 @@
       const ko = a.state === 'ko' || a.fallen;
       const bob = !ko && a.mode === 'party' ? Math.floor(t * 6) % 2 : 0;
       const headY = y - (ko ? 7 : sit ? 12 : 17) - bob;
-      // Rounded body, thick tail and amethyst dorsal plates.
-      px(g, x - f * 8 - 2, y - 4, 5, 3, '#247e80');
-      px(g, x - 6, y - (ko ? 6 : 9), 12, ko ? 5 : 8, '#247e80');
-      px(g, x - 5, y - (ko ? 6 : 10), 10, ko ? 5 : 8, '#4ec5b7');
-      px(g, x - 3, y - 5, 6, 3, '#a5e5c4');
-      px(g, x - 5, y - (ko ? 6 : 10), 2, 2, '#8056a3');
-      px(g, x - 2, y - (ko ? 6 : 10), 2, 2, '#a36dc2');
-      px(g, x - 5, headY, 10, 7, '#247e80');
-      px(g, x - 4, headY - 1, 8, 7, '#62d1bd');
-      px(g, x + f * 3 - (f < 0 ? 2 : 0), headY + 3, 3, 2, '#62d1bd');
+      const moving = !ko && !sit && !inspecting && !['party', 'drop', 'surrender', 'singing', 'peeing'].includes(a.mode) &&
+        a.lift?.phase !== 'waiting' && !(a.busyWait > 0);
+      const stride = moving ? Math.round(Math.sin(t * 9 + a.id)) : 0;
+      const fur = '#17171d';
+      const edge = '#08090d';
+      px(g, x - 3 + stride, y - 5, 2, a.stairsT > 0 && stride > 0 ? 3 : 5, edge);
+      px(g, x + 1 - stride, y - 5, 2, 5, edge);
+      px(g, x - 4, y - (ko ? 5 : 10), 8, ko ? 4 : 8, edge);
+      px(g, x - 3, y - (ko ? 5 : 10), 6, ko ? 3 : 7, fur);
+      px(g, x - 5, headY, 10, 7, edge);
+      px(g, x - 4, headY - 1, 8, 7, fur);
+      for (let i = 0; i < 7; i++) {
+        px(g, x - 5 + i * 2, headY - 2 + i % 2, 1, 2, '#34343d');
+        px(g, x - 4 + i, y - 9 + i % 3, 1, 2, '#34343d');
+      }
       if (ko) {
         px(g, x - 2, headY + 2, 4, 1, '#382d49');
         if (a.state === 'ko') drawKnockoutStars(g, x, headY, t);
       } else {
-        px(g, x + (f > 0 ? 1 : -2), headY + 1, 2, 2, '#25253a');
-        px(g, x + (f > 0 ? 2 : -2), headY + 1, 1, 1, '#fff');
-        px(g, x + f * 2, headY + 4, singing ? 2 : 1, singing ? 2 : 1, '#633c66');
-        // Asymmetric curiosity antennae with bead tips.
-        px(g, x - 3, headY - 5, 1, 4, '#744c91');
-        px(g, x - 5, headY - 6, 3, 2, '#ba87db');
-        px(g, x + 2, headY - 4, 1, 3, '#744c91');
-        px(g, x + 2, headY - 6, 2, 2, '#ba87db');
+        px(g, x + (moving && f > 0 ? 0 : -4), headY, 4, 4, '#f2f1e8');
+        if (!moving) px(g, x + 1, headY, 4, 4, '#f2f1e8');
+        px(g, x + (moving ? f > 0 ? 2 : -3 : -2), headY + 1, 1, 2, '#08090d');
+        if (!moving) px(g, x + 2, headY + 1, 1, 2, '#08090d');
+        px(g, x + (moving ? f * 3 : 0), headY + 5, singing ? 2 : 1, singing ? 2 : 1, '#ba8b92');
         if (singing) {
           px(g, x + f * 8, headY - 5 - Math.floor(t * 4) % 2, 1, 4, '#d38ff2');
           px(g, x + f * 8 - 1, headY - 2 - Math.floor(t * 4) % 2, 2, 1, '#d38ff2');
@@ -2710,27 +2766,42 @@
     function drawPerveesaurus(g, a, t, x, y, f) {
       const skin = '#baa0cf';
       const coat = '#593d65';
+      g.save();
+      g.translate(x, y);
+      g.scale(0.6, 0.6);
+      g.translate(-x, -y);
       if (a.state === 'ko' || a.fallen) {
         px(g, x - 10, y - 5, 16, 5, coat);
         px(g, x + 5, y - 7, 7, 6, skin);
         px(g, x + 10, y - 5, 2, 1, '#231d2b');
         if (a.state === 'ko') drawKnockoutStars(g, x, y - 7, t);
+        g.restore();
         return;
       }
-      const stride = a.mode !== 'drop' && Math.floor(t * 3 + a.id) % 2;
-      px(g, x - 5 + stride, y - 5, 3, 5, '#302439');
+      const waiting = a.hostage?.phase === 'wait' && a.floor === C.FLOORS - 1 && Math.abs(a.x - C.WORLD_W / 2) < 1;
+      const moving = !waiting && !['drop', 'party', 'surrender'].includes(a.mode) &&
+        a.lift?.phase !== 'waiting' && !(a.busyWait > 0);
+      const stride = moving ? Math.floor(t * 5 + a.id) % 2 : 0;
+      px(g, x - 5 + stride, y - 5, 3, a.stairsT > 0 && stride ? 3 : 5, '#302439');
       px(g, x + 2 - stride, y - 5, 3, 5, '#302439');
-      px(g, x - 8, y - 15, 15, 11, coat);
-      px(g, x - 6, y - 15, 4, 9, '#795781');
+      px(g, x - 9, y - 13, 18, 8, coat);
+      px(g, x - 7, y - 16, 14, 14, coat);
+      px(g, x - 6, y - 14, 5, 10, '#795781');
       px(g, x + f * 6 - 1, y - 13, 3, 7, skin);
       px(g, x - 6, y - 24, 11, 11, skin);
       px(g, x - 5, y - 25, 8, 2, '#776583');
       for (let ridge = 0; ridge < 3; ridge++) px(g, x - 6 + ridge * 4, y - 28, 2, 5, '#c2b35e');
       px(g, x + f * 4 - 2, y - 21, 7, 5, skin);
-      px(g, x + f * 3 - 1, y - 22, 3, 2, '#231d2b');
-      px(g, x + f * 3, y - 22, 1, 1, '#fff3d4');
+      if (moving) {
+        px(g, x + f * 3 - 1, y - 22, 3, 2, '#231d2b');
+        px(g, x + f * 3, y - 22, 1, 1, '#fff3d4');
+      } else {
+        px(g, x - 4, y - 22, 2, 2, '#231d2b');
+        px(g, x + 2, y - 22, 2, 2, '#231d2b');
+      }
       px(g, x + f * 5, y - 17, 3, 1, '#543950');
       px(g, x - 2, y - 12, 2, 2, '#c2b35e');
+      g.restore();
     }
 
     function drawAlienBody(g, a, t) {
@@ -2747,7 +2818,8 @@
         return;
       }
       const hop = Math.floor((t + a.id) * 6) % 2;
-      const moving = a.mode !== 'party' && a.state === 'active' && a.mode !== 'drop' && !a.fallen;
+      const moving = !['party', 'drop', 'surrender'].includes(a.mode) && a.state === 'active' && !a.fallen &&
+        a.lift?.phase !== 'waiting' && !(a.busyWait > 0) && !a.sniffing && !(a.wcT > 0 && !a.wcDone);
       if (a.type === 'curvinox') {
         const col = ['#3a6fd0', '#d8c030', '#2d6a3a'][a.look % 3];
         const shade = lerpColor(col, '#000000', 0.35);
@@ -2764,7 +2836,7 @@
         px(g, x - f * 8, y - 3, 3, 1, shade);
         px(g, x - 3 + st, y - 6, 2, 6, shade);
         px(g, x + 1 - st, y - 6, 2, 6, shade);
-        px(g, x - 4 + st, y - 1, 3, 1, '#111');
+        px(g, x - 4 + st, y - 1 - (a.stairsT > 0 && st ? 2 : 0), 3, 1, '#111');
         px(g, x + 1 - st, y - 1, 3, 1, '#111');
         px(g, x - 2, y - 12, 4, 7, shade);
         px(g, x - 1, y - 11, 2, 5, col);
@@ -2773,10 +2845,16 @@
         px(g, x + 3, y - 11 - st, 1, 6, shade);
         px(g, x - 5, y - 17, 10, 6, shade);
         px(g, x - 4, y - 16, 8, 5, col);
-        px(g, x - 4, y - 15, 3, 3, '#000');
-        px(g, x + 1, y - 15, 3, 3, '#000');
-        px(g, x - 3, y - 14, 1, 1, '#fff');
-        px(g, x + 2, y - 14, 1, 1, '#fff');
+        if (moving) {
+          px(g, x + f * 2 - (f < 0 ? 2 : 0), y - 15, 3, 3, '#000');
+          px(g, x + f * 3, y - 14, 1, 1, '#fff');
+          px(g, x + f * 5 - (f < 0 ? 3 : 0), y - 13, 3, 2, col);
+        } else {
+          px(g, x - 4, y - 15, 3, 3, '#000');
+          px(g, x + 1, y - 15, 3, 3, '#000');
+          px(g, x - 3, y - 14, 1, 1, '#fff');
+          px(g, x + 2, y - 14, 1, 1, '#fff');
+        }
         px(g, x - 2, y - 12, 1, 1, '#000');
         px(g, x + 1, y - 12, 1, 1, '#000');
         px(g, x - 4, y - 19, 1, 3, '#e8e0c8');
@@ -2800,9 +2878,9 @@
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
         }
       } else {
-        const fur = '#16141a';
-        const dark = '#000000';
-        const light = '#34303c';
+        const fur = '#6e5d89';
+        const dark = '#29243b';
+        const light = '#a998bd';
         if (a.state === 'ko' || a.fallen) {
           px(g, x - 8, y - 5, 16, 5, dark);
           px(g, x - 7, y - 5, 14, 4, fur);
@@ -2813,19 +2891,22 @@
         }
         const st = moving ? hop : 0;
         const bob = a.mode === 'party' ? Math.floor(t * 6 + a.id) % 2 : 0;
-        px(g, x - 3 + st, y - 1, 2, 1, '#222');
+        px(g, x - 3 + st, y - 1 - (a.stairsT > 0 && st ? 2 : 0), 2, 1, '#222');
         px(g, x + 1 - st, y - 1, 2, 1, '#222');
-        px(g, x - 5, y - 6 - bob, 10, 5, dark);
-        px(g, x - 4, y - 7 - bob, 8, 6, fur);
-        px(g, x - 3, y - 6 - bob, 2, 1, light);
-        px(g, x - 4, y - 12 - bob, 8, 6, dark);
-        px(g, x - 3, y - 13 - bob, 6, 7, fur);
-        px(g, x - 2, y - 13 - bob, 3, 1, light);
-        px(g, x - 3, y - 10 - bob, 2, 2, '#fff');
-        px(g, x + 1, y - 10 - bob, 2, 2, '#fff');
-        px(g, x - 3 + (f > 0 ? 1 : 0), y - 9 - bob, 1, 1, '#000');
-        px(g, x + 1 + (f > 0 ? 1 : 0), y - 9 - bob, 1, 1, '#000');
-        px(g, x - 5 + (a.id % 2) * 8, y - 8 - bob, 1, 1, light);
+        px(g, x - 6, y - 11 - bob, 12, 8, dark);
+        px(g, x - 4, y - 13 - bob, 8, 12, dark);
+        px(g, x - 5, y - 10 - bob, 10, 7, fur);
+        px(g, x - 3, y - 12 - bob, 6, 10, fur);
+        px(g, x - 3, y - 11 - bob, 4, 1, light);
+        if (moving) {
+          px(g, x + f * 2 - (f < 0 ? 2 : 0), y - 8 - bob, 2, 2, '#fff');
+          px(g, x + f * 2, y - 7 - bob, 1, 1, '#000');
+        } else {
+          px(g, x - 3, y - 8 - bob, 2, 2, '#fff');
+          px(g, x + 1, y - 8 - bob, 2, 2, '#fff');
+          px(g, x - 2, y - 7 - bob, 1, 1, '#000');
+          px(g, x + 2, y - 7 - bob, 1, 1, '#000');
+        }
         if (a.cap === 1) {
           px(g, x - 4, y - 15 - bob, 8, 3, '#c62828');
           px(g, x - 4, y - 13 - bob, 8, 1, '#eee');
@@ -2890,6 +2971,9 @@
       const suit = captain ? '#f4f4f8' : '#4f8f3a';
       const dark = captain ? '#9aa0ad' : '#2f5f26';
       const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
+      const walking = !m.firing && !(m.eatT > 0) && m.lift?.phase !== 'waiting' &&
+        (!!m.order || ['deploy', 'leaving'].includes(s.invasion.patrol.phase));
+      const profile = walking || !!m.firing;
       if (m.rollT > 0) {
         g.save();
         g.translate(x, y - 5);
@@ -2898,7 +2982,8 @@
       }
       const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
         skin: face, hair: suit, shirt: suit, pants: dark, time: t, seed: m.id,
-        walk: m.firing ? 0 : Math.floor(t * 10),
+        face: f, profile, stairs: m.stairsT > 0 && walking,
+        walk: walking ? Math.floor(t * 10) + m.id : 0,
       });
       if (wide) {
         px(g, x - 3, y - 7, 7, 4, suit);
@@ -2916,8 +3001,13 @@
       px(g, x + 3 + b, headY + 2, 1, 2, suit);
       px(g, x - 2 - b, headY + 2, 5 + b * 2, 2, face);
       px(g, x - 1, headY + 3, 3, 1, '#8a4a3a');
-      px(g, x - 2 - b, headY + 1, 1, 1, '#111');
-      px(g, x + 2 + b, headY + 1, 1, 1, '#111');
+      if (profile) {
+        px(g, x + f * (2 + b), headY + 1, 1, 1, '#111');
+        px(g, x + f * (3 + b) - (f < 0 ? 1 : 0), headY + 2, 2, 1, face);
+      } else {
+        px(g, x - 2 - b, headY + 1, 1, 1, '#111');
+        px(g, x + 2 + b, headY + 1, 1, 1, '#111');
+      }
       const health = m.maxHp ? m.hp / m.maxHp : 1;
       if (health <= 0.5) {
         px(g, x - 3 - b, y - 10, 3, 2, '#8e283c');
@@ -3618,6 +3708,7 @@
             const headY = drawHuman(g, x + sway, y, [2, 7, 5], 'm', {
               time: t, seed: inc.id,
               big: true, skin: '#c98e6b', shirt: '#6f3547', pants: '#292b3d',
+              face: inc.face, profile: inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
               hair: '#27232b', walk: inc.mode === 'stealing' ? 0 : t * 9,
             });
             px(g, x - 5 + sway, headY + 1, 10, 2, '#4c2938');
@@ -3641,6 +3732,7 @@
             time: t, seed: inc.id,
             big: true, shirt: woman ? '#263238' : '#1a1a1a', pants: '#1a1a1a', skirt: '#263238',
             hair: woman ? '#f1d36d' : '#101017', tie: woman ? '#c62828' : '#ffd700',
+            face, profile: inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
             walk: inc.mode === 'harassing' ? 0 : t * 7, angry: inc.mode === 'harassing',
           });
           if (inc.routine === 'eating') {
@@ -3676,7 +3768,8 @@
           const headY = drawHuman(g, mx, y, [3, 5, 6], 'f', {
             time: t, seed: inc.id,
             big: true, skin, shirt: '#f7f7f2', skirt: '#c62828', hair: '#0b0b10',
-            walk: inc.mode === 'stealing' ? 0 : t * 2,
+            face: inc.face, profile: inc.mode === 'roaming' || inc.mode === 'stairs',
+            stairs: inc.mode === 'stairs', walk: inc.mode === 'stealing' ? 0 : t * 8,
           });
           // wide white blouse
           px(g, mx - 7, y - 11, 14, 6, '#171c28');
@@ -3694,7 +3787,12 @@
           px(g, mx - 4, headY, 1, 6, '#0b0b10');
           px(g, mx + 3, headY, 1, 6, '#0b0b10');
           px(g, mx - 3, headY + 3, 6, 2, skin);
-          px(g, mx - 1, headY + 3, 2, 1, '#b71c1c');
+          if (inc.mode === 'roaming' || inc.mode === 'stairs') {
+            const face = inc.face || 1;
+            px(g, mx + face * 3 - (face < 0 ? 1 : 0), headY + 2, 2, 2, skin);
+            px(g, mx + face * 2, headY + 1, 1, 1, '#171c28');
+            px(g, mx + face * 3, headY + 4, 1, 1, '#b71c1c');
+          } else px(g, mx - 1, headY + 3, 2, 1, '#b71c1c');
           // jewellery: earrings, necklace with pendant, bracelets and ring
           px(g, mx - 5, headY + 3, 1, 2, gold);
           px(g, mx + 4, headY + 3, 1, 2, gold);
@@ -3722,6 +3820,7 @@
           drawHuman(g, x, y - (attack ? 6 : 2), [0, 0, 0], 'm', {
             time: t, seed: inc.id, skin: '#f0c9a7', hair: '#e5c76b',
             shirt: '#2775bd', pants: '#17191f', walk: t * 9,
+            face: inc.face, profile: !attack, stairs: inc.mode === 'stairs',
           });
           const offset = attack ? 4 : 0;
           px(g, x - 3, y - 8 - offset, 7, 5, '#17191f');
@@ -3731,7 +3830,7 @@
           px(g, x + 1, y - 4 - offset, 2, 1, '#69758a');
           px(g, x - 1 + stride, y - 3 - offset, 1, 1, '#f0c9a7');
           px(g, x + 1 - stride, y - 3 - offset, 1, 1, '#f0c9a7');
-          px(g, x - 2 + stride, y - 2 - offset, 2, 1, '#f0c9a7');
+          px(g, x - 2 + stride, y - 2 - offset - (inc.mode === 'stairs' && stride > 0 ? 2 : 0), 2, 1, '#f0c9a7');
           px(g, x + 1 - stride, y - 2 - offset, 2, 1, '#f0c9a7');
           px(g, x - 2, y - 9 - offset, 1, 3, '#f0c9a7');
           px(g, x + 2, y - 9 - offset, 1, 3, '#f0c9a7');
@@ -3802,7 +3901,7 @@
             drawCat(g, 0, 0, 0);
             g.restore();
             drawKnockoutStars(g, x, y - 9, t);
-          } else drawCat(g, x, y, t);
+          } else drawCat(g, x, y, t, inc.face, inc.mode === 'stairs');
           break;
         case 'bum':
           drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
@@ -3815,7 +3914,10 @@
         case 'disruptor': {
           const sway = Math.round(Math.sin(t * 2));
           drawBodilyPose(g, x, y, inc.bodilyT > 0 && !inc.escortedBy, () => {
-            const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { time: t, seed: inc.id, big: true, angry: true, skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', walk: inc.x });
+            const headY = drawHuman(g, x + sway, y, [1, 4, 7], 'm', { time: t, seed: inc.id, big: true, angry: true,
+              skin: '#deb18b', shirt: '#6d5a3a', pants: '#41394c', face: inc.face,
+              profile: inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
+              walk: inc.mode === 'stairs' ? t * 20 + inc.id : inc.mode === 'roaming' ? inc.x : 0 });
             px(g, x - 1 + sway, headY - 1, 3, 1, '#deb18b');
             px(g, x + 4 + sway, y - 6, 2, 5, '#62884f');
             px(g, x + 4 + sway, y - 8, 1, 2, '#a5bf84');
@@ -3951,6 +4053,8 @@
         }
       }
       drawHuman(g, r.x, y, [r.id % 4, 0, 0], r.id % 2 ? 'm' : 'f', Object.assign({ big: true, time: t, seed: r.id,
+        face: r.face, profile: r.state === 'walk' || r.state === 'stairs',
+        stairs: r.state === 'stairs',
         walk: r.terror?.fleeing ? r.x : r.state === 'stairs' ? t * 20 : r.state === 'walk' ? r.x : 0 }, style));
       if (r.kind === 'bugpatrol') {
         px(g, r.x - 5, y - 14, 4, 8, '#507d45');
