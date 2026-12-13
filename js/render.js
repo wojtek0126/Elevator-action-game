@@ -2450,7 +2450,7 @@
       text(g, '7777', x - 8, y - 4, '#fff4dc');
     }
 
-    function drawSuckodoodler(g, a, t) {
+    function drawSuckodoodler(g, a, t, s) {
       const x = Math.round(a.x);
       const y = feetY(a.floor);
       const f = a.face || 1;
@@ -2461,11 +2461,20 @@
       ][(a.look || 0) % 3];
       const [skin, shade, light, sweater, trim] = palette;
       const seated = a.cards?.phase === 'cards' && !a.heldBy;
+      const destination = a.cards?.phase === 'canteen' ? { floor: C.CANTEEN.floor, x: C.CANTEEN.x + (a.cards.seat ? 14 : -14) } :
+        a.cards?.phase === 'roof' ? { floor: C.FLOORS - 1, x: 250 } :
+        a.cards?.phase === 'toilet' ? KOE.sim.toiletLocations(s)[a.cards.toilet] : null;
       const moving = !a.heldBy && !seated && ['toilet', 'canteen', 'roof'].includes(a.cards?.phase) &&
-        (!a.lift || a.lift.phase === 'walking');
+        (!a.lift || a.lift.phase === 'walking') && !(a.busyWait > 0) &&
+        destination && (a.floor !== destination.floor || Math.abs(a.x - destination.x) > 1);
+      const profile = !seated && (moving || !!a.beam || !!a.heldBy);
       const stride = moving ? Math.round(Math.sin(t * 11 + a.id) * 2) : 0;
       const sway = seated ? Math.round(Math.sin(t * 3 + a.id) * 1) : moving ? Math.abs(stride) : Math.round(Math.sin(t * 2 + a.id) * 0.5);
       const headY = y - 27 - sway;
+      g.save();
+      g.translate(x, y);
+      g.scale(0.75, 0.75);
+      g.translate(-x, -y);
 
       px(g, x - 3, y - 9 - sway, 6, 7, sweater);
       px(g, x - 3, y - 4 - sway, 6, 1, trim);
@@ -2486,27 +2495,48 @@
       px(g, x - 5, y - 5 - sway + arm, 2, 2, skin);
       px(g, x + 3, y - 5 - sway - arm, 2, 2, skin);
 
-      px(g, x - 8, headY + 2, 16, 12, shade);
-      px(g, x - 7, headY + 1, 14, 11, skin);
-      px(g, x - 6, headY, 12, 2, light);
-      px(g, x - 10, headY + 5, 3, 4, skin);
-      px(g, x + 7, headY + 5, 3, 4, skin);
-      px(g, x - 9, headY + 6, 1, 2, shade);
-      px(g, x + 8, headY + 6, 1, 2, shade);
-      px(g, x - 5, headY + 4, 4, 1, '#34303b');
-      px(g, x - 4, headY + 5, 3, 1, '#34303b');
-      px(g, x + 1, headY + 4, 4, 1, '#34303b');
-      px(g, x + 1, headY + 5, 3, 1, '#34303b');
-      px(g, x - 3, headY + 6, 2, 1, '#e8d9bc');
-      px(g, x + 2, headY + 6, 2, 1, '#e8d9bc');
-      px(g, x - 2 + f, headY + 7, 1, 1, '#151722');
-      px(g, x + 2 + f, headY + 7, 1, 1, '#151722');
-      const trunkSway = Math.round(Math.sin(t * (moving ? 8 : 3) + a.id) * 1);
-      px(g, x - 2 + f, headY + 8, 4, 3, shade);
-      px(g, x - 1 + f + trunkSway, headY + 10, 3, 4, skin);
-      px(g, x + f + trunkSway, headY + 13, 3, 2, shade);
-      px(g, x - 4, headY + 10, 2, 2, light);
-      px(g, x + 4, headY + 10, 2, 2, light);
+      if (profile) {
+        g.save();
+        g.translate(x, 0);
+        g.scale(f, 1);
+        px(g, -6, headY + 2, 11, 12, shade);
+        px(g, -5, headY + 1, 10, 11, skin);
+        px(g, -4, headY, 8, 2, light);
+        px(g, -7, headY + 5, 3, 4, skin);
+        px(g, -6, headY + 6, 1, 2, shade);
+        px(g, 1, headY + 4, 4, 1, '#34303b');
+        px(g, 2, headY + 5, 3, 1, '#34303b');
+        px(g, 2, headY + 6, 2, 1, '#e8d9bc');
+        px(g, 3, headY + 6, 1, 1, '#151722');
+        const trunkSway = Math.round(Math.sin(t * (moving ? 8 : 3) + a.id));
+        px(g, 4, headY + 8, 4, 3, shade);
+        px(g, 6, headY + 10, 3, 4, skin);
+        px(g, 7 + trunkSway, headY + 13, 3, 2, shade);
+        px(g, 4, headY + 10, 2, 2, light);
+        g.restore();
+      } else {
+        px(g, x - 8, headY + 2, 16, 12, shade);
+        px(g, x - 7, headY + 1, 14, 11, skin);
+        px(g, x - 6, headY, 12, 2, light);
+        px(g, x - 10, headY + 5, 3, 4, skin);
+        px(g, x + 7, headY + 5, 3, 4, skin);
+        px(g, x - 9, headY + 6, 1, 2, shade);
+        px(g, x + 8, headY + 6, 1, 2, shade);
+        px(g, x - 5, headY + 4, 4, 1, '#34303b');
+        px(g, x - 4, headY + 5, 3, 1, '#34303b');
+        px(g, x + 1, headY + 4, 4, 1, '#34303b');
+        px(g, x + 1, headY + 5, 3, 1, '#34303b');
+        px(g, x - 3, headY + 6, 2, 1, '#e8d9bc');
+        px(g, x + 2, headY + 6, 2, 1, '#e8d9bc');
+        px(g, x - 2 + f, headY + 7, 1, 1, '#151722');
+        px(g, x + 2 + f, headY + 7, 1, 1, '#151722');
+        const trunkSway = Math.round(Math.sin(t * 3 + a.id));
+        px(g, x - 2 + f, headY + 8, 4, 3, shade);
+        px(g, x - 1 + f + trunkSway, headY + 10, 3, 4, skin);
+        px(g, x + f + trunkSway, headY + 13, 3, 2, shade);
+        px(g, x - 4, headY + 10, 2, 2, light);
+        px(g, x + 4, headY + 10, 2, 2, light);
+      }
 
       if (seated) {
         const handX = x + (a.cards.seat ? -10 : 5);
@@ -2516,10 +2546,11 @@
         px(g, x + f * 5 - (f < 0 ? 5 : 0), y - 10 - sway, 5, 2, '#384450');
         px(g, x + f * 9 - (f < 0 ? 2 : 0), y - 10 - sway, 2, 1, '#f48a85');
       }
+      g.restore();
     }
 
-    function drawAlien(g, a, t) {
-      const body = a.type === 'suckodoodler' ? drawSuckodoodler : drawAlienBody;
+    function drawAlien(g, a, t, s) {
+      const body = a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
       if (a.heldBy) {
@@ -3056,7 +3087,7 @@
       for (const a of inv.aliens) {
         if (a.cards?.phase === 'pickup' && a.state === 'active') drawMacaoRocket(g, a.x, Math.min(70, a.cards.t * 18), t);
         if (a.type === 'suckodoodler' && a.state === 'dead' && a.ragT > 0) {
-          px(g, a.x - 8, feetY(a.floor) - 4, 16, 4, '#9eaccb');
+          px(g, a.x - 6, feetY(a.floor) - 3, 12, 3, '#9eaccb');
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
         if (['dead', 'arrested', 'departed'].includes(a.state)) continue;
@@ -3074,7 +3105,7 @@
           continue;
         }
         if (a.mode === 'drop' && a.dropT > 1) continue;
-        drawAlien(g, a, t);
+        drawAlien(g, a, t, s);
         if (a.beam && a.beam.floor === a.floor) {
           const d = a.beam.d || 0.35;
           if (a.beam.ang !== undefined) drawWildBeam(g, a, 1 - a.beam.t / d, t);

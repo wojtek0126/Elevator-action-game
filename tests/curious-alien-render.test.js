@@ -9,22 +9,24 @@ const { sim, render, config } = globalThis.KOE;
 function harness() {
   const rectangles = [];
   function context() {
-    let tx = 0, ty = 0, clip = null, path = null;
+    let tx = 0, ty = 0, sx = 1, sy = 1, clip = null, path = null;
     const stack = [];
     return new Proxy({
       globalAlpha: 1,
-      save() { stack.push({ tx, ty, clip, alpha: this.globalAlpha }); },
+      save() { stack.push({ tx, ty, sx, sy, clip, alpha: this.globalAlpha }); },
       restore() {
         const saved = stack.pop();
-        if (saved) { ({ tx, ty, clip } = saved); this.globalAlpha = saved.alpha; }
+        if (saved) { ({ tx, ty, sx, sy, clip } = saved); this.globalAlpha = saved.alpha; }
       },
-      translate(x, y) { tx += x; ty += y; },
+      translate(x, y) { tx += x * sx; ty += y * sy; },
+      scale(x, y) { sx *= x; sy *= y; },
       beginPath() { path = null; },
       rect(x, y, width, height) { path = { x: x + tx, y: y + ty, width, height }; },
       clip() { clip = path; },
       fillRect(x, y, width, height) {
-        rectangles.push({ x, y, width, height, color: this.fillStyle, movedX: x + tx,
-          movedY: y + ty, clip, alpha: this.globalAlpha });
+        rectangles.push({ x, y, width, height, color: this.fillStyle, movedX: x * sx + tx,
+          movedY: y * sy + ty, renderedWidth: width * Math.abs(sx), renderedHeight: height * Math.abs(sy),
+          clip, alpha: this.globalAlpha });
       },
       createRadialGradient: () => ({ addColorStop() {} }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
@@ -76,9 +78,9 @@ test('Suckodoodler walking, card play, held and knockout poses animate without c
     const card = (t) => h.draw(t).find((r) => r.color === '#f4ead4' && r.width === 5);
     assert.notEqual(card(1).y, card(1.5).y, 'card hand should move');
     a.cards.phase = 'roof';
-    const standing = h.draw().find((r) => r.color === '#caa69b' && r.width === 14);
+    const standing = h.draw().find((r) => r.color === '#caa69b' && r.width === 10);
     a.heldBy = 23;
-    const held = h.draw().find((r) => r.color === '#caa69b' && r.width === 14);
+    const held = h.draw().find((r) => r.color === '#caa69b' && r.width === 10);
     assert.ok(held.movedY < standing.movedY, 'execution lifts the elephant sprite');
     delete a.heldBy;
     a.state = 'ko';
@@ -90,6 +92,36 @@ test('Suckodoodler walking, card play, held and knockout poses animate without c
     delete a.dynamite;
     a.cards.phase = 'canteen';
     assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
+test('smaller Suckodoodlers mirror profiles while walking and face front when seated or idle', () => {
+  const h = harness();
+  try {
+    const a = alien({ id: 8, type: 'suckodoodler', look: 0, cards: { phase: 'canteen', seat: 0 } });
+    h.state.invasion.aliens = [a];
+    const eyes = (t = 1) => h.draw(t).filter((r) => r.color === '#e8d9bc');
+    const right = eyes();
+    assert.equal(right.length, 1);
+    assert.equal(right[0].renderedWidth, 1.5);
+    a.face = -1;
+    const left = eyes();
+    assert.equal(left.length, 1);
+    assert.ok(left[0].movedX < a.x && right[0].movedX > a.x);
+    a.cards.phase = 'cards';
+    assert.equal(eyes().length, 2);
+    const head = h.draw().find((r) => r.color === '#9eaccb' && r.width === 14);
+    assert.equal(head.renderedWidth, 10.5);
+    assert.equal(head.renderedHeight, 8.25);
+    a.cards.phase = 'pickup';
+    assert.equal(eyes().length, 2);
+    a.cards.phase = 'canteen';
+    a.lift = { phase: 'waiting' };
+    assert.equal(eyes().length, 2);
+    delete a.lift;
+    a.floor = config.CANTEEN.floor;
+    a.x = config.CANTEEN.x - 14;
+    assert.equal(eyes().length, 2);
   } finally { h.close(); }
 });
 
