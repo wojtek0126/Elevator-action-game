@@ -480,6 +480,8 @@
       responders: [],
       dispensers: C.DISPENSER_FLOORS.map((f) => ({ floor: f, x: C.DISPENSER_X, cooldown: 0, stock: {} })),
       coffeeMachines: C.COFFEE_MACHINES.map((spot) => ({ ...spot, cooldown: 0, broken: false, service: null })),
+      bins: Array.from({ length: C.FLOORS - C.MIN_FLOOR }, (_, i) => ({ floor: i + C.MIN_FLOOR, x: C.BIN_X, fill: 0, dirty: false })),
+      waste: { phase: 'idle', progress: 0, bags: 0, queued: 0 },
       fireExtinguishers: C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 })),
       fireLockdown: false,
       sprinklerDay: 0,
@@ -1358,6 +1360,13 @@
     }
     if (p.state !== 'waiting' && p.state !== 'walkIn') return;
     if (rnd(s) >= kd.floorPooRate * dt) return;
+    const bin = s.bins.find((b) => b.floor === p.floor && Math.abs(b.x - p.x) < 25);
+    if (bin && !bin.dirty && rnd(s) < 0.3) {
+      bin.dirty = true;
+      startBodilyAnimation(p, 'pee');
+      emit(s, 'alarm', p.name + ' peed on a bin. Send a janitor.', { floor: p.floor, x: bin.x });
+      return;
+    }
     if (p.kind === 'reindeer' && rnd(s) < kd.giftChance && s.reindeerGifts.length < 20) {
       s.reindeerGifts.push({ id: s.nextId++, floor: p.floor, x: p.x, money: rint(s, 15, 60) });
       emit(s, 'good', p.name + ' left a small present. The manager can open it!', { floor: p.floor, x: p.x });
@@ -1562,6 +1571,10 @@
       }
       updateSkidmarks(s, p, dt);
       updateBodilyAnimation(p, dt);
+      if (p.litterT > 0) {
+        p.litterT = Math.max(0, p.litterT - dt);
+        if (!p.litterT) delete p.litterT;
+      }
       if (p.coldT > 0) {
         p.coldT = Math.max(0, p.coldT - dt);
         if (!p.coldT) delete p.coldT;
@@ -1573,6 +1586,16 @@
       if (p.stains && !p.dining) startNPCWash(s, p);
       if (p.terror || p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.state === 'injured' || p.state === 'knockedOut' || p.abandoned) continue;
       if (p.dining?.washing) continue;
+      if (!kd.animal && !p.litterT && ['walkIn', 'walkOut'].includes(p.state) && Math.abs(p.x - C.BIN_X) < 25 && rnd(s) < dt / 10) {
+        const bin = s.bins.find((b) => b.floor === p.floor);
+        if (bin) {
+          p.litterT = 0.8;
+          if (bin.fill < C.BIN_CAPACITY) bin.fill++;
+          else if (!s.incidents.some((inc) => inc.type === 'mess' && inc.kind === 'litter' && inc.floor === p.floor)) {
+            addIncident(s, 'mess', p.floor, bin.x, { kind: 'litter' });
+          }
+        }
+      }
       if (p.kind === 'drugvisitor') updateDrugVisitor(s, p, dt);
       else if (kd.animal) animalBusiness(s, p, dt);
       else if (p.kind === 'drunk') drunkTrouble(s, p, dt);
@@ -3574,8 +3597,21 @@
       inc.santaWcT = 0;
       inc.antic = null;
       inc.anticT = 0;
+      delete inc.binVisit;
       inc.mode = 'roaming';
       inc.harassT = 0;
+      return;
+    }
+    if (inc.binVisit) {
+      inc.mode = 'roaming';
+      if (walk(inc, C.BIN_X, T.walkSpeed * 0.7, dt, s)) {
+        delete inc.binVisit;
+        const bin = s.bins.find((b) => b.floor === inc.floor);
+        bin.dirty = true;
+        inc.antic = 'binPoo';
+        inc.anticT = 3;
+        emit(s, 'alarm', 'Drunken Santa used a bin as a toilet! Send a janitor.', { floor: inc.floor, x: bin.x });
+      }
       return;
     }
     if (inc.santaWcT > 0) {
@@ -3615,6 +3651,11 @@
       inc.mischiefT += dt;
       if (inc.mischiefT >= T.santaMischiefSeconds - 1e-7) {
         inc.mischiefT = 0;
+        if ((!remaining.length && !toilets.length || Math.abs(inc.x - C.BIN_X) <= 10) &&
+            s.bins.some((b) => b.floor === inc.floor) && rnd(s) < 0.3) {
+          inc.binVisit = true;
+          return;
+        }
         inc.antic = rnd(s) < 0.5 ? 'pee' : 'vomit';
         inc.anticT = 3;
         addIncident(s, 'mess', inc.floor, inc.x, { kind: 'Santa ' + inc.antic, foul: true });
@@ -3708,7 +3749,7 @@
         return;
       }
       inc.mode = 'leaving';
-      inc.targetX = inc.floor === 0 ? C.WORLD_W - 8 : STAIRS_CX;
+      inc.targetX = inc.floor === 0 ? C.BIN_X - 22 : STAIRS_CX;
       if (walk(inc, inc.targetX, T.walkSpeed * 1.1, dt, s)) {
         if (inc.floor === 0) resolveIncident(s, inc, inc.loot ? 'escaped with the presents' : 'left after finding no presents');
         else inc.mode = 'stairs';
@@ -4176,6 +4217,13 @@
         startBodilyAnimation(inc, 'poo');
       }
     }
+    if (inc.type === 'scumbag' && inc.fireT >= 70 && Math.abs(inc.x - C.BIN_X) < 20 &&
+        (s.bins.some((bin) => bin.floor === inc.floor && bin.fill > 0) ||
+          s.incidents.some((mess) => mess.floor === inc.floor && mess.type === 'mess' && mess.kind === 'litter')) &&
+        s.incidents.length < maxIncidents(s)) {
+      inc.fireT = 0;
+      startFire(s, 'arson', inc.floor, C.BIN_X);
+    }
     if (inc.mode === 'stealing') {
       inc.theftT += dt;
       if (inc.theftT < 3) return;
@@ -4205,7 +4253,8 @@
       if (inc.floor === inc.targetFloor) {
         inc.mode = 'roaming';
         inc.roomSide = rnd(s) < 0.5 ? -1 : 1;
-        inc.targetX = pick(s, inc.roomSide < 0 ? C.LEFT_DOORS : C.RIGHT_DOORS);
+        inc.targetX = inc.type === 'scumbag' && s.bins.some((bin) => bin.floor === inc.floor && bin.fill > 0) &&
+          rnd(s) < 0.35 ? C.BIN_X : pick(s, inc.roomSide < 0 ? C.LEFT_DOORS : C.RIGHT_DOORS);
       }
     } else if (walk(inc, inc.targetX, T.walkSpeed * speed, dt, s)) {
       if (inc.floor !== inc.targetFloor) {
@@ -5960,6 +6009,45 @@
     return kind === 'dispenser' ? s.dispensers : s.fireExtinguishers;
   }
 
+  function nextLitterJob(s, c) {
+    const capacity = s.upgrades.litterCarrier ? 9 : 1;
+    const bin = c.litterLoad < capacity && s.bins.find((b) => b.fill >= C.BIN_CAPACITY &&
+      !s.crew.some((other) => other !== c && other.goal?.intent?.type === 'litter' &&
+        other.goal.intent.action === 'empty' && other.goal.floor === b.floor));
+    if (bin) commandCrew(s, c.id, bin.floor, bin.x, { type: 'litter', action: 'empty', stage: 'travel', progress: 0 });
+    else if (c.litterLoad) commandCrew(s, c.id, -1, C.LITTER_LIFT_X,
+      { type: 'litter', action: 'deliver', stage: 'travel', progress: 0 });
+    else clearCrewGoal(c);
+  }
+
+  function updateWaste(s, dt) {
+    const waste = s.waste;
+    if (waste.phase === 'idle' && waste.bags > 0) {
+      waste.phase = 'descending';
+      waste.progress = 0;
+    }
+    if (waste.phase !== 'idle') {
+      waste.progress += dt;
+      const duration = waste.phase === 'collecting' ? 8 : 5;
+      if (waste.progress >= duration) {
+        waste.progress = 0;
+        if (waste.phase === 'descending') waste.phase = 'collecting';
+        else if (waste.phase === 'collecting') {
+          waste.bags = 0;
+          waste.phase = 'ascending';
+        } else {
+          waste.phase = 'idle';
+          waste.bags = waste.queued;
+          waste.queued = 0;
+        }
+      }
+    }
+    for (const c of s.crew) {
+      if (c.litterLoad && c.role === 'janitor' && c.state === 'idle' && !c.goal && !c.task &&
+          !c.exhausted && c.hp > 0 && !c.awaitingOrders) nextLitterJob(s, c);
+    }
+  }
+
   function needsRestock(s, target, kind) {
     return kind === 'dispenser' ? Object.keys(C.ITEMS).some((key) => target.stock[key] < dispenserCapacity(s, key)) : target.stock === 0;
   }
@@ -6202,6 +6290,17 @@
       } else {
         task.current++;
         nextRestockTarget(s, c, task);
+      }
+    }
+    if (g && g.intent && g.intent.type === 'litter') {
+      if (g.intent.action === 'deliver') {
+        if (s.waste.phase === 'idle') s.waste.bags += c.litterLoad || 0;
+        else s.waste.queued += c.litterLoad || 0;
+        c.litterLoad = 0;
+        emit(s, 'good', c.name + ' delivered litter bags to the waste lift.');
+      } else {
+        g.intent.stage = 'working';
+        c.goal = g;
       }
     }
     if (g && g.intent && g.intent.type === 'incident') {
@@ -6722,6 +6821,18 @@
           intent: { type: 'coffeeMachine', index }, useful: !machine.broken && machine.cooldown <= 0 });
       }
     });
+    if (c.role === 'janitor') {
+      const bin = s.bins.find((b) => b.floor === floor && Math.abs(b.x - x) < 18);
+      if (bin) {
+        const reserved = s.crew.some((other) => other !== c && other.goal?.intent?.type === 'litter' &&
+          other.goal.floor === floor && other.goal.intent.action !== 'deliver');
+        if (bin.fill > 0) out.push({ icon: '🗑️', label: 'Empty bin (' + bin.fill + '/' + C.BIN_CAPACITY + ')',
+          floor, x: bin.x, intent: { type: 'litter', action: 'empty', stage: 'travel', progress: 0 },
+          useful: !reserved && (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1) });
+        if (bin.dirty) out.push({ icon: '🧽', label: 'Clean dirty bin (-1 SHP)',
+          floor, x: bin.x, intent: { type: 'litter', action: 'clean', stage: 'travel', progress: 0 }, useful: !reserved });
+      }
+    }
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
     }
@@ -7320,6 +7431,24 @@
           nextRestockTarget(s, c, restocking);
         }
       }
+      const litter = c.goal?.intent?.type === 'litter' && c.goal.intent.stage === 'working' ? c.goal.intent : null;
+      if (litter && c.state === 'idle') {
+        litter.progress += dt * crewWork(s, c);
+        if (litter.progress >= 3) {
+          const bin = s.bins.find((b) => b.floor === c.floor);
+          if (bin && litter.action === 'clean' && bin.dirty) {
+            bin.dirty = false;
+            removeShp(s, 1);
+            emit(s, 'good', c.name + ' cleaned the dirty bin.');
+          } else if (bin && litter.action === 'empty' && bin.fill > 0 &&
+              (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1)) {
+            bin.fill = 0;
+            c.litterLoad = (c.litterLoad || 0) + 1;
+            emit(s, 'good', c.name + ' collected a litter bag.');
+          }
+          nextLitterJob(s, c);
+        }
+      }
       // chase moving incidents (ghosts, cats, possessed cabs)
       const tgt = c.goal && c.goal.intent && ['incident', 'knockout'].includes(c.goal.intent.type) ? c.goal.intent.id : c.follow;
       if (tgt) {
@@ -7540,7 +7669,7 @@
     // Janitors scrub stopped cabs they stand next to.
     for (const c of s.crew) {
       if (c.role !== 'janitor' || c.state !== 'idle' || c.exhausted || c.task || c.awaitingOrders ||
-          c.goal?.intent?.type === 'restockDispenser') continue;
+          ['restockDispenser', 'litter'].includes(c.goal?.intent?.type)) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
@@ -8494,6 +8623,16 @@
 
   function alienShoot(s, a, targetX, floor) {
     alienBeam(s, a, targetX, 0.35);
+    const beam = a.beam;
+    const dx = (C.BIN_X - beam.ox) * beam.dir;
+    const distance = dx / Math.cos(beam.ang);
+    const height = -7 + Math.sin(beam.ang) * distance;
+    if (floor === a.floor && distance >= 0 && distance <= 90 && height >= -11 && height <= 0 &&
+        (s.bins.some((bin) => bin.floor === floor && bin.fill > 0) ||
+          s.incidents.some((mess) => mess.floor === floor && mess.type === 'mess' && mess.kind === 'litter')) &&
+        !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor && Math.abs(inc.x - C.BIN_X) < 12)) {
+      startFire(s, 'alien', floor, C.BIN_X);
+    }
     if (!(a.sayT > 0)) alienSay(a, 'zapp', 0.6);
     emit(s, 'scuffle', null, { floor: a.floor, x: a.x });
   }
@@ -9739,6 +9878,7 @@
     }
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
     updateCoffeeMachines(s, dt);
+    updateWaste(s, dt);
     for (const c of s.crew) {
       for (const kind of Object.keys(c.abilityCooldowns)) c.abilityCooldowns[kind] = Math.max(0, c.abilityCooldowns[kind] - dt);
     }
@@ -9827,6 +9967,11 @@
     if (object(s) && s.coffeeMachines === undefined) {
       s.coffeeMachines = C.COFFEE_MACHINES.map((spot) => ({ ...spot, cooldown: 0, broken: false, service: null }));
     }
+    if (object(s) && s.bins === undefined) {
+      s.bins = Array.from({ length: C.FLOORS - C.MIN_FLOOR }, (_, i) => ({ floor: i + C.MIN_FLOOR, x: C.BIN_X, fill: 0, dirty: false }));
+    }
+    if (object(s) && s.waste === undefined) s.waste = { phase: 'idle', progress: 0, bags: 0, queued: 0 };
+    if (object(s?.waste) && s.waste.queued === undefined) s.waste.queued = 0;
     if (object(s) && s.version === 1) {
       if (Array.isArray(s.crew)) s.crew.forEach((c) => {
         if (!object(c)) return;
@@ -9872,6 +10017,7 @@
     });
     if (object(s) && Array.isArray(s.people)) s.people.forEach((p) => {
       if (object(p) && p.hp === undefined) p.hp = 100;
+      if (object(p) && p.invasionEntry === 282) p.invasionEntry = C.WORLD_W - 102;
       if (object(p) && p.kind === 'dog' && p.breed === undefined) p.breed = 'mixed';
       if (object(p) && object(p.dining) && p.dining.triedToilets === undefined) {
         p.dining.triedToilets = p.dining.phase === 'using' ? [p.dining.toilet] : [];
@@ -10076,6 +10222,16 @@
       typeof a.terror.fleeing === 'boolean' && Number.isFinite(a.terror.destination) &&
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
+      (c.litterLoad === undefined || (c.role === 'janitor' && Number.isInteger(c.litterLoad) &&
+        c.litterLoad >= 0 && c.litterLoad <= (s.upgrades?.litterCarrier ? 9 : 1))) &&
+      (c.goal?.intent?.type !== 'litter' || (c.role === 'janitor' &&
+        ['empty', 'clean', 'deliver'].includes(c.goal.intent.action) &&
+        ['travel', 'working'].includes(c.goal.intent.stage) &&
+        Number.isFinite(c.goal.intent.progress) && c.goal.intent.progress >= 0 && c.goal.intent.progress < 3 &&
+        (c.goal.intent.action === 'deliver' ?
+          c.goal.floor === -1 && c.goal.x === C.LITTER_LIFT_X && c.goal.intent.stage === 'travel' :
+          c.goal.x === C.BIN_X && (c.goal.intent.stage !== 'working' ||
+            c.state === 'idle' && c.floor === c.goal.floor && c.x === c.goal.x)))) &&
       (c.autoRecovery === undefined || (object(c.autoRecovery) && ['coffee', 'chair'].includes(c.autoRecovery.stage) &&
         Number.isInteger(c.autoRecovery.index) && c.autoRecovery.index >= -1 && c.autoRecovery.index < C.DISPENSER_FLOORS.length &&
         Number.isFinite(c.autoRecovery.retry) && c.autoRecovery.retry >= 0 && c.autoRecovery.retry <= 5 &&
@@ -10160,6 +10316,7 @@
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
     const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+      (p.litterT === undefined || (Number.isFinite(p.litterT) && p.litterT > 0 && p.litterT <= 0.8)) &&
       (p.coldT === undefined || (Number.isFinite(p.coldT) && p.coldT > 0 && p.coldT <= 30)) &&
       (p.cabinExposure === undefined || (object(p.cabinExposure) && typeof p.cabinExposure.cold === 'boolean' &&
         typeof p.cabinExposure.fainted === 'boolean' && [null, 'light', 'medium', 'serious'].includes(p.cabinExposure.injury) &&
@@ -10285,6 +10442,7 @@
         (i.wcFloor === null || toiletLocations(s).some((spot) => spot.floor === i.wcFloor)) &&
         (i.routine !== 'using' || i.wcFloor === i.floor))) &&
       (i.type !== 'santa' || (numbers(i, ['mischiefT', 'giftT', 'anticT', 'strikeT', 'strikeFace']) &&
+        (i.binVisit === undefined || i.binVisit === true && !i.santaWcT && !i.anticT && i.mode !== 'stairs') &&
         (i.shoutT === undefined || (Number.isFinite(i.shoutT) && i.shoutT > 0 && i.shoutT <= 3)) &&
         Array.isArray(i.visitedTrees) && new Set(i.visitedTrees).size === i.visitedTrees.length &&
         i.visitedTrees.every((index) => Number.isInteger(index) && C.FURNITURE[index]?.kind === 'tree') &&
@@ -10296,7 +10454,7 @@
         (i.ignoredVictim === null || Number.isInteger(i.ignoredVictim)) &&
         i.giftT >= 0 && i.giftT < T.santaGiftSeconds &&
         i.mischiefT >= 0 && i.mischiefT < T.santaMischiefSeconds && i.anticT >= 0 && i.anticT <= 3 &&
-        (i.anticT === 0 ? i.antic === null : ['pee', 'vomit'].includes(i.antic)) &&
+        (i.anticT === 0 ? i.antic === null : ['pee', 'vomit', 'binPoo'].includes(i.antic)) &&
         i.strikeT >= 0 && i.strikeT <= 0.8 && [-1, 1].includes(i.strikeFace))) &&
       (i.type !== 'grinch' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'stealT', 'loot', 'fleeT']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
@@ -10569,6 +10727,16 @@
         !s.people.every(validEscort) || !s.incidents.every(validEscort) ||
         !Array.isArray(s.dispensers) || s.dispensers.length !== C.DISPENSER_FLOORS.length || !s.dispensers.every(validDispenser) ||
         !Array.isArray(s.coffeeMachines) || s.coffeeMachines.length !== C.COFFEE_MACHINES.length || !s.coffeeMachines.every(validCoffeeMachine) ||
+        !Array.isArray(s.bins) || s.bins.length !== C.FLOORS - C.MIN_FLOOR ||
+        !s.bins.every((bin, i) => position(bin) && bin.floor === i + C.MIN_FLOOR && bin.x === C.BIN_X &&
+          Number.isInteger(bin.fill) && bin.fill >= 0 && bin.fill <= C.BIN_CAPACITY && typeof bin.dirty === 'boolean') ||
+        !object(s.waste) || !['idle', 'descending', 'collecting', 'ascending'].includes(s.waste.phase) ||
+        !Number.isInteger(s.waste.bags) || s.waste.bags < 0 ||
+        !Number.isInteger(s.waste.queued) || s.waste.queued < 0 ||
+        !Number.isFinite(s.waste.progress) || s.waste.progress < 0 ||
+        s.waste.progress >= (s.waste.phase === 'collecting' ? 8 : s.waste.phase === 'idle' ? 1 : 5) ||
+        (s.waste.phase === 'idle' && s.waste.progress !== 0) ||
+        (s.waste.phase === 'idle' && s.waste.queued !== 0) ||
         !Array.isArray(s.usedNames) || !s.usedNames.every((name) => typeof name === 'string') || !object(s.upgrades) ||
         typeof s.won !== 'boolean' || typeof s.dayEnded !== 'boolean' ||
         (s.over !== null && (!object(s.over) || typeof s.over.text !== 'string' || typeof s.over.clock !== 'string' ||

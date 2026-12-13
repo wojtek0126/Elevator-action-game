@@ -941,6 +941,7 @@ test('poisoning rolls once at 2500 SHP, with both deterministic outcomes', () =>
     const offsite = sim.spawnPerson(s, 8, 0, 'regular');
     const animal = sim.spawnPerson(s, 2, 0, 'dog');
     const special = sim.spawnPerson(s, 2, 0, 'ceo');
+    special.x = config.CANTEEN.x + 6;
     s.shp = 2499;
     advance(s, 0.05);
     assert.equal(s.poisoningMilestone, 0);

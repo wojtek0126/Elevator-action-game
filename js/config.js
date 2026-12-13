@@ -10,7 +10,7 @@
   const FLOOR_H = 24; // world pixels per floor
   const ROOF_H = 40;
   const UNDER_H = 64; // street + old cemetery under the building
-  const WORLD_W = 384;
+  const WORLD_W = 480;
   const WORLD_H = ROOF_H + (FLOORS - MIN_FLOOR) * FLOOR_H + UNDER_H;
 
   // Floor plan. Index = floor number.
@@ -53,7 +53,7 @@
   const SHAFT_X0 = 112;
   const SHAFT_W = 24;
   const LEFT_DOORS = [30, 54, 78];
-  const RIGHT_DOORS = [300, 326, 352];
+  const RIGHT_DOORS = [300, 326, 352, 455];
   const STAFF_QUARTERS_FLOOR = 0;
   const STAFF_QUARTERS_X = 62;
   const STAFF_HIDEOUT_FLOOR = 1;
@@ -61,6 +61,9 @@
   const ENGINE_PANEL = { floor: -1, x: 76 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const STAFF_STORE = { floor: -1, x: 320 };
+  const BIN_X = 398;
+  const LITTER_LIFT_X = 438;
+  const BIN_CAPACITY = 5;
   const RESTOCK_SECONDS = 5;
   const EXTINGUISH_SECONDS = 3;
   const DISPENSER_X = 100;
@@ -202,6 +205,7 @@
     betterCoffeeMachines: { name: 'Better Coffee Machines', price: 900, icon: '☕', desc: 'Coffee restores 30 stamina instead of 20; spills and breakdowns are less likely.' },
     passiveStamina: { name: 'Staff Stamina Replenishment', price: 300, icon: '☕', desc: 'Available staff gradually recover 5 stamina per game hour, even while working.' },
     superCharger: { name: 'SUPER Charger', price: 1800, icon: '✨', desc: 'Gradually charge the SUPER meter during active shifts, even when trips are quiet.' },
+    litterCarrier: { name: 'Litter Carrier', price: 1200, icon: '🛒', desc: 'Janitors collect up to nine bin bags on a wheeled cart before taking them to the waste lift.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
     emergencyResponse: { name: 'Emergency Response', price: 450, unlock: 1, icon: '🚨', desc: 'Idle medics rush to serious injuries on their own, one after another, and the rescue team is called automatically for people stuck in elevators (normal call fee). Can be switched on and off once bought.' },
     cctv: { name: 'CCTV Cameras', price: 1500, icon: '📹', desc: 'Intruders and shadows take 50% longer to strike.' },
@@ -518,6 +522,7 @@
     server: ['A server rack tried to calculate infinity. The cooling fan resigned and the cables caught fire.'],
     damage: ['Rain found the roof crater, then the wiring. The wiring was not amused.'],
     arson: ['A vandal set the office wastebasket alight. Send help before the flames spread.'],
+    alien: ['An alien laser set a litter bin on fire.'],
     funny: ['Someone microwaved a trophy to warm up their career. The break room is on fire.',
       'The office toaster declared war on a bagel. Firefighters are now the referees.',
       'A motivational candle took "burn with ambition" far too literally.',
@@ -525,7 +530,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, STAFF_STORE, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

@@ -382,6 +382,16 @@
           text(g, 'WATCH CARS', x + 9, y + 11, '#202020');
         });
       }
+      if (f >= 0) {
+        // The new wing has a quiet service corridor beyond the original rooms.
+        px(g, 410, y + 3, 14, 11, '#354b50');
+        px(g, 411, y + 4, 12, 9, f % 2 ? '#829f99' : '#9aaf9f');
+        px(g, 413, y + 6, 8, 1, '#d7dfca');
+        px(g, 413, y + 8, 5 + f % 3, 1, '#d7dfca');
+        px(g, 454, y + 3, 2, 15, '#758781');
+        px(g, 457, y + 4, 6, 5, '#394b4b');
+        px(g, 458, y + 5, 4, 3, f % 3 ? '#8bb6a5' : '#d6bd78');
+      }
       if (f === C.STAFF_HIDEOUT_FLOOR) {
         px(g, C.STAFF_HIDEOUT_X - 5, y + 6, 10, 16, '#1d1d1d');
         px(g, C.STAFF_HIDEOUT_X - 4, y + 7, 8, 15, '#47665c');
@@ -616,6 +626,18 @@
       px(ctx, x + 2, y - 1, 3, 1, '#20232a');
       return;
     }
+    if (santa && inc.antic === 'binPoo' && inc.anticT > 0 && !inc.scaled) {
+      ctx.save();
+      ctx.translate(x, y - 8);
+      ctx.scale(0.64, 0.5);
+      drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, scaled: true });
+      ctx.restore();
+      px(ctx, x - 7, y - 10, 4, 2, '#cb283b');
+      px(ctx, x + 4, y - 10, 4, 2, '#cb283b');
+      px(ctx, x - 8, y - 8, 3, 3, '#20232a');
+      px(ctx, x + 6, y - 8, 3, 3, '#20232a');
+      return;
+    }
     if (!inc.scaled) {
       ctx.save();
       ctx.translate(x, y);
@@ -627,13 +649,15 @@
     const f = inc.face || 1;
     const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic;
     const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
-    const sway = santa && inc.mode !== 'down' ? Math.round(Math.sin(t * 4) * 2) : 0;
+    const sway = santa && inc.mode !== 'down' && inc.antic !== 'binPoo' ? Math.round(Math.sin(t * 4) * 2) : 0;
     x += sway;
     const coat = santa ? '#cb283b' : '#96364a';
     const skin = santa ? '#e5b094' : '#81c34a';
     const headY = y - (santa ? 23 : 21) + (inc.antic === 'vomit' ? 3 : 0);
-    px(ctx, x - 5, y - 4, 4, 3 - stride, '#20232a');
-    px(ctx, x + 2, y - 4 + stride, 4, 3 - stride, '#20232a');
+    if (!(santa && inc.antic === 'binPoo' && inc.anticT > 0)) {
+      px(ctx, x - 5, y - 4, 4, 3 - stride, '#20232a');
+      px(ctx, x + 2, y - 4 + stride, 4, 3 - stride, '#20232a');
+    }
     px(ctx, x - (santa ? 7 : 4), y - 16, santa ? 15 : 9, 12, coat);
     if (santa) px(ctx, x - 8, y - 13, 17, 7, '#e13d49');
     px(ctx, x - 1, y - 16, 3, 11, '#fff0d6');
@@ -672,6 +696,9 @@
       px(ctx, x + strikeFace * 6 - (strikeFace < 0 ? reach : 0), y - 15, reach, 3, coat);
       px(ctx, x + strikeFace * (6 + reach), y - 16, 3, 4, skin);
       text(ctx, 'POW!', x + strikeFace * 15 - 5, y - 27, '#ffef80');
+    } else if (santa && inc.antic === 'binPoo' && inc.anticT > 0) {
+      px(ctx, x - 10, y - 11, 3, 3, skin);
+      px(ctx, x + 8, y - 11, 3, 3, skin);
     } else if (inc.antic === 'pee') {
       px(ctx, x + f * 5, y - 8, 3, 2, skin);
       for (let drop = 0; drop < 9; drop++) {
@@ -894,6 +921,13 @@
       return;
     }
     const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
+    if (p.litterT > 0) {
+      const face = p.face || 1;
+      const swing = Math.floor(t * 8) % 2;
+      px(ctx, p.x + face * 3 - (face < 0 ? 4 : 0), y - 10 - swing, 4, 2, '#efc39a');
+      px(ctx, p.x + face * (7 + swing * 2) - 1, y - 12 - swing, 3, 2, '#f2e8c8');
+      px(ctx, p.x + face * (8 + swing * 2), y - 11 - swing, 1, 1, '#a99572');
+    }
     if (p.terror?.kind === 'panic') drawPanicArms(ctx, p.x, y, t, p.id);
     if (harasser) {
       const recoil = Math.floor(t * 6) % 2;
@@ -1108,6 +1142,92 @@
       px(ctx, boxX, y - 7, 1, 3, '#f4df9b');
     }
     return headY;
+  }
+
+  function drawLitterCarrier(ctx, c, y, t, upgraded) {
+    const face = c.face || 1;
+    const x = Math.max(6, Math.min(C.WORLD_W - 7, Math.round(c.x - face * 11)));
+    if (!upgraded) {
+      px(ctx, x - 3, y - 7, 7, 7, '#17201d');
+      px(ctx, x - 2, y - 6, 5, 5, '#46594c');
+      px(ctx, x - 1, y - 9, 3, 2, '#46594c');
+      px(ctx, x, y - 8, 1, 2, '#a8bb94');
+      return;
+    }
+    px(ctx, x - 5, y - 9, 10, 7, '#263c38');
+    px(ctx, x - 4, y - 8, 8, 5, '#608773');
+    px(ctx, x - 3, y - 10, 6, 2, '#384d40');
+    px(ctx, x + (face > 0 ? 5 : -8), y - 8, 3, 1, '#a0b7a4');
+    const moving = c.state === 'walk' || c.state === 'stairs';
+    const spoke = moving ? Math.floor(t * 10) % 2 : 0;
+    for (const offset of [-4, 2]) {
+      px(ctx, x + offset, y - 3, 3, 3, '#192127');
+      px(ctx, x + offset + spoke, y - 2, 1, 1, '#d7dfca');
+    }
+  }
+
+  function drawWasteSystem(ctx, s, t) {
+    const x = C.LITTER_LIFT_X;
+    const top = floorTop(-1);
+    const bottom = feetY(-2);
+    px(ctx, x - 9, top + 1, 18, bottom - top - 1, '#202d30');
+    px(ctx, x - 9, top + 1, 2, bottom - top - 1, '#869894');
+    px(ctx, x + 7, top + 1, 2, bottom - top - 1, '#596d6a');
+    px(ctx, x - 1, top + 1, 2, bottom - top - 1, '#566d64');
+    const progress = Math.max(0, Math.min(1, s.waste.progress / 5));
+    const position = s.waste.phase === 'descending' ? progress :
+      s.waste.phase === 'collecting' ? 1 : s.waste.phase === 'ascending' ? 1 - progress : 0;
+    const y = Math.round(feetY(-1) + (feetY(-2) - feetY(-1)) * position);
+    px(ctx, x - 7, y - 16, 14, 16, '#172420');
+    px(ctx, x - 6, y - 15, 12, 14, '#688676');
+    px(ctx, x - 5, y - 14, 10, 2, '#a3b6a6');
+    px(ctx, x - 1, y - 12, 1, 11, '#334f43');
+    px(ctx, x - 6, y - 1, 12, 1, '#d1bb70');
+    for (let bag = 0; bag < Math.min(3, s.waste.bags); bag++) {
+      px(ctx, x - 5 + bag * 3, y - 5, 3, 4, '#24362d');
+      px(ctx, x - 4 + bag * 3, y - 6, 1, 1, '#d1bb70');
+    }
+    for (let bag = 0; bag < Math.min(3, s.waste.queued); bag++) {
+      px(ctx, x - 17 - bag * 3, feetY(-1) - 5, 3, 4, '#24362d');
+    }
+
+    for (const bin of s.bins) {
+      const bx = Math.round(bin.x);
+      const by = feetY(bin.floor);
+      const level = Math.max(0, Math.min(1, bin.fill / C.BIN_CAPACITY));
+      px(ctx, bx - 4, by - 9, 8, 9, '#1b2b29');
+      px(ctx, bx - 3, by - 8, 6, 7, '#607f6d');
+      if (level > 0) px(ctx, bx - 2, by - 2 - Math.ceil(level * 5), 4, Math.ceil(level * 5), level >= 1 ? '#df8751' : '#c8c883');
+      px(ctx, bx - 5, by - 10, 10, 2, '#344d43');
+      px(ctx, bx - 2, by - 11, 4, 1, '#94a99b');
+      if (bin.dirty) {
+        px(ctx, bx - 4, by - 6, 2, 2, '#89683f');
+        px(ctx, bx + 1, by - 4, 2, 2, '#604b32');
+        px(ctx, bx + 5, by - 2, 2, 1, '#8a7343');
+        px(ctx, bx + 5 + Math.floor(t * 3 + bin.floor) % 2, by - 12, 1, 1, '#d4c96e');
+      }
+    }
+    if (s.waste.phase !== 'idle') {
+      const ground = feetY(-2);
+      const approach = s.waste.phase === 'descending' ? progress :
+        s.waste.phase === 'collecting' ? 1 : 1 - progress;
+      const truck = Math.round(C.WORLD_W + 20 - 37 * approach);
+      px(ctx, truck - 14, ground - 11, 28, 9, '#1c2826');
+      px(ctx, truck - 13, ground - 10, 18, 7, '#688c61');
+      px(ctx, truck + 5, ground - 8, 8, 5, '#91a675');
+      px(ctx, truck + 7, ground - 7, 4, 2, '#b8d7d2');
+      px(ctx, truck - 12, ground - 9, 15, 1, '#a9c39b');
+      for (const wheel of [-10, 7]) {
+        px(ctx, truck + wheel, ground - 4, 5, 4, '#18201f');
+        px(ctx, truck + wheel + 1, ground - 3, 3, 2, '#a6b2a1');
+      }
+      if (s.waste.phase === 'collecting') {
+        const workerX = x - 16;
+        drawHuman(ctx, workerX, ground, [2, 1, 2], 'm',
+          { time: t, shirt: '#db8e35', pants: '#445849', cap: '#e7bf4e', working: true });
+        px(ctx, workerX + 4, ground - 6 - Math.floor(t * 3) % 2, 4, 5, '#263c32');
+      }
+    }
   }
 
   function drawGhost(ctx, x, y, t, alpha, tier = 1) {
@@ -1505,6 +1625,7 @@
         }
       }
 
+      drawWasteSystem(w, s, t);
       drawRoofDamage(w, s);
       if (s.upgrades.hideoutUpgrade) {
         const x = C.STAFF_HIDEOUT_X;
@@ -1898,6 +2019,9 @@
         const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
           !inc.hidden && inc.floor === c.floor && inc.x === c.x);
         drawCrew(w, c, y, t, injury ? injury.age : undefined);
+        if (c.role === 'janitor' && c.litterLoad > 0 && c.state !== 'down') {
+          drawLitterCarrier(w, c, y, t, !!s.upgrades.litterCarrier);
+        }
         if (c.strikeT > 0) {
           const face = c.strikeFace || c.face || 1;
           const reach = 4 + Math.round(Math.sin(c.strikeT / 0.8 * Math.PI) * 5);
