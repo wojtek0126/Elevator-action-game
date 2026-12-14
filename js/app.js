@@ -48,6 +48,20 @@
     brakes: '12% less normal brake wear per tier', doors: '12% less normal door wear per tier' };
 
   const $ = (id) => document.getElementById(id);
+  const menuBackdrop = document.createElement('div');
+  menuBackdrop.className = 'context-menu-backdrop';
+  menuBackdrop.setAttribute('aria-hidden', 'true');
+  menuBackdrop.addEventListener('pointerdown', (event) => {
+    event.stopPropagation();
+    menuBackdrop.setPointerCapture(event.pointerId);
+  });
+  menuBackdrop.addEventListener('pointerup', (event) => event.stopPropagation());
+  menuBackdrop.addEventListener('pointercancel', () => { $('context-menu').hidden = true; });
+  menuBackdrop.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    $('context-menu').hidden = true;
+  });
   const speedControls = document.querySelector('.speed-controls');
   const controlsAnchor = document.createComment('speed-controls');
   speedControls.before(controlsAnchor);
@@ -1492,6 +1506,7 @@
       menu.appendChild(button);
     });
     document.body.appendChild(menu);
+    document.body.appendChild(menuBackdrop);
     menu.style.position = 'fixed';
     menu.hidden = false;
     menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, clientX)) + 'px';
