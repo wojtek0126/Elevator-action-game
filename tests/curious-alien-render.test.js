@@ -49,6 +49,27 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('Porkhead has a directional suit sprite and visibly kneels to inspect a mess', () => {
+  const h = harness();
+  try {
+    const pork = sim.addIncident(h.state, 'porkhead', 2, 200, { routine: 'done' });
+    const y = h.renderer.feetY(2);
+    pork.face = 1;
+    const right = h.draw().filter((r) => r.color === '#365875' && r.x >= 195 && r.x <= 205);
+    assert.ok(right.length > 0);
+    const rightFace = h.draw().filter((r) => r.color === '#111720' && r.x >= 198 && r.x <= 202 && r.y < y - 8);
+    pork.face = -1;
+    const leftFace = h.draw().filter((r) => r.color === '#111720' && r.x >= 198 && r.x <= 202 && r.y < y - 8);
+    assert.notDeepEqual(rightFace, leftFace);
+    pork.porkInspect = { id: 1, remaining: 3, vegan: false };
+    const crouched = h.draw();
+    assert.ok(crouched.some((r) => r.color === '#365875' && r.renderedHeight < r.height));
+    pork.porkInspect = undefined;
+    pork.blastRagT = 0.3;
+    assert.ok(h.draw() && h.rotations.some((angle) => Math.abs(Math.abs(angle) - 1.2) < 1e-8));
+  } finally { h.close(); }
+});
+
 test('Scoorvols have dark age variants, hats and occasional sport shoes', () => {
   const h = harness();
   try {

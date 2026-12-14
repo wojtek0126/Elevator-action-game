@@ -37,7 +37,7 @@
   const incidentPointers = new Map();
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
-  const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
+  const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'cabinHeaters', 'cabinHeaters2', 'cabinCooling', 'cabinCooling2', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
   const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
@@ -224,6 +224,7 @@
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') showDispenserOptions(ev);
       if (ev.kind === 'enginePanel') showEnginePanel(ev);
+      if (ev.kind === 'temperaturePanel') showTemperaturePanel(ev);
       if (ev.kind === 'super' || ev.kind === 'alarm' || ev.kind === 'horror') {
         if (ev.text) showToast(ev.text);
       }
@@ -259,6 +260,24 @@
       label: state.engineOverrideActive ? 'Disable engine override' : 'Enable engine override (+15% speed and wear)',
       run: () => showToast(sim.setEngineOverride(state, crew.id, !state.engineOverrideActive).msg),
     } : { label: 'Engine Override Tier 1 not purchased', useful: false });
+    openMenu(12, 12, options);
+  }
+
+  function showTemperaturePanel(ev) {
+    const crew = state.crew.find((person) => person.id === ev.crew);
+    if (!sim.temperaturePanelReach(state, crew)) return;
+    const options = [];
+    for (const e of state.elevators) {
+      for (const [mode, upgrade, label] of [['heat', 'cabinHeaters', 'Heat'], ['cool', 'cabinCooling', 'Cool']]) {
+        if (!state.upgrades[upgrade]) continue;
+        const status = e.temperatureBoost ? ' · ' + locale.t(e.temperatureBoost.mode === 'heat' ? 'Heating' : 'Cooling') + ' ' + Math.ceil(e.temperatureBoost.remaining) + 's' : '';
+        options.push({
+          label: locale.t(label) + ' ' + locale.t('Elevator') + ' ' + e.id + ' · ' + Math.round(e.temperature) + '°C' + status,
+          useful: !e.possessed,
+          run: () => showToast(sim.setTemperatureBoost(state, crew.id, e.id, mode).msg),
+        });
+      }
+    }
     openMenu(12, 12, options);
   }
 
@@ -585,8 +604,8 @@
     updateShop();
   }
 
-  const emergencyFor = { corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
-  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'santa', 'grinch'];
+  const emergencyFor = { corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', porkhead: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'];
   function availableSecurity(inc) {
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
   }
@@ -606,7 +625,7 @@
         (inc.type === 'ghost' && (inc.knockoutT > 0 ? !incidentCandidates(inc).length : inc.basement)) ||
         (inc.type === 'injury' && (inc.severity || 'serious') === 'serious' &&
           (inc.stabilized || (inc.carAccident && !incidentCandidates(inc).length)))) return emergencyFor[inc.type];
-    if (['scumbag', 'blobfish', 'dick', 'santa', 'grinch'].includes(inc.type) && !incidentCandidates(inc).length) return emergencyFor[inc.type];
+    if (['scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'].includes(inc.type) && !incidentCandidates(inc).length) return emergencyFor[inc.type];
     return null;
   }
   function incidentActionLabel(inc) {
@@ -616,7 +635,7 @@
     if (inc.type === 'rat') return 'CATCH RAT';
     if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'SCRIPTED';
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
-    if (['scumbag', 'blobfish', 'dick', 'santa', 'grinch'].includes(inc.type)) {
+    if (['scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'].includes(inc.type)) {
       return availableSecurity(inc).length ? 'SECURITY' : incidentCandidates(inc).length ? 'MANAGER KO' : 'POLICE';
     }
     if (inc.type === 'marauder') return 'SECURITY';
@@ -808,15 +827,15 @@
         inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
         inc.type === 'santa' ? ' · ' + (inc.santaWcT > 0 ? locale.t('Using WC') : inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
           inc.visitedTrees.length + '/' + state.furniture.filter((item) => item.kind === 'tree').length :
-        inc.type === 'blobfish' || inc.type === 'dick' ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
+        ['blobfish', 'dick', 'porkhead'].includes(inc.type) ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
           ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
         inc.type === 'grinch' ? ' · ' + inc.mode + ' · Loot: ' + inc.loot :
         inc.type === 'daniel' ? ' · ' + inc.mode + ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.danielVisitSeconds - inc.age)) + 's left' :
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (inc.type === 'santa' || inc.type === 'grinch') {
-        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : 75);
+      if (['santa', 'grinch', 'porkhead'].includes(inc.type)) {
+        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : 50);
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
@@ -1304,7 +1323,7 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'santa', 'grinch', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
@@ -1701,7 +1720,7 @@
       });
       add('npcKnockout', 'Knock out NPC');
       if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-      if (kind === 'incident' && ['santa', 'grinch'].includes(target.type)) add('npcShoot', 'Shoot holiday visitor');
+      if (kind === 'incident' && ['santa', 'grinch', 'porkhead'].includes(target.type)) add('npcShoot', target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
     }
     openMenu(event.clientX, event.clientY, options, null);
     $('canvas-hint').textContent = locale.t('Choose a Star Patrol NPC action.');
@@ -1938,6 +1957,8 @@
     if (selectedPatrol.size && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
+    const temperaturePanelClick = (state.upgrades.cabinHeaters || state.upgrades.cabinCooling) &&
+      floor === C.TEMPERATURE_PANEL.floor && Math.abs(point.x - C.TEMPERATURE_PANEL.x) < 14;
     const divineClick = floor === C.DIVINE_SWITCH.floor &&
       Math.abs(point.x - C.DIVINE_SWITCH.x) < 14;
     const dispenserClick = state.dispensers.some((d) => d.floor === floor && Math.abs(point.x - d.x) < 8);
@@ -1946,6 +1967,7 @@
       Math.abs(c.x - point.x) < 9 && crewInjury(c));
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
+      !(temperaturePanelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(divineClick && c.id === selectedCrew) &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
       c.floor === floor && Math.abs(c.x - point.x) < 9);

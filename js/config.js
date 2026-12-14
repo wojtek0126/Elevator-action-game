@@ -62,6 +62,7 @@
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const DIVINE_RESET_COST = 3333;
   const STAFF_STORE = { floor: -1, x: 320 };
+  const TEMPERATURE_PANEL = { floor: -1, x: 340 };
   const BIN_X = 398;
   const LITTER_LIFT_X = 438;
   const BIN_CAPACITY = 5;
@@ -169,7 +170,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'santa', 'grinch'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -203,6 +204,10 @@
   const UPGRADES = {
     engineRoom: { name: 'Engine Modifications', price: 6000, icon: '⚙️', desc: 'Unlock the engine-room panel on B1. Technicians can inspect stuck elevators and trapped occupants.' },
     engineOverride1: { name: 'Engine Override Tier 1', price: 4500, requires: 'engineRoom', icon: '🚀', desc: 'Unlock a technician-operated override: elevators move 15% faster and normal wear per operation increases by 15%.' },
+    cabinHeaters: { name: 'Cabin Heaters', price: 3000, icon: '🔥', desc: 'Unlock technician-controlled heating at the B1 storeroom panel for 15 seconds.' },
+    cabinHeaters2: { name: 'Cabin Heaters II', price: 2500, requires: 'cabinHeaters', icon: '🔥', desc: 'Extend heating boosts to 30 seconds.' },
+    cabinCooling: { name: 'Cabin Cooling', price: 3000, icon: '❄️', desc: 'Unlock technician-controlled cooling at the B1 storeroom panel for 15 seconds.' },
+    cabinCooling2: { name: 'Cabin Cooling II', price: 2500, requires: 'cabinCooling', icon: '❄️', desc: 'Extend cooling boosts to 30 seconds.' },
     advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers to revive knocked-down staff, whatever the cause.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     autoFireSystems: { name: 'Automatic Fire Systems', price: 1200, requires: 'fireSystems', icon: '🚿', desc: 'Automatically activate sprinklers at the first non-server fire each shift.' },
@@ -338,6 +343,7 @@
     daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 3000 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'A blonde woman in a manager suit who harasses tenants, sometimes making them vomit. Arrives with her black-haired CEO representative Dick when total SHP first reaches 1,000. Leaves after three simulation minutes; security or police can escort her out sooner.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Blobfish\'s black-haired CEO representative. Roams the tower and harasses tenants, lowering mood and patience and generating SHP. Victims sometimes vomit. Leaves after three simulation minutes; send security or police.' },
+    porkhead: { shp: 0, name: 'Porkhead', icon: '👔', role: 'security', work: 5, desc: 'A grim blue-collar visitor in a suit who harasses tenants and inspects bodily messes for vegan ingredients. Enters through the left lobby from shift 2, occasionally visits the canteen, coffee machines or WC, and leaves after three minutes. Security or police can escort him out.' },
     santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
     grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },
@@ -602,7 +608,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

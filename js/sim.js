@@ -20,7 +20,7 @@
     negotiation: 'Alien killed after negotiation',
   };
   const SPECIAL_ACHIEVEMENTS = new Set(['incident:disruptor', 'incident:marauder', 'incident:daniel',
-    'incident:blobfish', 'incident:dick', 'incident:santa', 'incident:grinch', 'incident:towerEngineer',
+    'incident:blobfish', 'incident:dick', 'incident:porkhead', 'incident:santa', 'incident:grinch', 'incident:towerEngineer',
     'incident:towerSaboteur', 'visitor:ceo']);
   const ACHIEVEMENTS = [
     ...Object.entries(C.INCIDENTS).map(([key, def]) => ({ id: 'incident:' + key, group: 'Incidents', label: def.name, reward: 50 })),
@@ -76,7 +76,6 @@
     s.stats.moneyDay += achievement.reward;
     emit(s, 'good', 'Achievement unlocked: ' + achievement.label + (achievement.number ? ' ' + achievement.number : '') + ' · +$' + achievement.reward + '!');
   }
-
   // ---------- helpers ----------
   function rnd(s) {
     // mulberry32, seed kept in state so saves stay deterministic
@@ -110,7 +109,8 @@
     const progress = r.phase === 'arriving' ? Math.min(1, r.t / 4) : r.phase === 'departing' ? 1 - r.t / 2 : 0;
     return parkingX + Math.round((C.WORLD_W + 16 - parkingX) * progress);
   };
-  const HARASSER_TYPES = ['blobfish', 'dick'];
+  const BULLY_PAIR = ['blobfish', 'dick'];
+  const HARASSER_TYPES = [...BULLY_PAIR, 'porkhead'];
   const TOWER_ACTORS = ['towerEngineer', 'towerSaboteur'];
   const HOLIDAY_TYPES = ['santa', 'grinch'];
   const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
@@ -396,6 +396,7 @@
       model: 'rattlebox',
       oxygen: 100,
       temperature: 21,
+      temperatureBoost: null,
       cabinHazardT: 0,
       tuning: Object.fromEntries(Object.keys(C.TUNING_PRICES).map((key) => [key, 0])),
       abilities: [],
@@ -2108,6 +2109,25 @@
       s.upgrades.engineRoom && !s.over && !s.won && !s.dayEnded);
   }
 
+  function temperaturePanelReach(s, c) {
+    return !!(c && c.role === 'technician' && c.hp > 0 && !c.exhausted && ['idle', 'walk'].includes(c.state) &&
+      c.floor === C.TEMPERATURE_PANEL.floor && Math.abs(c.x - C.TEMPERATURE_PANEL.x) <= 16 &&
+      (s.upgrades.cabinHeaters || s.upgrades.cabinCooling) && !s.over && !s.won && !s.dayEnded);
+  }
+
+  function setTemperatureBoost(s, crewId, elevatorId, mode) {
+    const c = s.crew.find((person) => person.id === crewId);
+    if (!temperaturePanelReach(s, c)) return { ok: false, msg: 'An available technician must be at the B1 temperature panel.' };
+    if (!['heat', 'cool'].includes(mode)) return { ok: false, msg: 'Choose heating or cooling.' };
+    const upgrade = mode === 'heat' ? 'cabinHeaters' : 'cabinCooling';
+    if (!s.upgrades[upgrade]) return { ok: false, msg: 'Purchase the matching cabin temperature system first.' };
+    const e = elevById(s, elevatorId);
+    if (!e) return { ok: false, msg: 'Choose a valid elevator.' };
+    if (e.possessed) return { ok: false, msg: 'Clear the haunting before controlling this cabin.' };
+    e.temperatureBoost = { mode, remaining: s.upgrades[upgrade + '2'] ? 30 : 15 };
+    return { ok: true, msg: 'Cabin temperature boost started.' };
+  }
+
   function setEmergencyResponse(s, enabled) {
     if (!s.upgrades.emergencyResponse) return { ok: false, msg: 'Buy Emergency Response first.' };
     s.emergencyResponseOn = !!enabled;
@@ -2279,10 +2299,20 @@
     else if (e.temperature > 30) {
       if (e.abilities.includes('temperature') || (e.oos && !e.riders.length)) e.temperature = Math.max(21, e.temperature - 2 * dt);
     } else {
-      const target = (e.broken || powerOut(s)) && e.riders.length && !e.abilities.includes('temperature') ? -8 : 21;
-      const rate = e.abilities.includes('temperature') ? 1 : target < 0 ? 0.2 : 0.1;
+      const target = (e.broken || powerOut(s)) && e.riders.length && !e.abilities.includes('temperature') ? 13 : 21;
+      const rate = e.abilities.includes('temperature') ? 1 : target === 13 ? 0.2 : 0.1;
       e.temperature += clamp(target - e.temperature, -rate * dt, rate * dt);
     }
+    if (e.temperatureBoost) {
+      const active = Math.min(dt, e.temperatureBoost.remaining);
+      if (!e.possessed) {
+        if (e.temperatureBoost.mode === 'heat' && e.temperature < 30) e.temperature = Math.min(30, e.temperature + active);
+        if (e.temperatureBoost.mode === 'cool' && e.temperature > 13) e.temperature = Math.max(13, e.temperature - active);
+      }
+      e.temperatureBoost.remaining = Math.max(0, e.temperatureBoost.remaining - dt);
+      if (e.temperatureBoost.remaining < 1e-8) e.temperatureBoost = null;
+    }
+    if (e.possessed) e.temperature = 6;
     if (coldImmune) e.temperature = Math.max(1, e.temperature);
     if (e.abilities.includes('clean')) e.dirt = Math.max(0, e.dirt - 0.04 * dt);
     if (e.abilities.includes('repair') && !e.broken && !e.falling) {
@@ -2852,8 +2882,9 @@
         harassT: 0, harassed: 0, target: null, face: 1, togetherT: 0, spread: false,
       }, data || {});
       if (type !== 'santa') {
-        Object.assign(inc, { routine: 'waiting', routineT: 0, wcFloor: null }, data || {});
-        s.harassersSpawned = true;
+        Object.assign(inc, { routine: type === 'porkhead' ? 'entering' : 'waiting', routineT: 0, wcFloor: null }, data || {});
+        if (type === 'porkhead' && inc.hp === undefined) inc.hp = 50;
+        if (BULLY_PAIR.includes(type)) s.harassersSpawned = true;
       }
       else Object.assign(inc, { mischiefT: 0, giftT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1,
         visitedTrees: [], visitedToilets: [], santaWcT: 0, ignoredVictim: null, hp: 45 }, data || {});
@@ -3198,9 +3229,16 @@
     }
     if (!lightsOut(s)) rates.lightsout = r / T.lightsOutSeconds;
     for (const type in rates) {
-      if (rnd(s) >= rates[type] * dt) continue;
-      spawnRandomIncident(s, type);
-      return;
+      const roll = rnd(s);
+      if (roll < rates[type] * dt) {
+        spawnRandomIncident(s, type);
+        return;
+      }
+      if (type === 'bum' && s.day >= 2 && !s.incidents.some((i) => i.type === 'porkhead') &&
+          roll < (rates.bum + r / 600) * dt) {
+        spawnRandomIncident(s, 'porkhead');
+        return;
+      }
     }
   }
 
@@ -3291,7 +3329,11 @@
       return dirtyToilet(s, toilet.floor);
     }
     const def = C.INCIDENTS[type];
-    if (HARASSER_TYPES.includes(type)) {
+    if (type === 'porkhead') {
+      if (s.incidents.some((inc) => inc.type === type)) return null;
+      return addIncident(s, type, 0, 10);
+    }
+    if (BULLY_PAIR.includes(type)) {
       if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return null;
       trySpawnHarassers(s);
       return s.incidents.find((inc) => inc.type === type);
@@ -3345,6 +3387,7 @@
       if (!cands.length) return null;
       const e = pick(s, cands);
       e.possessed = true;
+      e.temperature = 6;
       e.possTarget = null;
       e.phase = 'idle';
       e.doorT = 0;
@@ -4361,6 +4404,17 @@
     shitHappens(s, 3, C.INCIDENTS[inc.type].name + ' is harassing ' + victim.name);
     emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' harassed ' + victim.name + ': -15 mood.',
       { floor: inc.floor, x: inc.x });
+    if (inc.type === 'porkhead' && !cab && rnd(s) < 0.1) {
+      inc.knockoutT = T.danielKnockoutSeconds;
+      inc.knockoutCause = 'victim';
+      inc.blastRagT = 0.6;
+      inc.face = Math.sign(inc.x - victim.x) || 1;
+      inc.progress = 0;
+      clearIncidentAssignments(s, inc);
+      emit(s, 'slap', null, { floor: inc.floor, x: victim.x, targetX: inc.x });
+      emit(s, 'alarm', victim.name + ' slapped and knocked out Porkhead!', { floor: inc.floor, x: inc.x });
+      return;
+    }
     if (rnd(s) >= 0.2) return;
     victim.vomitT = T.vomitAnimationSeconds;
     if (cab) {
@@ -4377,8 +4431,8 @@
   }
 
   function harasserLift(s, inc, destination, dt, speed) {
-    if (!inc.lift && !inc.spread && s.incidents.some((other) => other !== inc &&
-        HARASSER_TYPES.includes(other.type) && !other.spread && other.floor === inc.floor &&
+    if (BULLY_PAIR.includes(inc.type) && !inc.lift && !inc.spread && s.incidents.some((other) => other !== inc &&
+        BULLY_PAIR.includes(other.type) && !other.spread && other.floor === inc.floor &&
         Math.abs(other.x - inc.x) <= T.harasserTogetherDistance)) return false;
     if (!inc.lift && !inc.liftCooldown && !fireActive(s) && !s.fireLockdown && !powerOut(s)) {
       const route = planRoute(s, inc.floor, destination);
@@ -4427,14 +4481,19 @@
   }
 
   function updateHarasserRoutine(s, inc, dt, speed) {
+    if (inc.routine === 'entering') {
+      if (walk(inc, 90, T.walkSpeed * speed, dt, s)) inc.routine = 'waiting';
+      return true;
+    }
     if (inc.routine === 'done' || inc.routine === 'waiting' && inc.age < 10) return false;
     if (inc.routine === 'waiting') {
-      inc.routine = 'canteen';
+      inc.routine = inc.type === 'porkhead' ? pick(s, ['canteen', 'toilet', 'coffee', 'done']) : 'canteen';
       inc.mode = 'roaming';
       inc.harassT = 0;
-      emit(s, 'info', C.INCIDENTS[inc.type].name + ' is heading to the canteen.', { floor: inc.floor, x: inc.x });
+      if (inc.routine === 'done') return false;
+      if (inc.routine === 'canteen') emit(s, 'info', C.INCIDENTS[inc.type].name + ' is heading to the canteen.', { floor: inc.floor, x: inc.x });
     }
-    if (inc.routine === 'eating' || inc.routine === 'using') {
+    if (inc.routine === 'eating' || inc.routine === 'using' || inc.routine === 'drinking') {
       if (inc.routine === 'using' && (toiletJammed(s, inc.floor) ||
           s.incidents.some((other) => other.type === 'fire' && other.floor === inc.floor))) {
         inc.routine = 'toilet';
@@ -4445,7 +4504,9 @@
       inc.routineT = Math.max(0, inc.routineT - dt);
       if (inc.routineT > 1e-7) return true;
       inc.routineT = 0;
-      if (inc.routine === 'eating') {
+      if (inc.routine === 'drinking') {
+        inc.routine = 'done';
+      } else if (inc.routine === 'eating') {
         inc.routine = 'toilet';
         emit(s, 'info', C.INCIDENTS[inc.type].name + ' finished eating and is looking for a WC.',
           { floor: inc.floor, x: inc.x });
@@ -4469,6 +4530,12 @@
       return true;
     }
     let destination = C.CANTEEN;
+    if (inc.routine === 'coffee') {
+      destination = s.coffeeMachines.filter((machine) => !machine.broken && machine.cooldown <= 0)
+        .sort((a, b) => Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
+          Math.abs(b.floor - inc.floor) * C.FLOOR_H - Math.abs(b.x - inc.x))[0];
+      if (!destination) { inc.routine = 'done'; return false; }
+    }
     if (inc.routine === 'toilet') {
       destination = toiletLocations(s).find((spot) => spot.floor === inc.wcFloor && toiletAvailable(s, spot.floor));
       if (!destination) {
@@ -4487,9 +4554,36 @@
       inc.routine = 'eating';
       inc.routineT = C.CANTEEN.mealSeconds;
       emit(s, 'info', C.INCIDENTS[inc.type].name + ' is eating in the canteen.', { floor: inc.floor, x: inc.x });
+    } else if (inc.routine === 'coffee') {
+      destination.cooldown = 10;
+      inc.routine = 'drinking';
+      inc.routineT = 5;
     } else if (toiletAvailable(s, inc.floor)) {
       inc.routine = 'using';
       inc.routineT = C.WC.seconds;
+    }
+    return true;
+  }
+
+  function updatePorkInspection(s, inc, dt) {
+    if (inc.lift || inc.mode === 'stairs' || inc.routine === 'entering' || ['eating', 'using', 'drinking'].includes(inc.routine)) return false;
+    if (inc.porkInspect && !s.incidents.some((mess) => mess.id === inc.porkInspect.id && mess.type === 'mess')) {
+      delete inc.porkInspect;
+    }
+    if (!inc.porkInspect) {
+      const mess = s.incidents.find((item) => item.type === 'mess' && item.id !== inc.porkLastMess &&
+        /vomit|pee|poo/i.test(item.kind || '') && item.floor === inc.floor && Math.abs(item.x - inc.x) <= 12);
+      if (!mess) return false;
+      inc.porkInspect = { id: mess.id, remaining: 5, vegan: rnd(s) < 0.2 };
+      inc.mode = 'roaming';
+      inc.harassT = 0;
+      inc.face = Math.sign(mess.x - inc.x) || inc.face || 1;
+    }
+    inc.porkInspect.remaining = Math.max(0, inc.porkInspect.remaining - dt);
+    if (inc.porkInspect.remaining < 1e-7) {
+      inc.porkLastMess = inc.porkInspect.id;
+      emit(s, 'info', 'Porkhead: ' + (inc.porkInspect.vegan ? 'vegan' : 'non vegan'), { floor: inc.floor, x: inc.x });
+      delete inc.porkInspect;
     }
     return true;
   }
@@ -4507,6 +4601,7 @@
     if (inc.lift?.phase === 'riding' && harasserLift(s, inc, inc.targetFloor, dt, speed)) return;
     if (securityWorkers(s, inc).length) {
       delete inc.lift;
+      delete inc.porkInspect;
       if (inc.routine === 'using') {
         inc.routine = 'toilet';
         inc.routineT = 0;
@@ -4515,9 +4610,10 @@
       inc.harassT = 0;
       return;
     }
+    if (inc.type === 'porkhead' && updatePorkInspection(s, inc, dt)) return;
     if (HARASSER_TYPES.includes(inc.type) && updateHarasserRoutine(s, inc, dt, speed)) return;
-    const partner = HARASSER_TYPES.includes(inc.type) &&
-      s.incidents.find((other) => other !== inc && HARASSER_TYPES.includes(other.type));
+    const partner = BULLY_PAIR.includes(inc.type) &&
+      s.incidents.find((other) => other !== inc && BULLY_PAIR.includes(other.type));
     if (partner && !inc.spread && partner.floor === inc.floor &&
         Math.abs(partner.x - inc.x) <= T.harasserTogetherDistance) {
       inc.togetherT = (inc.togetherT || 0) + dt;
@@ -5158,6 +5254,18 @@
         inc.vomitT = Math.max(0, inc.vomitT - dt);
         if (inc.vomitT < 1e-7) delete inc.vomitT;
       }
+      if (inc.porkCarrier) {
+        const carrier = s.crew.find((c) => c.id === inc.porkCarrier);
+        if (carrier && carrier.hp > 0 && !carrier.exhausted &&
+            !['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(carrier.state) &&
+            carrier.goal?.intent?.type === 'porkBin' && carrier.goal.intent.id === inc.id &&
+            !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
+          inc.floor = carrier.floor;
+          inc.x = carrier.x;
+          continue;
+        }
+        delete inc.porkCarrier;
+      }
       maybeDarkPanic(s, inc, dt);
       if (updateTerror(s, inc, dt)) {
         inc.age += dt;
@@ -5235,7 +5343,7 @@
             emit(s, 'info', inc.knockoutCause === 'towerShootout' ?
               C.INCIDENTS[inc.type].name + ' recovered after the tower shootout.' :
               inc.knockoutCause === 'crew' || inc.knockoutCause === 'children' ||
-              inc.knockoutCause === 'patrol' ||
+              inc.knockoutCause === 'patrol' || inc.knockoutCause === 'victim' ||
               inc.knockoutCause === 'ghost' || inc.knockoutCause === 'santa' || inc.knockoutCause === 'darkness' ?
               C.INCIDENTS[inc.type].name + ' recovered from the knockout.' :
               C.INCIDENTS[inc.type].name + ' recovered after the encounter with Daniel S.');
@@ -6728,7 +6836,7 @@
 
   function nextLitterJob(s, c) {
     const capacity = s.upgrades.litterCarrier ? 9 : 1;
-    const bin = c.litterLoad < capacity && s.bins.find((b) => b.fill >= C.BIN_CAPACITY &&
+    const bin = c.litterLoad < capacity && s.bins.find((b) => b.fill >= C.BIN_CAPACITY && !(b.porkBag && c.porkBag) &&
       !s.crew.some((other) => other !== c && other.goal?.intent?.type === 'litter' &&
         other.goal.intent.action === 'empty' && other.goal.floor === b.floor));
     if (bin) commandCrew(s, c.id, bin.floor, bin.x, { type: 'litter', action: 'empty', stage: 'travel', progress: 0 });
@@ -6750,12 +6858,16 @@
         waste.progress = 0;
         if (waste.phase === 'descending') waste.phase = 'collecting';
         else if (waste.phase === 'collecting') {
+          if (waste.porkBags) emit(s, 'good', 'The rubbish collector collected Porkhead.');
           waste.bags = 0;
+          waste.porkBags = 0;
           waste.phase = 'ascending';
         } else {
           waste.phase = 'idle';
           waste.bags = waste.queued;
+          waste.porkBags = waste.porkQueued || 0;
           waste.queued = 0;
+          waste.porkQueued = 0;
         }
       }
     }
@@ -6866,6 +6978,36 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g?.intent?.type === 'porkBin') {
+      const target = s.incidents.find((inc) => inc.id === g.intent.id && inc.type === 'porkhead');
+      if (!target || !(target.knockoutT > 0) || target.escortedBy || target.detained || policeHolding(s, target)) {
+        clearCrewGoal(c);
+        emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
+        return;
+      }
+      if (target.porkCarrier === c.id) {
+        const bin = s.bins.find((b) => b.floor === c.floor);
+        if (!bin || bin.porkBag) {
+          delete target.porkCarrier;
+          clearCrewGoal(c);
+          emit(s, 'alarm', 'This bin already contains Porkhead.');
+          return;
+        }
+        bin.fill = Math.max(1, bin.fill);
+        bin.porkBag = true;
+        delete target.porkCarrier;
+        resolveIncident(s, target, 'thrown into a litter bin');
+        clearCrewGoal(c);
+        emit(s, 'good', c.name + ' put Porkhead in the litter bin. A janitor can empty it.');
+      } else if (!target.porkCarrier && target.floor === c.floor && Math.abs(target.x - c.x) <= 2) {
+        target.porkCarrier = c.id;
+        commandCrew(s, c.id, c.floor, C.BIN_X, g.intent);
+      } else {
+        clearCrewGoal(c);
+        emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
+      }
+      return;
+    }
     if (g?.intent?.type === 'dragPatrol') {
       const body = patrolMember(s, g.intent.id);
       if (!body || body.state !== 'dead') { clearCrewGoal(c); return; }
@@ -7023,6 +7165,10 @@
       if (enginePanelReach(s, c)) emit(s, 'enginePanel', null, { crew: c.id });
       else emit(s, 'alarm', 'An available technician must be at the unlocked engine panel.');
     }
+    if (g?.intent?.type === 'temperaturePanel') {
+      if (temperaturePanelReach(s, c)) emit(s, 'temperaturePanel', null, { crew: c.id });
+      else emit(s, 'alarm', 'An available technician must be at the B1 temperature panel.');
+    }
     if (g?.intent?.type === 'divineReset') {
       const result = activateDivineReset(s, c.id);
       emit(s, result.ok ? 'good' : 'alarm', result.msg);
@@ -7046,8 +7192,14 @@
     }
     if (g && g.intent && g.intent.type === 'litter') {
       if (g.intent.action === 'deliver') {
-        if (s.waste.phase === 'idle') s.waste.bags += c.litterLoad || 0;
-        else s.waste.queued += c.litterLoad || 0;
+        if (s.waste.phase === 'idle') {
+          s.waste.bags += c.litterLoad || 0;
+          if (c.porkBag) s.waste.porkBags = (s.waste.porkBags || 0) + 1;
+        } else {
+          s.waste.queued += c.litterLoad || 0;
+          if (c.porkBag) s.waste.porkQueued = (s.waste.porkQueued || 0) + 1;
+        }
+        delete c.porkBag;
         c.litterLoad = 0;
         emit(s, 'good', c.name + ' delivered litter bags to the waste lift.');
       } else {
@@ -7086,7 +7238,7 @@
     return [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(inc.type) &&
       !inc.escortedBy && !inc.detained && inc.lift?.phase !== 'riding' && !(inc.knockoutT > 0) && c.hp > 0 &&
       !c.exhausted && !(c.terrified > 0) &&
-      (c.role === 'security' && c.level >= 3 || c.role === 'manager' &&
+      (inc.type === 'porkhead' || c.role === 'security' && c.level >= 3 || c.role === 'manager' &&
         (HARASSER_TYPES.includes(inc.type) || c.level >= 5));
   }
 
@@ -7666,6 +7818,11 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
+        if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier &&
+            !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
+          out.push({ icon: '🗑️', label: 'Put Porkhead in the litter bin', floor, x: inc.x,
+            intent: { type: 'porkBin', id: inc.id }, useful: !s.bins.find((bin) => bin.floor === inc.floor)?.porkBag });
+        }
         if (canKnockout(c, inc)) out.push({
           icon: '🥊', label: 'Knock out ' + def.name + ' (-25 stamina)', floor, x: inc.x,
           intent: { type: 'knockout', id: inc.id }, useful: c.stamina >= T.knockoutStamina,
@@ -7697,13 +7854,17 @@
           other.goal.floor === floor && other.goal.intent.action !== 'deliver');
         if (bin.fill > 0) out.push({ icon: '🗑️', label: 'Empty bin (' + bin.fill + '/' + C.BIN_CAPACITY + ')',
           floor, x: bin.x, intent: { type: 'litter', action: 'empty', stage: 'travel', progress: 0 },
-          useful: !reserved && (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1) });
+          useful: !reserved && !(bin.porkBag && c.porkBag) && (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1) });
         if (bin.dirty) out.push({ icon: '🧽', label: 'Clean dirty bin (-1 SHP)',
           floor, x: bin.x, intent: { type: 'litter', action: 'clean', stage: 'travel', progress: 0 }, useful: !reserved });
       }
     }
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
+    }
+    if ((s.upgrades.cabinHeaters || s.upgrades.cabinCooling) && c.role === 'technician' &&
+        floor === C.TEMPERATURE_PANEL.floor && Math.abs(x - C.TEMPERATURE_PANEL.x) < 14) {
+      out.push({ icon: '🌡️', label: 'Use cabin temperature panel', floor, x: C.TEMPERATURE_PANEL.x, intent: { type: 'temperaturePanel' }, useful: true });
     }
     if (floor === C.DIVINE_SWITCH.floor && Math.abs(x - C.DIVINE_SWITCH.x) < 14) {
       out.push({ icon: '✨', label: 'Use secret magic switch ($3,333)', floor, x: C.DIVINE_SWITCH.x,
@@ -7877,6 +8038,17 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'porkBin') {
+      const inc = s.incidents.find((target) => target.id === action.intent.id && target.type === 'porkhead');
+      if (s.over || s.won || s.dayEnded || !inc || !(inc.knockoutT > 0) || inc.porkCarrier ||
+          inc.escortedBy || inc.detained || policeHolding(s, inc) ||
+          s.bins.find((bin) => bin.floor === inc.floor)?.porkBag) {
+        emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, inc.floor, inc.x, { type: 'porkBin', id: inc.id });
+    }
     if (action.intent?.type === 'calmNpc') {
       const target = calmingTarget(s, action.intent);
       if (s.over || s.won || s.dayEnded || !canCalm(c, action.intent.kind) || !target ||
@@ -7980,6 +8152,10 @@
       if (c.role !== 'technician' || !s.upgrades.engineRoom) return false;
       return commandCrew(s, crewId, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'enginePanel' });
     }
+    if (action.intent?.type === 'temperaturePanel') {
+      if (c.role !== 'technician' || !(s.upgrades.cabinHeaters || s.upgrades.cabinCooling)) return false;
+      return commandCrew(s, crewId, C.TEMPERATURE_PANEL.floor, C.TEMPERATURE_PANEL.x, { type: 'temperaturePanel' });
+    }
     if (action.intent?.type === 'divineReset') {
       if (s.over || s.won || s.dayEnded ||
           s.divineResetDay === s.day || s.money < C.DIVINE_RESET_COST) {
@@ -8073,11 +8249,11 @@
   }
 
   const queueIntentFields = {
-    incident: ['id'], knockout: ['id'], use: ['inc', 'crew', 'elev'],
+    incident: ['id'], knockout: ['id'], porkBin: ['id'], use: ['inc', 'crew', 'elev'],
     catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
-    litter: ['action', 'stage', 'progress'], enginePanel: [], divineReset: [],
+    litter: ['action', 'stage', 'progress'], enginePanel: [], temperaturePanel: [], divineReset: [],
     emergencyLights: [], sit: ['seat'], toilet: [], meal: [], sleep: [], hide: [],
     reviveDaniel: ['kind', 'id', 'useKit'], reviveChildren: ['id'], heal: ['crew'],
     clean: ['elev'], maint: ['elev'],
@@ -8525,8 +8701,9 @@
             positiveTask(s, 1);
             emit(s, 'good', c.name + ' cleaned the dirty bin.');
           } else if (bin && litter.action === 'empty' && bin.fill > 0 &&
-              (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1)) {
+              !(bin.porkBag && c.porkBag) && (c.litterLoad || 0) < (s.upgrades.litterCarrier ? 9 : 1)) {
             bin.fill = 0;
+            if (bin.porkBag) { c.porkBag = true; delete bin.porkBag; }
             c.litterLoad = (c.litterLoad || 0) + 1;
             positiveTask(s, 0);
             emit(s, 'good', c.name + ' collected a litter bag.');
@@ -9136,6 +9313,7 @@
     e.model = modelKey;
     e.oxygen = 100;
     e.temperature = 21;
+    e.temperatureBoost = null;
     e.cabinHazardT = 0;
     e.abilities = [];
     e.cabinTitle = null;
@@ -10853,7 +11031,7 @@
 
   const PATROL_SIGHT = 110;
   const PATROL_INTIMIDATE_STAMINA = 20;
-  const HOLIDAY_HP = { santa: 45, grinch: 75 };
+  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50 };
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
@@ -10944,14 +11122,15 @@
     emit(s, 'alarm', 'An NPC fled from Tytus.', { floor: target.floor, x: target.x });
   }
 
-  function killHolidayNpc(s, target) {
+  function killShootableNpc(s, target) {
     if (target.type === 'grinch') dropGrinchPresents(s, target);
     const floor = target.floor, x = target.x, victim = C.INCIDENTS[target.type].name;
     resolveIncident(s, target, 'fled after being shot');
     addIncident(s, 'corpse', floor, x, { victim, crewVictim: null, sceneVictim: true, timer: null });
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
-    emit(s, 'alarm', 'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
+    emit(s, 'alarm', target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
+      'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
   }
 
   const PATROL_WEAPONS = {
@@ -11424,7 +11603,7 @@
       }
       if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(o.type)) {
         const target = patrolNpcTarget(s, o.kind, o.target, true);
-        if (!target || o.type === 'npcShoot' && !HOLIDAY_TYPES.includes(target.type) ||
+        if (!target || o.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type) ||
             o.type === 'npcIntimidate' && (m.rank !== 'captain' || m.level < 3 || m.stamina < PATROL_INTIMIDATE_STAMINA)) {
           m.order = null;
           return;
@@ -11466,7 +11645,7 @@
               target.hp = Math.max(0, target.hp - T.patrolDamage);
               emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: m.face, big: target.hp === 0 });
               if (!target.hp) {
-                killHolidayNpc(s, target);
+                killShootableNpc(s, target);
                 m.order = null;
                 break;
               }
@@ -11652,7 +11831,7 @@
     if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
     if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(cmd.type)) {
       const target = patrolNpcTarget(s, cmd.kind, cmd.target);
-      if (!target || cmd.type === 'npcShoot' && !HOLIDAY_TYPES.includes(target.type)) {
+      if (!target || cmd.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type)) {
         return { ok: false, msg: 'That NPC is not available for this action.' };
       }
       if (cmd.type === 'npcIntimidate' &&
@@ -12698,7 +12877,7 @@
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (!object(inc)) return;
-        if (HOLIDAY_TYPES.includes(inc.type) && inc.hp === undefined) inc.hp = HOLIDAY_HP[inc.type];
+        if (Object.hasOwn(SHOOTABLE_NPC_HP, inc.type) && inc.hp === undefined) inc.hp = SHOOTABLE_NPC_HP[inc.type];
         if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
         if (inc.type === 'santa' && inc.visitedTrees === undefined) inc.visitedTrees = [];
         if (inc.type === 'santa' && inc.visitedToilets === undefined) inc.visitedToilets = [];
@@ -12730,7 +12909,7 @@
       if (s.lovers === undefined) s.lovers = null;
       if (s.loversDay === undefined) s.loversDay = 0;
       if (s.harassersSpawned === undefined) s.harassersSpawned = Array.isArray(s.incidents) &&
-        s.incidents.some((inc) => object(inc) && HARASSER_TYPES.includes(inc.type));
+        s.incidents.some((inc) => object(inc) && BULLY_PAIR.includes(inc.type));
       if (s.dogInvasionSpawned === undefined) s.dogInvasionSpawned = false;
       if (s.birdInvasionSpawned === undefined) s.birdInvasionSpawned = false;
       if (s.inspirationUsed === undefined) s.inspirationUsed = {};
@@ -12772,6 +12951,7 @@
       if (e.manualStop === undefined) e.manualStop = false;
       if (e.oxygen === undefined) e.oxygen = 100;
       if (e.temperature === undefined) e.temperature = 21;
+      if (e.temperatureBoost === undefined) e.temperatureBoost = null;
       if (e.cabinHazardT === undefined) e.cabinHazardT = 0;
       if (e.tuning === undefined) e.tuning = Object.fromEntries(Object.keys(C.TUNING_PRICES).map((key) => [key, 0]));
       if (e.abilities === undefined) e.abilities = [];
@@ -12785,6 +12965,12 @@
     const validElevator = (e, i) => object(e) && e.id === C.ELEVATORS[i].id && e.idx === i &&
       Number.isFinite(e.oxygen) && e.oxygen >= 0 && e.oxygen <= 100 &&
       Number.isFinite(e.temperature) && e.temperature >= -8 && e.temperature <= 150 &&
+      (e.temperatureBoost === null || (object(e.temperatureBoost) &&
+        Object.keys(e.temperatureBoost).length === 2 && ['heat', 'cool'].includes(e.temperatureBoost.mode) &&
+        Number.isFinite(e.temperatureBoost.remaining) && e.temperatureBoost.remaining > 0 &&
+        e.temperatureBoost.remaining <= 30 &&
+        !!s.upgrades?.[e.temperatureBoost.mode === 'heat' ? 'cabinHeaters' : 'cabinCooling'] &&
+        (e.temperatureBoost.remaining <= 15 || !!s.upgrades?.[e.temperatureBoost.mode === 'heat' ? 'cabinHeaters2' : 'cabinCooling2']))) &&
       Number.isFinite(e.cabinHazardT) && e.cabinHazardT >= 0 && e.cabinHazardT < 10 &&
       object(e.tuning) && Object.keys(e.tuning).length === Object.keys(C.TUNING_PRICES).length &&
       Object.keys(C.TUNING_PRICES).every((key) => Number.isInteger(e.tuning[key]) && e.tuning[key] >= 0 && e.tuning[key] <= 3) &&
@@ -12872,6 +13058,7 @@
       numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
       (c.litterLoad === undefined || (c.role === 'janitor' && Number.isInteger(c.litterLoad) &&
         c.litterLoad >= 0 && c.litterLoad <= (s.upgrades?.litterCarrier ? 9 : 1))) &&
+      (c.porkBag === undefined || (c.porkBag === true && c.role === 'janitor' && c.litterLoad > 0)) &&
       (c.goal?.intent?.type !== 'litter' || (c.role === 'janitor' &&
         ['empty', 'clean', 'deliver'].includes(c.goal.intent.action) &&
         ['travel', 'working'].includes(c.goal.intent.stage) &&
@@ -13039,7 +13226,7 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
-      (!HOLIDAY_TYPES.includes(i.type) || Number.isFinite(i.hp) && i.hp > 0 && i.hp <= HOLIDAY_HP[i.type]) &&
+      (!Object.hasOwn(SHOOTABLE_NPC_HP, i.type) || Number.isFinite(i.hp) && i.hp > 0 && i.hp <= SHOOTABLE_NPC_HP[i.type]) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
         Number.isInteger(i.patrolFlee.from) && i.patrolFlee.from === i.floor &&
         Number.isFinite(i.patrolFlee.stairs) && i.patrolFlee.stairs >= 0 && i.patrolFlee.stairs < T.stairsSecondsPerFloor)) &&
@@ -13091,6 +13278,7 @@
         (i.knockoutCause === 'towerShootout' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
           i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type) ||
           i.knockoutCause === 'patrol' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
+          i.knockoutCause === 'victim' && i.type === 'porkhead' ||
           i.knockoutCause === 'ghost' && i.type === 'santa' ||
           i.knockoutCause === 'santa' && i.type === 'ghost' ||
           i.knockoutCause === 'darkness' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) && !HOLIDAY_TYPES.includes(i.type) ||
@@ -13130,7 +13318,7 @@
         i.seenPeople.every(Number.isInteger) && i.seenCrew.every(Number.isInteger) && i.seenSpecial.every(Number.isInteger) &&
         new Set(i.seenPeople).size === i.seenPeople.length && new Set(i.seenCrew).size === i.seenCrew.length &&
         new Set(i.seenSpecial).size === i.seenSpecial.length)) &&
-      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((i.type === 'santa' || s.harassersSpawned && s.shp + s.divineShpOffset >= T.harasserShpThreshold) &&
+      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((i.type === 'santa' || i.type === 'porkhead' || s.harassersSpawned && s.shp + s.divineShpOffset >= T.harasserShpThreshold) &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'harassT']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
@@ -13140,9 +13328,17 @@
         (i.type === 'santa' || i.age < T.harasserVisitSeconds || i.knockoutT > 0 && i.knockoutCause === undefined) &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
-      (!HARASSER_TYPES.includes(i.type) || (['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) &&
+      (i.porkLastMess === undefined || (i.type === 'porkhead' && Number.isInteger(i.porkLastMess) && i.porkLastMess > 0 && i.porkLastMess < s.nextId)) &&
+      (i.porkCarrier === undefined || (i.type === 'porkhead' && i.knockoutT > 0 &&
+        Number.isInteger(i.porkCarrier) && s.crew.some((c) => c.id === i.porkCarrier))) &&
+      (i.porkInspect === undefined || (i.type === 'porkhead' && object(i.porkInspect) &&
+        Object.keys(i.porkInspect).length === 3 && Number.isInteger(i.porkInspect.id) && i.porkInspect.id > 0 &&
+        i.porkInspect.id < s.nextId && typeof i.porkInspect.vegan === 'boolean' &&
+        Number.isFinite(i.porkInspect.remaining) && i.porkInspect.remaining > 0 && i.porkInspect.remaining <= 5)) &&
+      (!HARASSER_TYPES.includes(i.type) || ((['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) ||
+        i.type === 'porkhead' && ['entering', 'coffee', 'drinking'].includes(i.routine)) &&
         Number.isFinite(i.routineT) && i.routineT >= 0 && i.routineT <= C.CANTEEN.mealSeconds &&
-        (['eating', 'using'].includes(i.routine) ? i.routineT > 0 : i.routineT === 0) &&
+        (['eating', 'using', 'drinking'].includes(i.routine) ? i.routineT > 0 : i.routineT === 0) &&
         (i.wcFloor === null || toiletLocations(s).some((spot) => spot.floor === i.wcFloor)) &&
         (i.routine !== 'using' || i.wcFloor === i.floor))) &&
       (i.type !== 'santa' || (numbers(i, ['mischiefT', 'giftT', 'anticT', 'strikeT', 'strikeFace']) &&
@@ -13194,7 +13390,7 @@
         i.severity === 'serious' && Number.isInteger(i.crewVictim) && !i.stabilized && Number.isFinite(i.timer))) &&
       (i.policeVictim === undefined || (i.policeVictim === true && i.sceneVictim === true && i.type === 'corpse')) &&
       (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null &&
-        (i.policeVictim === true || ['Silas Voss', ...['blobfish', 'dick', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
+        (i.policeVictim === true || ['Silas Voss', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
       (i.type !== 'dispenserfault' || (Number.isInteger(i.dispenser) && s.dispensers?.[i.dispenser]?.broken === true &&
         s.dispensers[i.dispenser].floor === i.floor && s.dispensers[i.dispenser].x === i.x)) &&
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
@@ -13349,7 +13545,7 @@
           (m.order.kind !== 'person' || !s.people.some((p) => p.id === m.order.target && !PATROL_PERSON_KINDS.includes(p.kind))) &&
           (m.order.kind !== 'incident' || !s.incidents.some((inc) => inc.id === m.order.target &&
             (!DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || inc.person !== undefined ||
-              m.order.type === 'npcShoot' && !HOLIDAY_TYPES.includes(inc.type)))))) &&
+              m.order.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, inc.type)))))) &&
       (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
         Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&
         (m.order.shots === undefined ? m.order.shotTimer === undefined :
@@ -13599,10 +13795,13 @@
         !Array.isArray(s.coffeeMachines) || s.coffeeMachines.length !== C.COFFEE_MACHINES.length || !s.coffeeMachines.every(validCoffeeMachine) ||
         !Array.isArray(s.bins) || s.bins.length !== C.FLOORS - C.MIN_FLOOR ||
         !s.bins.every((bin, i) => position(bin) && bin.floor === i + C.MIN_FLOOR && bin.x === C.BIN_X &&
-          Number.isInteger(bin.fill) && bin.fill >= 0 && bin.fill <= C.BIN_CAPACITY && typeof bin.dirty === 'boolean') ||
+          Number.isInteger(bin.fill) && bin.fill >= 0 && bin.fill <= C.BIN_CAPACITY && typeof bin.dirty === 'boolean' &&
+          (bin.porkBag === undefined || bin.porkBag === true && bin.fill > 0)) ||
         !object(s.waste) || !['idle', 'descending', 'collecting', 'ascending'].includes(s.waste.phase) ||
         !Number.isInteger(s.waste.bags) || s.waste.bags < 0 ||
         !Number.isInteger(s.waste.queued) || s.waste.queued < 0 ||
+        (s.waste.porkBags !== undefined && (!Number.isInteger(s.waste.porkBags) || s.waste.porkBags < 0 || s.waste.porkBags > s.waste.bags)) ||
+        (s.waste.porkQueued !== undefined && (!Number.isInteger(s.waste.porkQueued) || s.waste.porkQueued < 0 || s.waste.porkQueued > s.waste.queued)) ||
         !Number.isFinite(s.waste.progress) || s.waste.progress < 0 ||
         s.waste.progress >= (s.waste.phase === 'collecting' ? 8 : s.waste.phase === 'idle' ? 1 : 5) ||
         (s.waste.phase === 'idle' && s.waste.progress !== 0) ||
@@ -13761,7 +13960,7 @@
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
-    engineFaults, enginePanelReach, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
+    engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,

@@ -211,8 +211,8 @@ test('intimidation requires Tytus level and stamina and makes targets leave the 
   assert.equal(special.patrolFlee, undefined);
 });
 
-test('holiday HP migrates and patrol shooting produces a corpse and drops Grinch loot', () => {
-  for (const [type, hp] of [['santa', 45], ['grinch', 75]]) {
+test('shootable NPC HP migrates and patrol shooting produces a corpse and drops Grinch loot', () => {
+  for (const [type, hp] of [['santa', 45], ['grinch', 75], ['porkhead', 50]]) {
     const { s, captain } = setup();
     const target = sim.addIncident(s, type, 4, 210);
     if (type === 'grinch') Object.assign(target, { loot: 2, presents: [42, 43] });

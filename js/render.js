@@ -1322,6 +1322,10 @@
       if (level > 0) px(ctx, bx - 2, by - 2 - Math.ceil(level * 5), 4, Math.ceil(level * 5), level >= 1 ? '#df8751' : '#c8c883');
       px(ctx, bx - 5, by - 10, 10, 2, '#344d43');
       px(ctx, bx - 2, by - 11, 4, 1, '#94a99b');
+      if (bin.porkBag) {
+        px(ctx, bx - 2, by - 13, 4, 3, '#d7a580');
+        px(ctx, bx - 2, by - 14, 4, 1, '#533c2a');
+      }
       if (bin.dirty) {
         px(ctx, bx - 4, by - 6, 2, 2, '#89683f');
         px(ctx, bx + 1, by - 4, 2, 2, '#604b32');
@@ -1873,6 +1877,15 @@
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
       }
+      if (s.upgrades.cabinHeaters || s.upgrades.cabinCooling) {
+        const x = C.TEMPERATURE_PANEL.x;
+        const y = floorTop(C.TEMPERATURE_PANEL.floor);
+        px(w, x - 5, y + 10, 11, 11, '#26363b');
+        px(w, x - 4, y + 11, 9, 7, '#7898a0');
+        px(w, x - 3, y + 12, 3, 3, s.upgrades.cabinHeaters ? '#ed7955' : '#475456');
+        px(w, x + 1, y + 12, 3, 3, s.upgrades.cabinCooling ? '#89d8ee' : '#475456');
+        px(w, x - 3, y + 19, 7, 1, '#c2d1bd');
+      }
       {
         const x = C.DIVINE_SWITCH.x;
         const y = floorTop(C.DIVINE_SWITCH.floor);
@@ -2231,7 +2244,7 @@
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
         const pf = escort && escort.state === 'stairs' ? escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir :
           p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
-        const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'santa'].includes(inc.type) &&
+        const harasser = s.incidents.find((inc) => ['blobfish', 'dick', 'porkhead', 'santa'].includes(inc.type) &&
           inc.mode === 'harassing' && !inc.escortedBy && !(inc.knockoutT > 0) && inc.target === p.id &&
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
         const vomiting = p.state !== 'knockedOut' && (p.vomitT > 0 ||
@@ -3428,6 +3441,7 @@
         else if (a && a.kind === 'bigot') col = '#e57373';
         else if (a && a.type === 'blobfish') col = '#f1d36d';
         else if (a && a.type === 'dick') col = '#101017';
+        else if (a && a.type === 'porkhead') col = '#533c2a';
         else if (a && a.actor) col = a.type === 'scoorvol' ? '#111' : a.type === 'curvinox' ? '#2e7d4f' : a.rank ? '#e8f5e9' : '#2b4a8a';
         const shirtCol = a && Array.isArray(a.look) ? SHIRT[a.look[2] % SHIRT.length] : a?.actor ? col : '#555';
         if (a?.slipAnim > 0) {
@@ -3638,6 +3652,14 @@
         return;
       }
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
+      if (inc.porkCarrier) {
+        const carrier = s.crew.find((c) => c.id === inc.porkCarrier);
+        if (carrier && !['riding', 'stairs'].includes(carrier.state)) {
+          drawHuman(g, carrier.x - (carrier.face || 1) * 7, feetY(carrier.floor), [0, 0, 0], 'm',
+            { lying: true, shirt: '#365875', pants: '#25384d', hair: '#533c2a' });
+        }
+        return;
+      }
       let y = feetY(inc.floor);
       let x = inc.x;
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
@@ -3870,21 +3892,35 @@
           break;
         }
         case 'blobfish':
-        case 'dick': {
+        case 'dick':
+        case 'porkhead': {
           const woman = inc.type === 'blobfish';
+          const pork = inc.type === 'porkhead';
           const face = inc.face || 1;
-          drawHuman(g, x, y, [0, 0, 0], woman ? 'f' : 'm', {
+          const style = {
             time: t, seed: inc.id,
-            big: true, shirt: woman ? '#263238' : '#1a1a1a', pants: '#1a1a1a', skirt: '#263238',
-            hair: woman ? '#f1d36d' : '#101017', tie: woman ? '#c62828' : '#ffd700',
-            face, profile: inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
-            walk: inc.mode === 'harassing' ? 0 : t * 7, angry: inc.mode === 'harassing',
-          });
+            big: !pork, shirt: pork ? '#365875' : woman ? '#263238' : '#1a1a1a', pants: pork ? '#25384d' : '#1a1a1a', skirt: '#263238',
+            hair: pork ? '#533c2a' : woman ? '#f1d36d' : '#101017', tie: pork ? '#7898b3' : woman ? '#c62828' : '#ffd700',
+            face, profile: !!inc.porkInspect || inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
+            walk: inc.mode === 'harassing' || inc.porkInspect || ['eating', 'drinking', 'using'].includes(inc.routine) ? 0 : t * 7,
+            angry: pork || inc.mode === 'harassing',
+          };
+          if (inc.porkInspect) {
+            g.save();
+            g.translate(x, y);
+            g.scale(1, 0.65);
+            drawHuman(g, 0, 0, [0, 0, 0], 'm', style);
+            g.restore();
+            const stage = Math.min(4, Math.floor(5 - inc.porkInspect.remaining));
+            const phrase = ['sniff', 'sniff', 'lick', 'mmm', inc.porkInspect.vegan ? 'vegan' : 'non vegan'][stage];
+            alienBubble(g, x, y - 22, KOE.locale ? KOE.locale.t(phrase) : phrase, '#365875');
+          } else drawHuman(g, x, y, [0, 0, 0], woman ? 'f' : 'm', style);
           if (inc.routine === 'eating') {
             px(g, x + face * 5, y - 11, 5, 2, '#e6d4ac');
             text(g, 'YUM', x + face * 7, y - 19, '#e3e7ad');
           }
-          px(g, x - face * 5, y - 8, 3, 5, woman ? '#ece8dc' : '#65452f');
+          if (!pork) px(g, x - face * 5, y - 8, 3, 5, woman ? '#ece8dc' : '#65452f');
+          if (inc.routine === 'drinking') px(g, x + face * 4, y - 7, 2, 3, '#e8dcc5');
           if (woman) px(g, x - face * 5, y - 7, 2, 1, '#607d8b');
           if (inc.mode === 'harassing') {
             const gesture = Math.floor(t * 5) % 2;
@@ -4090,7 +4126,7 @@
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       if (inc.type === 'grinch' || inc.type === 'towerEngineer' || inc.type === 'towerSaboteur') return;
       const def = C.INCIDENTS[inc.type];
-      const harasser = inc.type === 'blobfish' || inc.type === 'dick' || inc.type === 'santa';
+      const harasser = ['blobfish', 'dick', 'porkhead', 'santa'].includes(inc.type);
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
       if (inc.type === 'santa') {
