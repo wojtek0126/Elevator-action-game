@@ -2971,7 +2971,7 @@
         target.progress = 0;
         clearIncidentAssignments(s, target);
       }
-      if (HARASSER_TYPES.includes(target.type)) target.age = Math.min(target.age, T.harasserVisitSeconds - 1e-6);
+      if (BULLY_PAIR.includes(target.type)) target.age = Math.min(target.age, T.harasserVisitSeconds - 1e-6);
       if (target.type === 'marauder') target.age = Math.min(target.age, T.marauderVisitSeconds - 1e-6);
     }
     delete target.knockoutT;
@@ -3178,9 +3178,14 @@
     return addIncident(s, 'injury', floor, x, { victim: detail, severity, crewVictim: crewVictim === undefined ? null : crewVictim });
   }
 
-  function porkShaftImpact(s, x) {
+  function porkShaftFloor(t) {
+    return (C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * t / 4;
+  }
+
+  function porkShaftImpact(s, x, id) {
     emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: -1, big: true, impact: true });
     emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: 1, big: true });
+    emit(s, 'info', null, { floor: C.MIN_FLOOR, x, porkFallLanded: id });
   }
 
   function trySpawnStreetVisitors(s) {
@@ -4599,9 +4604,14 @@
     return true;
   }
 
+  function harasserVisitOver(s, inc) {
+    return inc.type === 'porkhead' ? s.minutes >= (T.porkDepartureHour - T.shiftStartHour) * 60 - 1e-7 :
+      BULLY_PAIR.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7;
+  }
+
   function updateHarasser(s, inc, dt) {
-    if (inc.type !== 'santa' && inc.age >= T.harasserVisitSeconds - 1e-7) {
-      resolveIncident(s, inc, 'left after three minutes');
+    if (harasserVisitOver(s, inc)) {
+      resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
       return;
     }
     if (inc.liftCooldown > 0) {
@@ -5267,10 +5277,10 @@
       }
       if (inc.porkShaft) {
         inc.porkShaft.t = Math.min(4, inc.porkShaft.t + dt);
-        inc.floor = Math.round((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * inc.porkShaft.t / 4);
+        inc.floor = Math.round(porkShaftFloor(inc.porkShaft.t));
         if (inc.porkShaft.t >= 4) {
           const x = inc.x;
-          porkShaftImpact(s, x);
+          porkShaftImpact(s, x, inc.id);
           resolveIncident(s, inc, 'fell down the service shaft');
           const corpse = addIncident(s, 'corpse', C.MIN_FLOOR, x, {
             victim: C.INCIDENTS.porkhead.name, crewVictim: null, sceneVictim: true, timer: null, porkShaftDropped: true,
@@ -5297,8 +5307,8 @@
       maybeDarkPanic(s, inc, dt);
       if (updateTerror(s, inc, dt)) {
         inc.age += dt;
-        if (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7) {
-          resolveIncident(s, inc, 'left after three minutes');
+        if (harasserVisitOver(s, inc)) {
+          resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
         } else if (inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) {
           resolveIncident(s, inc, 'left after five minutes');
         }
@@ -5351,13 +5361,14 @@
           }
         }
         if (inc.knockoutCause !== undefined && ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
-            (HARASSER_TYPES.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7))) {
-          resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' : 'left after three minutes');
+            harasserVisitOver(s, inc))) {
+          resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' :
+            inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
         } else {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
           if (inc.knockoutT < 1e-7) {
             clearDanielRevivalAssignments(s, 'incident', inc.id);
-            if (inc.knockoutCause === undefined && HARASSER_TYPES.includes(inc.type)) {
+            if (inc.knockoutCause === undefined && BULLY_PAIR.includes(inc.type)) {
               inc.age = Math.min(inc.age, T.harasserVisitSeconds - 1e-6);
             }
             if (inc.knockoutCause === undefined && inc.type === 'marauder') {
@@ -6530,14 +6541,14 @@
             if (atShaft) {
               Object.assign(drop, { stage: 'fall', t: 0 });
               Object.assign(inc, { floor: C.FLOORS - 1, x: shaft, state: 'escorted' });
-              emit(s, 'alarm', 'The coroner drops Porkhead down the service shaft!', { floor: inc.floor, x: shaft });
+              emit(s, 'alarm', 'The coroner drops Porkhead down the service shaft!', { floor: inc.floor, x: shaft, porkFallFocus: inc.id });
             }
           } else if (drop.stage === 'fall') {
             drop.t = Math.min(4, drop.t + dt);
-            inc.floor = Math.round((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * drop.t / 4);
+            inc.floor = Math.round(porkShaftFloor(drop.t));
             if (drop.t >= 4) {
               Object.assign(drop, { stage: 'retrieve', t: 0 });
-              porkShaftImpact(s, shaft);
+              porkShaftImpact(s, shaft, inc.id);
               unlockAchievement(s, 'event:porkDrop');
               emit(s, 'alarm', 'Porkhead landed on B2. The coroner is going to collect him.', { floor: C.MIN_FLOOR, x: shaft });
             }
@@ -7054,7 +7065,7 @@
           target.porkShaft = { t: 0 };
           target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
           clearCrewGoal(c);
-          emit(s, 'alarm', c.name + ' drops Porkhead down the service shaft!', { floor: target.floor, x: target.x });
+          emit(s, 'alarm', c.name + ' drops Porkhead down the service shaft!', { floor: target.floor, x: target.x, porkFallFocus: target.id });
           return;
         }
         const bin = s.bins.find((b) => b.floor === c.floor);
@@ -13462,7 +13473,8 @@
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
         (i.target === null || Number.isInteger(i.target)) && i.age >= 0 &&
-        (i.type === 'santa' || i.age < T.harasserVisitSeconds || i.knockoutT > 0 && i.knockoutCause === undefined) &&
+        (i.type === 'santa' || i.type === 'porkhead' || i.age < T.harasserVisitSeconds ||
+          i.knockoutT > 0 && i.knockoutCause === undefined) &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
       (i.porkLastMess === undefined || (i.type === 'porkhead' && Number.isInteger(i.porkLastMess) && i.porkLastMess > 0 && i.porkLastMess < s.nextId)) &&
@@ -14101,7 +14113,7 @@
   }
 
   KOE.sim = {
-    ACHIEVEMENTS,
+    ACHIEVEMENTS, porkShaftFloor,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
     commandCrew: (s, id, floor, x, intent) => {

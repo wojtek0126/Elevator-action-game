@@ -102,6 +102,33 @@ test('a save before 9:00 still receives the scheduled arrival as time advances',
   assert.equal(restored.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
 });
 
+test('Porkhead stays after three minutes and leaves at 17:00 across save/load', () => {
+  let { s, pork } = setup();
+  tick(s, 181);
+  assert.ok(s.incidents.includes(pork));
+  assert.ok(pork.age > config.TUNING.harasserVisitSeconds);
+  s = sim.deserialize(sim.serialize(s));
+  pork = s.incidents.find((inc) => inc.type === 'porkhead');
+  s.minutes = (17 - config.TUNING.shiftStartHour) * 60 - 0.3;
+  tick(s, 0.05);
+  assert.ok(s.incidents.includes(pork));
+  tick(s, 0.05);
+  assert.equal(sim.clockText(s), '17:00');
+  assert.ok(!s.incidents.includes(pork));
+});
+
+test('Porkhead still leaves at 17:00 while scared or knocked out', () => {
+  for (const condition of ['scared', 'knockedOut']) {
+    const { s, pork } = setup();
+    pork.age = 200;
+    if (condition === 'scared') pork.terror = { remaining: 10, fleeing: false, destination: 200 };
+    else Object.assign(pork, { knockoutT: 20, knockoutCause: 'victim' });
+    s.minutes = (17 - config.TUNING.shiftStartHour) * 60 - 0.15;
+    tick(s, 0.05);
+    assert.ok(!s.incidents.includes(pork), condition);
+  }
+});
+
 test('Porkhead inspects each bodily mess once and inspection survives saves and removal', () => {
   for (const kind of ['vomit', 'panic pee', 'canteen poo']) {
     const { s, pork } = setup();
@@ -245,10 +272,15 @@ test('staff carry an unconscious Porkhead to the shaft, drop him, and the corone
   s = sim.deserialize(sim.serialize(s));
   let sawFall = false;
   let blood = 0;
+  let focus = false;
+  let landed = false;
+  const porkId = pork.id;
   for (let i = 0; i < 4000 && s.incidents.some((inc) => inc.type === 'porkhead'); i++) {
     s.minutes = 0;
     tick(s, 0.25);
     pork = s.incidents.find((inc) => inc.type === 'porkhead');
+    focus ||= s.events.some((event) => event.porkFallFocus === porkId);
+    landed ||= s.events.some((event) => event.porkFallLanded === porkId);
     if (pork?.porkShaft && !sawFall) {
       sawFall = true;
       assert.equal(pork.floor, Math.round(config.FLOORS - 1 +
@@ -263,6 +295,7 @@ test('staff carry an unconscious Porkhead to the shaft, drop him, and the corone
   assert.equal(corpse.floor, config.MIN_FLOOR);
   assert.equal(corpse.porkShaftDropped, true);
   assert.equal(s.achievements.unlocked['event:porkDrop'], true);
+  assert.ok(focus && landed, 'camera receives fall and impact events');
   assert.ok(blood >= 2);
   assert.equal(sim.callService(s, 'coroner').ok, true);
   const coroner = s.responders.find((r) => r.kind === 'coroner');

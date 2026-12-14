@@ -3628,7 +3628,7 @@
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.porkShaft) {
-        const floor = (C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * inc.porkShaft.t / 4;
+        const floor = KOE.sim.porkShaftFloor(inc.porkShaft.t);
         const y = feetY(floor);
         g.save();
         g.translate(inc.x, y - 5);
@@ -3681,7 +3681,7 @@
       let x = inc.x;
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
       if (escort?.porkDrop?.stage === 'fall') {
-        y = feetY((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * escort.porkDrop.t / 4);
+        y = feetY(KOE.sim.porkShaftFloor(escort.porkDrop.t));
       } else if (escort && escort.state === 'stairs' && escort.porkDrop?.stage !== 'retrieve') {
         y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       }
@@ -4202,7 +4202,12 @@
           const santaFeet = y + 14;
           const treeCount = s.furniture.filter((item) => item.kind === 'tree').length;
           bar(g, santaX - 8, santaFeet - 21, 16, treeCount ? inc.visitedTrees.length / treeCount : 1, '#ffb74d', '#382615');
-        } else bar(g, labelX, y + 7, 16, 1 - inc.age / T.harasserVisitSeconds, '#ffb74d', '#382615');
+        } else {
+          const visitLeft = inc.type === 'porkhead' ?
+            Math.max(0, 1 - s.minutes / ((T.porkDepartureHour - T.shiftStartHour) * 60)) :
+            1 - inc.age / T.harasserVisitSeconds;
+          bar(g, labelX, y + 7, 16, visitLeft, '#ffb74d', '#382615');
+        }
         if (inc.progress > 0) bar(g, labelX, y + 11, 16, inc.progress / def.work, '#4caf50', '#0a2a0a');
       }
       if (inc.responder !== null) {

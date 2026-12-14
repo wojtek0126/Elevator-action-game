@@ -193,7 +193,46 @@ async function exerciseUi() {
   Object.assign(pork, { knockoutT: 30, knockoutCause: 'patrol' });
   clickFloor(250);
   check(option('Tytus · Use dynamite') && !option('Tytus · Knock out NPC'), 'unconscious Porkhead dynamite action missing');
+  const cctvWasEnabled = state.upgrades.cctv;
+  state.upgrades.cctv = false;
+  const shaftX = KOE.sim.doorX(state.elevators.findIndex((e) => e.service));
+  Object.assign(pork, { x: shaftX, floor: 14, porkShaft: { t: 1.75 } });
+  state.events = [{ kind: 'alarm', floor: 29, x: shaftX, porkFallFocus: pork.id }];
+  window.fixture.frame(performance.now());
+  renderer.focusFloor(KOE.sim.porkShaftFloor(1.75), shaftX);
+  const expectedPorkY = renderer.view.cy;
+  renderer.focusFloor(5, shaftX);
+  window.fixture.frame(performance.now() + 16);
+  check(renderer.view.cy === expectedPorkY && document.querySelector('#canvas-hint').textContent.includes('Porkhead'),
+    'camera did not follow the staff shaft drop without CCTV');
+  state.events = [{ kind: 'info', floor: -2, x: shaftX, porkFallLanded: pork.id }];
+  window.fixture.frame(performance.now() + 32);
+  renderer.focusFloor(-2, shaftX);
+  const landingY = renderer.view.cy;
+  window.fixture.frame(performance.now() + 48);
+  check(renderer.view.cy === landingY, 'camera did not stop at the impact');
+  delete pork.porkShaft;
   state.incidents.splice(state.incidents.indexOf(pork), 1);
+  const corpse = KOE.sim.addIncident(state, 'corpse', 14, shaftX, {
+    victim: 'Porkhead', sceneVictim: true, crewVictim: null, timer: null,
+  });
+  const coroner = { id: state.nextId++, kind: 'coroner', inc: corpse.id, phase: 'escort',
+    state: 'idle', floor: 29, x: shaftX, t: 0, work: 0, goal: null, porkDrop: { stage: 'fall', t: 2.25 } };
+  corpse.escortedBy = coroner.id;
+  corpse.state = 'escorted';
+  state.responders.push(coroner);
+  state.events = [{ kind: 'alarm', floor: 29, x: shaftX, porkFallFocus: corpse.id }];
+  window.fixture.frame(performance.now() + 64);
+  renderer.focusFloor(KOE.sim.porkShaftFloor(2.25), shaftX);
+  const expectedCorpseY = renderer.view.cy;
+  renderer.focusFloor(5, shaftX);
+  window.fixture.frame(performance.now() + 80);
+  check(renderer.view.cy === expectedCorpseY, 'camera did not follow the coroner shaft drop');
+  state.events = [{ kind: 'info', floor: -2, x: shaftX, porkFallLanded: corpse.id }];
+  window.fixture.frame(performance.now() + 96);
+  state.responders.splice(state.responders.indexOf(coroner), 1);
+  state.incidents.splice(state.incidents.indexOf(corpse), 1);
+  state.upgrades.cctv = cctvWasEnabled;
   clickFloor(350);
   check(!option('Tytus · Knock out NPC'), 'stale linked incident offered a phantom target');
   clickFloor(300);

@@ -215,12 +215,16 @@ test('coroner drops Porkhead from the top floor, recovers him on B2 and earns th
   const stages = new Set();
   let previous;
   let blood = 0;
+  let focus = false;
+  let landed = false;
   for (let i = 0; i < 4000 && s.incidents.some((inc) => inc.id === corpse.id); i++) {
     s.minutes = 0;
     advance(s, 0.25);
     r = s.responders.find((member) => member.kind === 'coroner');
     const body = s.incidents.find((inc) => inc.id === corpse.id);
     if (r?.porkDrop) stages.add(r.porkDrop.stage);
+    focus ||= s.events.some((event) => event.porkFallFocus === corpse.id);
+    landed ||= s.events.some((event) => event.porkFallLanded === corpse.id);
     blood += s.events.filter((event) => event.kind === 'blood' && event.floor === config.MIN_FLOOR).length;
     s.events.length = 0;
     if (body && r?.porkDrop?.stage === 'retrieve') assert.equal(body.floor, config.MIN_FLOOR);
@@ -233,6 +237,7 @@ test('coroner drops Porkhead from the top floor, recovers him on B2 and earns th
   assert.equal(s.incidents.some((inc) => inc.id === corpse.id), false);
   assert.equal(s.achievements.unlocked['event:porkDrop'], true);
   assert.equal(s.money, cash + 300 + 1500);
+  assert.ok(focus && landed, 'camera receives fall and impact events');
   assert.ok(blood >= 2, 'impact produces blood splashes');
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });

@@ -310,7 +310,7 @@ test('Porkhead dynamite keeps counting down while he falls or leaves', () => {
     if (departure === 'shaft') {
       Object.assign(pork, { knockoutT: 30, knockoutCause: 'patrol', porkShaft: { t: 0 } });
       assert.equal(sim.patrolCommand(s, s.invasion.patrol.members[1].id, cmd).ok, false);
-    } else pork.age = config.TUNING.harasserVisitSeconds;
+    } else s.minutes = (config.TUNING.porkDepartureHour - config.TUNING.shiftStartHour) * 60;
     tick(s, 0.5);
     assert.ok(charge.remaining < 3);
     if (departure === 'shaft') {
