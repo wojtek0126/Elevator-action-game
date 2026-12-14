@@ -781,6 +781,36 @@ test('when all WC queues are overcrowded newcomers join the shortest, including 
   }
 });
 
+test('a visitor sent from a long WC queue does not get redirected back to a previously tried queue', () => {
+  const s = setup();
+  toiletCrowd(s, 4, 9);
+  toiletCrowd(s, 0, 8);
+  toiletCrowd(s, 17, 10);
+  toiletCrowd(s, 22, 11);
+  const p = arriveAtToilet(s, 4, 9);
+  const untilFloor = (floor, visited) => until(s, () => p.dining.toilet === floor &&
+    p.dining.queueVisited?.includes(visited), 40);
+
+  advance(s, 0.05);
+  untilFloor(0, 4);
+  assert.deepEqual(p.dining.queueVisited, [4]);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.people.find((person) => person.id === p.id).dining.queueVisited, [4]);
+
+  s.people.filter((person) => person.floor === 4 && person.dining?.phase === 'queue').slice(0, 4).forEach((person) => {
+    person.dining.phase = 'using';
+    person.dining.timer = 30;
+    delete person.dining.queueOrder;
+  });
+  s.people.filter((person) => person.floor === 17 && person.dining?.phase === 'queue').slice(0, 3).forEach((person) => {
+    person.dining.phase = 'using';
+    person.dining.timer = 30;
+    delete person.dining.queueOrder;
+  });
+  untilFloor(17, 0);
+  assert.deepEqual(p.dining.queueVisited, [4, 0]);
+});
+
 test('toilet queue brawls roll once on arrival above 3000 SHP and either person can be knocked out', () => {
   const s = setup();
   const [waiting] = toiletCrowd(s, 4, 1);
