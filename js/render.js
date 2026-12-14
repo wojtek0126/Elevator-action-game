@@ -1302,7 +1302,7 @@
     px(ctx, x - 1, top + 1, 2, bottom - top - 1, '#566d64');
     const progress = Math.max(0, Math.min(1, s.waste.progress / 5));
     const position = s.waste.phase === 'descending' ? progress :
-      s.waste.phase === 'collecting' ? 1 : s.waste.phase === 'ascending' ? 1 - progress : 0;
+      ['arriving', 'collecting'].includes(s.waste.phase) ? 1 : s.waste.phase === 'ascending' ? 1 - progress : 0;
     const y = Math.round(feetY(-1) + (feetY(-2) - feetY(-1)) * position);
     px(ctx, x - 7, y - 16, 14, 16, '#172420');
     px(ctx, x - 6, y - 15, 12, 14, '#688676');
@@ -1354,9 +1354,9 @@
         px(ctx, bx + 5 + Math.floor(t * 3 + bin.floor) % 2, by - 12, 1, 1, '#d4c96e');
       }
     }
-    if (s.waste.phase !== 'idle') {
+    if (['arriving', 'collecting', 'ascending'].includes(s.waste.phase)) {
       const ground = feetY(-2);
-      const approach = s.waste.phase === 'descending' ? progress :
+      const approach = s.waste.phase === 'arriving' ? progress :
         s.waste.phase === 'collecting' ? 1 : 1 - progress;
       const truck = Math.round(C.WORLD_W + 20 - 37 * approach);
       px(ctx, truck - 14, ground - 11, 28, 9, '#1c2826');

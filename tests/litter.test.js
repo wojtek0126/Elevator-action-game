@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim, config: C } = globalThis.KOE;
+require('../js/render.js');
+const { sim, config: C, render } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 
 function setup(carrier = false) {
@@ -93,6 +94,54 @@ test('a full cart delivers after its ninth bag instead of collecting a tenth', (
   assert.equal(other.fill, C.BIN_CAPACITY);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   until(s, () => s.waste.bags === 9);
+});
+
+test('the truck arrives only after the lift descends and visibly throws every cart bag', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const { s, c } = setup(true);
+    c.litterLoad = 9;
+    assert.ok(sim.commandCrew(s, c.id, -1, C.LITTER_LIFT_X,
+      { type: 'litter', action: 'deliver', stage: 'travel', progress: 0 }));
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const draw = () => { rectangles.length = 0; renderer.draw(s, 0, 0); };
+    const truckVisible = () => rectangles.some((r) => r.color === '#688c61' && r.width === 18 && r.height === 7);
+    until(s, () => s.waste.phase === 'disembarking');
+    draw();
+    assert.equal(truckVisible(), false);
+    until(s, () => s.waste.phase === 'descending');
+    draw();
+    assert.equal(truckVisible(), false);
+    until(s, () => s.waste.phase === 'arriving');
+    assert.equal(s.waste.bags, 9);
+    const restored = sim.deserialize(sim.serialize(s));
+    assert.equal(restored.waste.phase, 'arriving');
+    advance(s, 2);
+    draw();
+    assert.equal(truckVisible(), true);
+    until(s, () => s.waste.phase === 'collecting');
+    advance(s, C.WASTE_BAG_SECONDS * 0.775 - s.waste.progress);
+    for (let i = 0; i < 9; i++) {
+      assert.equal(s.waste.phase, 'collecting');
+      assert.equal(Math.floor(s.waste.progress / C.WASTE_BAG_SECONDS), i);
+      draw();
+      assert.ok(rectangles.some((r) => r.color === '#263c32' && r.x === 457 &&
+        r.width === 4 && r.height === 5), 'bag ' + (i + 1) + ' is visibly thrown');
+      if (i < 8) advance(s, C.WASTE_BAG_SECONDS);
+    }
+    until(s, () => s.waste.phase === 'ascending');
+    assert.equal(s.waste.bags, 0);
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('bags delivered during collection wait for the next lift trip', () => {

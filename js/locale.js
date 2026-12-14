@@ -1418,6 +1418,8 @@
     [/^(.*) found a jammed toilet and is looking for an elevator restroom\.$/, '$1 trafia na zatkaną toaletę i szuka windy zastępczej. Dozorca już płacze.'],
     [/^(.*) found the WC full or unavailable and is trying another toilet\.$/, '$1 trafia na pełne lub niedostępne WC i szuka innej toalety.'],
     [/^(.*) found both WCs full or unavailable and is looking for an elevator restroom\.$/, '$1 trafia na dwa pełne lub niedostępne WC i szuka windy zastępczej.'],
+    [/^(.*) found the WC unavailable and is trying another toilet\.$/, '$1 trafia na niedostępne WC i szuka innej toalety.'],
+    [/^(.*) found both WCs unavailable and is looking for an elevator restroom\.$/, '$1 trafia na dwa niedostępne WC i szuka windy zastępczej.'],
     [/^(.*) is heading to the WC for a 15-second break \(\+15 stamina\)\.$/, '$1 idzie do WC na 15 sekund przerwy (+15 energii).'],
     [/^(.*) could not enter the WC: full, jammed or unsafe\. No stamina gained\.$/, '$1 nie może wejść do WC: pełne, zatkane lub niebezpieczne. Brak odzyskanej energii.'],
     [/^(.*) left the WC early\. No stamina gained\.$/, '$1 przerywa wizytę w WC. Brak odzyskanej energii.'],

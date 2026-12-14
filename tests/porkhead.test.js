@@ -365,7 +365,7 @@ test('a Porkhead bag delivered during pickup waits for the next rubbish truck', 
   tick(loaded, 8);
   assert.equal(loaded.events.some((event) => event.text === 'The rubbish collector collected Porkhead.'), false);
   loaded = sim.deserialize(sim.serialize(loaded));
-  tick(loaded, 20);
+  tick(loaded, 26);
   assert.ok(loaded.events.some((event) => event.text === 'The rubbish collector collected Porkhead.'));
 });
 
