@@ -2882,7 +2882,9 @@
       return;
     }
 
-    const priority = fireActive(s) ? undefined : managerPriorityTarget(s, e);
+    const managerPriority = fireActive(s) ? undefined : managerPriorityTarget(s, e);
+    const privateRide = s.lovers?.lift === e.id && s.lovers.phase === 'riding';
+    const priority = privateRide ? s.lovers.destination : managerPriority;
     if (priority !== undefined && priority !== null) addStop(e, priority);
     if (priority !== undefined && priority !== null && e.phase === 'moving') {
       e.dir = Math.sign(priority - e.pos);
@@ -2896,7 +2898,7 @@
       if (e.held && e.riders.length === 0) return;
       if (priority === null) return;
       if (priority !== undefined) {
-        if (Math.round(e.pos) === priority && e.managerOverride.stage === 'pickup' &&
+        if (!privateRide && Math.round(e.pos) === priority && e.managerOverride.stage === 'pickup' &&
             e.riders.length < capacity(e)) {
           const manager = s.crew.find((c) => c.id === e.managerOverride.manager);
           if (manager.state !== 'waitLift') return;
@@ -2909,7 +2911,7 @@
       const f = Math.round(e.pos);
       e.pos = f;
       if (e.stops.indexOf(f) !== -1 && (priority === undefined || priority === f)) {
-        if (priority === undefined) e.stops.splice(e.stops.indexOf(f), 1);
+        if (priority === undefined || privateRide) e.stops.splice(e.stops.indexOf(f), 1);
         if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === f) e.managerOverride.destination = null;
         if (e.summon === f) e.summon = null;
         // a full cab with nobody getting out here would just reopen forever
@@ -2990,7 +2992,7 @@
         remaining -= dist;
         if (onFloorPassed(s, e, nf)) return;
         if (e.stops.indexOf(nf) !== -1 && (priority === undefined || priority === nf)) {
-          if (priority === undefined) e.stops.splice(e.stops.indexOf(nf), 1);
+          if (priority === undefined || privateRide) e.stops.splice(e.stops.indexOf(nf), 1);
           if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === nf) e.managerOverride.destination = null;
           if (e.summon === nf) e.summon = null;
           e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e) * (1 - 0.12 * e.tuning.brakes));
