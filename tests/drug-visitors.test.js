@@ -42,6 +42,7 @@ test('each 500 cumulative SHP rolls independent extra bum and junkie visits from
   const counts = { bum: 0, junkie: 0, both: 0, neither: 0 };
   for (let seed = 1; seed <= 300; seed++) {
     const s = sim.createState(seed);
+    s.porkArrivalDay = 1;
     s.holidayRollDay = s.day;
     s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: globalThis.KOE.config.STAFF_HIDEOUT_X }));
     s.shp = 499;

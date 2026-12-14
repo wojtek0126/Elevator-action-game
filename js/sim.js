@@ -48,6 +48,7 @@
     { id: 'event:poisoning', group: 'Events', label: 'Canteen food poisoning', reward: 100 },
     { id: 'event:tower', group: 'Events', label: 'Tower blackout encounter', reward: 500 },
     { id: 'event:bullies', group: 'Events', label: 'Blobfish and Dick arrive together', reward: 500 },
+    { id: 'event:porkDrop', group: 'Events', label: 'Porkhead shaft drop', reward: 100 },
     { id: 'event:children', group: 'Events', label: 'Children fight the Grinch', reward: 100 },
     { id: 'event:furniture', group: 'Events', label: 'Ghost throws furniture', reward: 100 },
     { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
@@ -537,6 +538,7 @@
       people: [],
       furniture: C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false })),
       holidayRollDay: 0,
+      porkArrivalDay: 0,
       reindeerGifts: [],
       cashTips: [],
       celebrityBags: [],
@@ -3052,7 +3054,7 @@
       s.crew = s.crew.filter((c) => c.id !== inc.crewVictim);
       if (inc.sceneVictim && ['collected by the coroner', 'loaded into the Morgue Patrol pickup'].includes(how)) {
         const rewards = { [C.INCIDENTS.santa.name]: 100, [C.INCIDENTS.grinch.name]: 500,
-          [C.INCIDENTS.blobfish.name]: 250, [C.INCIDENTS.dick.name]: 250 };
+          [C.INCIDENTS.blobfish.name]: 250, [C.INCIDENTS.dick.name]: 250, [C.INCIDENTS.porkhead.name]: 1500 };
         const reward = rewards[inc.victim] ?? (Object.values(ALIEN_NAMES).includes(inc.victim) ? 200 : 0);
         if (reward) {
           s.money += reward;
@@ -3176,6 +3178,11 @@
     return addIncident(s, 'injury', floor, x, { victim: detail, severity, crewVictim: crewVictim === undefined ? null : crewVictim });
   }
 
+  function porkShaftImpact(s, x) {
+    emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: -1, big: true, impact: true });
+    emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: 1, big: true });
+  }
+
   function trySpawnStreetVisitors(s) {
     const milestone = Math.floor((s.shp + s.divineShpOffset) / 500);
     if (s.streetVisitorMilestone >= milestone) return;
@@ -3232,11 +3239,6 @@
       const roll = rnd(s);
       if (roll < rates[type] * dt) {
         spawnRandomIncident(s, type);
-        return;
-      }
-      if (type === 'bum' && s.day >= 2 && !s.incidents.some((i) => i.type === 'porkhead') &&
-          roll < (rates.bum + r / 600) * dt) {
-        spawnRandomIncident(s, 'porkhead');
         return;
       }
     }
@@ -3957,6 +3959,15 @@
       addIncident(s, 'grinch', 0, 364);
       emit(s, 'alarm', 'The Grinch ran in to steal presents! Call police or send security.', { floor: 0, x: 364 });
     }
+  }
+
+  function trySpawnPorkhead(s) {
+    const arrivalMinutes = (9 - T.shiftStartHour) * 60;
+    if (s.porkArrivalDay === s.day || (s.day !== 1 && (s.day % 2 !== 0 || s.minutes < arrivalMinutes))) return;
+    s.porkArrivalDay = s.day;
+    if (s.incidents.some((inc) => inc.type === 'porkhead')) return;
+    const inc = spawnRandomIncident(s, 'porkhead');
+    if (inc) emit(s, 'alarm', 'Porkhead entered the building.', { floor: inc.floor, x: inc.x });
   }
 
   function updateSanta(s, inc, dt) {
@@ -5254,11 +5265,28 @@
         inc.vomitT = Math.max(0, inc.vomitT - dt);
         if (inc.vomitT < 1e-7) delete inc.vomitT;
       }
+      if (inc.porkShaft) {
+        inc.porkShaft.t = Math.min(4, inc.porkShaft.t + dt);
+        inc.floor = Math.round((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * inc.porkShaft.t / 4);
+        if (inc.porkShaft.t >= 4) {
+          const x = inc.x;
+          porkShaftImpact(s, x);
+          resolveIncident(s, inc, 'fell down the service shaft');
+          const corpse = addIncident(s, 'corpse', C.MIN_FLOOR, x, {
+            victim: C.INCIDENTS.porkhead.name, crewVictim: null, sceneVictim: true, timer: null, porkShaftDropped: true,
+          });
+          retargetAttachedDynamite(s, inc, corpse);
+          shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
+          unlockAchievement(s, 'event:porkDrop');
+          emit(s, 'alarm', 'Porkhead landed on B2. Call the coroner!', { floor: C.MIN_FLOOR, x });
+        }
+        continue;
+      }
       if (inc.porkCarrier) {
         const carrier = s.crew.find((c) => c.id === inc.porkCarrier);
         if (carrier && carrier.hp > 0 && !carrier.exhausted &&
             !['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(carrier.state) &&
-            carrier.goal?.intent?.type === 'porkBin' && carrier.goal.intent.id === inc.id &&
+            ['porkBin', 'porkShaft'].includes(carrier.goal?.intent?.type) && carrier.goal.intent.id === inc.id &&
             !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
           inc.floor = carrier.floor;
           inc.x = carrier.x;
@@ -5878,7 +5906,8 @@
       if (!status.ok) return status;
     }
     const needs = s.incidents
-      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null &&
+      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && !i.porkShaft &&
+        !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
     if (!needs.length) {
@@ -6067,6 +6096,7 @@
   }
 
   function responderPrisoner(s, r) {
+    if (r.porkDrop && ['fall', 'retrieve'].includes(r.porkDrop.stage)) return null;
     const inc = s.incidents.find((other) => other.id === r.inc && other.escortedBy === r.id);
     return inc ? s.people.find((p) => p.id === inc.person) || inc : null;
   }
@@ -6099,6 +6129,7 @@
   }
 
   function syncPoliceEscort(s, r) {
+    if (r.porkDrop && ['fall', 'retrieve'].includes(r.porkDrop.stage)) return;
     const inc = s.incidents.find((other) => other.id === r.inc && other.escortedBy === r.id);
     if (!inc) return;
     const prisoner = responderPrisoner(s, r);
@@ -6480,6 +6511,7 @@
       if (!inc && !['leaving', 'box'].includes(r.phase)) {
         const old = s.incidents.find((other) => other.id === r.inc);
         if (old && old.responder === r.id) old.responder = null;
+        delete r.porkDrop;
         r.phase = 'leaving';
         r.goal = null;
       }
@@ -6489,6 +6521,32 @@
         continue;
       }
       if (r.phase === 'escort' || r.phase === 'leaving' || r.phase === 'box') {
+        if (r.phase === 'escort' && inc && r.porkDrop && r.porkDrop.stage !== 'delivery') {
+          const drop = r.porkDrop;
+          const shaft = doorX(C.ELEVATORS.findIndex((e) => e.service));
+          if (drop.stage === 'roof') {
+            const atShaft = travelResponder(s, r, C.FLOORS - 1, shaft, dt);
+            syncPoliceEscort(s, r);
+            if (atShaft) {
+              Object.assign(drop, { stage: 'fall', t: 0 });
+              Object.assign(inc, { floor: C.FLOORS - 1, x: shaft, state: 'escorted' });
+              emit(s, 'alarm', 'The coroner drops Porkhead down the service shaft!', { floor: inc.floor, x: shaft });
+            }
+          } else if (drop.stage === 'fall') {
+            drop.t = Math.min(4, drop.t + dt);
+            inc.floor = Math.round((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * drop.t / 4);
+            if (drop.t >= 4) {
+              Object.assign(drop, { stage: 'retrieve', t: 0 });
+              porkShaftImpact(s, shaft);
+              unlockAchievement(s, 'event:porkDrop');
+              emit(s, 'alarm', 'Porkhead landed on B2. The coroner is going to collect him.', { floor: C.MIN_FLOOR, x: shaft });
+            }
+          } else if (travelResponder(s, r, C.MIN_FLOOR, shaft, dt)) {
+            drop.stage = 'delivery';
+            syncPoliceEscort(s, r);
+          }
+          continue;
+        }
         if (r.dragging && inc) {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
           if (inc.knockoutT < 1e-7) {
@@ -6518,6 +6576,7 @@
           } else if (r.team) {
             Object.assign(r, { phase: 'standby', inc: null, goal: null });
           } else {
+            delete r.porkDrop;
             r.phase = 'departing';
             r.t = 2;
             r.goal = null;
@@ -6618,6 +6677,9 @@
         inc.timer = null;
         clearIncidentAssignments(s, inc);
         Object.assign(r, { phase: 'escort', state: 'idle', goal: null, work: 0 });
+        if (r.kind === 'coroner' && inc.sceneVictim && inc.victim === C.INCIDENTS.porkhead.name && !inc.porkShaftDropped) {
+          r.porkDrop = { stage: 'roof', t: 0 };
+        }
         syncPoliceEscort(s, r);
         continue;
       }
@@ -6978,14 +7040,23 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
-    if (g?.intent?.type === 'porkBin') {
+    if (['porkBin', 'porkShaft'].includes(g?.intent?.type)) {
       const target = s.incidents.find((inc) => inc.id === g.intent.id && inc.type === 'porkhead');
-      if (!target || !(target.knockoutT > 0) || target.escortedBy || target.detained || policeHolding(s, target)) {
+      if (!target || !(target.knockoutT > 0) || target.porkShaft || target.escortedBy || target.detained ||
+          g.intent.type === 'porkShaft' && target.responder !== null || policeHolding(s, target)) {
         clearCrewGoal(c);
-        emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
+        emit(s, 'alarm', 'Porkhead is no longer available for this action.');
         return;
       }
       if (target.porkCarrier === c.id) {
+        if (g.intent.type === 'porkShaft') {
+          delete target.porkCarrier;
+          target.porkShaft = { t: 0 };
+          target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
+          clearCrewGoal(c);
+          emit(s, 'alarm', c.name + ' drops Porkhead down the service shaft!', { floor: target.floor, x: target.x });
+          return;
+        }
         const bin = s.bins.find((b) => b.floor === c.floor);
         if (!bin || bin.porkBag) {
           delete target.porkCarrier;
@@ -7001,7 +7072,8 @@
         emit(s, 'good', c.name + ' put Porkhead in the litter bin. A janitor can empty it.');
       } else if (!target.porkCarrier && target.floor === c.floor && Math.abs(target.x - c.x) <= 2) {
         target.porkCarrier = c.id;
-        commandCrew(s, c.id, c.floor, C.BIN_X, g.intent);
+        commandCrew(s, c.id, g.intent.type === 'porkShaft' ? C.FLOORS - 1 : c.floor,
+          g.intent.type === 'porkShaft' ? doorX(C.ELEVATORS.findIndex((e) => e.service)) : C.BIN_X, g.intent);
       } else {
         clearCrewGoal(c);
         emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
@@ -7818,10 +7890,12 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
-        if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier &&
+        if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier && !inc.porkShaft &&
             !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
           out.push({ icon: '🗑️', label: 'Put Porkhead in the litter bin', floor, x: inc.x,
             intent: { type: 'porkBin', id: inc.id }, useful: !s.bins.find((bin) => bin.floor === inc.floor)?.porkBag });
+          if (inc.responder === null) out.push({ icon: '⬇️', label: 'Drop Porkhead down the service shaft',
+            floor, x: inc.x, intent: { type: 'porkShaft', id: inc.id }, useful: true });
         }
         if (canKnockout(c, inc)) out.push({
           icon: '🥊', label: 'Knock out ' + def.name + ' (-25 stamina)', floor, x: inc.x,
@@ -8038,16 +8112,16 @@
       return true;
     }
     if (c.state === 'hidden') return false;
-    if (action.intent?.type === 'porkBin') {
+    if (['porkBin', 'porkShaft'].includes(action.intent?.type)) {
       const inc = s.incidents.find((target) => target.id === action.intent.id && target.type === 'porkhead');
-      if (s.over || s.won || s.dayEnded || !inc || !(inc.knockoutT > 0) || inc.porkCarrier ||
+      if (s.over || s.won || s.dayEnded || !inc || !(inc.knockoutT > 0) || inc.porkCarrier || inc.porkShaft ||
           inc.escortedBy || inc.detained || policeHolding(s, inc) ||
-          s.bins.find((bin) => bin.floor === inc.floor)?.porkBag) {
-        emit(s, 'alarm', 'Porkhead is no longer available for the bin.');
+          (action.intent.type === 'porkShaft' ? inc.responder !== null : s.bins.find((bin) => bin.floor === inc.floor)?.porkBag)) {
+        emit(s, 'alarm', 'Porkhead is no longer available for this action.');
         return false;
       }
       releaseCrewService(s, c, c.task);
-      return commandCrew(s, c.id, inc.floor, inc.x, { type: 'porkBin', id: inc.id });
+      return commandCrew(s, c.id, inc.floor, inc.x, { type: action.intent.type, id: inc.id });
     }
     if (action.intent?.type === 'calmNpc') {
       const target = calmingTarget(s, action.intent);
@@ -8249,7 +8323,7 @@
   }
 
   const queueIntentFields = {
-    incident: ['id'], knockout: ['id'], porkBin: ['id'], use: ['inc', 'crew', 'elev'],
+    incident: ['id'], knockout: ['id'], porkBin: ['id'], porkShaft: ['id'], use: ['inc', 'crew', 'elev'],
     catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
@@ -8301,7 +8375,7 @@
     if (!action.intent) return action;
     const intent = action.intent;
     let target;
-    if (['incident', 'knockout'].includes(intent.type) || (intent.type === 'use' && intent.inc)) {
+    if (['incident', 'knockout', 'porkBin', 'porkShaft'].includes(intent.type) || (intent.type === 'use' && intent.inc)) {
       target = s.incidents.find((inc) => inc.id === (intent.id || intent.inc) && !inc.hidden);
       if (!target) return null;
     } else if (intent.type === 'catchAnimal') target = s.people.find((p) => p.id === intent.person);
@@ -8313,7 +8387,7 @@
     else if (intent.type === 'heal' || (intent.type === 'use' && intent.crew)) target = s.crew.find((p) => p.id === intent.crew);
     else if (intent.type === 'reviveDaniel') target = danielKnockoutTarget(s, intent.kind, intent.id);
     else if (intent.type === 'reviveChildren') target = s.cryingChildren.find((p) => p.koId === intent.id && p.state === 'knockedOut');
-    const movingTypes = ['incident', 'knockout', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
+    const movingTypes = ['incident', 'knockout', 'porkBin', 'porkShaft', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
       'openGift', 'openTreeGift', 'heal', 'reviveDaniel', 'reviveChildren'];
     if ((movingTypes.includes(intent.type) || (intent.type === 'use' && (intent.inc || intent.crew))) && !target) return null;
     const floor = target ? target.floor : action.floor;
@@ -11035,7 +11109,7 @@
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
-  function patrolNpcTarget(s, kind, id, allowTransit = false) {
+  function patrolNpcTarget(s, kind, id, allowTransit = false, allowKnockedOut = false) {
     if (kind === 'person') return s.people.find((person) => person.id === id &&
       PATROL_PERSON_KINDS.includes(person.kind) && !person.abandoned && !person.escortedBy &&
       !person.frozenBy && !person.terror && !person.dining && !heldHostage(s, person.id) &&
@@ -11046,7 +11120,8 @@
       const inc = s.incidents.find((item) => item.id === id &&
         [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS].includes(item.type) &&
         !item.hidden && !item.detained && !item.escortedBy && !item.terror && !item.frozenBy &&
-        !item.patrolFlee && !(item.knockoutT > 0) && !policeHolding(s, item));
+        !item.patrolFlee && !item.porkShaft && !item.porkCarrier &&
+        (!(item.knockoutT > 0) || allowKnockedOut && item.type === 'porkhead') && !policeHolding(s, item));
       if (!inc) return null;
       if (PATROL_LINKED_INCIDENTS.includes(inc.type)) {
         return patrolNpcTarget(s, 'person', inc.person, allowTransit);
@@ -11122,11 +11197,18 @@
     emit(s, 'alarm', 'An NPC fled from Tytus.', { floor: target.floor, x: target.x });
   }
 
+  function retargetAttachedDynamite(s, from, to) {
+    for (const charge of s.invasion?.explosives || []) {
+      if (charge.type === 'dynamite' && charge.target === from.id) charge.target = to.id;
+    }
+  }
+
   function killShootableNpc(s, target) {
     if (target.type === 'grinch') dropGrinchPresents(s, target);
     const floor = target.floor, x = target.x, victim = C.INCIDENTS[target.type].name;
     resolveIncident(s, target, 'fled after being shot');
-    addIncident(s, 'corpse', floor, x, { victim, crewVictim: null, sceneVictim: true, timer: null });
+    const corpse = addIncident(s, 'corpse', floor, x, { victim, crewVictim: null, sceneVictim: true, timer: null });
+    retargetAttachedDynamite(s, target, corpse);
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
     emit(s, 'alarm', target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
@@ -11240,8 +11322,14 @@
     const weapon = PATROL_WEAPONS[type];
     if (!s.upgrades[weapon.upgrade] || m.stamina < weapon.stamina || m.cooldowns[type] > 0) return false;
     if (type === 'dynamite') {
-      if (target.dynamite) return false;
-      target.dynamite = { remaining: fuse, owner: m.id };
+      if (s.incidents.includes(target)) {
+        if (s.invasion.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) return false;
+        s.invasion.explosives.push({ id: s.nextId++, type, floor: target.floor, x: target.x,
+          remaining: fuse, owner: m.id, armed: false, sniffT: 0, target: target.id });
+      } else {
+        if (target.dynamite) return false;
+        target.dynamite = { remaining: fuse, owner: m.id };
+      }
     } else {
       s.invasion.explosives.push({ id: s.nextId++, type, floor: m.floor,
         x: target ? target.x : m.x, remaining: weapon.fuse, owner: m.id, armed: type === 'mine', sniffT: 0 });
@@ -11275,7 +11363,23 @@
     }
     for (let i = inv.explosives.length - 1; i >= 0; i--) {
       const charge = inv.explosives[i];
+      if (charge.type === 'dynamite' && charge.target !== undefined) {
+        const target = s.incidents.find((inc) => inc.id === charge.target);
+        if (target) {
+          charge.floor = Math.round(target.floor);
+          charge.x = target.x;
+        } else delete charge.target;
+      }
       charge.remaining -= dt;
+      if (charge.type === 'dynamite' && charge.remaining > 0 && charge.remaining <= 3 && inv.patrol) {
+        const second = Math.ceil(charge.remaining);
+        if (charge.count !== second) {
+          charge.count = second;
+          inv.patrol.members[0].say = String(second) + '...';
+          inv.patrol.members[0].sayT = 1;
+        }
+        inv.patrol.members.forEach((m) => { m.coverEarsT = 1; });
+      }
       if (charge.type === 'mine') {
         const sniffing = liveAliens(s).some((a) => a.state === 'active' && !a.lift &&
           a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10 && a.mode !== 'drop');
@@ -11601,6 +11705,25 @@
         if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
       }
+      if (o.type === 'dynamite' && o.kind === 'incident') {
+        const target = patrolNpcTarget(s, 'incident', o.target, true, true);
+        if (!target || target.type !== 'porkhead' ||
+            inv.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) {
+          m.order = null;
+          return;
+        }
+        if (target.lift?.phase === 'riding' || target.mode === 'stairs') return;
+        if (m.floor !== target.floor || m.lift || Math.abs(target.x - m.x) > PATROL_WEAPONS.dynamite.range) {
+          patrolMoveTo(s, m, target.floor, target.x, dt);
+          m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+        } else {
+          if (!deployPatrolWeapon(s, m, 'dynamite', target, o.fuse)) {
+            emit(s, 'alarm', m.name + ' could not deploy dynamite. Check stamina, cooldown and target.');
+          }
+          m.order = null;
+        }
+        return;
+      }
       if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(o.type)) {
         const target = patrolNpcTarget(s, o.kind, o.target, true);
         if (!target || o.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type) ||
@@ -11871,6 +11994,17 @@
         if (s.invasion.explosives.filter((item) => item.type === 'mine').length >= 8) return { ok: false, msg: 'Eight mines are already deployed.' };
         deployPatrolWeapon(s, m, 'mine');
         return { ok: true, msg: 'Artificial poo mine deployed.' };
+      }
+      if (cmd.type === 'dynamite' && cmd.kind === 'incident') {
+        const target = patrolNpcTarget(s, 'incident', cmd.target, false, true);
+        if (!target || target.type !== 'porkhead') return { ok: false, msg: 'That NPC is not available for this action.' };
+        if (s.invasion.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) {
+          return { ok: false, msg: 'Porkhead already has dynamite attached.' };
+        }
+        releasePatrolCarrier(s, id);
+        patrolDropHeld(s, m);
+        m.order = { type: 'dynamite', kind: 'incident', target: target.id, fuse: cmd.fuse };
+        return { ok: true, msg: m.name + ' is preparing dynamite.' };
       }
       const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
@@ -12651,6 +12785,7 @@
       trySpawnIncidents(s, dt);
       trySpawnHolidayVisitors(s);
       trySpawnMarauder(s);
+      trySpawnPorkhead(s);
     }
     updatePoisoning(s);
     trySpawnDaniel(s);
@@ -12810,6 +12945,8 @@
       }
       if (object(s.achievements) && s.achievements.collectionIndexed === undefined) s.achievements.collectionIndexed = false;
       if (s.towerEncounterTriggered === undefined) s.towerEncounterTriggered = s.day > 5 || (s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond);
+      if (s.porkArrivalDay === undefined) s.porkArrivalDay = s.day === 1 ||
+        s.day % 2 === 0 && s.minutes >= (9 - T.shiftStartHour) * 60 ? s.day : 0;
       if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.alienInvasionTriggered === undefined) s.alienInvasionTriggered = s.day > 2;
       if (s.invasion === undefined) s.invasion = null;
@@ -13331,6 +13468,10 @@
       (i.porkLastMess === undefined || (i.type === 'porkhead' && Number.isInteger(i.porkLastMess) && i.porkLastMess > 0 && i.porkLastMess < s.nextId)) &&
       (i.porkCarrier === undefined || (i.type === 'porkhead' && i.knockoutT > 0 &&
         Number.isInteger(i.porkCarrier) && s.crew.some((c) => c.id === i.porkCarrier))) &&
+      (i.porkShaft === undefined || (i.type === 'porkhead' && i.knockoutT > 0 && !i.porkCarrier &&
+        object(i.porkShaft) && Number.isFinite(i.porkShaft.t) && i.porkShaft.t >= 0 && i.porkShaft.t < 4)) &&
+      (i.porkShaftDropped === undefined || (i.porkShaftDropped === true && i.type === 'corpse' &&
+        i.sceneVictim && i.victim === C.INCIDENTS.porkhead.name)) &&
       (i.porkInspect === undefined || (i.type === 'porkhead' && object(i.porkInspect) &&
         Object.keys(i.porkInspect).length === 3 && Number.isInteger(i.porkInspect.id) && i.porkInspect.id > 0 &&
         i.porkInspect.id < s.nextId && typeof i.porkInspect.vegan === 'boolean' &&
@@ -13429,6 +13570,12 @@
         Number.isFinite(r.knockoutT) && r.knockoutT > 0 && r.knockoutT <= T.danielKnockoutSeconds : r.knockoutT === undefined) &&
       (r.dragging === undefined || (r.dragging === true && r.kind === 'police' && r.phase === 'escort' &&
         s.incidents.some((inc) => inc.id === r.inc && inc.type === 'grinch' && inc.knockoutT > 0))) &&
+      (r.porkDrop === undefined || (r.kind === 'coroner' && r.phase === 'escort' && object(r.porkDrop) &&
+        ['roof', 'fall', 'retrieve', 'delivery'].includes(r.porkDrop.stage) &&
+        Number.isFinite(r.porkDrop.t) && r.porkDrop.t >= 0 &&
+        (r.porkDrop.stage === 'fall' ? r.porkDrop.t < 4 : r.porkDrop.t === 0) &&
+        s.incidents.some((inc) => inc.id === r.inc && inc.type === 'corpse' &&
+          inc.sceneVictim && inc.victim === C.INCIDENTS.porkhead.name && inc.escortedBy === r.id))) &&
       (r.loaded === undefined ? r.kind !== 'morguepatrol' :
         r.kind === 'morguepatrol' && Number.isInteger(r.loaded) && r.loaded >= 0) &&
       (r.loadT === undefined || r.kind === 'morguepatrol' && Number.isFinite(r.loadT) && r.loadT >= 0 && r.loadT <= 0.7) &&
@@ -13537,6 +13684,10 @@
       (m.rollT === undefined || Number.isFinite(m.rollT) && m.rollT >= 0 && m.rollT <= 0.6) &&
       (m.rollCooldown === undefined || Number.isFinite(m.rollCooldown) && m.rollCooldown >= 0 && m.rollCooldown <= 3) &&
       (m.strikeT === undefined || Number.isFinite(m.strikeT) && m.strikeT >= 0 && m.strikeT <= 0.8) &&
+      (!(m.order?.type === 'dynamite' && m.order.kind === 'incident') ||
+        (m.state === 'active' && Number.isInteger(m.order.target) && m.order.target > 0 && m.order.target < s.nextId &&
+          Number.isInteger(m.order.fuse) && m.order.fuse >= 3 && m.order.fuse <= 120 &&
+          !s.incidents.some((inc) => inc.id === m.order.target && inc.type !== 'porkhead'))) &&
       (!['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(m.order?.type) ||
         (m.state === 'active' && ['person', 'incident'].includes(m.order.kind) &&
           Number.isInteger(m.order.target) && m.order.target > 0 && m.order.target < s.nextId &&
@@ -13564,11 +13715,14 @@
       m.maxHp === (m.rank === 'captain' ? 200 : 100) + (m.level - 1) * T.patrolLevelBonus && m.maxStamina === m.maxHp &&
       object(m.cooldowns) && Object.entries(PATROL_WEAPONS).every(([key, weapon]) =>
         Number.isFinite(m.cooldowns[key]) && m.cooldowns[key] >= 0 && m.cooldowns[key] <= weapon.cooldown);
-    const validExplosive = (charge) => position(charge) && ['grenade', 'bomb', 'mine'].includes(charge.type) &&
+    const validExplosive = (charge) => position(charge) && ['grenade', 'bomb', 'mine', 'dynamite'].includes(charge.type) &&
       Number.isInteger(charge.id) && charge.id > 0 && charge.id < s.nextId && Number.isInteger(charge.floor) &&
       charge.x >= 0 && charge.x <= C.WORLD_W && Number.isFinite(charge.remaining) && charge.remaining > 0 &&
-      charge.remaining <= PATROL_WEAPONS[charge.type].fuse && Number.isInteger(charge.owner) &&
+      charge.remaining <= (charge.type === 'dynamite' ? 120 : PATROL_WEAPONS[charge.type].fuse) && Number.isInteger(charge.owner) &&
       s.invasion.patrol?.members.some((m) => m.id === charge.owner) && typeof charge.armed === 'boolean' &&
+      (charge.target === undefined || (charge.type === 'dynamite' && Number.isInteger(charge.target) &&
+        charge.target > 0 && charge.target < s.nextId && !s.incidents.some((inc) => inc.id === charge.target &&
+          inc.type !== 'porkhead' && !(inc.type === 'corpse' && inc.victim === C.INCIDENTS.porkhead.name)))) &&
       Number.isFinite(charge.sniffT) && charge.sniffT >= 0 && charge.sniffT < 3;
     const validAmbulance = () => {
       const a = s.spaceAmbulance;
@@ -13675,6 +13829,7 @@
           !['inspiration1', 'inspiration2', 'inspiration3', 'inspiration4'].includes(key) ||
           !s.upgrades[key] || !Number.isInteger(day) || day < 1 || day > s.day) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
+        !Number.isInteger(s.porkArrivalDay) || s.porkArrivalDay < 0 || s.porkArrivalDay > s.day ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
         !Array.isArray(s.cashTips) || s.cashTips.length > T.tipMax ||
         !s.cashTips.every((tip) => position(tip) && Number.isInteger(tip.floor) && tip.floor >= 0 && tip.floor < C.FLOORS &&

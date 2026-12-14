@@ -1706,21 +1706,32 @@
       ...state.people.map((target) => ({ target, kind: 'person' })),
       ...state.incidents.filter((target) => target.person === undefined).map((target) => ({ target, kind: 'incident' })),
     ].filter(({ target, kind }) => target.floor === floor && Math.abs(target.x - point.x) < 9 &&
-      sim.patrolNpcTarget(state, kind, target.id))
+      (sim.patrolNpcTarget(state, kind, target.id) ||
+        state.upgrades.patrolDynamite && sim.patrolNpcTarget(state, kind, target.id, false, true)))
       .sort((a, b) => Math.abs(a.target.x - point.x) - Math.abs(b.target.x - point.x));
     if (!candidates.length) return false;
     const { target, kind } = candidates[0];
     const members = patrol.members.filter((m) => selectedPatrol.has(m.id) && m.state === 'active' && m.hp > 0);
     if (!members.length) return false;
     const options = [];
+    const activeTarget = !!sim.patrolNpcTarget(state, kind, target.id);
     for (const m of members) {
       const add = (type, label) => options.push({
         label: m.name + ' · ' + locale.t(label),
         run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
       });
-      add('npcKnockout', 'Knock out NPC');
-      if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-      if (kind === 'incident' && ['santa', 'grinch', 'porkhead'].includes(target.type)) add('npcShoot', target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+      if (activeTarget) {
+        add('npcKnockout', 'Knock out NPC');
+        if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead'].includes(target.type)) add('npcShoot', target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+      }
+      if (kind === 'incident' && target.type === 'porkhead' && state.upgrades.patrolDynamite) options.push({
+        label: m.name + ' · ' + locale.t('Use dynamite'), fuse: true,
+        run: (fuse) => {
+          showToast(sim.patrolCommand(state, m.id, { type: 'dynamite', kind, target: target.id, fuse }).msg);
+          updateCrew();
+        },
+      });
     }
     openMenu(event.clientX, event.clientY, options, null);
     $('canvas-hint').textContent = locale.t('Choose a Star Patrol NPC action.');

@@ -176,7 +176,7 @@ test('Morgue Patrol rejects empty or unaffordable calls and handles lost targets
 test('corpse bounties are paid once at delivery with either collection service', () => {
   for (const kind of ['coroner', 'morguepatrol']) {
     for (const [victim, reward] of [['Curvinox', 200], ['Drunken Santa', 100], ['Blobfish', 250],
-      ['Dick', 250], ['Grinch', 500], ['Silas Voss', 0]]) {
+      ['Dick', 250], ['Grinch', 500], ['Silas Voss', 0], ...(kind === 'morguepatrol' ? [['Porkhead', 1500]] : [])]) {
       const s = sim.createState(24);
       s.money = 10000;
       s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
@@ -197,4 +197,42 @@ test('corpse bounties are paid once at delivery with either collection service',
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     }
   }
+});
+
+test('coroner drops Porkhead from the top floor, recovers him on B2 and earns the delivery bounty', () => {
+  let s = sim.createState(44);
+  s.money = 10000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  const corpse = sim.addIncident(s, 'corpse', 5, 200, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
+  });
+  assert.equal(sim.callService(s, 'coroner').ok, true);
+  let r = s.responders[0];
+  const cash = s.money;
+  Object.assign(r, { phase: 'work', floor: corpse.floor, x: corpse.x, state: 'idle', goal: null });
+  advance(s, 4.1);
+  assert.equal(r.porkDrop.stage, 'roof');
+  const stages = new Set();
+  let previous;
+  let blood = 0;
+  for (let i = 0; i < 4000 && s.incidents.some((inc) => inc.id === corpse.id); i++) {
+    s.minutes = 0;
+    advance(s, 0.25);
+    r = s.responders.find((member) => member.kind === 'coroner');
+    const body = s.incidents.find((inc) => inc.id === corpse.id);
+    if (r?.porkDrop) stages.add(r.porkDrop.stage);
+    blood += s.events.filter((event) => event.kind === 'blood' && event.floor === config.MIN_FLOOR).length;
+    s.events.length = 0;
+    if (body && r?.porkDrop?.stage === 'retrieve') assert.equal(body.floor, config.MIN_FLOOR);
+    if (r?.porkDrop && r.porkDrop.stage !== previous) {
+      previous = r.porkDrop.stage;
+      s = sim.deserialize(sim.serialize(s));
+    }
+  }
+  assert.deepEqual([...stages], ['roof', 'fall', 'retrieve', 'delivery']);
+  assert.equal(s.incidents.some((inc) => inc.id === corpse.id), false);
+  assert.equal(s.achievements.unlocked['event:porkDrop'], true);
+  assert.equal(s.money, cash + 300 + 1500);
+  assert.ok(blood >= 2, 'impact produces blood splashes');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });

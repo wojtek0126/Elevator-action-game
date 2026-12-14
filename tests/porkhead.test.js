@@ -28,6 +28,80 @@ test('Porkhead arrives alone through the left entrance without triggering the of
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('Porkhead arrives at the start of shift 1 and at 9:00 on even shifts, once per shift even at the incident cap', () => {
+  const s = sim.createState(44);
+  s.alienInvasionTriggered = true;
+  sim.step(s, 0, { noPeople: true });
+  const first = s.incidents.find((inc) => inc.type === 'porkhead');
+  assert.ok(first);
+  assert.equal(first.x, 10);
+  assert.equal(sim.clockText(s), '06:00');
+  s.incidents.splice(s.incidents.indexOf(first), 1);
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.incidents.some((inc) => inc.type === 'porkhead'), false);
+  for (const day of [2, 3, 4]) {
+    s.day = day;
+    s.holidayRollDay = day;
+    s.minutes = 179.99;
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.incidents.some((inc) => inc.type === 'porkhead'), false);
+    if (day === 2) {
+      for (let i = 0; i < config.TUNING.maxIncidentsBase + 10; i++) sim.addIncident(s, 'mess', 4, 54);
+    }
+    s.minutes = 180;
+    sim.step(s, 0, { noPeople: true });
+    const arrivals = s.incidents.filter((inc) => inc.type === 'porkhead');
+    assert.equal(arrivals.length, day % 2 === 0 ? 1 : 0);
+    if (arrivals.length) {
+      assert.equal(sim.clockText(s), '09:00');
+      assert.equal(arrivals[0].x, 10);
+      s.incidents.splice(s.incidents.indexOf(arrivals[0]), 1);
+      const restored = sim.deserialize(sim.serialize(s));
+      sim.step(restored, 0, { noPeople: true });
+      assert.equal(restored.incidents.some((inc) => inc.type === 'porkhead'), false);
+    }
+  }
+});
+
+test('scheduled arrival does not duplicate an existing visitor and old saves do not spawn retroactively', () => {
+  const s = sim.createState(44);
+  s.day = 4;
+  s.minutes = 179;
+  s.holidayRollDay = 4;
+  const pork = sim.addIncident(s, 'porkhead', 0, 100);
+  s.minutes = 180;
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
+  s.incidents.splice(s.incidents.indexOf(pork), 1);
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.incidents.some((inc) => inc.type === 'porkhead'), false);
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.porkArrivalDay;
+  const loaded = sim.deserialize(JSON.stringify(legacy));
+  assert.equal(loaded.porkArrivalDay, 4);
+  sim.step(loaded, 0, { noPeople: true });
+  assert.equal(loaded.incidents.some((inc) => inc.type === 'porkhead'), false);
+  loaded.day = 6;
+  loaded.holidayRollDay = 6;
+  loaded.minutes = 180;
+  sim.step(loaded, 0, { noPeople: true });
+  assert.equal(loaded.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
+  const invalid = JSON.parse(sim.serialize(loaded));
+  invalid.porkArrivalDay = 7;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
+test('a save before 9:00 still receives the scheduled arrival as time advances', () => {
+  const s = sim.createState(44);
+  s.day = 4;
+  s.holidayRollDay = 4;
+  s.minutes = 179.85;
+  const restored = sim.deserialize(sim.serialize(s));
+  sim.step(restored, 0.1, { noPeople: true });
+  assert.ok(restored.minutes >= 180);
+  assert.equal(restored.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
+});
+
 test('Porkhead inspects each bodily mess once and inspection survives saves and removal', () => {
   for (const kind of ['vomit', 'panic pee', 'canteen poo']) {
     const { s, pork } = setup();
@@ -155,6 +229,47 @@ test('interrupting a drag drops Porkhead without losing him', () => {
   tick(s, 0.1);
   assert.equal(pork.porkCarrier, undefined);
   assert.ok(s.incidents.includes(pork));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('staff carry an unconscious Porkhead to the shaft, drop him, and the coroner collects the body', () => {
+  let { s, pork } = setup({ knockoutT: 30, knockoutCause: 'victim' });
+  s.money = 10000;
+  let worker = s.crew.find((c) => c.role === 'technician');
+  Object.assign(worker, { state: 'idle', floor: pork.floor, x: pork.x });
+  const action = sim.crewActions(s, worker.id, pork.floor, pork.x).find((a) => a.intent?.type === 'porkShaft');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  tick(s, 0.1);
+  assert.equal(pork.porkCarrier, worker.id);
+  s = sim.deserialize(sim.serialize(s));
+  let sawFall = false;
+  let blood = 0;
+  for (let i = 0; i < 4000 && s.incidents.some((inc) => inc.type === 'porkhead'); i++) {
+    s.minutes = 0;
+    tick(s, 0.25);
+    pork = s.incidents.find((inc) => inc.type === 'porkhead');
+    if (pork?.porkShaft && !sawFall) {
+      sawFall = true;
+      assert.equal(pork.floor, Math.round(config.FLOORS - 1 +
+        (config.MIN_FLOOR - (config.FLOORS - 1)) * pork.porkShaft.t / 4));
+      s = sim.deserialize(sim.serialize(s));
+    }
+    blood += s.events.filter((event) => event.kind === 'blood' && event.floor === config.MIN_FLOOR).length;
+    s.events.length = 0;
+  }
+  const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === 'Porkhead');
+  assert.ok(sawFall && corpse);
+  assert.equal(corpse.floor, config.MIN_FLOOR);
+  assert.equal(corpse.porkShaftDropped, true);
+  assert.equal(s.achievements.unlocked['event:porkDrop'], true);
+  assert.ok(blood >= 2);
+  assert.equal(sim.callService(s, 'coroner').ok, true);
+  const coroner = s.responders.find((r) => r.kind === 'coroner');
+  Object.assign(coroner, { phase: 'work', floor: corpse.floor, x: corpse.x, state: 'idle', goal: null });
+  tick(s, 4.1);
+  assert.equal(coroner.phase, 'escort');
+  assert.equal(coroner.porkDrop, undefined, 'the corpse is not dropped twice');
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

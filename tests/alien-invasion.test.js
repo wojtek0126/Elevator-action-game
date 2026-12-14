@@ -7,6 +7,7 @@ const { sim, config } = globalThis.KOE;
 function setup() {
   const s = sim.createState(31);
   s.day = 2;
+  s.porkArrivalDay = 2;
   s.money = 100000;
   s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X, goal: null }));
   const manager = s.crew.find((c) => c.role === 'manager');

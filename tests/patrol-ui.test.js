@@ -179,6 +179,21 @@ async function exerciseUi() {
     renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
       clientX: rect.left + point.x, clientY: rect.top + point.y }));
   };
+  const pork = KOE.sim.addIncident(state, 'porkhead', 7, 250, { routine: 'done' });
+  clickFloor(250);
+  check(option('Tytus · Use dynamite'), 'Porkhead dynamite action missing');
+  document.querySelector('#context-menu input').value = '12';
+  option('Tytus · Use dynamite').click();
+  check(commands.at(-1).type === 'dynamite' && commands.at(-1).kind === 'incident' &&
+    commands.at(-1).target === pork.id && commands.at(-1).fuse === 12, 'Porkhead dynamite order is incorrect');
+  KOE.locale.setLanguage('pl');
+  clickFloor(250);
+  check(option('Tytus · Użyj dynamitu'), 'Polish Porkhead dynamite action missing');
+  KOE.locale.setLanguage('en');
+  Object.assign(pork, { knockoutT: 30, knockoutCause: 'patrol' });
+  clickFloor(250);
+  check(option('Tytus · Use dynamite') && !option('Tytus · Knock out NPC'), 'unconscious Porkhead dynamite action missing');
+  state.incidents.splice(state.incidents.indexOf(pork), 1);
   clickFloor(350);
   check(!option('Tytus · Knock out NPC'), 'stale linked incident offered a phantom target');
   clickFloor(300);

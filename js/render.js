@@ -3285,6 +3285,13 @@
         drawEagle5(g, 305, lift, t);
       }
       for (const ex of inv.explosives || []) {
+        if (ex.type === 'dynamite') {
+          const target = s.incidents.find((inc) => inc.id === ex.target);
+          if (!target || (!target.hidden && target.lift?.phase !== 'riding')) {
+            drawAttachedDynamite(g, { ...(target || ex), dynamite: ex }, t);
+          }
+          continue;
+        }
         const x = Math.round(ex.x);
         const y = feetY(ex.floor);
         if (ex.type === 'mine') {
@@ -3620,6 +3627,16 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.porkShaft) {
+        const floor = (C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * inc.porkShaft.t / 4;
+        const y = feetY(floor);
+        g.save();
+        g.translate(inc.x, y - 5);
+        g.rotate(inc.porkShaft.t * 6);
+        drawHuman(g, 0, 0, [0, 0, 0], 'm', { lying: true, shirt: '#365875', pants: '#25384d', hair: '#533c2a' });
+        g.restore();
+        return;
+      }
       if (inc.type === 'roaches') {
         if (inc.elev) return;
         for (let i = 0; i < 18; i++) {
@@ -3663,7 +3680,11 @@
       let y = feetY(inc.floor);
       let x = inc.x;
       const escort = inc.escortedBy && s.responders.find((r) => r.id === inc.escortedBy);
-      if (escort && escort.state === 'stairs') y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
+      if (escort?.porkDrop?.stage === 'fall') {
+        y = feetY((C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * escort.porkDrop.t / 4);
+      } else if (escort && escort.state === 'stairs' && escort.porkDrop?.stage !== 'retrieve') {
+        y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
+      }
       if (inc.knockoutT > 0) {
         if (inc.type === 'grinch' && escort?.dragging) {
           drawHolidayCharacter(g, inc.type, x, y, t, inc, true);
@@ -4287,9 +4308,9 @@
         text(g, 'POW!', r.x + 9, y - 20, '#ffef80');
         drawScuffle(g, r.x + 7, y, t);
       }
-      if (r.phase === 'escort') {
+      if (r.phase === 'escort' && !['fall', 'retrieve'].includes(r.porkDrop?.stage)) {
         px(g, r.dragging ? r.x - (r.face || 1) * 7 : r.x + 3, y - (r.dragging ? 3 : 7), 7, 1, '#b0bec5');
-        text(g, 'B2', r.x - 2, y - 25, '#90caf9');
+        text(g, r.porkDrop?.stage === 'roof' ? 'TOP' : 'B2', r.x - 2, y - 25, '#90caf9');
       }
       if (r.kind === 'ghostbusters') {
         px(g, r.x + 4, y - 10, 7, 8, '#d7bd75');

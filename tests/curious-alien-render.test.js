@@ -70,6 +70,17 @@ test('Porkhead has a directional suit sprite and visibly kneels to inspect a mes
   } finally { h.close(); }
 });
 
+test('attached Porkhead dynamite and fuse render without mutating state', () => {
+  const h = harness();
+  try {
+    const pork = sim.addIncident(h.state, 'porkhead', 2, 200, { routine: 'done' });
+    h.state.invasion.explosives = [{ type: 'dynamite', target: pork.id, x: 180, floor: 2, remaining: 5 }];
+    const before = JSON.stringify(h.state);
+    assert.ok(h.draw().some((r) => r.color === '#9d343d' && r.x === 191));
+    assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
 test('Scoorvols have dark age variants, hats and occasional sport shoes', () => {
   const h = harness();
   try {

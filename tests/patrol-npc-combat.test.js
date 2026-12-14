@@ -8,6 +8,7 @@ const opts = { noPeople: true, noIncidents: true };
 function setup() {
   const s = sim.createState(44);
   s.day = 2;
+  s.porkArrivalDay = 2;
   s.minutes = config.TUNING.invasionStartSeconds * config.TUNING.gameMinutesPerSecond;
   s.money = 100000;
   s.upgrades.starPatrol = true;
@@ -229,6 +230,100 @@ test('shootable NPC HP migrates and patrol shooting produces a corpse and drops 
     assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.victim === config.INCIDENTS[type].name));
     if (type === 'grinch') assert.equal(s.reindeerGifts.filter((p) => [42, 43].includes(p.money)).length, 2);
     assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('Porkhead dynamite uses contact, upgrade, fuse, stamina and cooldown and survives invasion end', () => {
+  const { s, captain, patrol } = setup();
+  const pork = sim.addIncident(s, 'porkhead', 4, 240, { routine: 'done' });
+  const cmd = { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 4 };
+  assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, false);
+  s.upgrades.patrolDynamite = true;
+  for (const fuse of [2, 121, 3.5]) assert.equal(sim.patrolCommand(s, captain.id, { ...cmd, fuse }).ok, false);
+  const santa = sim.addIncident(s, 'santa', 4, 220);
+  assert.equal(sim.patrolCommand(s, captain.id, { ...cmd, target: santa.id }).ok, false);
+  assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  tick(s, 0.05);
+  assert.equal(s.invasion.explosives.length, 0);
+  for (let i = 0; i < 100 && !s.invasion.explosives.length; i++) tick(s, 0.05);
+  const charge = s.invasion.explosives[0];
+  assert.equal(charge.target, pork.id);
+  assert.ok(captain.cooldowns.dynamite > 19);
+  assert.ok(captain.stamina <= 185);
+  assert.equal(sim.patrolCommand(s, patrol.members[1].id, cmd).ok, false);
+  pork.x = 280;
+  s.invasion.phase = 'done';
+  tick(s, 0.1);
+  assert.ok(Math.abs(charge.x - pork.x) < 3);
+  const loaded = sim.deserialize(sim.serialize(s));
+  tick(s, 4);
+  tick(loaded, 4);
+  assert.equal(s.invasion.explosives.length, 0);
+  assert.ok(pork.knockoutT > 0);
+  assert.ok(s.events.some((event) => event.kind === 'alienExplosion'));
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('Porkhead charge survives shooting and follows the corpse to detonation', () => {
+  const { s, captain } = setup();
+  s.upgrades.patrolDynamite = true;
+  const pork = sim.addIncident(s, 'porkhead', 4, 205, { routine: 'done' });
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 30 }).ok, true);
+  tick(s, 0.1);
+  const charge = s.invasion.explosives[0];
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcShoot', kind: 'incident', target: pork.id }).ok, true);
+  for (let i = 0; i < 200 && s.incidents.includes(pork); i++) tick(s, 0.1);
+  const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === config.INCIDENTS.porkhead.name);
+  assert.ok(corpse);
+  assert.equal(charge.target, corpse.id);
+  corpse.x = 310;
+  tick(s, 0.1);
+  assert.equal(charge.x, 310);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  tick(s, 30);
+  assert.ok(s.incidents.includes(corpse), 'corpse remains available for the coroner');
+  assert.ok(s.events.some((event) => event.kind === 'alienExplosion' && event.x === 310));
+});
+
+test('Star Patrol can attach dynamite to an unconscious Porkhead', () => {
+  const { s, captain } = setup();
+  s.upgrades.patrolDynamite = true;
+  const pork = sim.addIncident(s, 'porkhead', 4, 205, {
+    routine: 'done', knockoutT: 30, knockoutCause: 'patrol',
+  });
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 10 }).ok, true);
+  tick(s, 0.1);
+  assert.equal(s.invasion.explosives[0].target, pork.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Porkhead dynamite keeps counting down while he falls or leaves', () => {
+  for (const departure of ['shaft', 'leaves']) {
+    const { s, captain } = setup();
+    s.upgrades.patrolDynamite = true;
+    const pork = sim.addIncident(s, 'porkhead', 4, 205, { routine: 'done' });
+    const cmd = { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 3 };
+    assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, true);
+    tick(s, 0.1);
+    const charge = s.invasion.explosives[0];
+    if (departure === 'shaft') {
+      Object.assign(pork, { knockoutT: 30, knockoutCause: 'patrol', porkShaft: { t: 0 } });
+      assert.equal(sim.patrolCommand(s, s.invasion.patrol.members[1].id, cmd).ok, false);
+    } else pork.age = config.TUNING.harasserVisitSeconds;
+    tick(s, 0.5);
+    assert.ok(charge.remaining < 3);
+    if (departure === 'shaft') {
+      assert.ok(pork.porkShaft.t > 0);
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    } else {
+      assert.ok(!s.incidents.includes(pork));
+      tick(s, 0.1);
+      assert.equal(charge.target, undefined);
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+    tick(s, 3);
+    assert.ok(s.events.some((event) => event.kind === 'alienExplosion'));
   }
 });
 
