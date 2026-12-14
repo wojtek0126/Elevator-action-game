@@ -1305,7 +1305,11 @@
     px(ctx, x - 5, y - 14, 10, 2, '#a3b6a6');
     px(ctx, x - 1, y - 12, 1, 11, '#334f43');
     px(ctx, x - 6, y - 1, 12, 1, '#d1bb70');
-    for (let bag = 0; bag < Math.min(3, s.waste.bags); bag++) {
+    const collecting = s.waste.phase === 'collecting';
+    const bagPhase = collecting ? (s.waste.progress % C.WASTE_BAG_SECONDS) / C.WASTE_BAG_SECONDS : 0;
+    const collected = collecting ? Math.floor(s.waste.progress / C.WASTE_BAG_SECONDS) : 0;
+    const remaining = Math.max(0, s.waste.bags - collected - (collecting && bagPhase >= 0.25 ? 1 : 0));
+    for (let bag = 0; bag < Math.min(3, remaining); bag++) {
       px(ctx, x - 5 + bag * 3, y - 5, 3, 4, '#24362d');
       px(ctx, x - 4 + bag * 3, y - 6, 1, 1, '#d1bb70');
     }
@@ -1347,11 +1351,36 @@
         px(ctx, truck + wheel, ground - 4, 5, 4, '#18201f');
         px(ctx, truck + wheel + 1, ground - 3, 3, 2, '#a6b2a1');
       }
-      if (s.waste.phase === 'collecting') {
-        const workerX = x - 16;
-        drawHuman(ctx, workerX, ground, [2, 1, 2], 'm',
-          { time: t, shirt: '#db8e35', pants: '#445849', cap: '#e7bf4e', working: true });
-        px(ctx, workerX + 4, ground - 6 - Math.floor(t * 3) % 2, 4, 5, '#263c32');
+      if (collecting && s.waste.bags > 0) {
+        const pickupX = x - 6;
+        const truckX = truck - 16;
+        const approaching = bagPhase < 0.25;
+        const picking = bagPhase >= 0.25 && bagPhase < 0.375;
+        const carrying = bagPhase >= 0.375 && bagPhase < 0.7;
+        const throwing = bagPhase >= 0.7 && bagPhase < 0.85;
+        const workerX = approaching ? truckX + (pickupX - truckX) * bagPhase / 0.25 :
+          picking ? pickupX : carrying ? pickupX + (truckX - pickupX) * (bagPhase - 0.375) / 0.325 : truckX;
+        if (picking) {
+          ctx.save();
+          ctx.translate(workerX, ground);
+          ctx.scale(1, 0.75);
+          drawHuman(ctx, 0, 0, [2, 1, 2], 'm',
+            { time: t, shirt: '#db8e35', pants: '#445849', cap: '#e7bf4e', working: true, profile: true });
+          ctx.restore();
+        } else {
+          drawHuman(ctx, workerX, ground, [2, 1, 2], 'm',
+            { time: t, shirt: '#db8e35', pants: '#445849', cap: '#e7bf4e',
+              walk: approaching || carrying ? s.waste.progress * 10 : 0, profile: true, face: approaching ? -1 : 1,
+              working: throwing });
+        }
+        if (picking || carrying || throwing) {
+          const toss = throwing ? (bagPhase - 0.7) / 0.15 : 0;
+          const bagX = throwing ? truckX + 4 + toss * 12 : workerX + 4;
+          const bagY = picking ? ground - 5 - 4 * (bagPhase - 0.25) / 0.125 :
+            throwing ? ground - 9 - toss * 3 - Math.sin(toss * Math.PI) * 8 : ground - 9;
+          px(ctx, bagX, bagY, 4, 5, '#263c32');
+          px(ctx, bagX + 1, bagY - 1, 2, 1, '#a7b993');
+        }
       }
     }
   }

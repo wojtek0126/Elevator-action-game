@@ -800,6 +800,8 @@
     'Porkhead shaft drop': 'Zrzut Czywege do szybu',
     'Following Porkhead down the service shaft.': 'Kamera śledzi Czywege spadającego szybem windy towarowej.',
     'Drop Porkhead down the service shaft': 'Zrzuć Czywege do szybu windy towarowej',
+    'Drop Porkhead’s corpse down the service shaft': 'Zrzuć ciało Czywege do szybu windy towarowej',
+    'Porkhead landed on B2. +50 joy!': 'Czywege spadł na B2. +50 radości!',
     'drops Porkhead down the service shaft!': 'zrzuca Czywege do szybu windy towarowej!',
     'Porkhead is no longer available for this action.': 'Czywege nie jest już dostępny do tej czynności.',
     'The coroner drops Porkhead down the service shaft!': 'Koroner zrzuca Czywege do szybu windy towarowej!',

@@ -306,6 +306,52 @@ test('staff carry an unconscious Porkhead to the shaft, drop him, and the corone
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('staff can repeatedly drop an unclaimed Porkhead corpse for 50 joy per impact', () => {
+  let { s } = setup();
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'porkhead');
+  s.money = 10000;
+  const body = sim.addIncident(s, 'corpse', -2, 200, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null, porkShaftDropped: true,
+  });
+  const bodyId = body.id;
+  const workerId = s.crew[0].id;
+  const startJoy = s.joyTotal;
+  const startDayJoy = s.stats.joyDay;
+  for (let drop = 0; drop < 2; drop++) {
+    let corpse = s.incidents.find((inc) => inc.id === bodyId);
+    let worker = s.crew.find((c) => c.id === workerId);
+    Object.assign(worker, { state: 'idle', floor: corpse.floor, x: corpse.x });
+    const action = sim.crewActions(s, worker.id, corpse.floor, corpse.x).find((a) => a.intent?.type === 'porkShaft');
+    assert.ok(action);
+    assert.equal(sim.performAction(s, worker.id, action), true);
+    tick(s, 0.1);
+    assert.equal(corpse.porkCarrier, worker.id);
+    assert.equal(sim.callService(s, 'coroner').ok, false);
+    s = sim.deserialize(sim.serialize(s));
+    corpse = s.incidents.find((inc) => inc.id === bodyId);
+    worker = s.crew.find((c) => c.id === workerId);
+    const shaft = sim.doorX(config.ELEVATORS.findIndex((e) => e.service));
+    Object.assign(worker, { state: 'idle', floor: config.FLOORS - 1, x: shaft });
+    assert.ok(sim.commandCrew(s, worker.id, config.FLOORS - 1, shaft, { type: 'porkShaft', id: bodyId }));
+    tick(s, 0.1);
+    assert.ok(corpse.porkShaft);
+    assert.equal(s.joyTotal, startJoy + drop * 50);
+    assert.equal(sim.callService(s, 'coroner').ok, false);
+    s = sim.deserialize(sim.serialize(s));
+    tick(s, 4.1);
+    corpse = s.incidents.find((inc) => inc.id === bodyId);
+    assert.equal(corpse.floor, config.MIN_FLOOR);
+    assert.equal(corpse.porkShaft, undefined);
+    assert.equal(s.joyTotal, startJoy + (drop + 1) * 50);
+    assert.equal(s.stats.joyDay, startDayJoy + (drop + 1) * 50);
+  }
+  tick(s, 1);
+  assert.equal(s.joyTotal, startJoy + 100);
+  assert.equal(sim.callService(s, 'coroner').ok, true);
+  assert.equal(sim.performAction(s, workerId, { intent: { type: 'porkShaft', id: bodyId } }), false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('a Porkhead bag delivered during pickup waits for the next rubbish truck', () => {
   const { s } = setup();
   const janitor = s.crew.find((c) => c.role === 'janitor');

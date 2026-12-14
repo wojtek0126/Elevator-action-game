@@ -49,6 +49,31 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('rubbish collector picks up, carries and throws each bag', () => {
+  const h = harness();
+  try {
+    Object.assign(h.state.waste, { phase: 'collecting', bags: 2, progress: 0, queued: 0 });
+    const ground = h.renderer.feetY(-2);
+    const bags = () => h.draw().filter((r) => r.color === '#263c32' && r.width === 4 && r.height === 5);
+    const shaftBags = () => h.draw().filter((r) => r.color === '#24362d' && r.y === ground - 5);
+    assert.equal(shaftBags().length, 2);
+    h.state.waste.progress = 2.4;
+    assert.equal(shaftBags().length, 1);
+    const pickup = bags()[0];
+    h.state.waste.progress = 4;
+    const carrying = bags()[0];
+    assert.ok(carrying.x > pickup.x && carrying.y < pickup.y);
+    h.state.waste.progress = 6.2;
+    const thrown = bags()[0];
+    assert.ok(thrown.x > carrying.x && thrown.y < carrying.y);
+    h.state.waste.progress = 8.1;
+    assert.equal(shaftBags().length, 1);
+    h.state.waste.progress = 10.4;
+    assert.equal(shaftBags().length, 0);
+    assert.equal(bags().length, 1);
+  } finally { h.close(); }
+});
+
 test('Porkhead has a directional suit sprite and visibly kneels to inspect a mess', () => {
   const h = harness();
   try {

@@ -90,6 +90,25 @@ test('bags delivered during collection wait for the next lift trip', () => {
   until(loaded, () => loaded.waste.phase === 'idle' && loaded.waste.bags === 0);
 });
 
+test('the collector handles every bag across saves and preserves the next trip', () => {
+  const { s } = setup();
+  Object.assign(s.waste, { phase: 'collecting', progress: 0, bags: 12, porkBags: 1, queued: 1, porkQueued: 1 });
+  advance(s, 17);
+  assert.equal(s.waste.phase, 'collecting');
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.ok(loaded.waste.progress > 16);
+  advance(loaded, 78);
+  assert.equal(loaded.waste.phase, 'collecting');
+  assert.equal(loaded.waste.bags, 12);
+  assert.equal(loaded.waste.queued, 1);
+  until(loaded, () => loaded.waste.phase === 'ascending');
+  assert.equal(loaded.waste.bags, 0);
+  assert.equal(loaded.waste.queued, 1);
+  assert.equal(loaded.events.filter((event) => event.text === 'The rubbish collector collected Porkhead.').length, 1);
+  until(loaded, () => loaded.waste.phase === 'idle' && loaded.waste.bags === 0);
+  assert.equal(loaded.events.filter((event) => event.text === 'The rubbish collector collected Porkhead.').length, 2);
+});
+
 test('passing visitors fill bins and leave litter when the bin is full', () => {
   const { s } = setup();
   const bin = s.bins.find((b) => b.floor === 0);
