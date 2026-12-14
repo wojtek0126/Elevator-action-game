@@ -1276,9 +1276,12 @@
   }
 
   function finishToilet(s, p) {
-    if (p.dining.washing) {
+    if (p.dining.phase === 'using') {
+      p.toiletExit = { floor: p.floor, x: p.x };
       delete p.stains;
-      emit(s, 'good', p.name + ' washed off the mess at the WC.', { floor: p.floor, x: p.x });
+      if (p.dining.washing) {
+        emit(s, 'good', p.name + ' washed off the mess at the WC.', { floor: p.floor, x: p.x });
+      }
     }
     if (p.dining.sick) {
       diningTrip(s, p, 'leaving', 0);
@@ -10305,8 +10308,14 @@
     function touchFloor(target, floor, x, x0) {
       const activeContacts = [];
       const previousContacts = target.stainContacts || [];
+      if (target.toiletExit && (target.toiletExit.floor !== floor ||
+          Math.max(x0, x) < target.toiletExit.x - 8 || Math.min(x0, x) > target.toiletExit.x + 8)) {
+        delete target.toiletExit;
+      }
       for (const { mess, fluids } of messes) {
         if (mess.floor !== floor || Math.max(x0, x) < mess.x - 8 || Math.min(x0, x) > mess.x + 8) continue;
+        // Do not re-stain someone on the WC doorstep immediately after washing.
+        if (target.toiletExit?.floor === floor && Math.abs(mess.x - target.toiletExit.x) <= 8) continue;
         if (/^Santa (pee|vomit)$/.test(mess.kind)) {
           const key = 'm:' + mess.id;
           if (Math.abs(x - mess.x) <= 8) activeContacts.push(key);
@@ -13991,6 +14000,8 @@
         [100, C.WORLD_W - 102].includes(p.invasionEntry) &&
         Number.isFinite(p.invasionDelay) && p.invasionDelay >= 0 && p.invasionDelay <= 4) &&
       validSkidmarks(p) && validSlip(p) && validStains(p.stains) && validStainContacts(p) &&
+      (p.toiletExit === undefined || object(p.toiletExit) &&
+        toiletLocations(s).some((spot) => spot.floor === p.toiletExit.floor && spot.x === p.toiletExit.x)) &&
       validBodilyAnimation(p) && validTerror(p) &&
       (p.animalAction === undefined || (C.PERSON_KINDS[p.kind]?.animal && object(p.animalAction) &&
         ['sit', 'lie', 'jump', 'chase', 'bite'].includes(p.animalAction.kind) &&

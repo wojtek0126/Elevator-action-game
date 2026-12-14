@@ -224,6 +224,56 @@ test('stains track visible dirty-toilet fluids and soiled cab occupants without 
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('visitors leave a dirty WC after use without immediately queueing to wash again', () => {
+  for (const washing of [false, true]) {
+    const s = setup(197);
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    sim.addIncident(s, 'mess', toilet.floor, toilet.x,
+      { kind: 'dirty toilet', foul: true, dirt: { poo: 0, pee: 100, vomit: 100 } });
+    const p = diner(s);
+    Object.assign(p, { floor: toilet.floor, dest: toilet.floor, x: toilet.x,
+      stains: { pee: true, vomit: true }, state: 'dining' });
+    Object.assign(p.dining, { phase: 'using', toilet: toilet.floor, timer: 0.05, washing });
+    if (!washing) delete p.dining.washing;
+    advance(s, 0.05);
+    assert.equal(p.dining, null, 'completed WC use must not start another wash trip');
+    assert.equal(p.stains, undefined);
+    const loaded = sim.deserialize(sim.serialize(s));
+    const savedVisitor = loaded.people.find((person) => person.id === p.id);
+    for (let i = 0; i < 30; i++) {
+      advance(s, 0.05);
+      advance(loaded, 0.05);
+      assert.equal(p.dining, null, 'visitor must keep walking away instead of rejoining');
+      assert.equal(savedVisitor.dining, null, 'saving must not restart the wash loop');
+    }
+    assert.ok(Math.abs(p.x - toilet.x) > 8);
+    assert.equal(p.toiletExit, undefined, 'doorstep protection ends once the visitor has left');
+    sim.addIncident(s, 'mess', p.floor, p.x, { kind: 'vomit', foul: true });
+    advance(s, 0.05);
+    assert.equal(p.dining?.washing, true, 'a new mess after departure still requires washing');
+  }
+});
+
+test('staff resume work after a WC visit instead of returning to its queue', () => {
+  const s = setup(197);
+  const member = s.staff.find((person) => person.profession !== 'receptionist');
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  const p = diner(s);
+  Object.assign(p, { floor: toilet.floor, dest: toilet.floor, x: toilet.x,
+    staffId: member.id, staffActivity: 'work', staffTargetX: member.workX,
+    staffTripFrom: toilet.floor, staffBreaks: [], state: 'dining' });
+  Object.assign(p.dining, { phase: 'using', toilet: toilet.floor, timer: 0.05, returnDest: member.workFloor });
+  sim.addIncident(s, 'mess', toilet.floor, toilet.x,
+    { kind: 'dirty toilet', foul: true, dirt: { poo: 0, pee: 100, vomit: 100 } });
+  advance(s, 0.05);
+  assert.equal(p.dining, null);
+  assert.equal(p.dest, member.workFloor);
+  until(s, () => p.state === 'visitorSpot', 180);
+  assert.equal(p.floor, member.workFloor);
+  assert.equal(p.staffActivity, 'work');
+  assert.equal(p.dining, null);
+});
+
 test('special NPCs riding a soiled cabin keep their marks after disembarking', () => {
   const s = setup(194);
   Object.assign(s, { shp: 1000, poisoningMilestone: 2, danielMilestone: 1 });
@@ -1445,6 +1495,8 @@ test('invalid dining phases, toilet locations, timers and poisoning counters are
     (save) => { save.people[0].dining.triedToilets = [4, 17, 22]; },
     (save) => { save.people[0].dining.triedToilets = [9]; },
     (save) => { save.people[0].dining.queueOrder = 1; },
+    (save) => { save.people[0].toiletExit = { floor: 9, x: 354 }; },
+    (save) => { save.people[0].toiletExit = { floor: 4, x: 200 }; },
     (save) => { save.people[0].dining.phase = 'using'; save.people[0].dining.toilet = 4; },
     (save) => { save.people[0].kind = 'dog'; },
     (save) => { save.poisoningMilestone = 1; },
