@@ -183,6 +183,7 @@
     'litter': 'śmieci',
     'peed on a bin. Send a janitor.': 'obsikuje kosz. Wyślij dozorcę.',
     'delivered litter bags to the waste lift.': 'dostarcza worki do windy na śmieci.',
+    'The waste lift needs a janitor on B1 to press its button.': 'Winda na śmieci potrzebuje dozorcy na poziomie B1, aby nacisnął przycisk.',
     'cleaned the dirty bin.': 'czyści brudny kosz.',
     'collected a litter bag.': 'zabiera worek ze śmieciami.',
     'Drunken Santa used a bin as a toilet! Send a janitor.': 'Pijany Mikołaj użył kosza jako toalety! Wyślij dozorcę.',

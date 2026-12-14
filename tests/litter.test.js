@@ -39,21 +39,71 @@ test('a janitor empties one bin and automatically sends its bag to the collector
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
 });
 
-test('a janitor steps off the waste lift before it descends, including across saves', () => {
-  const { s, c, bin } = setup();
-  bin.fill = C.BIN_CAPACITY;
-  dispatch(s, c, bin, 'empty');
-  until(s, () => s.waste.phase === 'disembarking');
+test('a janitor steps left and presses the button before the waste lift descends, including across saves', () => {
+  const { s, c } = setup();
+  Object.assign(c, { x: C.LITTER_LIFT_X, litterLoad: 1 });
+  assert.ok(sim.commandCrew(s, c.id, -1, C.LITTER_LIFT_X,
+    { type: 'litter', action: 'deliver', stage: 'travel', progress: 0 }));
+  advance(s, 0.05);
   assert.equal(s.waste.exitCrew, c.id);
   assert.equal(s.waste.bags, 1);
+  advance(s, 0.2);
+  assert.ok(c.x < C.LITTER_LIFT_X && c.x > C.LITTER_LIFT_X - 16);
+  assert.equal(s.waste.progress, 0);
   const loaded = sim.deserialize(sim.serialize(s));
+  const worker = loaded.crew.find((person) => person.id === c.id);
   assert.equal(loaded.waste.phase, 'disembarking');
   assert.equal(loaded.waste.exitCrew, c.id);
-  advance(loaded, 0.5);
+  until(loaded, () => loaded.waste.progress > 0, 3);
+  assert.equal(worker.x, C.LITTER_LIFT_X - 16);
+  assert.equal(worker.face, 1);
   assert.equal(loaded.waste.phase, 'disembarking');
+  const pressing = sim.deserialize(sim.serialize(loaded));
+  assert.equal(pressing.crew.find((person) => person.id === c.id).x, C.LITTER_LIFT_X - 16);
+  assert.equal(pressing.waste.progress, loaded.waste.progress);
   until(loaded, () => loaded.waste.phase === 'descending');
-  assert.ok(loaded.waste.progress < 1.5);
+  assert.equal(worker.x, C.LITTER_LIFT_X - 16);
   assert.equal(loaded.waste.bags, 1);
+});
+
+test('the lift waits for a janitor if its operator becomes unavailable', () => {
+  const { s, c } = setup();
+  Object.assign(c, { x: C.LITTER_LIFT_X, litterLoad: 1 });
+  assert.ok(sim.commandCrew(s, c.id, -1, C.LITTER_LIFT_X,
+    { type: 'litter', action: 'deliver', stage: 'travel', progress: 0 }));
+  advance(s, 0.05);
+  Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X });
+  advance(s, 3);
+  assert.equal(s.waste.phase, 'disembarking');
+  assert.equal(s.waste.operatorMissing, true);
+  assert.equal(s.events.filter((event) => /needs a janitor on B1/.test(event.text)).length, 1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  const worker = loaded.crew.find((person) => person.id === c.id);
+  Object.assign(worker, { state: 'idle', floor: -1, x: C.LITTER_LIFT_X });
+  until(loaded, () => loaded.waste.phase === 'descending');
+  assert.equal(worker.x, C.LITTER_LIFT_X - 16);
+  assert.equal(loaded.waste.operatorMissing, undefined);
+});
+
+test('a replacement janitor can activate the lift and new orders wait until the button is pressed', () => {
+  const { s, c } = setup();
+  s.money = 10000;
+  const replacement = sim.hire(s, 'janitor').crew;
+  Object.assign(replacement, { state: 'idle', floor: -1, x: C.LITTER_LIFT_X - 40 });
+  Object.assign(c, { x: C.LITTER_LIFT_X, litterLoad: 1 });
+  assert.ok(sim.commandCrew(s, c.id, -1, C.LITTER_LIFT_X,
+    { type: 'litter', action: 'deliver', stage: 'travel', progress: 0 }));
+  advance(s, 0.05);
+  Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X });
+  advance(s, 0.05);
+  assert.equal(s.waste.exitCrew, replacement.id);
+  assert.ok(sim.commandCrew(s, replacement.id, -1, 200));
+  for (let i = 0; i < 200 && s.waste.phase === 'disembarking'; i++) advance(s, 0.05);
+  assert.equal(s.waste.phase, 'descending');
+  assert.ok(replacement.x >= C.LITTER_LIFT_X - 18 && replacement.x <= C.LITTER_LIFT_X - 16);
+  assert.equal(replacement.goal.x, 200);
+  advance(s, 0.5);
+  assert.ok(replacement.x < C.LITTER_LIFT_X - 16);
 });
 
 test('the carrier batches full bins and interrupted orders preserve collected bags', () => {
@@ -117,6 +167,12 @@ test('the truck arrives only after the lift descends and visibly throws every ca
     until(s, () => s.waste.phase === 'disembarking');
     draw();
     assert.equal(truckVisible(), false);
+    until(s, () => s.waste.progress > 0);
+    draw();
+    assert.ok(rectangles.some((r) => r.color === '#f5dd75' && r.x === C.LITTER_LIFT_X - 10 &&
+      r.y === render.feetY(-1) - 10 && r.width === 1 && r.height === 2));
+    assert.ok(rectangles.some((r) => r.color === '#d6aa83' && r.x === c.x + 3 &&
+      r.y === render.feetY(-1) - 10 && r.width === 4 && r.height === 2));
     until(s, () => s.waste.phase === 'descending');
     draw();
     assert.equal(truckVisible(), false);

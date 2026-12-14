@@ -1309,14 +1309,10 @@
     px(ctx, x - 5, y - 14, 10, 2, '#a3b6a6');
     px(ctx, x - 1, y - 12, 1, 11, '#334f43');
     px(ctx, x - 6, y - 1, 12, 1, '#d1bb70');
-    if (s.waste.phase === 'disembarking') {
-      const crew = s.crew.find((c) => c.id === s.waste.exitCrew);
-      if (crew && crew.hp > 0 && !['dead', 'hidden', 'hospital', 'riding', 'sleeping', 'toilet'].includes(crew.state)) {
-        const progress = Math.max(0, Math.min(1, s.waste.progress / 1.5));
-        const step = progress * (2 - progress);
-        drawCrew(ctx, { ...crew, x: Math.round(x + step * 24), state: 'walk', face: 1 }, feetY(-1), t);
-      }
-    }
+    const buttonY = feetY(-1) - 10;
+    px(ctx, x - 11, buttonY - 1, 3, 4, '#24352f');
+    px(ctx, x - 10, buttonY, 1, 2,
+      s.waste.phase === 'disembarking' && s.waste.progress > 0 ? '#f5dd75' : '#9aab88');
     const collecting = s.waste.phase === 'collecting';
     const bagPhase = collecting ? (s.waste.progress % C.WASTE_BAG_SECONDS) / C.WASTE_BAG_SECONDS : 0;
     const collected = collecting ? Math.floor(s.waste.progress / C.WASTE_BAG_SECONDS) : 0;
@@ -2372,14 +2368,18 @@
       }
       // crew
       for (const c of s.crew) {
-        if (s.waste.phase === 'disembarking' && c.id === s.waste.exitCrew) continue;
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
           !inc.hidden && inc.floor === c.floor && inc.x === c.x);
         const recoil = reactionOffset('crew', c.id);
-        drawCrew(w, recoil ? { ...c, x: c.x + recoil } : c, y, t, injury ? injury.age : undefined);
+        const operatingWaste = s.waste.phase === 'disembarking' && !s.waste.operatorMissing && c.id === s.waste.exitCrew;
+        const drawing = operatingWaste ? { ...c, state: s.waste.progress > 0 ? 'idle' : 'walk' } : c;
+        drawCrew(w, recoil ? { ...drawing, x: c.x + recoil } : drawing, y, t, injury ? injury.age : undefined);
+        if (operatingWaste && s.waste.progress > 0) {
+          px(w, c.x + 3, y - 10, 4, 2, '#d6aa83');
+        }
         if (c.role === 'janitor' && c.litterLoad > 0 && c.state !== 'down') {
           drawLitterCarrier(w, c, y, t, !!s.upgrades.litterCarrier);
         }
