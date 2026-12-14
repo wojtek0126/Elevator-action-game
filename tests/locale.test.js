@@ -33,6 +33,8 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.match(locale.t('Janusz found both WCs full or unavailable and is looking for an elevator restroom.'), /Janusz.*dwa pełne/);
   assert.match(locale.t('Janusz found the WC unavailable and is trying another toilet.'), /Janusz.*niedostępne WC/);
   assert.match(locale.t('Janusz found both WCs unavailable and is looking for an elevator restroom.'), /Janusz.*dwa niedostępne WC/);
+  assert.match(locale.t('Janusz found a long toilet queue and is trying another bathroom.'), /Janusz.*kolejkę/);
+  assert.match(locale.t('Janusz knocked out Grażyna in a toilet queue brawl!'), /Janusz.*Grażyna.*bójce/);
   assert.match(locale.t('Canteen food poisoning at 1000 SHP! The mystery stew has won. Diners need toilets, then the exit.'), /Zatrucie w stołówce przy 1000 PK/);
   assert.match(locale.t('Canteen inspection at 500 SHP: the mystery stew passed. This time.'), /Kontrola stołówki przy 500 PK/);
   assert.match(locale.t('Mr. Nowak left poo in elevator S. Send a janitor!'), /kupa w windzie S/);
