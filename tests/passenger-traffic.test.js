@@ -81,6 +81,63 @@ function reachWork(s, p) {
   sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
 }
 
+test('passengers leave a shared elevator with visible spacing in either walking direction', () => {
+  for (const index of [0, 5]) {
+    const s = sim.createState(230);
+    const e = s.elevators[index];
+    const floor = 5;
+    const passengers = Array.from({ length: config.TUNING.elevatorCapacity }, () => {
+      const p = sim.spawnPerson(s, 0, floor, 'regular');
+      Object.assign(p, { floor, x: sim.doorX(e.idx), state: 'riding', elev: e.id, leg: floor,
+        lastElev: e.id, chatted: true });
+      return p;
+    });
+    Object.assign(e, { pos: floor, phase: 'open', doorT: 1, timer: 1, stops: [],
+      riders: passengers.map((p) => p.id) });
+    let walkers = 0;
+    let restored;
+    for (let t = 0; t < 10 && walkers < passengers.length; t += 0.05) {
+      sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+      if (restored) sim.advance(restored, 0.05, { noPeople: true, noIncidents: true });
+      else restored = sim.deserialize(sim.serialize(s));
+      const outside = passengers.filter((p) => p.state === 'walkOut');
+      for (let i = 0; i < outside.length; i++) {
+        for (let j = i + 1; j < outside.length; j++) {
+          assert.ok(Math.abs(outside[i].x - outside[j].x) >= 12,
+            'passengers walking away from the same door must not overlap');
+        }
+      }
+      walkers = outside.length;
+      if (e.riders.length) assert.equal(e.phase, 'open', 'doors must wait for remaining passengers');
+    }
+    assert.equal(walkers, passengers.length);
+    assert.equal(e.riders.length, 0);
+    assert.deepEqual([...new Set(passengers.map((p) => Math.sign(p.tx - sim.doorX(e.idx))))].sort(), [-1, 1]);
+    sim.advance(s, 2, { noPeople: true, noIncidents: true });
+    sim.advance(restored, 2, { noPeople: true, noIncidents: true });
+    assert.equal(e.phase, 'idle', 'doors must close once the passengers have left');
+    assert.equal(sim.serialize(restored), sim.serialize(s));
+  }
+});
+
+test('an incapacitated passenger outside the door does not strand riders in the cabin', () => {
+  const s = sim.createState(230);
+  const e = s.elevators[0];
+  const passengers = Array.from({ length: 2 }, () => {
+    const p = sim.spawnPerson(s, 0, 5, 'regular');
+    Object.assign(p, { floor: 5, state: 'riding', elev: e.id, leg: 5, lastElev: e.id, chatted: true });
+    return p;
+  });
+  Object.assign(e, { pos: 5, phase: 'open', doorT: 1, timer: 1, stops: [], riders: passengers.map((p) => p.id) });
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  const outside = passengers.find((p) => p.state === 'walkOut');
+  assert.ok(outside);
+  outside.blastKoT = 30;
+  sim.advance(s, 2, { noPeople: true, noIncidents: true });
+  assert.equal(e.riders.length, 0);
+  assert.equal(e.phase, 'idle');
+});
+
 test('the finite staff roster has all 52 employees in their assigned professions and workplaces', () => {
   const s = sim.createState(230);
   const counts = Object.fromEntries(Object.keys(config.STAFF_PROFESSIONS)

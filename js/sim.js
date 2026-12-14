@@ -2612,6 +2612,11 @@
       return false;
     }
     let moved = false;
+    let waitingToAlight = false;
+    let exitBusy = s.people.some((p) => p.lastElev === e.id && p.floor === f &&
+      ['walkOut', 'walkIn'].includes(p.state) && !p.frozenBy && !p.abandoned && !p.escortedBy &&
+      !p.terror && !p.blastDead && !(p.blastKoT > 0) && !heldHostage(s, p.id) && Math.abs(p.tx - p.x) > 1 &&
+      Math.abs(p.x - doorX(e.idx)) < 12);
     for (let i = e.riders.length - 1; i >= 0; i--) {
       const a = getAgent(s, e.riders[i]);
       if (!a) {
@@ -2665,15 +2670,22 @@
           moved = true;
         }
       } else if (a.leg === f) {
+        if (exitBusy) {
+          waitingToAlight = true;
+          continue;
+        }
         e.riders.splice(i, 1);
         a.floor = f;
         a.x = doorX(e.idx);
         a.state = 'walkOut';
         a.tx = f === 0 ? (rnd(s) < 0.5 ? 6 : C.WORLD_W - 6) : roomDoorX(s);
         releaseCabinExposure(s, a);
+        exitBusy = true;
         moved = true;
       }
     }
+    // Keep the doors open while the previous passenger clears the doorway.
+    moved = moved || waitingToAlight;
     if (e.oos || e.possessed) return moved;
     const cap = capacity(e);
     const priorityManager = e.managerOverride && s.crew.find((c) => c.id === e.managerOverride.manager);
