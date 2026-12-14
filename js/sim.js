@@ -1350,7 +1350,10 @@
     } else if (d.phase === 'toilet') {
       const queue = toiletQueue(s, p.floor);
       if (queue.length > C.WC.queueOverflow) {
-        const toilets = toiletLocations(s).filter((spot) => toiletUsable(s, spot))
+        if (!Array.isArray(d.queueVisited)) d.queueVisited = [];
+        if (!d.queueVisited.includes(p.floor)) d.queueVisited.push(p.floor);
+        const toilets = toiletLocations(s).filter((spot) => toiletUsable(s, spot) &&
+          !d.queueVisited.includes(spot.floor))
           .map((spot) => ({ spot, length: toiletQueue(s, spot.floor).length }))
           .sort((a, b) => a.length - b.length || Math.abs(a.spot.floor - p.floor) - Math.abs(b.spot.floor - p.floor));
         if (toilets.length && toilets[0].length < queue.length) {
@@ -13913,6 +13916,10 @@
       (d.toilet === null || toiletLocations(s).some((spot) => spot.floor === d.toilet)) &&
       (d.cab === null || C.ELEVATORS.some((cab) => cab.id === d.cab)) &&
       typeof d.sick === 'boolean' && typeof d.vomitNext === 'boolean' &&
+      (d.queueVisited === undefined || Array.isArray(d.queueVisited) &&
+        d.queueVisited.length <= toiletLocations(s).length &&
+        new Set(d.queueVisited).size === d.queueVisited.length &&
+        d.queueVisited.every((floor) => toiletLocations(s).some((spot) => spot.floor === floor))) &&
       (d.queueOrder === undefined || d.phase === 'queue' && Number.isInteger(d.queueOrder) &&
         d.queueOrder > 0 && d.queueOrder < s.nextId) &&
       Number.isFinite(d.timer) && d.timer >= 0 && d.timer <= 30 &&
