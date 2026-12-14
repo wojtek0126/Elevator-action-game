@@ -1342,6 +1342,11 @@
         px(ctx, bx - 2, by - 13, 4, 3, '#d7a580');
         px(ctx, bx - 2, by - 14, 4, 1, '#533c2a');
       }
+      if (s.invasion?.aliens.some((a) => a.inBin && a.floor === bin.floor)) {
+        px(ctx, bx - 3, by - 13, 6, 3, '#86c75d');
+        px(ctx, bx - 2, by - 12, 1, 1, '#222222');
+        px(ctx, bx + 1, by - 12, 1, 1, '#222222');
+      }
       if (bin.dirty) {
         px(ctx, bx - 4, by - 6, 2, 2, '#89683f');
         px(ctx, bx + 1, by - 4, 2, 2, '#604b32');
@@ -3390,7 +3395,22 @@
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
         if (['arrested', 'departed'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
-        if (a.cards?.phase === 'using') continue;
+        if (a.cards?.phase === 'using' || a.inBin) continue;
+        if (a.shaftDrop) {
+          const drop = a.shaftDrop;
+          const floor = drop.from + (C.MIN_FLOOR - drop.from) * drop.t / 4;
+          g.save();
+          g.translate(a.x, feetY(floor));
+          g.rotate(drop.t * 6);
+          g.translate(0, -feetY(0));
+          drawAlien(g, { ...a, x: 0, floor: 0 }, t, s);
+          if (drop.bomb) {
+            px(g, 4, feetY(0) - 10, 5, 5, '#333333');
+            px(g, 6, feetY(0) - 12, 2, 2, '#ffb541');
+          }
+          g.restore();
+          continue;
+        }
         if (a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase)) {
           const toilet = KOE.sim.toiletLocations(s)[a.hostage.toiletIndex];
           if (toilet && a.hostage.phase === 'breach') {
