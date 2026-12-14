@@ -282,6 +282,23 @@
     emergencyLighting: { name: 'Emergency Hall Lighting', price: 1200, icon: '💡', desc: 'Automatically lights the halls slightly dimmer than normal during a power or lighting failure.' },
   };
 
+  const STAFF_PROFESSIONS = {
+    board: { name: 'CEO board', count: 6, floors: [20, 21, 22], activity: 'Board meeting' },
+    leader: { name: 'Team leaders', count: 6, floors: [7, 8, 9], activity: 'Planning' },
+    developer: { name: 'Developers', count: 6, floors: [4, 5, 6], activity: 'Coding' },
+    tester: { name: 'Testers', count: 6, floors: [7, 8], activity: 'Testing' },
+    devops: { name: 'DevOps', count: 2, floors: [3, 13], activity: 'Deploying' },
+    designer: { name: 'Design', count: 3, floors: [9], activity: 'Designing' },
+    cybersecurity: { name: 'Cybersecurity', count: 3, floors: [13, 17], activity: 'Security checks' },
+    serviceDesk: { name: 'Service Desk', count: 8, floors: [4, 5], activity: 'Helping users' },
+    backup: { name: 'Backup ops', count: 2, floors: [3, 13], activity: 'Verifying backups' },
+    receptionist: { name: 'Receptionists', count: 2, floors: [0], activity: 'Reception' },
+    secretary: { name: 'Secretaries', count: 4, floors: [20, 21], activity: 'Organising' },
+    serverService: { name: 'Server service', count: 4, floors: [3, 13], activity: 'Servicing servers' },
+  };
+  const STAFF_SHIFTS = [{ start: 9, end: 17 }, { start: 15, end: 23 }];
+  const MAX_AMBIENT_PEOPLE = 28;
+
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.
   const PERSON_KINDS = {
     regular: { name: 'Tenant', weight: 10, unlock: 1, joy: 1.0, rageBelow: -1 },
@@ -615,7 +632,7 @@
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, COFFEE_MACHINES, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, COFFEE_MACHINES, ITEMS, SERVICES, PERSON_KINDS, STAFF_PROFESSIONS, STAFF_SHIFTS, MAX_AMBIENT_PEOPLE, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

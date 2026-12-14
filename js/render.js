@@ -1041,6 +1041,10 @@
     if (p.scared > 0 || p.terror) text(ctx, p.terror ? '!!' : '!', p.x - 1, headY - 8, '#ff5252');
     if (p.ratScreamT > 0) text(ctx, '!!!', p.x - 4, headY - 12, '#ff5252');
     if (p.kind === 'drugvisitor') text(ctx, p.state === 'sitting' ? '...' : '?', p.x - 2, headY - 8, '#cfb7e6');
+    if (p.staffId?.startsWith('receptionist:') && p.floor === 0 && p.state === 'visitorSpot' && p.staffActivity === 'work') {
+      px(ctx, p.x - 7, y - 9, 14, 9, '#7a4b2a');
+      px(ctx, p.x - 7, y - 9, 14, 1, '#a8764a');
+    }
   }
 
   function drawStains(ctx, x, y, stains, animal = false, lying = false) {
@@ -1305,6 +1309,14 @@
     px(ctx, x - 5, y - 14, 10, 2, '#a3b6a6');
     px(ctx, x - 1, y - 12, 1, 11, '#334f43');
     px(ctx, x - 6, y - 1, 12, 1, '#d1bb70');
+    if (s.waste.phase === 'disembarking') {
+      const crew = s.crew.find((c) => c.id === s.waste.exitCrew);
+      if (crew && crew.hp > 0 && !['dead', 'hidden', 'hospital', 'riding', 'sleeping', 'toilet'].includes(crew.state)) {
+        const progress = Math.max(0, Math.min(1, s.waste.progress / 1.5));
+        const step = progress * (2 - progress);
+        drawCrew(ctx, { ...crew, x: Math.round(x + step * 24), state: 'walk', face: 1 }, feetY(-1), t);
+      }
+    }
     const collecting = s.waste.phase === 'collecting';
     const bagPhase = collecting ? (s.waste.progress % C.WASTE_BAG_SECONDS) / C.WASTE_BAG_SECONDS : 0;
     const collected = collecting ? Math.floor(s.waste.progress / C.WASTE_BAG_SECONDS) : 0;
@@ -2355,6 +2367,7 @@
       }
       // crew
       for (const c of s.crew) {
+        if (s.waste.phase === 'disembarking' && c.id === s.waste.exitCrew) continue;
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
@@ -2399,7 +2412,7 @@
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
       // thought clouds
-      for (const p of s.people) if (p.state === 'waiting') drawThought(w, s, p, t);
+      for (const p of s.people) if (p.state === 'waiting' || p.staffId && p.state === 'visitorSpot') drawThought(w, s, p, t);
       // crew overlays (hotkeys, hp, items, selection)
       s.crew.forEach((c, i) => drawCrewOverlay(w, s, c, i, t));
       drawRoofStrike(w, s);
@@ -3085,6 +3098,35 @@
     };
     const alienLine = (line) => (KOE.locale && KOE.locale.getLanguage() === 'pl' && ALIEN_PL[line]) || line;
 
+    function drawPatrolCharge(g, ex, t, holder) {
+      const progress = ex.motion ? Math.min(1, ex.motion.elapsed / ex.motion.duration) : 1;
+      const airborne = progress < 1;
+      const landing = ex.motion ? (ex.motion.elapsed - ex.motion.duration) / 0.25 : 1;
+      const bounce = landing > 0 && landing < 1 ? Math.sin(landing * Math.PI) * 3 : 0;
+      const x = Math.round(holder ? holder.x + (holder.face || 1) * 6 :
+        airborne ? ex.motion.fromX + (ex.x - ex.motion.fromX) * progress : ex.x);
+      const height = holder ? 10 : airborne ?
+        (1 - progress) * 9 + (ex.type === 'grenade' ? Math.sin(progress * Math.PI) * 12 : 0) : bounce;
+      const y = feetY(ex.floor) - Math.round(height);
+      if (ex.type === 'grenade' && airborne) {
+        const dir = Math.sign(ex.x - ex.motion.fromX) || 1;
+        px(g, x - dir * 6, y - 3, 2, 1, '#c2cea0');
+        px(g, x - dir * 10, y - 2, 1, 1, '#829768');
+      }
+      const bomb = ex.type === 'bomb';
+      px(g, x - (bomb ? 4 : 3), y - (bomb ? 7 : 5), bomb ? 8 : 6, bomb ? 7 : 5, bomb ? '#313440' : '#526b3e');
+      px(g, x - 2, y - (bomb ? 6 : 4), 2, 2, bomb ? '#8b94a0' : '#a2b579');
+      px(g, x - 1, y - (bomb ? 9 : 7), 2, 2, '#a78c5c');
+      if (Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
+      if (!holder && landing > 0 && landing < 1) {
+        px(g, x - 7, feetY(ex.floor) - 1, 3, 1, '#c1af87');
+        px(g, x + 5, feetY(ex.floor) - 1, 3, 1, '#c1af87');
+      }
+      if (holder) {
+        px(g, x - (holder.face < 0 ? 0 : 4), y - 2, 4, 2, '#d5b5e8');
+      }
+    }
+
     function drawPatrolMember(g, s, m, t) {
       const x0 = Math.round(m.x);
       const y = feetY(m.floor);
@@ -3133,6 +3175,13 @@
         face: f, profile, stairs: m.stairsT > 0 && walking,
         walk: walking ? Math.floor(t * 10) + m.id : 0,
       });
+      const placing = s.invasion.explosives?.find((ex) => ex.type === 'bomb' && ex.owner === m.id &&
+        ex.motion && ex.motion.elapsed < ex.motion.duration && ex.floor === m.floor);
+      if (placing) {
+        const progress = placing.motion.elapsed / placing.motion.duration;
+        const handX = x + (placing.x - x) * progress;
+        px(g, Math.min(x, handX), y - 10 + Math.round(progress * 7), Math.abs(handX - x) + 3, 2, face);
+      }
       if (wide) {
         px(g, x - 3, y - 7, 7, 4, suit);
         px(g, x - 3, y - 7, 1, 4, lerpColor(suit, '#ffffff', 0.25));
@@ -3321,6 +3370,7 @@
           }
           continue;
         }
+        if (ex.carrier !== undefined) continue;
         const x = Math.round(ex.x);
         const y = feetY(ex.floor);
         if (ex.type === 'mine') {
@@ -3329,10 +3379,7 @@
           px(g, x - 2, y - 5, 4, 1, '#a4764c');
           if (ex.sniffT > 0) px(g, x + 3, y - 8 - Math.floor(t * 3) % 2, 1, 2, '#9cc66e');
         } else {
-          const bomb = ex.type === 'bomb';
-          px(g, x - (bomb ? 4 : 3), y - (bomb ? 7 : 5), bomb ? 8 : 6, bomb ? 7 : 5, bomb ? '#313440' : '#526b3e');
-          px(g, x - 2, y - (bomb ? 6 : 4), 2, 2, bomb ? '#8b94a0' : '#a2b579');
-          px(g, x - 1, y - (bomb ? 9 : 7), 2, 2, '#a78c5c');
+          drawPatrolCharge(g, ex, t);
         }
         if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
       }
@@ -3346,6 +3393,9 @@
         if (a.cards?.phase === 'using') continue;
         if (a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase)) {
           const toilet = KOE.sim.toiletLocations(s)[a.hostage.toiletIndex];
+          if (toilet && a.hostage.phase === 'breach') {
+            drawPatrolCharge(g, { type: 'bomb', floor: toilet.floor, x: toilet.x - 6, remaining: a.hostage.bombT }, t);
+          }
           if (toilet && a.sayT > 0 && a.say) alienBubble(g, toilet.x, feetY(toilet.floor) - 34, alienLine(a.say));
           continue;
         }
@@ -3358,6 +3408,8 @@
         }
         if (a.mode === 'drop' && a.dropT > 1) continue;
         drawAlien(g, a, t, s);
+        const heldCharge = inv.explosives?.find((ex) => ex.carrier === a.id);
+        if (heldCharge) drawPatrolCharge(g, heldCharge, t, a);
         if (a.beam && a.beam.floor === a.floor) {
           const d = a.beam.d || 0.35;
           if (a.beam.ang !== undefined) drawWildBeam(g, a, 1 - a.beam.t / d, t);
@@ -4359,8 +4411,15 @@
       if (kd && kd.animal) return;
       const x = Math.round(p.x);
       const y = feetY(p.floor) - 21;
-      const stranded = !p.elev;
-      const label = stranded ? '?!' : p.dest === 0 ? 'L' : String(p.dest);
+      const working = p.staffId && p.state === 'visitorSpot';
+      const profession = working ? p.staffId.split(':')[0] : null;
+      const hour = KOE.sim.clockHour(s);
+      const greeting = profession === 'receptionist' && p.floor === 0 && p.staffActivity === 'work' ?
+        hour === 9 ? 'hello' : hour === 17 ? 'goodbye' : null : null;
+      const stranded = !working && !p.elev;
+      const label = greeting || (working ? KOE.locale?.t(p.staffActivity === 'coffee' ? 'Coffee' :
+        C.STAFF_PROFESSIONS[profession].activity) || C.STAFF_PROFESSIONS[profession].activity :
+        stranded ? '?!' : p.dest === 0 ? 'L' : String(p.dest));
       const wdt = textW(label) + 4;
       const v = p.patience / 100;
       const edge = stranded ? '#ff1744' : healthColor(v);

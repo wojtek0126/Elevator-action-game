@@ -362,6 +362,139 @@ test('all Patrol explosives throw nearby actors and produce blood fountains', ()
   }
 });
 
+test('grenade flight and bomb placement advance visibly without extending their fuses', () => {
+  for (const [type, upgrade, duration] of [['grenade', 'patrolGrenades', 0.65], ['bomb', 'patrolBomb', 0.6]]) {
+    const { s, m, a } = fight();
+    s.upgrades[upgrade] = true;
+    m.x = a.x - 10;
+    assert.ok(sim.patrolCommand(s, m.id, { type, target: a.id }).ok);
+    advance(s, 0.05);
+    const charge = s.invasion.explosives[0];
+    assert.deepEqual(charge.motion, { fromX: m.x, elapsed: 0, duration });
+    const fuse = charge.remaining;
+    advance(s, duration / 2);
+    assert.ok(charge.motion.elapsed > 0 && charge.motion.elapsed < duration);
+    assert.ok(Math.abs(charge.remaining - (fuse - duration / 2)) < 1e-6);
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, duration);
+    advance(loaded, duration);
+    assert.ok(charge.motion.elapsed >= duration);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+  }
+});
+
+test('aliens sometimes pick up a landed grenade, keep its fuse, say the coin line and explode', () => {
+  const outcomes = new Set();
+  for (const seed of [1, 0x12345678]) {
+    const { s, p, m, a } = fight();
+    Object.assign(a, { state: 'active', mode: 'wander', floor: 4, x: 200, ragT: 0 });
+    p.members.forEach((member) => { member.floor = 8; });
+    const charge = { id: s.nextId++, type: 'grenade', floor: 4, x: 200,
+      remaining: 1.9, owner: m.id, armed: false, sniffT: 0,
+      motion: { fromX: 140, elapsed: 0.64, duration: 0.65 } };
+    s.invasion.explosives.push(charge);
+    sim.step(s, 0, opts);
+    assert.equal(charge.pickupChecked, undefined, 'cannot catch it before landing');
+    charge.motion.elapsed = 0.65;
+    s.seed = seed;
+    sim.step(s, 0, opts);
+    assert.equal(charge.pickupChecked, true);
+    outcomes.add(charge.carrier !== undefined);
+    if (charge.carrier === undefined) {
+      sim.step(s, 0, opts);
+      assert.equal(charge.carrier, undefined, 'do not reroll pickup every frame');
+      continue;
+    }
+    assert.equal(charge.carrier, a.id);
+    assert.equal(a.say, 'o, pieniążek');
+    assert.equal(charge.remaining, 1.9);
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 1.8);
+    assert.notEqual(a.state, 'dead');
+    assert.ok(a.sayT > 0);
+    advance(s, 0.2);
+    advance(loaded, 1.8);
+    advance(loaded, 0.2);
+    assert.equal(a.state, 'dead', 'holding the grenade is lethal even above 25 HP');
+    assert.equal(s.invasion.explosives.length, 0);
+    assert.ok(s.events.some((event) => event.kind === 'alienExplosion' && event.dismember));
+    assert.ok(s.events.some((event) => event.kind === 'blood' && event.big));
+    assert.equal(s.achievements.unlocked['alienKill:grenade'], true);
+    assert.equal(sim.serialize(loaded), sim.serialize(s));
+  }
+  assert.deepEqual(outcomes, new Set([true, false]));
+});
+
+test('grenade carriers drop their charge if knocked out and do not reset its timer', () => {
+  const { s, m, a } = fight();
+  const charge = { id: s.nextId++, type: 'grenade', floor: 4, x: a.x, remaining: 1,
+    owner: m.id, armed: false, sniffT: 0, carrier: a.id, pickupChecked: true };
+  s.invasion.explosives.push(charge);
+  sim.step(s, 0.05, opts);
+  assert.equal(charge.carrier, undefined);
+  assert.ok(Math.abs(charge.remaining - 0.95) < 1e-6);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('explosive saves reject malformed flight paths and grenade carriers', () => {
+  for (const mutate of [
+    (charge) => { charge.motion.fromX = -1; },
+    (charge) => { charge.motion.elapsed = 10; },
+    (charge) => { charge.motion.duration = 0; },
+    (charge) => { charge.carrier = 999999; charge.pickupChecked = true; },
+    (charge) => { charge.carrier = 1; charge.pickupChecked = false; },
+  ]) {
+    const { s, m, a } = fight();
+    const charge = { id: s.nextId++, type: 'grenade', floor: 4, x: a.x, remaining: 2,
+      owner: m.id, armed: false, sniffT: 0, motion: { fromX: m.x, elapsed: 0.3, duration: 0.65 } };
+    s.invasion.explosives.push(charge);
+    mutate(charge);
+    assert.throws(() => sim.deserialize(sim.serialize(s)), /Invalid or incompatible save file/);
+  }
+});
+
+test('grenades render at the throwing hand, along an arc and on the floor; bombs lower into place', () => {
+  require('../js/locale.js');
+  require('../js/render.js');
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    for (const [type, duration, color, width, height] of [
+      ['grenade', 0.65, '#526b3e', 6, 5], ['bomb', 0.6, '#313440', 8, 7],
+    ]) {
+      const { s, m } = fight();
+      const charge = { id: s.nextId++, type, floor: 4, x: 200, remaining: 2,
+        owner: m.id, armed: false, sniffT: 0, motion: { fromX: 140, elapsed: 0, duration } };
+      s.invasion.explosives.push(charge);
+      const renderer = globalThis.KOE.render.create({ width: 800, height: 600, getContext: () => context() });
+      const samples = [];
+      for (const elapsed of [0, duration / 2, duration]) {
+        charge.motion.elapsed = elapsed;
+        const before = sim.serialize(s);
+        rectangles.length = 0;
+        renderer.draw(s, 0, 0);
+        assert.equal(sim.serialize(s), before);
+        const sprite = rectangles.find((r) => r.color === color && r.width === width && r.height === height);
+        assert.ok(sprite, type + ' must be visible before detonation');
+        samples.push(sprite);
+      }
+      assert.equal(samples[0].x + width / 2, 140);
+      assert.equal(samples[1].x + width / 2, 170);
+      assert.equal(samples[2].x + width / 2, 200);
+      if (type === 'grenade') assert.ok(samples[1].y < samples[0].y, 'visible upward arc');
+      else assert.ok(samples[0].y < samples[1].y && samples[1].y < samples[2].y, 'visible lowering motion');
+      assert.equal(samples[2].y, renderer.feetY(4) - height);
+    }
+  } finally { globalThis.document = previous; }
+});
+
 test('explosion fire uses a 3% roll and stays small until extinguished', () => {
   for (const [seed, expected] of [[366654, true], [273912, false]]) {
     const { s, p } = fight();

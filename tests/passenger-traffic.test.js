@@ -36,21 +36,22 @@ test('morning and evening peaks predominantly travel in the correct office direc
     const s = atHour(hour);
     s.spawnAcc = 100;
     sim.advance(s, 0.05, { noIncidents: true });
-    assert.equal(s.people.length, 100);
-    return s.people;
+    const ambient = s.people.filter((p) => !p.staffId);
+    assert.equal(ambient.length, config.MAX_AMBIENT_PEOPLE);
+    return ambient;
   }
   const destination = (p) => p.dining ? p.dining.returnDest : p.dest;
   const arrivals = trips(8).filter((p) => p.floor === 0 && config.FLOOR_TYPES[destination(p)] === 'office');
   const departures = trips(17).filter((p) => config.FLOOR_TYPES[p.floor] === 'office' && destination(p) === 0);
-  assert.ok(arrivals.length >= 65, `only ${arrivals.length} morning office arrivals`);
-  assert.ok(departures.length >= 65, `only ${departures.length} evening office departures`);
+  assert.ok(arrivals.length >= config.MAX_AMBIENT_PEOPLE * 0.6, `only ${arrivals.length} morning office arrivals`);
+  assert.ok(departures.length >= config.MAX_AMBIENT_PEOPLE * 0.6, `only ${departures.length} evening office departures`);
 });
 
 test('rush hours visibly produce larger passenger crowds during normal spawning', () => {
   function crowd(hour) {
     const s = atHour(hour);
     sim.advance(s, 15, { noIncidents: true });
-    return s.people.length;
+    return s.people.filter((p) => !p.staffId).length;
   }
   const night = crowd(2);
   const workday = crowd(10);
@@ -66,4 +67,176 @@ test('traffic and trip generation continue deterministically after saving during
   sim.advance(s, 2, { noIncidents: true });
   sim.advance(loaded, 2, { noIncidents: true });
   assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+function setHour(s, hour) {
+  s.minutes = (hour - config.TUNING.shiftStartHour) * 60;
+  sim.advance(s, 0.05, { noIncidents: true });
+}
+
+function reachWork(s, p) {
+  const member = s.staff.find((m) => m.id === p.staffId);
+  Object.assign(p, { floor: member.workFloor, dest: member.workFloor, x: member.workX,
+    staffTargetX: member.workX, staffActivity: 'work', state: 'walkOut', dining: null });
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+}
+
+test('the finite staff roster has all 52 employees in their assigned professions and workplaces', () => {
+  const s = sim.createState(230);
+  const counts = Object.fromEntries(Object.keys(config.STAFF_PROFESSIONS)
+    .map((key) => [key, s.staff.filter((m) => m.profession === key).length]));
+  assert.deepEqual(counts, { board: 6, leader: 6, developer: 6, tester: 6, devops: 2,
+    designer: 3, cybersecurity: 3, serviceDesk: 8, backup: 2, receptionist: 2, secretary: 4, serverService: 4 });
+  assert.equal(new Set(s.staff.map((m) => m.id)).size, 52);
+  assert.equal(new Set(s.staff.map((m) => m.name)).size, 52);
+  for (const m of s.staff) {
+    assert.ok(config.STAFF_PROFESSIONS[m.profession].floors.includes(m.workFloor));
+  }
+});
+
+test('employees approach in two staggered shifts, without duplicating arrivals or ambient staff', () => {
+  const s = atHour(8);
+  sim.advance(s, 0.05, { noIncidents: true });
+  assert.equal(s.people.filter((p) => p.staffId).length, 0);
+  setHour(s, 9);
+  const opening = s.people.filter((p) => p.staffId).length;
+  assert.ok(opening > 0 && opening < 27);
+  setHour(s, 9.75);
+  assert.equal(s.people.filter((p) => p.staffId).length, 27);
+  setHour(s, 15);
+  assert.ok(s.people.filter((p) => p.staffId).length < 52);
+  setHour(s, 15.75);
+  assert.equal(s.people.filter((p) => p.staffId).length, 52);
+  for (let i = 0; i < 10; i++) sim.advance(s, 0.05, { noIncidents: true });
+  const ids = s.people.filter((p) => p.staffId).map((p) => p.staffId);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(!s.people.some((p) => !p.staffId && ['staff', 'ceo'].includes(p.kind)));
+});
+
+test('normal spawning cannot exceed the ambient cap even with a large saved spawn accumulator', () => {
+  const s = atHour(15.75, 36);
+  s.spawnAcc = 10000;
+  sim.advance(s, 0.05, { noIncidents: true });
+  assert.equal(s.people.filter((p) => !p.staffId).length, 28);
+  assert.equal(s.people.filter((p) => p.staffId).length, 52);
+  sim.advance(s, 1, { noIncidents: true });
+  assert.ok(s.people.length <= 80);
+  assert.ok(s.spawnAcc < 1);
+});
+
+test('employees remain at work between trips, and second-shift departure starts at 23:00', () => {
+  const s = atHour(15.75);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const p = s.people.find((p) => p.staffId === 'serverService:2');
+  s.people = [p];
+  s.elevators.forEach((e) => { e.riders = []; });
+  reachWork(s, p);
+  assert.equal(p.state, 'visitorSpot');
+  assert.equal(p.floor, 3);
+  const delivered = s.stats.delivered;
+  sim.advance(s, 12, { noPeople: true, noIncidents: true });
+  assert.ok(s.people.includes(p));
+  assert.equal(s.stats.delivered, delivered, 'on-floor work must not farm trip rewards');
+  setHour(s, 23);
+  assert.equal(p.staffActivity, 'leaving');
+  assert.equal(p.dest, 0);
+  Object.assign(p, { floor: 0, x: 10, state: 'walkOut' });
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  assert.ok(!s.people.includes(p));
+  setHour(s, 23.5);
+  assert.ok(!s.people.some((q) => q.staffId === p.staffId));
+});
+
+test('both shifts take scheduled canteen breaks at 11, 14, 19 and 21 and preserve their identities', () => {
+  for (const hour of [11, 14, 19, 21]) {
+    const s = atHour(hour < 15 ? 9.75 : 15.75);
+    sim.advance(s, 0.05, { noIncidents: true });
+    const p = s.people.find((p) => p.staffId === (hour < 15 ? 'board:1' : 'board:2'));
+    reachWork(s, p);
+    setHour(s, hour + 0.75);
+    assert.equal(p.dining?.phase, 'canteen', 'meal at ' + hour);
+    assert.equal(p.dest, 2);
+    assert.equal(p.dining.returnDest, 20);
+    const loaded = sim.deserialize(sim.serialize(s));
+    assert.equal(loaded.people.find((q) => q.staffId === p.staffId).dining.phase, 'canteen');
+  }
+});
+
+test('coffee breaks return employees to their profession floor and receptionists work in the lobby', () => {
+  const s = atHour(9.75);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const p = s.people.find((p) => p.staffId === 'receptionist:1');
+  reachWork(s, p);
+  assert.equal(p.floor, 0);
+  assert.ok(p.x >= 300 && p.x <= 350);
+  setHour(s, 10.75);
+  assert.equal(p.staffActivity, 'coffee');
+  Object.assign(p, { floor: 0, x: 374, state: 'walkOut' });
+  sim.advance(s, 5, { noPeople: true, noIncidents: true });
+  assert.equal(p.staffActivity, 'work');
+  assert.equal(p.dest, 0);
+  assert.ok(s.coffeeMachines[0].cooldown > 0);
+});
+
+test('only the final death within a profession ends the game, including across saved games', () => {
+  for (const [profession, count] of [['devops', 2], ['developer', 6]]) {
+    let s = atHour(15.75);
+    sim.advance(s, 0.05, { noIncidents: true });
+    for (let index = 1; index <= count; index++) {
+      const p = s.people.find((p) => p.staffId === profession + ':' + index);
+      const inc = sim.addIncident(s, 'injury', p.floor, p.x,
+        { severity: 'serious', personVictim: p.id, victim: p.name });
+      Object.assign(p, { state: 'injured', injury: inc.id });
+      inc.timer = 0.01;
+      sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+      assert.equal(s.staff.find((m) => m.id === p.staffId).dead, true);
+      assert.ok(!s.people.includes(p));
+      assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.staffId === p.staffId));
+      if (index < count) {
+        assert.equal(s.over, null);
+        s = sim.deserialize(sim.serialize(s));
+        if (index === 1) {
+          sim.nextDay(s);
+          setHour(s, 15.75);
+          assert.ok(!s.people.some((q) => q.staffId === p.staffId), 'deceased staff must never respawn');
+        }
+      } else {
+        assert.equal(s.over.reason, 'death');
+        assert.ok(s.over.text.includes('No ' + config.STAFF_PROFESSIONS[profession].name + ' remain'));
+        assert.ok(sim.deserialize(sim.serialize(s)).over);
+      }
+    }
+  }
+});
+
+test('staff survival and identities persist across days and legacy saves get a finite roster', () => {
+  const s = atHour(9.75);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const before = s.staff.map((m) => m.id);
+  sim.nextDay(s);
+  const loaded = sim.deserialize(sim.serialize(s));
+  setHour(loaded, 9.75);
+  assert.deepEqual(loaded.staff.map((m) => m.id), before);
+  const ids = loaded.people.filter((p) => p.staffId).map((p) => p.staffId);
+  assert.equal(new Set(ids).size, ids.length);
+  const legacy = sim.createState(230);
+  delete legacy.staff;
+  delete legacy.staffScheduleMinute;
+  assert.equal(sim.deserialize(JSON.stringify(legacy)).staff.length, 52);
+});
+
+test('invalid rosters, duplicate staff and unknown professions cannot enter through a save', () => {
+  for (const mutate of [
+    (s) => { s.staff.pop(); },
+    (s) => { s.staff[0].profession = 'unknown'; },
+    (s) => { s.staff[0].dead = 'yes'; },
+    (s) => { s.staffScheduleMinute = 100000; },
+    (s) => { s.people.push({ ...s.people.find((p) => p.staffId), id: s.nextId++ }); },
+    (s) => { s.people.find((p) => p.staffId).staffId = 'unknown:1'; },
+  ]) {
+    const s = atHour(9.75);
+    sim.advance(s, 0.05, { noIncidents: true });
+    mutate(s);
+    assert.throws(() => sim.deserialize(JSON.stringify(s)), /Invalid or incompatible save file/);
+  }
 });

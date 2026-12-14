@@ -275,6 +275,34 @@ test('police breach rolls independently for each hostage, including fatal injury
   assert.ok(outcomes.has('true,false') && outcomes.has('false,true') && outcomes.has('fatal'));
 });
 
+test('a fatal police rescue counts the real employee without ending a surviving profession', () => {
+  let observed = false;
+  for (let seed = 1; seed <= 100 && !observed; seed++) {
+    const { s, a } = setup();
+    const spot = sim.toiletLocations(s)[0];
+    const person = toiletVisitor(s, spot);
+    const member = s.staff.find((m) => m.id === 'devops:1');
+    member.attendedDay = s.day;
+    Object.assign(person, { name: member.name, kind: 'staff', staffId: member.id,
+      staffActivity: 'work', staffTargetX: member.workX, staffTripFrom: 0, staffBreaks: [] });
+    lock(s, a);
+    assert.ok(sim.callService(s, 'police').ok);
+    const police = s.invasion.police;
+    Object.assign(police, { phase: 'hunt', target: a.id, arrestT: config.TUNING.policeCatchSeconds });
+    police.officers.forEach((officer) => Object.assign(officer, { floor: spot.floor, x: spot.x - 10 }));
+    s.seed = seed;
+    sim.step(s, 0.05, opts);
+    if (!member.dead) continue;
+    observed = true;
+    assert.equal(s.over, null);
+    assert.ok(!s.people.includes(person));
+    assert.equal(s.staff.filter((m) => m.profession === 'devops' && !m.dead).length, 1);
+    assert.ok(s.incidents.some((inc) => inc.type === 'corpse' && inc.staffId === member.id));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  assert.ok(observed, 'exercise a fatal rescue rather than an injury-only outcome');
+});
+
 test('blood stains are persistent, lose joy only once per observer, and can be cleaned', () => {
   const s = sim.createState(402);
   s.joyTotal = 100;

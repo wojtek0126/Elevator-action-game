@@ -1322,8 +1322,37 @@
     }).join('');
   }
 
+  function updateStaffRoster() {
+    const active = new Map(state.people.filter((p) => p.staffId).map((p) => [p.staffId, p]));
+    $('staff-count').textContent = state.staff.filter((m) => !m.dead).length + ' / ' + state.staff.length;
+    for (const [profession, def] of Object.entries(C.STAFF_PROFESSIONS)) {
+      let group = document.getElementById('staff-' + profession);
+      if (!group) {
+        group = document.createElement('details');
+        group.id = 'staff-' + profession;
+        group.innerHTML = '<summary></summary><div></div>';
+        $('staff-list').appendChild(group);
+      }
+      const members = state.staff.filter((m) => m.profession === profession);
+      const summary = locale.t(def.name) + ': ' + members.filter((m) => !m.dead).length + ' / ' + def.count;
+      if (group.firstElementChild.textContent !== summary) group.firstElementChild.textContent = summary;
+      const html = members.map((member) => {
+        const person = active.get(member.id);
+        const shift = C.STAFF_SHIFTS[member.shift];
+        const status = member.dead ? 'Deceased' : person ? person.state === 'injured' ? 'Injured' :
+          person.dining ? 'Canteen / WC' : person.staffActivity === 'coffee' ? 'Coffee' :
+          person.staffActivity === 'leaving' ? 'Leaving' : person.state !== 'visitorSpot' ? 'On the way' :
+          C.STAFF_PROFESSIONS[member.profession].activity : 'Off site';
+        return '<p>' + escapeHtml(member.name) + ' · ' + shift.start + ':00–' + shift.end + ':00<br>' +
+          escapeHtml(locale.t(status)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(person ? person.floor : member.workFloor) + '</p>';
+      }).join('');
+      if (group.lastElementChild.innerHTML !== html) group.lastElementChild.innerHTML = html;
+    }
+  }
+
   function updateUi() {
     updateHeader();
+    updateStaffRoster();
     updateCrew();
     updateIncidents();
     updateElevators();
