@@ -1195,6 +1195,26 @@
     return Math.max(8, toilet.x - (index + 1) * 12);
   }
 
+  function toiletUsable(s, spot) {
+    return !spot.lockedBy && !toiletJammed(s, spot.floor) &&
+      !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor);
+  }
+
+  function queueBrawl(s, p, queue) {
+    if (s.shp <= 3000) return;
+    const other = queue.filter((q) => q.hp > 0 && !q.terror && !q.frozenBy && !q.escortedBy &&
+      !q.abandoned && !q.blastDead && !(q.blastKoT > 0) && !heldHostage(s, q.id) && !policeHoldingPerson(s, q))
+      .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+    if (!other || rnd(s) >= C.WC.queueBrawlChance) return;
+    const loser = rnd(s) < 0.5 ? p : other;
+    const winner = loser === p ? other : p;
+    knockOutPerson(s, loser, 'toiletBrawl');
+    loser.knockoutState = 'walkOut';
+    emit(s, 'scuffle', null, { floor: p.floor, x: (p.x + other.x) / 2 });
+    emit(s, 'alarm', winner.name + ' knocked out ' + loser.name + ' in a toilet queue brawl!',
+      { floor: loser.floor, x: loser.x });
+  }
+
   function startNPCWash(s, p) {
     if (!p.stains || p.dining || C.PERSON_KINDS[p.kind]?.animal ||
         !['regular', 'staff', 'claustro', 'ceo', 'bigot', 'drunk', 'drugvisitor'].includes(p.kind) ||
@@ -1328,10 +1348,23 @@
       d.phase = 'eating';
       d.timer = C.CANTEEN.mealSeconds;
     } else if (d.phase === 'toilet') {
+      const queue = toiletQueue(s, p.floor);
+      if (queue.length > C.WC.queueOverflow) {
+        const toilets = toiletLocations(s).filter((spot) => toiletUsable(s, spot))
+          .map((spot) => ({ spot, length: toiletQueue(s, spot.floor).length }))
+          .sort((a, b) => a.length - b.length || Math.abs(a.spot.floor - p.floor) - Math.abs(b.spot.floor - p.floor));
+        if (toilets.length && toilets[0].length < queue.length) {
+          d.toilet = toilets[0].spot.floor;
+          emit(s, 'info', p.name + ' found a long toilet queue and is trying another bathroom.');
+          diningTrip(s, p, 'toilet', d.toilet);
+          return;
+        }
+      }
       p.state = 'dining';
       d.phase = 'queue';
       d.timer = 0;
       d.queueOrder = s.nextId++;
+      queueBrawl(s, p, queue);
     } else if (d.phase === 'cabRide') {
       finishToilet(s, p);
     } else if (d.phase === 'leaving') {
@@ -1940,7 +1973,7 @@
           delete p.knockoutT;
           delete p.knockoutState;
           emit(s, 'info', p.knockoutCause === 'darkness' ? p.name + ' recovered after panicking in the dark.' :
-            p.knockoutCause === 'furious' ? p.name + ' recovered after the scuffle.' :
+            ['furious', 'toiletBrawl'].includes(p.knockoutCause) ? p.name + ' recovered after the scuffle.' :
             p.knockoutCause === 'patrol' ? p.name + ' recovered from the Star Patrol knockout.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.name + ' recovered after the encounter with Daniel S.');
@@ -13965,7 +13998,7 @@
       (p.state !== 'knockedOut' || (Number.isFinite(p.knockoutT) && p.knockoutT > 0 && p.knockoutT <= T.danielKnockoutSeconds &&
         ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.knockoutState) &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
-      (p.knockoutCause === undefined || (p.state === 'knockedOut' && ['santa', 'darkness', 'furious', 'patrol'].includes(p.knockoutCause))) &&
+      (p.knockoutCause === undefined || (p.state === 'knockedOut' && ['santa', 'darkness', 'furious', 'patrol', 'toiletBrawl'].includes(p.knockoutCause))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
         !s.lovers?.ids?.includes(p.id))) &&

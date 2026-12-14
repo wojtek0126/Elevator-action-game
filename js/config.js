@@ -79,7 +79,8 @@
     { upgrade: 'extraToiletTier1', floor: 26, x: 354 },
     { upgrade: 'extraToiletTier2', floor: 11, x: 354 },
   ];
-  const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25 };
+  const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25,
+    queueOverflow: 6, queueBrawlChance: 0.05 };
   const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
   const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
   const FURNITURE = FLOOR_TYPES.flatMap((type, floor) => {

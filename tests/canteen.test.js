@@ -722,6 +722,127 @@ test('visitors visibly queue in arrival order for a full WC and retain their pla
   }
 });
 
+function toiletCrowd(s, floor, count) {
+  for (let i = 0; i < config.WC.capacity; i++) {
+    const p = diner(s);
+    Object.assign(p, { floor, dest: floor, x: 354 });
+    Object.assign(p.dining, { phase: 'using', toilet: floor, timer: 30 });
+  }
+  return Array.from({ length: count }, (_, i) => {
+    const p = diner(s);
+    Object.assign(p, { floor, dest: floor, x: 354 - (i + 1) * 12 });
+    Object.assign(p.dining, { phase: 'queue', toilet: floor, queueOrder: s.nextId++ });
+    return p;
+  });
+}
+
+function arriveAtToilet(s, floor, queueLength) {
+  const p = diner(s);
+  Object.assign(p, { floor, dest: floor, x: 354 - (queueLength + 1) * 12, state: 'walkOut' });
+  Object.assign(p.dining, { phase: 'toilet', toilet: floor });
+  return p;
+}
+
+test('newcomers seek shorter working WC queues only after more than six are waiting', () => {
+  for (const count of [6, 7]) {
+    const s = setup();
+    toiletCrowd(s, 4, count);
+    const p = arriveAtToilet(s, 4, count);
+    advance(s, 0.05);
+    if (count === 6) {
+      assert.equal(p.dining.phase, 'queue');
+      assert.equal(p.dining.toilet, 4);
+    } else {
+      assert.equal(p.dining.phase, 'toilet');
+      assert.equal(p.dining.toilet, 0);
+    }
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+  const s = setup();
+  toiletCrowd(s, 4, 7);
+  sim.addIncident(s, 'toiletjam', 0, 354);
+  const p = arriveAtToilet(s, 4, 7);
+  advance(s, 0.05);
+  assert.equal(p.dining.toilet, 17);
+});
+
+test('when all WC queues are overcrowded newcomers join the shortest, including the current queue', () => {
+  for (const shorterAtCurrent of [false, true]) {
+    const s = setup();
+    toiletCrowd(s, 4, shorterAtCurrent ? 7 : 9);
+    toiletCrowd(s, 0, shorterAtCurrent ? 8 : 7);
+    toiletCrowd(s, 17, 9);
+    toiletCrowd(s, 22, 10);
+    const p = arriveAtToilet(s, 4, shorterAtCurrent ? 7 : 9);
+    advance(s, 0.05);
+    assert.equal(p.dining.toilet, shorterAtCurrent ? 4 : 0);
+    assert.equal(p.dining.phase, shorterAtCurrent ? 'queue' : 'toilet');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('toilet queue brawls roll once on arrival above 3000 SHP and either person can be knocked out', () => {
+  const s = setup();
+  const [waiting] = toiletCrowd(s, 4, 1);
+  const newcomer = arriveAtToilet(s, 4, 1);
+  Object.assign(s, { shp: 3001, poisoningMilestone: 5,
+    danielMilestone: Math.floor(3001 / config.TUNING.danielMilestone) });
+  const base = structuredClone(s);
+  let brawls = 0;
+  const losers = new Map();
+  let savedBrawl;
+  for (let seed = 0; seed < 1000; seed++) {
+    const state = structuredClone(base);
+    state.seed = seed;
+    advance(state, 0.05);
+    const knocked = state.people.filter((p) => p.knockoutCause === 'toiletBrawl');
+    if (!knocked.length) continue;
+    brawls++;
+    assert.equal(knocked.length, 1);
+    assert.ok([waiting.id, newcomer.id].includes(knocked[0].id));
+    losers.set(knocked[0].id, (losers.get(knocked[0].id) || 0) + 1);
+    assert.ok(state.events.some((event) => event.kind === 'scuffle'));
+    const loaded = sim.deserialize(sim.serialize(state));
+    if (!savedBrawl) savedBrawl = structuredClone(loaded);
+    const victim = loaded.people.find((p) => p.id === knocked[0].id);
+    victim.knockoutT = 0.05;
+    advance(loaded, 0.1);
+    assert.notEqual(victim.state, 'knockedOut');
+    assert.equal(victim.dining.phase, 'queue');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
+  }
+  assert.ok(brawls >= 30 && brawls <= 70, '5% chance should produce roughly 50 brawls in 1000 arrivals');
+  assert.equal(losers.size, 2);
+  assert.ok(losers.get(waiting.id) / brawls > 0.3 && losers.get(waiting.id) / brawls < 0.7,
+    'each participant should lose roughly half of brawls');
+  const victim = savedBrawl.people.find((p) => p.knockoutCause === 'toiletBrawl');
+  const carrier = savedBrawl.crew[0];
+  savedBrawl.upgrades.bodySnatch = true;
+  Object.assign(carrier, { state: 'idle', floor: victim.floor, x: victim.x });
+  assert.equal(sim.startBodySnatch(savedBrawl, carrier.id, 'person', victim.id, 5, 250).ok, true);
+  until(savedBrawl, () => victim.floor === 5, 20);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(savedBrawl)));
+  victim.knockoutT = 0.05;
+  advance(savedBrawl, 0.1);
+  assert.notEqual(victim.state, 'knockedOut');
+  until(savedBrawl, () => victim.floor === 4 && victim.state === 'dining', 60);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(savedBrawl)));
+  const low = structuredClone(base);
+  low.shp = 3000;
+  for (let seed = 0; seed < 100; seed++) {
+    const state = structuredClone(low);
+    state.seed = seed;
+    advance(state, 0.05);
+    assert.ok(!state.people.some((p) => p.knockoutCause === 'toiletBrawl'));
+  }
+  const state = structuredClone(base);
+  state.seed = 123;
+  advance(state, 0.05);
+  const initial = state.events.filter((event) => /toilet queue brawl/.test(event.text || '')).length;
+  advance(state, 5);
+  assert.equal(state.events.filter((event) => /toilet queue brawl/.test(event.text || '')).length, initial);
+});
+
 test('all staff roles can complete a 15-second WC break for exactly 15 stamina, capped at their maximum', () => {
   for (const role of ['manager', 'janitor', 'technician', 'medic', 'security']) {
     const s = setup();
