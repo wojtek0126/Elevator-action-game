@@ -1,0 +1,294 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+const opts = { noPeople: true, noIncidents: true };
+
+function setup() {
+  const s = sim.createState(44);
+  s.day = 2;
+  s.minutes = config.TUNING.invasionStartSeconds * config.TUNING.gameMinutesPerSecond;
+  s.money = 100000;
+  s.upgrades.starPatrol = true;
+  sim.step(s, 0, { noPeople: true });
+  s.incidents = s.incidents.filter((inc) => !['santa', 'grinch'].includes(inc.type));
+  assert.equal(sim.callStarPatrol(s, s.crew[0].id).ok, true);
+  const patrol = s.invasion.patrol;
+  patrol.phase = 'hunt';
+  patrol.members.forEach((m) => Object.assign(m, { floor: 4, x: 200 }));
+  s.invasion.aliens.forEach((a) => Object.assign(a, { state: 'ko', koT: 9999, floor: 8, x: 300 }));
+  return { s, patrol, captain: patrol.members[0] };
+}
+function levelCaptain(s, m) {
+  s.patrolXp.captain = m.xp = 25;
+  m.level = 3;
+  m.maxHp = m.maxStamina = 240;
+  m.stamina = 240;
+}
+function tick(s, seconds = 0.1) { sim.advance(s, seconds, opts); }
+
+function linkedVisitor(s, type) {
+  if (type === 'drugvisitor') s.day = 11;
+  const person = sim.spawnPerson(s, 4, 0, type === 'furious' ? 'regular' : type);
+  Object.assign(person, { floor: 4, x: 208, state: 'waiting' });
+  if (type === 'furious') {
+    person.disappointments = config.TUNING.furiousAfter;
+    sim.makeFurious(s, person);
+  }
+  const incident = s.incidents.find((inc) => inc.type === type && inc.person === person.id);
+  return { person, incident };
+}
+
+test('linked incidents resolve to the real person for knockout and recovery', () => {
+  for (const type of ['drunk', 'drugvisitor', 'furious']) {
+    const { s, captain } = setup();
+    const { person, incident } = linkedVisitor(s, type);
+    Object.assign(person, { ratFleeT: 2, ratFleeX: 350 });
+    incident.x = 340;
+    assert.equal(sim.patrolNpcTarget(s, 'incident', incident.id), person);
+    assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind: 'incident', target: incident.id }).ok, true);
+    assert.deepEqual(captain.order, { type: 'npcKnockout', kind: 'person', target: person.id });
+    const legacy = JSON.parse(sim.serialize(s));
+    Object.assign(legacy.invasion.patrol.members[0].order, { kind: 'incident', target: incident.id });
+    assert.deepEqual(sim.deserialize(JSON.stringify(legacy)).invasion.patrol.members[0].order, captain.order);
+    tick(s);
+    assert.equal(person.state, 'knockedOut', type);
+    assert.equal(person.knockoutCause, 'patrol');
+    assert.equal(incident.knockoutT, undefined);
+    assert.equal(incident.x, person.x);
+    assert.equal(person.ratFleeT, undefined);
+    const x = person.x;
+    tick(s, 1);
+    assert.equal(person.x, x);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    person.knockoutT = 0.01;
+    tick(s);
+    assert.notEqual(person.state, 'knockedOut');
+    assert.ok(s.incidents.includes(incident));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('intimidated linked visitors escape, clean their incidents and dismiss responders', () => {
+  for (const type of ['drunk', 'drugvisitor', 'furious']) {
+    const { s, captain } = setup();
+    levelCaptain(s, captain);
+    const { person, incident } = linkedVisitor(s, type);
+    Object.assign(person, { ratFleeT: 2, ratFleeX: 350 });
+    assert.equal(sim.callService(s, 'police').ok, true);
+    const officer = s.responders.find((r) => r.kind === 'police' && r.inc === incident.id);
+    assert.ok(officer, type);
+    const worker = s.crew[0];
+    assert.equal(sim.commandCrew(s, worker.id, 4, person.x, { type: 'incident', id: incident.id }), true);
+    assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcIntimidate', kind: 'incident', target: incident.id }).ok, true);
+    tick(s);
+    assert.equal(person.state, 'fleeLobby', type);
+    assert.equal(person.ratFleeT, undefined);
+    assert.ok(!s.incidents.includes(incident));
+    assert.notEqual(worker.task, incident.id);
+    assert.notEqual(worker.goal?.intent?.id, incident.id);
+    assert.ok(['leaving', 'departing'].includes(officer.phase));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    for (let i = 0; i < 500 && person.floor === 4; i++) tick(s);
+    assert.notEqual(person.floor, 4);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('knocking out a seated drug-affected visitor keeps recovery and saves consistent', () => {
+  const { s, captain } = setup();
+  const { person, incident } = linkedVisitor(s, 'drugvisitor');
+  Object.assign(person, { state: 'sitting', ratFleeT: 2, ratFleeX: 350 });
+  Object.assign(incident, { mode: 'sitting', sitT: 10 });
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind: 'incident', target: incident.id }).ok, true);
+  tick(s);
+  assert.equal(person.state, 'knockedOut');
+  assert.equal(incident.mode, 'roaming');
+  assert.equal(incident.sitT, 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  person.knockoutT = 0.01;
+  sim.step(s, 0.01, opts);
+  assert.equal(person.state, 'walkOut');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('linked incidents cannot bypass protected, missing or detained people', () => {
+  const { s, captain } = setup();
+  const staff = sim.spawnPerson(s, 4, 0, 'staff');
+  staff.disappointments = config.TUNING.furiousAfter;
+  const furious = sim.makeFurious(s, staff);
+  const command = (incident) => sim.patrolCommand(s, captain.id,
+    { type: 'npcKnockout', kind: 'incident', target: incident.id });
+  assert.equal(command(furious).ok, false);
+  const { person, incident } = linkedVisitor(s, 'drunk');
+  incident.detained = true;
+  assert.equal(command(incident).ok, false);
+  delete incident.detained;
+  s.people = s.people.filter((p) => p !== person);
+  assert.equal(command(incident).ok, false);
+});
+
+test('police can capture a patrol-knocked-out linked visitor without stale knockout state', () => {
+  const { s, captain } = setup();
+  const { person, incident } = linkedVisitor(s, 'drugvisitor');
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind: 'incident', target: incident.id }).ok, true);
+  tick(s);
+  assert.equal(person.state, 'knockedOut');
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const officer = s.responders.find((r) => r.kind === 'police' && r.inc === incident.id);
+  Object.assign(officer, { phase: 'work', floor: person.floor, x: person.x, state: 'idle',
+    work: config.TUNING.policeCatchSeconds - 0.01 });
+  tick(s);
+  assert.equal(officer.phase, 'escort');
+  assert.equal(person.state, 'escorted');
+  assert.equal(person.knockoutT, undefined);
+  assert.equal(person.knockoutState, undefined);
+  assert.equal(person.knockoutCause, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('patrol pursues visitors, knocks them out and rejects staff, animals and Daniel', () => {
+  const { s, captain } = setup();
+  const visitor = sim.spawnPerson(s, 4, 0, 'celebrity');
+  Object.assign(visitor, { floor: 4, x: 225, state: 'waiting' });
+  const order = (kind, target) => sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind, target: target.id });
+  const staff = sim.spawnPerson(s, 4, 0, 'staff');
+  const dog = sim.spawnPerson(s, 4, 0, 'dog');
+  const daniel = sim.addIncident(s, 'daniel', 4, 350);
+  assert.equal(order('person', staff).ok, false);
+  assert.equal(order('person', dog).ok, false);
+  assert.equal(order('incident', daniel).ok, false);
+  assert.equal(order('person', visitor).ok, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  visitor.x = 235;
+  for (let i = 0; i < 100 && visitor.state !== 'knockedOut'; i++) tick(s);
+  assert.equal(visitor.state, 'knockedOut');
+  assert.equal(visitor.knockoutCause, 'patrol');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  visitor.knockoutT = 0.01;
+  tick(s);
+  assert.notEqual(visitor.state, 'knockedOut');
+  assert.equal(visitor.knockoutCause, undefined);
+  assert.equal(order('person', visitor).ok, true);
+  s.people = s.people.filter((p) => p !== visitor);
+  tick(s);
+  assert.equal(captain.order, null);
+});
+
+test('intimidation requires Tytus level and stamina and makes targets leave the floor', () => {
+  const { s, captain, patrol } = setup();
+  const victim = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(victim, { floor: 4, x: 207, state: 'waiting' });
+  const cmd = { type: 'npcIntimidate', kind: 'person', target: victim.id };
+  assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, false);
+  levelCaptain(s, captain);
+  assert.equal(sim.patrolCommand(s, patrol.members[1].id, cmd).ok, false);
+  captain.stamina = 19;
+  assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, false);
+  captain.stamina = 100;
+  assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, true);
+  tick(s);
+  assert.equal(victim.state, 'fleeLobby');
+  assert.equal(captain.stamina, 80);
+  assert.ok(['no co?', 'wypierdalać'].includes(captain.say));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 500 && victim.floor === 4; i++) tick(s);
+  assert.notEqual(victim.floor, 4);
+  const special = sim.addIncident(s, 'grinch', 4, captain.x);
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcIntimidate', kind: 'incident', target: special.id }).ok, true);
+  tick(s);
+  assert.ok(special.patrolFlee);
+  const loaded = sim.deserialize(sim.serialize(s));
+  tick(s);
+  tick(loaded);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.incidents.find((inc) => inc.id === special.id).patrolFlee.from = 99;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  for (let i = 0; i < 500 && special.floor === 4; i++) tick(s);
+  assert.notEqual(special.floor, 4);
+  assert.equal(special.patrolFlee, undefined);
+});
+
+test('holiday HP migrates and patrol shooting produces a corpse and drops Grinch loot', () => {
+  for (const [type, hp] of [['santa', 45], ['grinch', 75]]) {
+    const { s, captain } = setup();
+    const target = sim.addIncident(s, type, 4, 210);
+    if (type === 'grinch') Object.assign(target, { loot: 2, presents: [42, 43] });
+    assert.equal(target.hp, hp);
+    const legacy = JSON.parse(sim.serialize(s));
+    delete legacy.incidents.find((i) => i.id === target.id).hp;
+    assert.equal(sim.deserialize(JSON.stringify(legacy)).incidents.find((i) => i.id === target.id).hp, hp);
+    const bad = JSON.parse(sim.serialize(s));
+    bad.incidents.find((i) => i.id === target.id).hp = hp + 1;
+    assert.throws(() => sim.deserialize(JSON.stringify(bad)));
+    assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcShoot', kind: 'incident', target: target.id }).ok, true);
+    for (let i = 0; i < 1000 && s.incidents.includes(target); i++) tick(s);
+    assert.ok(!s.incidents.includes(target));
+    assert.ok(s.incidents.some((i) => i.type === 'corpse' && i.victim === config.INCIDENTS[type].name));
+    if (type === 'grinch') assert.equal(s.reindeerGifts.filter((p) => [42, 43].includes(p.money)).length, 2);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('Grinch knockout drops loot and police can take the unconscious target', () => {
+  const { s, captain } = setup();
+  const grinch = sim.addIncident(s, 'grinch', 4, 205, { presents: [42], loot: 1 });
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind: 'incident', target: grinch.id }).ok, true);
+  tick(s);
+  assert.equal(grinch.knockoutCause, 'patrol');
+  assert.equal(grinch.loot, 0);
+  assert.ok(s.reindeerGifts.some((gift) => gift.money === 42));
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const officer = s.responders.find((r) => r.kind === 'police' && r.inc === grinch.id);
+  Object.assign(officer, { phase: 'work', floor: 4, x: grinch.x, state: 'idle', work: 0 });
+  tick(s);
+  assert.equal(officer.phase, 'escort');
+  assert.equal(officer.dragging, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('orders wait for riders, reject forged targets and survive a disappearing target', () => {
+  const { s, captain } = setup();
+  const visitor = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(visitor, { floor: 4, x: 230, state: 'waiting' });
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcKnockout', kind: 'person', target: visitor.id }).ok, true);
+  const cab = s.elevators[0];
+  visitor.state = 'riding';
+  visitor.elev = cab.id;
+  cab.riders.push(visitor.id);
+  tick(s);
+  assert.equal(captain.order?.target, visitor.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.people.find((p) => p.id === visitor.id).kind = 'staff';
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  cab.riders = cab.riders.filter((id) => id !== visitor.id);
+  s.people = s.people.filter((p) => p !== visitor);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  tick(s);
+  assert.equal(captain.order, null);
+});
+
+test('shooting cancels a police response and the coroner can collect the corpse', () => {
+  const { s, captain } = setup();
+  const santa = sim.addIncident(s, 'santa', 4, 205, { hp: 5 });
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const officer = s.responders.find((r) => r.kind === 'police' && r.inc === santa.id);
+  assert.equal(sim.patrolCommand(s, captain.id, { type: 'npcShoot', kind: 'incident', target: santa.id }).ok, true);
+  for (let i = 0; i < 50 && s.incidents.includes(santa); i++) tick(s);
+  assert.ok(!s.incidents.includes(santa));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  tick(s);
+  assert.ok(['leaving', 'departing'].includes(officer.phase));
+  const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === config.INCIDENTS.santa.name);
+  assert.equal(sim.callService(s, 'coroner').ok, true);
+  const coroner = s.responders.find((r) => r.kind === 'coroner' && r.inc === corpse.id);
+  Object.assign(coroner, { phase: 'work', floor: corpse.floor, x: corpse.x, state: 'idle',
+    work: 3.99, t: 0 });
+  tick(s);
+  assert.equal(coroner.phase, 'escort');
+  assert.equal(corpse.escortedBy, coroner.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});

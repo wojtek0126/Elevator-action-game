@@ -358,7 +358,7 @@
       all.addEventListener('click', (event) => {
         selectPatrol('all');
         if (event.detail === 0 || patrolFocusDoubleClick('all', event)) focusPatrol(activeMembers);
-        else $('canvas-hint').textContent = 'Star Patrol selected · click to move, click an alien to shoot.';
+        else $('canvas-hint').textContent = 'Star Patrol selected · click to move, or click an alien or NPC for actions.';
         updateCrew();
       });
       list.appendChild(all);
@@ -374,7 +374,9 @@
           Math.ceil(Math.max(0, C.TUNING.spaceAmbulanceTreatment - ambulance.timer)) + 's' :
           fallen ? awaitingAmbulance ? 'Awaiting space ambulance' : m.draggedBy ? 'Being dragged to rubbish collection' :
           assignedCarrier ? 'Carrier on the way' : 'Fallen: drag to rubbish collection' :
-          m.eatT > 0 ? 'eating a hamburger' : m.order ? m.order.type : 'idle';
+          m.eatT > 0 ? 'eating a hamburger' : m.order ?
+            ({ npcKnockout: locale.t('Knock out NPC'), npcIntimidate: locale.t('Intimidate NPC · 20 stamina'),
+              npcShoot: locale.t('Shoot holiday visitor') }[m.order.type] || m.order.type) : 'idle';
         const burger = !fallen && !reviving && m.stamina <= 0 && !(m.eatT > 0);
         const trick = !fallen && !reviving && m.rank === 'captain' && patrol.holdFire && !patrol.finale;
         const level = Math.max(1, Math.min(9, m.level || 1));
@@ -395,7 +397,7 @@
         card.tabIndex = 0;
         card.setAttribute('role', 'group');
         card.setAttribute('aria-label', m.name + ' · Star Patrol');
-        card.title = locale.t('Double-tap the card to add or remove a member.');
+        card.title = locale.t('Double-tap to select this member alone.');
         card.dataset.crewFocus = 'patrol-card-' + m.id;
         card.addEventListener('click', (event) => {
           const act = event.target.dataset && event.target.dataset.act;
@@ -413,11 +415,11 @@
               focusPatrol([m]);
             } else {
               handlePatrolSelection(m.id, event);
-              $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
+              $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
             }
           } else {
             handlePatrolSelection(m.id, event);
-            $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
+            $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
           }
           updateCrew();
         });
@@ -429,7 +431,7 @@
             return;
           }
           selectPatrol(m.id);
-          $('canvas-hint').textContent = m.name + ' selected · click to move, click an alien to shoot.';
+          $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
           updateCrew();
         });
         list.appendChild(card);
@@ -598,6 +600,7 @@
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
     if (inc.type === 'roaches') return 'bugpatrol';
+    if (inc.type === 'ratinfestation' || inc.type === 'rat' && inc.elev) return 'rodentcontrol';
     if (inc.type === 'petcorpse') return 'petCoroner';
     if ((def.role === null && !availableSecurity(inc).length) ||
         (inc.type === 'ghost' && (inc.knockoutT > 0 ? !incidentCandidates(inc).length : inc.basement)) ||
@@ -608,6 +611,9 @@
   }
   function incidentActionLabel(inc) {
     if (inc.type === 'roaches') return 'BUG PATROL';
+    if (inc.type === 'ratinfestation') return 'RODENT CONTROL';
+    if (inc.type === 'rat' && inc.elev) return 'RODENT CONTROL';
+    if (inc.type === 'rat') return 'CATCH RAT';
     if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'SCRIPTED';
     if (inc.type === 'disruptor') return availableSecurity(inc).length ? 'SECURITY' : 'MANAGER · -50 HP';
     if (['scumbag', 'blobfish', 'dick', 'santa', 'grinch'].includes(inc.type)) {
@@ -809,6 +815,9 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
+      if (inc.type === 'santa' || inc.type === 'grinch') {
+        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : 75);
+      }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
           state.responders.filter((r) => r.team === responder.team && r.inc === inc.id &&
@@ -1447,14 +1456,10 @@
     const doubleTap = !modified && lastPatrolClick?.id === id &&
       event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500;
     if (doubleTap) {
-      selectedPatrol.clear();
-      lastPatrolClick.selection.forEach((memberId) => selectedPatrol.add(memberId));
-      selectPatrol(id, true);
-      lastPatrolClick = null;
+      selectPatrol(id);
     } else {
-      const selection = [...selectedPatrol];
       if (modified || !selectedPatrol.has(id)) selectPatrol(id, modified);
-      lastPatrolClick = modified ? null : { id, time: event.timeStamp, selection };
+      lastPatrolClick = modified ? null : { id, time: event.timeStamp };
     }
     updateCrew();
   }
@@ -1662,6 +1667,34 @@
     return true;
   }
 
+  function patrolNpcMenu(event, point, floor) {
+    const patrol = state.invasion?.patrol;
+    if (!selectedPatrol.size || patrol?.phase !== 'hunt') return false;
+    const candidates = [
+      ...state.people.map((target) => ({ target, kind: 'person' })),
+      ...state.incidents.filter((target) => target.person === undefined).map((target) => ({ target, kind: 'incident' })),
+    ].filter(({ target, kind }) => target.floor === floor && Math.abs(target.x - point.x) < 9 &&
+      sim.patrolNpcTarget(state, kind, target.id))
+      .sort((a, b) => Math.abs(a.target.x - point.x) - Math.abs(b.target.x - point.x));
+    if (!candidates.length) return false;
+    const { target, kind } = candidates[0];
+    const members = patrol.members.filter((m) => selectedPatrol.has(m.id) && m.state === 'active' && m.hp > 0);
+    if (!members.length) return false;
+    const options = [];
+    for (const m of members) {
+      const add = (type, label) => options.push({
+        label: m.name + ' · ' + locale.t(label),
+        run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
+      });
+      add('npcKnockout', 'Knock out NPC');
+      if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+      if (kind === 'incident' && ['santa', 'grinch'].includes(target.type)) add('npcShoot', 'Shoot holiday visitor');
+    }
+    openMenu(event.clientX, event.clientY, options, null);
+    $('canvas-hint').textContent = locale.t('Choose a Star Patrol NPC action.');
+    return true;
+  }
+
   // Left click on the ground with patrol members selected offers "Move here" for the whole selection.
   function patrolMoveMenu(event, point, floor) {
     const count = [...selectedPatrol].length;
@@ -1863,7 +1896,7 @@
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
-      $('canvas-hint').textContent = patrolHead.name + ' selected · click to move, click an alien to shoot.';
+      $('canvas-hint').textContent = patrolHead.name + ' selected · click to move, or click an alien or NPC for actions.';
       updateCrew();
       return;
     }
@@ -1888,6 +1921,7 @@
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
     if (patrolAlienMenu(event, point, floor)) return;
+    if (patrolNpcMenu(event, point, floor)) return;
     if (selectedPatrol.size && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;

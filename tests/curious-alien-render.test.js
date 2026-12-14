@@ -8,6 +8,7 @@ const { sim, render, config } = globalThis.KOE;
 
 function harness() {
   const rectangles = [];
+  const rotations = [];
   function context() {
     let tx = 0, ty = 0, sx = 1, sy = 1, clip = null, path = null;
     const stack = [];
@@ -20,6 +21,7 @@ function harness() {
       },
       translate(x, y) { tx += x * sx; ty += y * sy; },
       scale(x, y) { sx *= x; sy *= y; },
+      rotate(angle) { rotations.push(angle); },
       beginPath() { path = null; },
       rect(x, y, width, height) { path = { x: x + tx, y: y + ty, width, height }; },
       clip() { clip = path; },
@@ -37,8 +39,8 @@ function harness() {
   const state = sim.createState(20);
   state.invasion = { phase: 'active', t: 20, aliens: [] };
   return {
-    renderer, state, rectangles,
-    draw(t = 1, dt = 0) { rectangles.length = 0; renderer.draw(state, t, dt); return rectangles.slice(); },
+    renderer, state, rectangles, rotations,
+    draw(t = 1, dt = 0) { rectangles.length = 0; rotations.length = 0; renderer.draw(state, t, dt); return rectangles.slice(); },
     close() { globalThis.document = previous; },
   };
 }
@@ -46,6 +48,61 @@ function harness() {
 function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
+
+test('Scoorvols have dark age variants, hats and occasional sport shoes', () => {
+  const h = harness();
+  try {
+    const a = alien({ id: 3, type: 'scoorvol', look: 0, cap: 1 });
+    h.state.invasion.aliens = [a];
+    let rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#19191d'));
+    assert.ok(rectangles.some((r) => r.color === '#c62828'));
+    assert.ok(rectangles.some((r) => r.color === '#e5e8e9'));
+    a.look = 2;
+    a.id = 4;
+    a.cap = 2;
+    rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#414247'));
+    assert.ok(rectangles.some((r) => r.color === '#1565c0'));
+    assert.ok(!rectangles.some((r) => r.color === '#e5e8e9'));
+    a.state = 'ko';
+    assert.ok(h.draw().some((r) => r.color === '#414247'));
+  } finally { h.close(); }
+});
+
+test('blast ragdolls visibly rotate crew, patrol and even fatally hit aliens', () => {
+  const h = harness();
+  try {
+    const a = alien({ type: 'scoorvol', state: 'dead', look: 0, cap: 0, blastRagT: 0.3, ragDir: 1 });
+    h.state.invasion.aliens = [a];
+    h.state.invasion.patrol = { phase: 'hunt', members: [{ id: 123, rank: 'captain', floor: 2, x: 220,
+      state: 'active', hp: 100, stamina: 100, blastRagT: 0.3 }] };
+    const crew = h.state.crew[0];
+    Object.assign(crew, { state: 'idle', floor: 2, x: 240, blastRagT: 0.3 });
+    const rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#19191d'), 'fatal alien remains visible during the tumble');
+    assert.ok(h.rotations.filter((angle) => Math.abs(Math.abs(angle) - 1.2) < 1e-8).length >= 3);
+    a.blastRagT = 0;
+    assert.ok(!h.draw().some((r) => r.color === '#19191d'), 'fatal alien disappears after the tumble');
+  } finally { h.close(); }
+});
+
+test('Perveesaurus conversations show the visitor reply and a striking arm', () => {
+  const h = harness();
+  try {
+    const woman = sim.spawnPerson(h.state, 2, 0, 'regular');
+    Object.assign(woman, { gender: 'f', state: 'walkOut', floor: 2, x: 220, face: -1 });
+    const a = alien({ type: 'perveesaurus', x: 210, mode: 'wander', hostage: { phase: 'travel' },
+      pervConversation: { person: woman.id, stage: 'reply', remaining: 1, reply: 'Get lost!', slap: true } });
+    h.state.invasion.aliens = [a];
+    assert.ok(h.draw().some((r) => r.color === '#a32e32' && r.y < h.renderer.feetY(2) - 25),
+      'the visitor response is visible');
+    a.pervConversation.stage = 'answer';
+    const rectangles = h.draw();
+    assert.ok(rectangles.some((r) => r.color === '#f0c9a7' && r.x === woman.x - 8 &&
+      r.y === h.renderer.feetY(2) - 11 && r.width === 5), 'the visitor raises her arm for the slap');
+  } finally { h.close(); }
+});
 
 test('Suckodoodlers have elephant features, cards and their own rocket', () => {
   const h = harness();
@@ -178,7 +235,7 @@ test('door damage slides outward with its panel, clips to the frame and is less 
   } finally { h.close(); }
 });
 
-test('roach dots move on floor tiles and doors, and Bug Patrol sprays green fog without changing state', () => {
+test('roach dots move on floor walls and elevator doors, and Bug Patrol sprays green fog without changing state', () => {
   const h = harness();
   try {
     const e = h.state.elevators[0];
@@ -191,9 +248,33 @@ test('roach dots move on floor tiles and doors, and Bug Patrol sprays green fog 
     const b = h.draw(2);
     const bugs = (rects) => rects.filter((r) => ['#362a1f', '#58412a'].includes(r.color));
     assert.ok(bugs(a).some((r) => r.clip));
-    assert.ok(bugs(a).some((r) => !r.clip));
+    const wallDots = bugs(a).filter((r) => !r.clip);
+    assert.ok(wallDots.length);
+    assert.ok(wallDots.every((r) => r.y >= h.renderer.feetY(2) - config.FLOOR_H + 3 &&
+      r.y <= h.renderer.feetY(2) - 5),
+    'floor infestation dots should stay on their own wall above the floor');
     assert.notDeepEqual(bugs(a).map((r) => [r.x, r.y]), bugs(b).map((r) => [r.x, r.y]));
     assert.ok(a.some((r) => r.color === '#83c957' && r.alpha === 0.35));
+    assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
+test('tiny rats render on infested floors and in elevators without mutating simulation state', () => {
+  const h = harness();
+  try {
+    const e = h.state.elevators[0];
+    const tileNest = sim.addIncident(h.state, 'ratinfestation', 2, 220);
+    const cabNest = sim.addIncident(h.state, 'ratinfestation', 0, 100, { elev: e.id });
+    sim.addIncident(h.state, 'rat', 2, 220, { nestId: tileNest.id, roamT: 2 });
+    sim.addIncident(h.state, 'rat', 0, 100, { nestId: cabNest.id, elev: e.id, roamT: 2 });
+    const before = JSON.stringify(h.state);
+    const a = h.draw(1);
+    const b = h.draw(2);
+    const colors = ['#55483e', '#8e7770', '#d6a49b'];
+    const rodents = (rects) => rects.filter((r) => colors.includes(r.color));
+    assert.ok(rodents(a).some((r) => r.width <= 4 && r.height <= 2));
+    assert.ok(rodents(a).some((r) => r.clip), 'elevator rat should be drawn within the cabin');
+    assert.notDeepEqual(rodents(a).map((r) => [r.x, r.y]), rodents(b).map((r) => [r.x, r.y]));
     assert.equal(JSON.stringify(h.state), before);
   } finally { h.close(); }
 });

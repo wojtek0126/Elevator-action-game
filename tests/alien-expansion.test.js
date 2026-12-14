@@ -344,6 +344,47 @@ test('grenades and bombs use exact fuses and award kill XP and joy only once', (
   }
 });
 
+test('all Patrol explosives throw nearby actors and produce blood fountains', () => {
+  for (const type of ['grenade', 'bomb', 'dynamite', 'mine']) {
+    const { s, m, a } = fight();
+    Object.assign(a, { state: 'active', mode: 'wander', floor: 4, x: 200 });
+    Object.assign(m, { floor: 4, x: 198 });
+    if (type === 'dynamite') a.dynamite = { remaining: 0, owner: m.id };
+    else s.invasion.explosives.push({ id: s.nextId++, type, floor: 4, x: 200,
+      remaining: 0, owner: m.id, armed: type === 'mine', sniffT: 3 });
+    s.events = [];
+    sim.step(s, 0, opts);
+    assert.equal(a.blastRagT, 0.6, type);
+    assert.equal(m.blastRagT, 0.6, type);
+    const blood = s.events.filter((event) => event.kind === 'blood' && event.big);
+    assert.ok(blood.some((event) => event.dir === -1) && blood.some((event) => event.dir === 1), type);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)), type);
+  }
+});
+
+test('explosion fire uses a 3% roll and stays small until extinguished', () => {
+  for (const [seed, expected] of [[366654, true], [273912, false]]) {
+    const { s, p } = fight();
+    for (const a of s.invasion.aliens) Object.assign(a, { floor: 8, x: 300 });
+    for (const m of p.members) Object.assign(m, { floor: 8, x: 300 });
+    s.seed = seed;
+    s.invasion.explosives.push({ id: s.nextId++, type: 'grenade', floor: 4, x: 200,
+      remaining: 0, owner: p.members[0].id, armed: false, sniffT: 0 });
+    sim.step(s, 0, opts);
+    const fire = s.incidents.find((inc) => inc.type === 'fire' && inc.source === 'explosion');
+    assert.equal(!!fire, expected);
+    if (!fire) continue;
+    assert.equal(sim.fireRadius(fire), 4);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    advance(s, T.fireSpreadSeconds + 1);
+    assert.equal(fire.intensity, 1);
+    assert.equal(s.incidents.filter((inc) => inc.type === 'fire').length, 1);
+    s.upgrades.fireSystems = true;
+    assert.equal(sim.useFireSystems(s).ok, true);
+    assert.equal(s.incidents.includes(fire), false);
+  }
+});
+
 test('dynamite requires contact and a valid fuse, survives saves, counts down and explodes on schedule', () => {
   const { s, p, m, a } = fight();
   s.upgrades.patrolDynamite = true;

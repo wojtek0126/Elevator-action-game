@@ -93,7 +93,12 @@ async function exerciseUi() {
   for (let i = 0; i < 2; i++) renderer.canvas.dispatchEvent(new PointerEvent('pointerup', {
     bubbles: true, button: 0, pointerType: 'touch', clientX: rect.left + head.x, clientY: rect.top + head.y,
   }));
-  check(!renderer.view.selectedPatrol.includes(members[0].id) && renderer.view.selectedPatrol.length === 2, 'canvas double-tap selection');
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[0].id, 'canvas double-tap selects only that member');
+  click(cards()[0]);
+  click(cards()[2]);
+  click(cards()[2], 2);
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[1].id,
+    'roster double-click selects only that member');
   click(cards()[0]);
   const e = state.elevators[2];
   e.pos = 8.5;
@@ -142,6 +147,48 @@ async function exerciseUi() {
   check(document.activeElement === autoAttack(), 'auto attack toggle lost keyboard focus');
   autoAttack().click();
   check(!members[0].autoAttack && autoAttack().getAttribute('aria-pressed') === 'false', 'auto attack did not switch off');
+
+  const santa = KOE.sim.addIncident(state, 'santa', 7, 340);
+  Object.assign(members[0], { level: 3, xp: 25 });
+  const openNpc = () => {
+    renderer.focusFloor(santa.floor, santa.x);
+    const point = renderer.worldToScreen(santa.x, renderer.feetY(santa.floor) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+      clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  };
+  openNpc();
+  check(option('Tytus · Knock out NPC') && option('Tytus · Intimidate NPC · 20 stamina') &&
+    option('Tytus · Shoot holiday visitor'), 'holiday NPC actions missing');
+  option('Tytus · Intimidate NPC · 20 stamina').click();
+  check(commands.at(-1).type === 'npcIntimidate' && commands.at(-1).target === santa.id &&
+    commands.at(-1).kind === 'incident', 'NPC action targeted the wrong actor');
+  KOE.locale.setLanguage('pl');
+  openNpc();
+  check(option('Tytus · Zastrasz postać · 20 energii'), 'Polish NPC action missing');
+  KOE.locale.setLanguage('en');
+  state.incidents.splice(state.incidents.indexOf(santa), 1);
+  const drunk = KOE.sim.spawnPerson(state, 7, 0, 'drunk');
+  Object.assign(drunk, { floor: 7, x: 300, state: 'waiting' });
+  const drunkIncident = state.incidents.find((inc) => inc.type === 'drunk' && inc.person === drunk.id);
+  Object.assign(drunkIncident, { floor: 7, x: 350 });
+  const clickFloor = (x) => {
+    renderer.focusFloor(7, x);
+    const point = renderer.worldToScreen(x, renderer.feetY(7) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+      clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  };
+  clickFloor(350);
+  check(!option('Tytus · Knock out NPC'), 'stale linked incident offered a phantom target');
+  clickFloor(300);
+  check(option('Tytus · Knock out NPC'), 'linked visitor action missing');
+  option('Tytus · Knock out NPC').click();
+  check(commands.at(-1).type === 'npcKnockout' && commands.at(-1).kind === 'person' &&
+    commands.at(-1).target === drunk.id, 'linked NPC menu targeted the incident instead of the person');
+  state.incidents.splice(state.incidents.indexOf(drunkIncident), 1);
+  state.people.splice(state.people.indexOf(drunk), 1);
+  Object.assign(members[0], { level: 2, xp: 18 });
 
   const alien = openAlien();
   check(option('Throw grenade · 3s fuse') && option('Drop bomb · 6s fuse') && option('Use dynamite'), 'weapon options');
@@ -502,6 +549,22 @@ async function exerciseUi() {
   click(bugCall);
   check(services.at(-1) === 'bugpatrol' && state.responders.some((r) => r.kind === 'bugpatrol'),
     'infestation card did not dispatch Bug Patrol');
+  const elevatorRatNest = KOE.sim.addIncident(state, 'ratinfestation', 0, 100, { elev: state.elevators[0].id });
+  const elevatorRat = KOE.sim.addIncident(state, 'rat', 0, 108, {
+    nestId: elevatorRatNest.id, elev: state.elevators[0].id,
+  });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const elevatorRatCall = document.querySelector('[data-incident-focus="incident-action-' + elevatorRat.id + '"]');
+  check(elevatorRatCall && !elevatorRatCall.disabled && elevatorRatCall.textContent.includes('RODENT CONTROL'),
+    'elevator rat did not route to Rodent Control');
+  const rats = KOE.sim.addIncident(state, 'ratinfestation', 0, 244);
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const ratCall = document.querySelector('[data-incident-focus="incident-action-' + rats.id + '"]');
+  check(ratCall && !ratCall.disabled && ratCall.textContent.includes('RODENT CONTROL'),
+    'rat infestation did not offer Rodent Control');
+  click(ratCall);
+  check(services.at(-1) === 'rodentcontrol' && state.responders.some((r) => r.kind === 'rodentcontrol'),
+    'rat infestation card did not dispatch Rodent Control');
   state.joyTotal = 100;
   state.shp = 10;
   const converter = () => [...document.querySelectorAll('.shop-row')]

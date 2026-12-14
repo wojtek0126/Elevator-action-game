@@ -963,11 +963,12 @@
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
       return;
     }
-    const moving = p.terror?.fleeing || ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
+    const moving = p.ratFleeT > 0 || p.terror?.fleeing ||
+      ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, face: p.face, profile: moving, stairs: p.state === 'stairs',
       walk: moving ? p.state === 'stairs' || p.state === 'fleeLobby' && p.floor > 0 ? t * 20 + p.id : p.x : 0,
       lying: p.state === 'knockedOut' || !!p.cabinExposure?.fainted, sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating',
-      angry: p.mood <= 0 };
+      angry: p.mood <= 0 || p.pervDisgustT > 0 };
     if (p.dining?.sick) o.skin = '#b7c889';
     if (p.kind === 'ceo') {
       o.shirt = '#1a1a1a';
@@ -1038,6 +1039,7 @@
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
     if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
     if (p.scared > 0 || p.terror) text(ctx, p.terror ? '!!' : '!', p.x - 1, headY - 8, '#ff5252');
+    if (p.ratScreamT > 0) text(ctx, '!!!', p.x - 4, headY - 12, '#ff5252');
     if (p.kind === 'drugvisitor') text(ctx, p.state === 'sitting' ? '...' : '?', p.x - 2, headY - 8, '#cfb7e6');
   }
 
@@ -1144,6 +1146,15 @@
   }
 
   function drawCrew(ctx, c, y, t, knockoutAge) {
+    if (c.blastRagT > 0) {
+      ctx.save();
+      ctx.translate(c.x, y - 4);
+      ctx.rotate((c.face || 1) * Math.sin(c.blastRagT / 0.6 * Math.PI) * 1.2);
+      ctx.translate(-c.x, -(y - 4));
+      const headY = drawCrew(ctx, { ...c, blastRagT: 0 }, y, t, knockoutAge);
+      ctx.restore();
+      return headY;
+    }
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
       face: c.face, profile: c.state === 'walk' || c.state === 'stairs',
       stairs: c.state === 'stairs',
@@ -1988,8 +1999,8 @@
         const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
           r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :
             r.kind === 'ghostbusters' ? '#d9cfb4' : r.kind === 'petCoroner' ? '#408d91' :
-              r.kind === 'bugpatrol' ? '#8ead66' : '#899199';
-        const van = ['ghostbusters', 'petCoroner', 'bugpatrol'].includes(r.kind);
+              r.kind === 'bugpatrol' ? '#8ead66' : r.kind === 'rodentcontrol' ? '#927a5e' : '#899199';
+        const van = ['ghostbusters', 'petCoroner', 'bugpatrol', 'rodentcontrol'].includes(r.kind);
         px(w, x - 16, y - 11, 32, 9, '#161b20');
         px(w, x - 15, y - 10, 30, 7, color);
         px(w, x - (van ? 13 : 10), y - (van ? 17 : 15), van ? 26 : 20, van ? 7 : 6, '#161b20');
@@ -2209,6 +2220,16 @@
               drawPerson(w, recoil ? { ...p, x: p.x + recoil } : p, feetY(pf), t, harasser);
               drawStains(w, p.x, feetY(pf), p.stains, !!C.PERSON_KINDS[p.kind]?.animal, p.state === 'knockedOut');
             }));
+        const pervTalk = s.invasion?.aliens.find((a) => a.state === 'active' && a.pervConversation?.person === p.id)?.pervConversation;
+        if (pervTalk?.stage === 'reply') {
+          alienBubble(w, p.x, feetY(pf) - 30, KOE.locale?.t(pervTalk.reply) || pervTalk.reply, '#a32e32');
+        } else if (pervTalk?.stage === 'answer' && pervTalk.slap && pervTalk.remaining > 0.9) {
+          const face = p.face || 1;
+          px(w, p.x + (face > 0 ? 3 : -8), feetY(pf) - 11, 5, 2, '#f0c9a7');
+          px(w, p.x + (face > 0 ? 7 : -9), feetY(pf) - 13, 2, 4, '#f0c9a7');
+        } else if (p.pervDisgustT > 0) {
+          text(w, KOE.locale?.t('Ugh!') || 'Ugh!', p.x - 6, feetY(pf) - 25, '#e89672');
+        }
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
           drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
         }
@@ -2631,7 +2652,14 @@
       const body = a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
-      if (a.heldBy) {
+      if (a.blastRagT > 0) {
+        g.save();
+        g.translate(Math.round(a.x), fy - 4);
+        g.rotate((a.ragDir || 1) * Math.sin(a.blastRagT / 0.6 * Math.PI) * 1.2);
+        g.translate(-Math.round(a.x), -(fy - 4));
+        body(g, a, t);
+        g.restore();
+      } else if (a.heldBy) {
         g.save();
         g.translate(0, -11);
         body(g, a, t);
@@ -2916,9 +2944,9 @@
           px(g, x + f * 7, y - 16 + Math.floor(t * 4) % 3, 1, 1, '#9ccc65');
         }
       } else {
-        const fur = '#6e5d89';
-        const dark = '#29243b';
-        const light = '#a998bd';
+        const fur = ['#19191d', '#2c2d31', '#414247'][a.look % 3] || '#19191d';
+        const dark = '#0c0d0f';
+        const light = a.look === 2 ? '#64666b' : '#505156';
         if (a.state === 'ko' || a.fallen) {
           px(g, x - 8, y - 5, 16, 5, dark);
           px(g, x - 7, y - 5, 14, 4, fur);
@@ -2929,8 +2957,14 @@
         }
         const st = moving ? hop : 0;
         const bob = a.mode === 'party' ? Math.floor(t * 6 + a.id) % 2 : 0;
-        px(g, x - 3 + st, y - 1 - (a.stairsT > 0 && st ? 2 : 0), 2, 1, '#222');
-        px(g, x + 1 - st, y - 1, 2, 1, '#222');
+        const shoes = a.id % 3 === 0;
+        const shoeY = y - 1 - (a.stairsT > 0 && st ? 2 : 0);
+        px(g, x - 3 + st, shoeY, shoes ? 3 : 2, shoes ? 2 : 1, shoes ? '#e5e8e9' : '#222');
+        px(g, x + 1 - st, y - 1, shoes ? 3 : 2, shoes ? 2 : 1, shoes ? '#e5e8e9' : '#222');
+        if (shoes) {
+          px(g, x - 3 + st, shoeY, 2, 1, '#476b91');
+          px(g, x + 1 - st, y - 1, 2, 1, '#476b91');
+        }
         px(g, x - 6, y - 11 - bob, 12, 8, dark);
         px(g, x - 4, y - 13 - bob, 8, 12, dark);
         px(g, x - 5, y - 10 - bob, 10, 7, fur);
@@ -2974,6 +3008,8 @@
       return PATROL_PL[line] || line;
     };
     const ALIEN_PL = {
+      'Hey girl, hop on my chimney': 'mała wskakuj na komin',
+      'Yes, do that to me': 'tak mi rób',
       zapp: 'jeb z lasera',
       'ZAP!': 'jeb z lasera',
       'AAAH!': 'o kurwa',
@@ -2988,6 +3024,15 @@
       const x0 = Math.round(m.x);
       const y = feetY(m.floor);
       if (m.state === 'reviving') return;
+      if (m.blastRagT > 0) {
+        g.save();
+        g.translate(x0, y - 4);
+        g.rotate((m.face || 1) * Math.sin(m.blastRagT / 0.6 * Math.PI) * 1.2);
+        g.translate(-x0, -(y - 4));
+        drawPatrolMember(g, s, { ...m, blastRagT: 0 }, t);
+        g.restore();
+        return;
+      }
       if (m.state === 'dead' || m.hp === 0) {
         drawHuman(g, x0, y, [0, 0, 0], 'm', { lying: true, shirt: m.rank === 'captain' ? '#c2c2ce' : '#385f2e',
           pants: '#383e48', skin: '#bd8b81' });
@@ -3072,6 +3117,13 @@
         px(g, x + 4 + b, headY + 1 + wobble, 2, 4, suit);
         px(g, x - 5 - b, headY + 1 + wobble, 2, 2, face);
         px(g, x + 4 + b, headY + 1 + wobble, 2, 2, face);
+      } else if (m.highFiveT > 0 && !m.firing) {
+        const side = m.highFiveFace || f;
+        px(g, x + (side > 0 ? 2 : -7), y - 12, 5, 2, suit);
+        px(g, x + (side > 0 ? 6 : -8), y - 15, 2, 4, face);
+      } else if (m.strikeT > 0 && !m.firing) {
+        px(g, x + (f > 0 ? 2 : -9), y - 10, 7, 2, suit);
+        px(g, x + (f > 0 ? 8 : -10), y - 10, 2, 2, face);
       } else {
         px(g, Math.min(gx, gx + f * 6), y - 6, 6, 2, '#2b2b2b');
         px(g, gx + f * 2 - (f < 0 ? 1 : 0), y - 4, 2, 3, '#4a3b2a');
@@ -3214,11 +3266,11 @@
       }
       for (const a of inv.aliens) {
         if (a.cards?.phase === 'pickup' && a.state === 'active') drawMacaoRocket(g, a.x, Math.min(70, a.cards.t * 18), t);
-        if (a.type === 'suckodoodler' && a.state === 'dead' && a.ragT > 0) {
+        if (a.type === 'suckodoodler' && a.state === 'dead' && a.ragT > 0 && !(a.blastRagT > 0)) {
           px(g, a.x - 6, feetY(a.floor) - 3, 12, 3, '#9eaccb');
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
-        if (['dead', 'arrested', 'departed'].includes(a.state)) continue;
+        if (['arrested', 'departed'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
         if (a.cards?.phase === 'using') continue;
         if (a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase)) {
           const toilet = KOE.sim.toiletLocations(s)[a.hostage.toiletIndex];
@@ -3452,6 +3504,20 @@
       if (infested && n && e.phase === 'moving') {
         text(g, KOE.locale.t(['Yuck!', 'What are these bugs?', 'Bleeee!'][Math.floor(t / 3) % 3]), cx - 12, top - 9, '#c5d681');
       }
+      s.incidents.filter((inc) => inc.type === 'rat' && inc.elev === e.id).forEach((rat) => {
+        const rx = cx + 7 + Math.round(Math.sin(t * 4 + rat.id) * 2);
+        const ry = top + 16 + (rat.id % 2);
+        g.save();
+        g.beginPath();
+        g.rect(cx + 2, top + 3, 14, 15);
+        g.clip();
+        px(g, rx - 2, ry, 4, 2, '#55483e');
+        px(g, rx + 1, ry - 2, 2, 2, '#55483e');
+        px(g, rx + 2, ry - 2, 1, 1, '#d6a49b');
+        px(g, rx - 4, ry + 1, 2, 1, '#8e7770');
+        px(g, rx + 2, ry, 1, 1, '#fff3d1');
+        g.restore();
+      });
       if (KOE.sim.minPart(e) < 25) {
         px(g, cx + 1, top + 18, 4, 1, '#70442f');
         px(g, cx + 12, top + 1, 3, 1, '#18191e');
@@ -3520,11 +3586,22 @@
       if (inc.type === 'roaches') {
         if (inc.elev) return;
         for (let i = 0; i < 18; i++) {
-          const x = inc.x - 16 + (i * 7 + Math.floor(t * 3 + i)) % 32;
-          const y = feetY(inc.floor) - 1 - (i * 3 + Math.floor(t * 2 + i)) % 5;
+          const x = inc.x - 15 + (i * 7 + Math.floor(t * 3 + i)) % 30;
+          const y = feetY(inc.floor) - 5 - (i * 5 + Math.floor(t * 4 + i)) % (C.FLOOR_H - 8);
           px(g, x, y, 1 + i % 2, 1, i % 2 ? '#362a1f' : '#58412a');
           if (i % 3 === 0) px(g, x - 1, y - 1, 1, 1, '#58412a');
         }
+        return;
+      }
+      if (inc.type === 'rat') {
+        if (inc.elev) return;
+        const y = feetY(inc.floor) - 1;
+        const twitch = Math.floor(t * 3 + inc.id) % 2;
+        px(g, inc.x - 2, y - 2 + twitch, 4, 2, '#55483e');
+        px(g, inc.x + 1, y - 4 + twitch, 2, 2, '#55483e');
+        px(g, inc.x + 2, y - 4 + twitch, 1, 1, '#d6a49b');
+        px(g, inc.x - 4, y - 1 + twitch, 2, 1, '#8e7770');
+        px(g, inc.x + 2, y - 2 + twitch, 1, 1, '#fff3d1');
         return;
       }
       if (inc.blastRagT > 0) {
@@ -3718,6 +3795,13 @@
           text(g, 'JAM', x - 5, y - 22, Math.floor(t * 3) % 2 ? '#ffb74d' : '#ff7777');
           break;
         case 'fire': {
+          if (inc.source === 'explosion') {
+            const height = 4 + Math.floor(t * 8) % 3;
+            px(g, x - 2, y - height, 4, height, '#e96c24');
+            px(g, x - 1, y - height + 2, 2, height - 2, '#ffdb78');
+            if (inc.foamT > 0) px(g, x - 3, y - 2, 6, 2, '#f4fbff');
+            break;
+          }
           const radius = KOE.sim.fireRadius(inc);
           for (let i = 0; i < Math.ceil(radius / 2); i++) {
             const height = 5 + inc.intensity * 3 + (Math.floor(t * 10) + i * 3) % 8;
@@ -3878,6 +3962,10 @@
             px(g, x + 3, y - 8, 4, 1, '#f0c9a7');
             px(g, x + (strikeFace < 0 ? -7 : 3), y - 13, 5, 1, '#f0c9a7');
             px(g, x + (strikeFace < 0 ? -10 : 6), y - 8, 4, 1, '#f0c9a7');
+          } else if (inc.highFiveT > 0) {
+            const side = inc.highFiveFace || inc.face || 1;
+            px(g, x + (side > 0 ? 3 : -7), y - 13, 4, 2, '#f0c9a7');
+            px(g, x + (side > 0 ? 6 : -8), y - 16, 2, 4, '#f0c9a7');
           }
           break;
         }
@@ -3975,7 +4063,7 @@
     }
 
     function drawIncidentTop(g, s, inc, t) {
-      if (inc.hidden || inc.escortedBy || inc.lift?.phase === 'riding' || inc.type === 'roofdamage') return;
+      if (inc.hidden || inc.escortedBy || inc.lift?.phase === 'riding' || inc.type === 'roofdamage' || inc.type === 'rat') return;
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       if (inc.type === 'grinch' || inc.type === 'towerEngineer' || inc.type === 'towerSaboteur') return;
       const def = C.INCIDENTS[inc.type];
@@ -4060,6 +4148,7 @@
         vending: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
         cleaning: { shirt: '#63a699', pants: '#314b56', cap: '#d8efe8' },
         bugpatrol: { shirt: '#b8d5a1', pants: '#314b36', cap: '#d8efe8' },
+        rodentcontrol: { shirt: '#927a5e', pants: '#493b2c', cap: '#e5d5b8' },
       }[r.kind];
       if (r.phase === 'knockedOut') {
         const age = T.danielKnockoutSeconds - r.knockoutT;

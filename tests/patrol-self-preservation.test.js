@@ -20,6 +20,29 @@ function setup() {
   return { s, p, captain: p.members[0] };
 }
 
+test('Daniel and an idle Patrol member high-five once per encounter without fighting', () => {
+  const { s, p, captain } = setup();
+  p.members.slice(1).forEach((m) => { m.floor = 8; });
+  const daniel = sim.addIncident(s, 'daniel', 4, 208, { targetFloor: 4, targetX: 208 });
+  const hp = captain.hp;
+  const stamina = captain.stamina;
+  sim.step(s, 0, opts);
+  assert.equal(daniel.highFiveT, 0.8);
+  assert.equal(captain.highFiveT, 0.8);
+  assert.equal(captain.hp, hp);
+  assert.equal(captain.stamina, stamina);
+  assert.equal(daniel.knockoutT, undefined);
+  assert.equal(s.events.filter((event) => event.text?.includes('exchange a high five')).length, 1);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  sim.step(s, 0, opts);
+  assert.equal(s.events.filter((event) => event.text?.includes('exchange a high five')).length, 1);
+  captain.x = 260;
+  sim.step(s, 0, opts);
+  captain.x = 200;
+  sim.step(s, 0, opts);
+  assert.equal(s.events.filter((event) => event.text?.includes('exchange a high five')).length, 2);
+});
+
 test('training is bought per member and survives migration and saves', () => {
   const { s, p, captain } = setup();
   assert.equal(sim.buyUpgrade(s, 'patrolSelfPreservation', captain.id).ok, true);

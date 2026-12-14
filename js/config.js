@@ -179,6 +179,7 @@
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
     bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 300, delay: 15, handles: ['roaches'], desc: 'Sprays green insecticide and clears infested areas one by one. Each cleared area removes 50 base SHP plus normal relief, clamped at zero.' },
+    rodentcontrol: { name: 'Rodent Control', icon: '🐀', price: 350, delay: 15, handles: ['ratinfestation', 'rat'], desc: 'Humanely catches rats and clears infested areas one by one.' },
   };
 
   const GHOST_TIERS = {
@@ -315,6 +316,8 @@
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
     roaches: { shp: 15, name: 'Roach infestation', icon: '🪳', role: null, work: 0, desc: 'Bums can infest full bins and elevators at least 75% dirty. Infestations sicken visitors and spread to neighboring tiles every three minutes. Call Bug Patrol.' },
+    ratinfestation: { shp: 12, name: 'Rat infestation', icon: '🐀', role: null, work: 0, desc: 'Bums may infest full bins and dirty elevators with rats. Rats roam the area and can be caught by staff. Call Rodent Control to clear the infestation.' },
+    rat: { shp: 0, name: 'Rat', icon: '🐀', role: 'janitor', work: 2, desc: 'A rat is roaming nearby. Send a janitor or manager to catch it.' },
     overheat: { shp: 12, name: 'Server overheat', icon: '🔥', role: 'technician', work: 6, deadline: 75, desc: 'Servers overheating. Fix it or the elevators black out!' },
     lightsout: { shp: 8, name: 'Lights out', icon: '💡', role: 'technician', work: 6, desc: 'The lights have failed. Send a technician to the B1 engine room to restore them.' },
     intruder: { shp: 15, name: 'Intruder', icon: '🥷', role: 'manager', work: 0, deadline: 100, desc: 'A masked stranger lurks. Call the police; manager can stall him.' },
@@ -590,6 +593,7 @@
     damage: ['Rain found the roof crater, then the wiring. The wiring was not amused.'],
     arson: ['A vandal set the office wastebasket alight. Send help before the flames spread.'],
     alien: ['An alien laser set a litter bin on fire.'],
+    explosion: ['An explosion left a small fire.'],
     funny: ['Someone microwaved a trophy to warm up their career. The break room is on fire.',
       'The office toaster declared war on a bagel. Firefighters are now the referees.',
       'A motivational candle took "burn with ambition" far too literally.',

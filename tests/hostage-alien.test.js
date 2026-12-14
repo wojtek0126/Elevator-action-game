@@ -57,6 +57,62 @@ function patrol(s, floor, x) {
   return p;
 }
 
+test('Perveesaurus conversations pause, resume, and sometimes include a slap', () => {
+  const { s: initial, a: alien } = setup();
+  Object.assign(alien, { floor: 4, x: 200, seen: [] });
+  const visitor = sim.spawnPerson(initial, 4, 0, 'regular');
+  Object.assign(visitor, { gender: 'f', floor: 4, x: 210, state: 'walkOut', tx: 350 });
+  const snapshot = sim.serialize(initial);
+  const cases = new Map();
+  for (let seed = 0; seed < 100 && cases.size < 2; seed++) {
+    const s = sim.deserialize(snapshot);
+    s.seed = seed;
+    sim.step(s, 0.05, opts);
+    const a = s.invasion.aliens.find((other) => other.id === alien.id);
+    if (a.pervConversation) cases.set(a.pervConversation.slap, s);
+  }
+  assert.equal(cases.size, 2, 'seeded encounters include both responses');
+  for (const [slap, s] of cases) {
+    const a = s.invasion.aliens.find((other) => other.id === alien.id);
+    const woman = s.people.find((person) => person.id === visitor.id);
+    const from = woman.x;
+    assert.equal(a.say, 'Hey girl, hop on my chimney');
+    assert.equal(a.pervConversation.stage, 'greeting');
+    advance(s, 1.6);
+    assert.equal(a.pervConversation.stage, 'reply');
+    assert.ok(['Get lost!', 'What a creep!', 'Someone call security!'].includes(a.pervConversation.reply));
+    assert.equal(woman.x, from);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    s.events = [];
+    advance(s, 1.5);
+    if (slap) {
+      assert.equal(a.pervConversation.stage, 'answer');
+      assert.equal(a.say, 'Yes, do that to me');
+      assert.ok(s.events.some((event) => event.kind === 'slap' && event.targetX === a.x));
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+      advance(s, 1.5);
+    }
+    assert.equal(a.pervConversation, undefined);
+    assert.ok(woman.pervDisgustT > 0);
+    advance(s, 0.5);
+    assert.notEqual(woman.x, from, 'the visitor continues on her way');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('Perveesaurus conversation ends safely when the visitor disappears', () => {
+  const { s, a } = setup();
+  const person = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(person, { gender: 'f', floor: 4, x: 210, state: 'walkOut', tx: 350 });
+  Object.assign(a, { floor: 4, x: 200, pervConversation: {
+    person: person.id, stage: 'greeting', remaining: 1, reply: 'Get lost!', slap: false,
+  } });
+  s.people = s.people.filter((other) => other !== person);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  advance(s, 0.1);
+  assert.equal(a.pervConversation, undefined);
+});
+
 test('shift six waves create 50HP aliens and a locked crisis survives saves and times out', () => {
   const { s, a } = setup();
   assert.equal(a.hp, 50);
