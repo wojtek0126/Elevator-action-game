@@ -147,6 +147,45 @@ test('private elevator excludes new passengers and pauses joy during lockdown an
   assert.ok(e.dateT < remaining);
 });
 
+test('waiting passengers cannot trap a private ride in a door loop and are served afterward', () => {
+  const { s, date } = setup(1003);
+  reach(s, () => date.phase === 'riding');
+  const e = s.elevators.find((cab) => cab.id === date.lift);
+  const outsider = sim.spawnPerson(s, 0, date.destination, 'regular');
+  Object.assign(outsider, {
+    elev: e.id, leg: date.destination, state: 'waiting', floor: 0, x: sim.doorX(e.idx), replan: 0,
+  });
+  advance(s, 0.05);
+  assert.ok(e.stops.includes(0));
+  outsider.replan = 100;
+
+  reach(s, () => date.phase === 'celebrating', 45);
+  assert.deepEqual(e.riders, date.ids);
+  assert.equal(outsider.state, 'waiting');
+  reach(s, () => s.lovers === null, 15);
+  reach(s, () => outsider.state === 'riding', 45);
+  assert.ok(e.riders.includes(outsider.id));
+});
+
+test('a priority pickup cannot divert a private ride or discard queued stops', () => {
+  const { s, date } = setup(1003);
+  reach(s, () => date.phase === 'riding');
+  const e = s.elevators.find((cab) => cab.id === date.lift);
+  const manager = s.crew.find((c) => c.role === 'manager');
+  s.upgrades.managerOverride1 = true;
+  Object.assign(manager, { floor: 0, x: sim.doorX(e.idx), state: 'idle' });
+  assert.equal(sim.requestManagerOverride(s, manager.id, e.id).ok, true);
+  const queued = e.floors.find((floor) => floor > 0 && floor !== date.destination);
+  e.stops.push(queued);
+
+  reach(s, () => date.phase === 'celebrating', 45);
+  assert.ok(e.stops.includes(queued));
+  assert.equal(e.managerOverride.manager, manager.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  reach(s, () => s.lovers === null, 15);
+  reach(s, () => e.pos === queued && e.phase === 'open', 60);
+});
+
 test('lovers resume deterministically in every phase and migrate legacy saves', () => {
   const { s, date } = setup(1004);
   for (const phase of ['seeking', 'riding', 'celebrating']) {
