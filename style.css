@@ -63,6 +63,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .speed-button { min-width: 31px; padding: 6px 7px; color: var(--muted); font: 11px ui-monospace, monospace; }
 .speed-button.active { border-color: #567d70; color: var(--mint); background: #20342f; }
 .sidebar { display: grid; gap: 12px; }
+.staff-description { margin: 0; padding: 0 13px 12px; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .crew-list, .incident-list, .elevator-list, .shop-list { display: grid; gap: 6px; padding: 0 11px 10px; }
 .crew-card { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px; border: 1px solid transparent; border-radius: 7px; background: #202a34; text-align: left; }
 .crew-card.selected { border-color: #b5a24f; background: #322f24; }

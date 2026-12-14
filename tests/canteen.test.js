@@ -185,7 +185,7 @@ test('stained human NPCs queue for the nearest working WC and wash off only afte
   const loaded = sim.deserialize(sim.serialize(s));
   assert.equal(loaded.people.find((person) => person.id === p.id).dining.washing, true);
   occupants[0].state = 'waiting';
-  advance(s, 0.05);
+  until(s, () => p.dining.phase === 'using', 3);
   assert.equal(p.dining.phase, 'using');
   assert.equal(sim.toiletOccupancy(s, toilet.floor), config.WC.capacity);
   for (let i = 0; i < 400 && p.stains; i++) advance(s, 0.05);
@@ -631,16 +631,16 @@ test('toilets admit three visitors for 15 seconds and can jam after use on every
       }
       advance(s, 0.05);
       assert.equal(sim.toiletOccupancy(s, toilet.floor), 3);
-      const diverted = visitors.find((p) => p.dining.phase === 'toilet');
+      const waiting = visitors.find((p) => p.dining.phase === 'queue');
       const admitted = visitors.filter((p) => p.dining.phase === 'using');
-      assert.deepEqual(diverted.dining.triedToilets, [toilet.floor]);
-      assert.notEqual(diverted.dining.toilet, toilet.floor);
+      assert.deepEqual(waiting.dining.triedToilets, [toilet.floor]);
+      assert.equal(waiting.dining.toilet, toilet.floor);
       advance(s, 14.95);
       assert.ok(admitted.every((p) => p.dining?.phase === 'using'));
       advance(s, 0.1);
       assert.equal(s.incidents.filter((inc) => inc.type === 'toiletjam').length, 1);
       assert.ok(s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === toilet.floor));
-      assert.ok(admitted.every((p) => p.dining === null));
+      assert.ok(admitted.every((p) => p.dining === null || p.dining.washing));
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     }
   } finally {
@@ -648,16 +648,10 @@ test('toilets admit three visitors for 15 seconds and can jam after use on every
   }
 });
 
-test('a visitor tries two distinct full WCs before seeking an elevator, without waiting or overflowing', () => {
+test('a visitor tries two distinct blocked WCs before seeking an elevator', () => {
   const s = setup();
-  const occupy = (floor) => {
-    for (let i = 0; i < 3; i++) {
-      const p = diner(s);
-      Object.assign(p, { floor, dest: floor, x: 354 });
-      Object.assign(p.dining, { phase: 'using', toilet: floor, timer: 15, triedToilets: [floor] });
-    }
-  };
-  occupy(4);
+  sim.addIncident(s, 'toiletjam', 4, 354);
+  sim.addIncident(s, 'toiletjam', 0, 354);
   const p = diner(s);
   Object.assign(p, { floor: 4, dest: 4, x: 354 });
   Object.assign(p.dining, { phase: 'queue', toilet: 4 });
@@ -666,13 +660,66 @@ test('a visitor tries two distinct full WCs before seeking an elevator, without 
   assert.equal(p.dining.toilet, 0);
   assert.deepEqual(p.dining.triedToilets, [4]);
   until(s, () => p.floor === 0);
-  occupy(0);
   until(s, () => p.dining.phase === 'cab', 10);
-  assert.equal(sim.toiletOccupancy(s, 0), 3);
   assert.equal(p.dining.phase, 'cab');
   assert.deepEqual(p.dining.triedToilets, [4, 0]);
   assert.match(s.events.at(-1).text, /both WCs/);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('visitors visibly queue in arrival order for a full WC and retain their places after saving', () => {
+  const s = setup();
+  const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+  const occupants = Array.from({ length: config.WC.capacity }, () => {
+    const p = diner(s);
+    Object.assign(p, { floor: 4, dest: 4, x: toilet.x });
+    Object.assign(p.dining, { phase: 'using', toilet: 4, timer: 30 });
+    return p;
+  });
+  const waiting = [];
+  for (let i = 0; i < 3; i++) {
+    const p = diner(s, 'staff');
+    Object.assign(p, { floor: 4, dest: 4, x: 300, state: 'walkOut' });
+    Object.assign(p.dining, { phase: 'toilet', toilet: 4 });
+    until(s, () => p.dining.phase === 'queue', 5);
+    waiting.push(p);
+  }
+  advance(s, 2);
+  assert.deepEqual(waiting.map((p) => p.x), [342, 330, 318]);
+  assert.ok(waiting.every((p) => p.dining.phase === 'queue'));
+  assert.equal(sim.toiletOccupancy(s, 4), config.WC.capacity);
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(s, 0, 0);
+    for (const p of waiting) {
+      assert.ok(rectangles.some((r) => r.color === '#1f5fa8' && r.x === p.x - 1 &&
+        r.y === render.feetY(4) - 7 && r.width === 3 && r.height === 4));
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.people.filter((p) => waiting.some((w) => w.id === p.id))
+    .map((p) => p.dining.queueOrder), waiting.map((p) => p.dining.queueOrder));
+  s.people.reverse();
+  for (const state of [s, loaded]) {
+    const queue = waiting.map((p) => state.people.find((person) => person.id === p.id));
+    for (let i = 0; i < queue.length; i++) {
+      state.people.find((p) => p.id === occupants[i].id).state = 'waiting';
+      until(state, () => queue[i].dining.phase === 'using', 5);
+      assert.ok(queue.slice(i + 1).every((p) => p.dining.phase === 'queue'));
+      assert.equal(sim.toiletOccupancy(state, 4), config.WC.capacity);
+    }
+  }
 });
 
 test('all staff roles can complete a 15-second WC break for exactly 15 stamina, capped at their maximum', () => {
@@ -718,7 +765,7 @@ test('staff and visitors share three WC spaces and admission is checked again af
   advance(s, 0.05);
   assert.equal(sim.toiletOccupancy(s, 4), 3);
   assert.equal(sim.visitToilet(s, other.id, 4).ok, false);
-  assert.equal(s.people.filter((p) => p.dining.phase === 'toilet').length, 1);
+  assert.equal(s.people.filter((p) => p.dining.phase === 'queue').length, 1);
   sim.commandCrew(s, c.id, 4, 330);
   assert.equal(sim.toiletOccupancy(s, 4), 2);
   assert.equal(sim.visitToilet(s, other.id, 4).ok, true);
@@ -1246,6 +1293,7 @@ test('invalid dining phases, toilet locations, timers and poisoning counters are
     (save) => { save.people[0].dining.triedToilets = [4, 4]; },
     (save) => { save.people[0].dining.triedToilets = [4, 17, 22]; },
     (save) => { save.people[0].dining.triedToilets = [9]; },
+    (save) => { save.people[0].dining.queueOrder = 1; },
     (save) => { save.people[0].dining.phase = 'using'; save.people[0].dining.toilet = 4; },
     (save) => { save.people[0].kind = 'dog'; },
     (save) => { save.poisoningMilestone = 1; },

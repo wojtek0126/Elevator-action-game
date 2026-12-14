@@ -1065,6 +1065,7 @@
 
   function diningTrip(s, p, phase, floor) {
     p.dining.phase = phase;
+    delete p.dining.queueOrder;
     p.dest = floor;
     p.patience = 100;
     p.waited = 0;
@@ -1181,6 +1182,17 @@
     return toiletLocations(s).some((spot) => spot.floor === floor && !spot.lockedBy) && !toiletJammed(s, floor) &&
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) &&
       toiletOccupancy(s, floor) < C.WC.capacity;
+  }
+
+  function toiletQueue(s, floor) {
+    return s.people.filter((p) => p.floor === floor && p.state === 'dining' && p.dining?.phase === 'queue' &&
+      !p.frozenBy && !p.abandoned && !p.escortedBy)
+      .sort((a, b) => (a.dining.queueOrder ?? Infinity) - (b.dining.queueOrder ?? Infinity) || a.id - b.id);
+  }
+
+  function toiletQueueX(s, floor, index) {
+    const toilet = toiletLocations(s).find((spot) => spot.floor === floor);
+    return Math.max(8, toilet.x - (index + 1) * 12);
   }
 
   function startNPCWash(s, p) {
@@ -1319,6 +1331,7 @@
       p.state = 'dining';
       d.phase = 'queue';
       d.timer = 0;
+      d.queueOrder = s.nextId++;
     } else if (d.phase === 'cabRide') {
       finishToilet(s, p);
     } else if (d.phase === 'leaving') {
@@ -1375,33 +1388,42 @@
       d.timer = Math.max(0, d.timer - dt);
       if (d.timer === 0 || fireActive(s)) seekToilet(s, p);
     } else if (d.phase === 'queue') {
+      if (d.queueOrder === undefined) d.queueOrder = s.nextId++;
       if (!d.washing && !d.triedToilets.includes(p.floor)) d.triedToilets.push(p.floor);
-      if (toiletAvailable(s, p.floor)) {
-        d.phase = 'using';
-        d.timer = C.WC.seconds;
-      } else if (d.washing) {
-        const blocked = toiletJammed(s, p.floor) ||
-          s.incidents.some((inc) => inc.type === 'fire' && inc.floor === p.floor);
-        if (blocked) {
-          const next = toiletLocations(s).filter((spot) => spot.floor !== p.floor && !toiletJammed(s, spot.floor) &&
-            !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor))
-            .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
-          if (next) {
-            d.toilet = next.floor;
-            diningTrip(s, p, 'toilet', next.floor);
+      const blocked = !toiletLocations(s).some((spot) => spot.floor === p.floor && !spot.lockedBy) ||
+        toiletJammed(s, p.floor) || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === p.floor);
+      if (!blocked) {
+        const queue = toiletQueue(s, p.floor);
+        const index = queue.indexOf(p);
+        if (index >= 0) {
+          const toilet = toiletLocations(s).find((spot) => spot.floor === p.floor);
+          const target = index === 0 && toiletAvailable(s, p.floor) ? toilet.x : toiletQueueX(s, p.floor, index);
+          if (walk(p, target, T.walkSpeed, dt, s) && target === toilet.x) {
+            d.phase = 'using';
+            d.timer = C.WC.seconds;
+            delete d.queueOrder;
           }
+        }
+      } else if (d.washing) {
+        const next = toiletLocations(s).filter((spot) => spot.floor !== p.floor && !toiletJammed(s, spot.floor) &&
+          !spot.lockedBy && !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor))
+          .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
+        if (next) {
+          d.toilet = next.floor;
+          diningTrip(s, p, 'toilet', next.floor);
         }
       } else if (d.triedToilets.length < 2) {
         const next = toiletLocations(s).filter((spot) => !d.triedToilets.includes(spot.floor))
           .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
         d.toilet = next.floor;
-        emit(s, 'info', p.name + ' found the WC full or unavailable and is trying another toilet.');
+        emit(s, 'info', p.name + ' found the WC unavailable and is trying another toilet.');
         diningTrip(s, p, 'toilet', next.floor);
       } else {
         d.phase = 'cab';
+        delete d.queueOrder;
         d.timer = 0;
         d.cab = null;
-        emit(s, 'alarm', p.name + ' found both WCs full or unavailable and is looking for an elevator restroom.');
+        emit(s, 'alarm', p.name + ' found both WCs unavailable and is looking for an elevator restroom.');
       }
     } else if (d.phase === 'using') {
       d.timer = Math.max(0, d.timer - dt);
@@ -2111,7 +2133,7 @@
         }
         if (p.staffId && !p.dining) p.tx = p.blackoutEvac ? 10 : p.staffTargetX;
         if (p.dining) p.tx = p.dining.phase === 'canteen' ? C.CANTEEN.x :
-            p.dining.phase === 'toilet' ? toiletLocations(s).find((spot) => spot.floor === p.dest).x :
+            p.dining.phase === 'toilet' ? toiletQueueX(s, p.dest, toiletQueue(s, p.dest).length) :
             p.dining.phase === 'leaving' ? 10 : p.tx;
         if (walk(p, p.tx, walkSpeed, dt, s)) {
           if (p.dining) {
@@ -7133,7 +7155,8 @@
         if (waste.phase === 'disembarking') {
           waste.phase = 'descending';
           delete waste.exitCrew;
-        } else if (waste.phase === 'descending') waste.phase = 'collecting';
+        } else if (waste.phase === 'descending') waste.phase = 'arriving';
+        else if (waste.phase === 'arriving') waste.phase = 'collecting';
         else if (waste.phase === 'collecting') {
           if (waste.porkBags) emit(s, 'good', 'The rubbish collector collected Porkhead.');
           waste.bags = 0;
@@ -13833,6 +13856,8 @@
       (d.toilet === null || toiletLocations(s).some((spot) => spot.floor === d.toilet)) &&
       (d.cab === null || C.ELEVATORS.some((cab) => cab.id === d.cab)) &&
       typeof d.sick === 'boolean' && typeof d.vomitNext === 'boolean' &&
+      (d.queueOrder === undefined || d.phase === 'queue' && Number.isInteger(d.queueOrder) &&
+        d.queueOrder > 0 && d.queueOrder < s.nextId) &&
       Number.isFinite(d.timer) && d.timer >= 0 && d.timer <= 30 &&
       Number.isFinite(d.messT) && d.messT >= 0 && d.messT <= 5 &&
       (d.washing === undefined || d.washing === true &&
@@ -14578,7 +14603,7 @@
         !s.bins.every((bin, i) => position(bin) && bin.floor === i + C.MIN_FLOOR && bin.x === C.BIN_X &&
           Number.isInteger(bin.fill) && bin.fill >= 0 && bin.fill <= C.BIN_CAPACITY && typeof bin.dirty === 'boolean' &&
           (bin.porkBag === undefined || bin.porkBag === true && bin.fill > 0)) ||
-        !object(s.waste) || !['idle', 'disembarking', 'descending', 'collecting', 'ascending'].includes(s.waste.phase) ||
+        !object(s.waste) || !['idle', 'disembarking', 'descending', 'arriving', 'collecting', 'ascending'].includes(s.waste.phase) ||
         !Number.isInteger(s.waste.bags) || s.waste.bags < 0 ||
         !Number.isInteger(s.waste.queued) || s.waste.queued < 0 ||
         (s.waste.phase === 'disembarking' ? (!Number.isInteger(s.waste.exitCrew) ||
