@@ -3017,7 +3017,19 @@
         }
       });
     }
-    if (inc.type === 'corpse') s.crew = s.crew.filter((c) => c.id !== inc.crewVictim);
+    if (inc.type === 'corpse') {
+      s.crew = s.crew.filter((c) => c.id !== inc.crewVictim);
+      if (inc.sceneVictim && ['collected by the coroner', 'loaded into the Morgue Patrol pickup'].includes(how)) {
+        const rewards = { [C.INCIDENTS.santa.name]: 100, [C.INCIDENTS.grinch.name]: 500,
+          [C.INCIDENTS.blobfish.name]: 250, [C.INCIDENTS.dick.name]: 250 };
+        const reward = rewards[inc.victim] ?? (Object.values(ALIEN_NAMES).includes(inc.victim) ? 200 : 0);
+        if (reward) {
+          s.money += reward;
+          s.stats.moneyDay += reward;
+          emit(s, 'good', 'Corpse collection payout: $' + reward + ' for ' + inc.victim + '.', { floor: inc.floor, x: inc.x });
+        }
+      }
+    }
     if (inc.type === 'petcorpse' && inc.animalId !== null) s.people = s.people.filter((p) => p.id !== inc.animalId);
     const def = C.INCIDENTS[inc.type];
     if (inc.type === 'trapped' || inc.type === 'malfunction') {
@@ -5746,6 +5758,12 @@
       return callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' };
     }
     const caller = freeCrewId === undefined ? null : s.crew.find((c) => c.id === freeCrewId);
+    if (kind === 'morguepatrol' && (s.over || s.won || s.dayEnded)) {
+      return { ok: false, msg: 'Morgue Patrol requires an active shift.' };
+    }
+    if (kind === 'morguepatrol' && s.responders.some((r) => r.kind === kind)) {
+      return { ok: false, msg: 'Morgue Patrol is already on site.' };
+    }
     if (freeCrewId !== undefined) {
       if (kind !== 'rescue' && kind !== 'ambulance') return { ok: false, msg: 'That service has no free crew call.' };
       const status = crewAbilityStatus(s, caller, kind);
@@ -5774,7 +5792,7 @@
     }
     const inc = needs[0];
     unlockAchievement(s, 'service:' + kind);
-    const size = kind === 'ghostbusters' ? spectralTeamSize(s) : 1;
+    const size = kind === 'morguepatrol' ? 3 : kind === 'ghostbusters' ? spectralTeamSize(s) : 1;
     const team = size > 1 ? s.nextId : null;
     for (let i = 0; i < size; i++) {
       const target = kind === 'ghostbusters' ? needs[i % needs.length] : needs[i];
@@ -5796,6 +5814,7 @@
         waitT: 0,
       };
       if (team !== null) r.team = team;
+      if (kind === 'morguepatrol') r.loaded = 0;
       r.x = responderVehicleX(r);
       if (target && target.responder === null) {
         target.responder = r.id;
@@ -5980,7 +5999,7 @@
       a.x = clamp(r.x + (r.state === 'riding' ? 0 : r.dragging ? -(r.face || 1) * 8 : 8), 0, C.WORLD_W);
       a.state = r.state === 'riding' ? 'riding' : 'escorted';
     }
-    if (r.kind === 'ambulance' || r.kind === 'coroner') {
+    if (['ambulance', 'coroner', 'morguepatrol'].includes(r.kind)) {
       const victim = s.people.find((p) => p.id === inc.personVictim) ||
         s.crew.find((c) => c.id === inc.crewVictim);
       if (victim) {
@@ -6232,6 +6251,7 @@
     const trafficBlocked = patrolBlocksTraffic(s);
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
+      if (r.loadT > 0) r.loadT = Math.max(0, r.loadT - dt);
       if (['arriving', 'departing'].includes(r.phase)) {
         const manager = trafficManager(s, r);
         if (manager) r.trafficHold = manager.id;
@@ -6287,7 +6307,9 @@
       }
       if (r.team && r.phase === 'standby') {
         if (r.scared) continue;
-        const target = spectralTarget(s, r);
+        const target = r.kind === 'morguepatrol' ?
+          s.incidents.find((inc) => C.SERVICES.morguepatrol.handles.includes(inc.type) && inc.responder === null) :
+          spectralTarget(s, r);
         if (!target) continue;
         r.inc = target.id;
         if (target.responder === null) target.responder = r.id;
@@ -6336,7 +6358,7 @@
       }
       let inc = s.incidents.find((other) => other.id === r.inc &&
         (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained)));
-      if (!inc && ['ghostbusters', 'firebrigade', 'bugpatrol', 'rodentcontrol'].includes(r.kind) && !['leaving', 'box'].includes(r.phase)) {
+      if (!inc && ['ghostbusters', 'firebrigade', 'bugpatrol', 'rodentcontrol', 'morguepatrol'].includes(r.kind) && !['leaving', 'box', 'escort'].includes(r.phase)) {
         inc = r.kind === 'ghostbusters' ? spectralTarget(s, r) :
           s.incidents.find((other) => C.SERVICES[r.kind].handles.includes(other.type) && other.responder === null);
         if (inc) {
@@ -6371,9 +6393,15 @@
         const exiting = travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt);
         syncPoliceEscort(s, r);
         if (exiting) {
-          if (r.phase === 'escort' && inc) resolveIncident(s, inc, r.kind === 'police' ?
-            'escorted to the police car' : r.kind === 'coroner' ?
-              'collected by the coroner' : 'taken to hospital by paramedics');
+          if (r.phase === 'escort' && inc) {
+            if (r.kind === 'morguepatrol') {
+              r.loaded++;
+              r.loadT = 0.7;
+            }
+            resolveIncident(s, inc, r.kind === 'police' ?
+              'escorted to the police car' : r.kind === 'morguepatrol' ? 'loaded into the Morgue Patrol pickup' :
+                r.kind === 'coroner' ? 'collected by the coroner' : 'taken to hospital by paramedics');
+          }
           if (r.phase === 'box') {
             delete r.boxTier;
             r.phase = r.team ? 'standby' : 'travel';
@@ -6477,7 +6505,7 @@
         Object.assign(r, { phase: 'leaving', state: 'idle', goal: null, work: 0 });
         continue;
       }
-      if (r.kind === 'ambulance' || r.kind === 'coroner') {
+      if (['ambulance', 'coroner', 'morguepatrol'].includes(r.kind)) {
         inc.escortedBy = r.id;
         inc.timer = null;
         clearIncidentAssignments(s, inc);
@@ -6506,6 +6534,11 @@
     for (const team of teams) {
       const fighters = s.responders.filter((r) => r.team === team);
       if (!fighters.every((r) => r.phase === 'standby')) continue;
+      if (fighters[0].kind === 'morguepatrol') {
+        if (s.incidents.some((inc) => C.SERVICES.morguepatrol.handles.includes(inc.type) && inc.responder === null)) continue;
+        fighters.forEach((r) => Object.assign(r, { phase: 'departing', t: 2, goal: null }));
+        continue;
+      }
       if (fighters.some((r) => !r.scared) && s.incidents.some((inc) => inc.type === 'ghost' && inc.responder === null)) continue;
       if (fighters.every((r) => r.scared)) emit(s, 'alarm', 'All spectral fighters fled. Call the cleanup crew again.');
       fighters.forEach((r) => Object.assign(r, { phase: 'departing', t: 2, goal: null }));
@@ -13161,7 +13194,7 @@
         i.severity === 'serious' && Number.isInteger(i.crewVictim) && !i.stabilized && Number.isFinite(i.timer))) &&
       (i.policeVictim === undefined || (i.policeVictim === true && i.sceneVictim === true && i.type === 'corpse')) &&
       (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null &&
-        (i.policeVictim === true || ['Silas Voss', ...HOLIDAY_TYPES.map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
+        (i.policeVictim === true || ['Silas Voss', ...['blobfish', 'dick', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
       (i.type !== 'dispenserfault' || (Number.isInteger(i.dispenser) && s.dispensers?.[i.dispenser]?.broken === true &&
         s.dispensers[i.dispenser].floor === i.floor && s.dispensers[i.dispenser].x === i.x)) &&
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
@@ -13200,10 +13233,14 @@
         Number.isFinite(r.knockoutT) && r.knockoutT > 0 && r.knockoutT <= T.danielKnockoutSeconds : r.knockoutT === undefined) &&
       (r.dragging === undefined || (r.dragging === true && r.kind === 'police' && r.phase === 'escort' &&
         s.incidents.some((inc) => inc.id === r.inc && inc.type === 'grinch' && inc.knockoutT > 0))) &&
-      (r.team === undefined ? r.phase !== 'standby' :
-        r.kind === 'ghostbusters' && Number.isInteger(r.team) && r.team > 0 &&
+      (r.loaded === undefined ? r.kind !== 'morguepatrol' :
+        r.kind === 'morguepatrol' && Number.isInteger(r.loaded) && r.loaded >= 0) &&
+      (r.loadT === undefined || r.kind === 'morguepatrol' && Number.isFinite(r.loadT) && r.loadT >= 0 && r.loadT <= 0.7) &&
+      (r.team === undefined ? r.phase !== 'standby' && r.kind !== 'morguepatrol' :
+        ['ghostbusters', 'morguepatrol'].includes(r.kind) && Number.isInteger(r.team) && r.team > 0 &&
         s.responders.some((other) => other.id === r.team && other.team === r.team) &&
-        s.responders.filter((other) => other.team === r.team).length <= 4 &&
+        (r.kind === 'morguepatrol' ? s.responders.filter((other) => other.team === r.team && other.kind === r.kind).length === 3 :
+          s.responders.filter((other) => other.team === r.team).length <= 4) &&
         (r.phase !== 'standby' || (r.floor === C.MIN_FLOOR && r.x === responderVehicleX(r) && r.state === 'idle' && r.inc === null))) &&
       (r.phase !== 'departing' || (r.floor === C.MIN_FLOOR && r.t > 0 && r.t <= 2 && r.state === 'idle')) &&
       (r.phase === 'box' ? r.kind === 'ghostbusters' && Number.isInteger(r.boxTier) && r.boxTier >= 1 && r.boxTier <= 4 :
@@ -13223,11 +13260,11 @@
       (r.liftTarget === null || (Number.isInteger(r.liftTarget) && r.liftTarget >= C.MIN_FLOOR && r.liftTarget < C.FLOORS)) &&
       (!['waitLift', 'riding'].includes(r.state) || (r.goal && r.liftId !== null && r.liftTarget !== null)) &&
       (r.state !== 'riding' || s.elevators.some((e) => e.id === r.liftId && e.riders.includes(r.id))) &&
-      (r.phase !== 'escort' || (['police', 'ambulance', 'coroner'].includes(r.kind) &&
+      (r.phase !== 'escort' || (['police', 'ambulance', 'coroner', 'morguepatrol'].includes(r.kind) &&
         s.incidents.some((inc) => inc.id === r.inc && inc.escortedBy === r.id && inc.responder === r.id &&
           (C.SERVICES[r.kind].handles.includes(inc.type) || (r.kind === 'police' && inc.detained)))));
     const validEscort = (a) => a.escortedBy === undefined || (Number.isInteger(a.escortedBy) &&
-      s.responders.some((r) => r.id === a.escortedBy && ['police', 'ambulance', 'coroner'].includes(r.kind) && r.phase === 'escort' &&
+      s.responders.some((r) => r.id === a.escortedBy && ['police', 'ambulance', 'coroner', 'morguepatrol'].includes(r.kind) && r.phase === 'escort' &&
         s.incidents.some((inc) => inc.id === r.inc && inc.escortedBy === r.id &&
           (inc.id === a.id || inc.person === a.id))) &&
       (a.state === 'escorted' || a.state === 'riding'));

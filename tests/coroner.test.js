@@ -4,6 +4,7 @@ require('../js/config.js');
 require('../js/sim.js');
 const { sim, config } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
+const pickupX = (r) => [32, 68, 308, 346][(r.team ?? r.id) % 4];
 
 function seriousInjury(s, role = 'janitor') {
   const c = s.crew.find((worker) => worker.role === role);
@@ -117,4 +118,83 @@ test('body age and coroner progress survive save/load and shift changes', () => 
   const corpse = s.incidents.find((inc) => inc.type === 'corpse');
   corpse.crewVictim = 999999;
   assert.throws(() => sim.deserialize(sim.serialize(s)), /Invalid or incompatible/);
+});
+
+test('Morgue Patrol has three collectors, one visit and includes animal bodies', () => {
+  let s = sim.createState(22);
+  s.money = 10000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  for (let i = 0; i < 4; i++) sim.addIncident(s, 'corpse', 2 + i, 220, {
+    victim: 'Curvinox', crewVictim: null, sceneVictim: true, timer: null,
+  });
+  sim.addIncident(s, 'petcorpse', 3, 240, { animal: 'cat', animalId: null });
+  assert.equal(sim.callService(s, 'morguepatrol').ok, true);
+  assert.equal(sim.callService(s, 'morguepatrol').ok, false);
+  let members = s.responders.filter((r) => r.kind === 'morguepatrol');
+  assert.equal(members.length, 3);
+  assert.equal(new Set(members.map((r) => r.team)).size, 1);
+  assert.equal(new Set(members.map((r) => r.x)).size, 1);
+  const bad = JSON.parse(sim.serialize(s));
+  bad.responders.pop();
+  assert.throws(() => sim.deserialize(JSON.stringify(bad)));
+  s = sim.deserialize(sim.serialize(s));
+  members = s.responders.filter((r) => r.kind === 'morguepatrol');
+  for (const r of members) {
+    const corpse = s.incidents.find((inc) => inc.id === r.inc);
+    Object.assign(r, { phase: 'work', floor: corpse.floor, x: corpse.x, state: 'idle', goal: null });
+  }
+  advance(s, 4.1);
+  assert.ok(members.every((r) => r.phase === 'escort'));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (const r of members) Object.assign(r, { floor: config.MIN_FLOOR, x: pickupX(r),
+    state: 'idle', goal: null, liftId: null, liftTarget: null });
+  advance(s, 0.05);
+  assert.equal(members.reduce((n, r) => n + r.loaded, 0), 3);
+  assert.ok(members.every((r) => r.phase !== 'departing'), 'pickup waits for all bodies');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 2000 && s.responders.length; i++) advance(s, 0.25);
+  assert.equal(s.incidents.filter((inc) => ['corpse', 'petcorpse'].includes(inc.type)).length, 0);
+  assert.equal(members.reduce((n, r) => n + r.loaded, 0), 5);
+  assert.equal(s.responders.length, 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Morgue Patrol rejects empty or unaffordable calls and handles lost targets', () => {
+  const s = sim.createState(23);
+  assert.equal(sim.callService(s, 'morguepatrol').ok, false);
+  const corpse = sim.addIncident(s, 'petcorpse', 2, 200, { animal: 'cat', animalId: null });
+  s.money = 449;
+  assert.equal(sim.callService(s, 'morguepatrol').ok, false);
+  s.money = 1000;
+  assert.equal(sim.callService(s, 'morguepatrol').ok, true);
+  s.incidents.splice(s.incidents.indexOf(corpse), 1);
+  for (let i = 0; i < 200 && s.responders.length; i++) advance(s, 0.25);
+  assert.equal(s.responders.length, 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('corpse bounties are paid once at delivery with either collection service', () => {
+  for (const kind of ['coroner', 'morguepatrol']) {
+    for (const [victim, reward] of [['Curvinox', 200], ['Drunken Santa', 100], ['Blobfish', 250],
+      ['Dick', 250], ['Grinch', 500], ['Silas Voss', 0]]) {
+      const s = sim.createState(24);
+      s.money = 10000;
+      s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+      const corpse = sim.addIncident(s, 'corpse', 2, 220, { victim, crewVictim: null, sceneVictim: true, timer: null });
+      assert.equal(sim.callService(s, kind).ok, true);
+      const r = s.responders.find((member) => member.inc === corpse.id);
+      const cash = s.money;
+      const earned = s.stats.moneyDay;
+      Object.assign(r, { phase: 'work', floor: corpse.floor, x: corpse.x, state: 'idle', goal: null });
+      advance(s, 4.1);
+      assert.equal(s.money, cash, 'no payment before delivery');
+      Object.assign(r, { floor: config.MIN_FLOOR, x: pickupX(r), state: 'idle', goal: null });
+      advance(s, 0.05);
+      assert.equal(s.money, cash + reward, victim);
+      assert.equal(s.stats.moneyDay, earned + reward, 'delivery income is included in shift earnings');
+      advance(s, 1);
+      assert.equal(s.money, cash + reward, 'no duplicate bounty');
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+  }
 });

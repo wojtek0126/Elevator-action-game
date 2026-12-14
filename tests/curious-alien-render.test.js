@@ -104,6 +104,24 @@ test('Perveesaurus conversations show the visitor reply and a striking arm', () 
   } finally { h.close(); }
 });
 
+test('Morgue Patrol renders one pickup, three collectors and tossed body bags', () => {
+  const h = harness();
+  try {
+    h.state.money = 10000;
+    sim.addIncident(h.state, 'petcorpse', 2, 200, { animal: 'cat', animalId: null });
+    assert.equal(sim.callService(h.state, 'morguepatrol').ok, true);
+    const members = h.state.responders.filter((r) => r.kind === 'morguepatrol');
+    members.forEach((r, i) => Object.assign(r, { phase: 'travel', floor: 2, x: 180 + i * 20 }));
+    let rects = h.draw();
+    assert.equal(rects.filter((r) => r.color === '#1b1c24' && r.width === 40).length, 1);
+    assert.ok(rects.filter((r) => r.color === '#67677c' && r.y < h.renderer.feetY(2)).length >= 3);
+    Object.assign(members[0], { loaded: 1, loadT: 0.35 });
+    rects = h.draw();
+    assert.ok(rects.some((r) => r.color === '#b4bec6' && r.width === 8 && r.height === 4));
+    assert.equal(rects.filter((r) => r.color === '#1b1c24' && r.width === 40).length, 1);
+  } finally { h.close(); }
+});
+
 test('Suckodoodlers have elephant features, cards and their own rocket', () => {
   const h = harness();
   try {

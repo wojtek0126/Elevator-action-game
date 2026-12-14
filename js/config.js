@@ -173,6 +173,7 @@
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
+    morguepatrol: { name: 'Morgue Patrol', icon: '🛻', price: 450, delay: 20, handles: ['corpse', 'petcorpse'], desc: 'Three collectors load all human, alien and animal corpses into one pickup before leaving.' },
     petCoroner: { name: 'Pet Coroner', icon: '🐾', price: 150, delay: 20, handles: ['petcorpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },

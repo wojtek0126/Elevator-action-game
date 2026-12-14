@@ -1996,6 +1996,29 @@
         if (r.phase === 'arriving' && r.t > 4) return;
         const x = KOE.sim.responderCarX(r);
         const y = feetY(C.MIN_FLOOR);
+        if (r.kind === 'morguepatrol') {
+          px(w, x - 20, y - 12, 40, 10, '#1b1c24');
+          px(w, x - 19, y - 11, 38, 8, '#67677c');
+          px(w, x - 18, y - 18, 15, 7, '#67677c');
+          px(w, x - 17, y - 17, 12, 5, '#90bdcf');
+          px(w, x - 1, y - 12, 19, 5, '#30303b');
+          const loaded = s.responders.filter((m) => m.team === r.team).reduce((n, m) => n + m.loaded, 0);
+          for (let i = 0; i < Math.min(6, loaded); i++) px(w, x + i * 3, y - 14 - i % 2, 3, 6, '#b4bec6');
+          s.responders.filter((m) => m.team === r.team && m.loadT > 0).forEach((m) => {
+            const progress = 1 - m.loadT / 0.7;
+            const bagX = x - 17 + progress * 27;
+            const bagY = y - 7 - Math.sin(progress * Math.PI) * 18;
+            px(w, bagX, bagY, 8, 4, '#b4bec6');
+            px(w, bagX + 2, bagY - 1, 4, 1, '#e1e5e9');
+          });
+          for (const wheel of [-15, 10]) {
+            px(w, x + wheel, y - 5, 6, 5, '#161b20');
+            px(w, x + wheel + 1, y - 4, 4, 3, '#9ca7a9');
+          }
+          text(w, 'MORGUE', x - 12, y - 10, '#e1f4f4');
+          if (KOE.sim.carWaiting(s, r)) text(w, 'WAIT', x - 7, y - 24, '#ffd54f');
+          return;
+        }
         const color = r.kind === 'police' ? '#315fb3' : r.kind === 'ambulance' ? '#f3f3e8' :
           r.kind === 'firebrigade' || r.kind === 'rescue' ? '#c73838' :
             r.kind === 'ghostbusters' ? '#d9cfb4' : r.kind === 'petCoroner' ? '#408d91' :
@@ -4141,6 +4164,7 @@
         police: { shirt: '#1a237e', pants: '#0d1442', cap: '#1a237e' },
         exorcist: { shirt: '#111', pants: '#111', tie: '#fff' },
         coroner: { shirt: '#67677c', pants: '#30303b', cap: '#67677c' },
+        morguepatrol: { shirt: '#67677c', pants: '#30303b', cap: '#b4bec6' },
         petCoroner: { shirt: '#408d91', pants: '#233f49', cap: '#b7dfd8' },
         firebrigade: { shirt: '#ff6d00', pants: '#3e2723', cap: '#ffd600' },
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },

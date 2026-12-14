@@ -856,6 +856,19 @@
         serviceButton.addEventListener('click', () => respondTo(inc));
         row.querySelector('.incident-actions').insertBefore(serviceButton, row.querySelector('.focus-incident'));
       }
+      if (['corpse', 'petcorpse'].includes(inc.type)) {
+        const morgueButton = document.createElement('button');
+        morgueButton.type = 'button';
+        morgueButton.textContent = locale.t('MORGUE PATROL');
+        morgueButton.title = locale.t('Collect all corpses in one pickup') + ' · ' + money(sim.servicePrice(state, 'morguepatrol'));
+        morgueButton.disabled = !!state.over || state.won || state.dayEnded ||
+          state.money < sim.servicePrice(state, 'morguepatrol') || state.responders.some((r) => r.kind === 'morguepatrol');
+        morgueButton.addEventListener('click', () => {
+          showToast(sim.callService(state, 'morguepatrol').msg);
+          updateUi();
+        });
+        row.querySelector('.incident-actions').insertBefore(morgueButton, row.querySelector('.focus-incident'));
+      }
       const focus = () => {
         trackedCctv = ['towerEngineer', 'towerSaboteur'].includes(inc.type) || inc.sceneVictim ? 'incident:' + inc.id : null;
         trackedCrew = null;

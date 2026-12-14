@@ -326,6 +326,17 @@ async function exerciseUi() {
   check(petButton && !petButton.disabled, 'pet coroner action unavailable');
   petButton.click();
   check(services.at(-1) === 'petCoroner' && state.responders.some((r) => r.kind === 'petCoroner'), 'pet coroner dispatch');
+  KOE.sim.addIncident(state, 'petcorpse', 6, 230, { animal: 'cat', animalId: null });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const morgueButton = [...document.querySelectorAll('#incident-list button')]
+    .find((button) => button.textContent === 'MORGUE PATROL');
+  check(morgueButton && !morgueButton.disabled, 'Morgue Patrol action unavailable');
+  morgueButton.click();
+  check(services.at(-1) === 'morguepatrol' &&
+    state.responders.filter((r) => r.kind === 'morguepatrol').length === 3, 'Morgue Patrol dispatch');
+  check([...document.querySelectorAll('#incident-list button')]
+    .filter((button) => button.textContent === 'MORGUE PATROL').every((button) => button.disabled),
+  'duplicate Morgue Patrol call enabled');
 
   const before = window.fixture.shots;
   state.events.push({ kind: 'sfx', sfx: 'gunfire' });
