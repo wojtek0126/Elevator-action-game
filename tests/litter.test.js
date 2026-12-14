@@ -38,6 +38,23 @@ test('a janitor empties one bin and automatically sends its bag to the collector
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
 });
 
+test('a janitor steps off the waste lift before it descends, including across saves', () => {
+  const { s, c, bin } = setup();
+  bin.fill = C.BIN_CAPACITY;
+  dispatch(s, c, bin, 'empty');
+  until(s, () => s.waste.phase === 'disembarking');
+  assert.equal(s.waste.exitCrew, c.id);
+  assert.equal(s.waste.bags, 1);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.waste.phase, 'disembarking');
+  assert.equal(loaded.waste.exitCrew, c.id);
+  advance(loaded, 0.5);
+  assert.equal(loaded.waste.phase, 'disembarking');
+  until(loaded, () => loaded.waste.phase === 'descending');
+  assert.ok(loaded.waste.progress < 1.5);
+  assert.equal(loaded.waste.bags, 1);
+});
+
 test('the carrier batches full bins and interrupted orders preserve collected bags', () => {
   const { s, c, bin } = setup(true);
   bin.fill = C.BIN_CAPACITY;

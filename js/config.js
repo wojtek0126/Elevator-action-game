@@ -215,6 +215,7 @@
     betterDispensers: { name: 'Better Dispensers', price: 900, icon: '📦', desc: 'Double the capacity of every dispenser item slot. Restock to fill the extra space.' },
     betterCoffeeMachines: { name: 'Better Coffee Machines', price: 900, icon: '☕', desc: 'Coffee restores 30 stamina instead of 20; spills and breakdowns are less likely.' },
     passiveStamina: { name: 'Staff Stamina Replenishment', price: 300, icon: '☕', desc: 'Available staff gradually recover 5 stamina per game hour, even while working.' },
+    bodySnatch: { name: 'Body Snatch', price: 150, icon: '🧲', desc: 'Staff and Star Patrol can drag unconscious people or bodies to a selected location. Click the character, choose a carrier, then click the destination.' },
     superCharger: { name: 'SUPER Charger', price: 1800, icon: '✨', desc: 'Gradually charge the SUPER meter during active shifts, even when trips are quiet.' },
     litterCarrier: { name: 'Litter Carrier', price: 1200, icon: '🛒', desc: 'Janitors collect up to nine bin bags on a wheeled cart before taking them to the waste lift.' },
     patrol: { name: 'Crew Auto-Patrol', price: 450, crewLevel: 3, icon: '🚶', desc: 'Enable patrol individually for level-3+ staff. They roam, intercept nearby jobs and take safe social breaks. Manual orders take priority.' },
@@ -225,6 +226,7 @@
     floorCare: { name: 'Floor Care', price: 600, unlock: 1, icon: '🧽', desc: 'Order any staff member to look after one floor. They go there and handle the jobs they can do: janitors clean messes and jammed toilets, medics treat the injured, technicians fix lights and machines, and guards remove troublemakers. Manual orders take priority.' },
     starPatrol: { name: 'Star Patrol', price: 1500, unlock: 2, icon: '🛸', desc: 'A manager can call the Star Patrol during an alien invasion. Captain Tytus and recruits Piotrek and Michal land Eagle 5 on the roof, then join your roster to be commanded.' },
     patrolMinigun: { name: 'Patrol Minigun', price: 600, requires: 'starPatrol', icon: '🔫', desc: 'Star Patrol fires twice as fast. Uses twice the firing stamina.' },
+    patrolMartialArts: { name: 'Star Patrol Training: Kudarate and Hudo', price: 300, requires: 'starPatrol', icon: '🥋', desc: 'Cosmic martial arts training raises Star Patrol alien knockout chances from 50% to 75%.' },
     patrolGrenades: { name: 'Patrol Grenades', price: 300, requires: 'starPatrol', icon: '💣', desc: 'Throw a grenade at an alien within 60 pixels. Three-second fuse, 25 damage in a 30-pixel radius; friendly fire injures. Costs 10 stamina; 15-second cooldown.' },
     patrolBomb: { name: 'Patrol Bomb', price: 450, requires: 'starPatrol', icon: '💣', desc: 'Place a bomb within 16 pixels. Six-second fuse, 55-pixel radius. Instantly kills aliens; friendly fire injures only. Costs 20 stamina; 30-second cooldown.' },
     patrolDynamite: { name: 'Patrol Back-Dynamite', price: 450, requires: 'starPatrol', icon: '🧨', desc: 'Attach dynamite on contact with an alien or Porkhead. Choose a 3–120 second fuse; 50 damage to aliens in a 35-pixel radius. Costs 15 stamina; 20-second cooldown.' },
@@ -281,6 +283,23 @@
     spectralTraining3: { name: 'Spectral Training III', price: 4500, requires: 'spectralTraining2', icon: '🎯', desc: 'Increase spectral fighters’ success chance against every ghost tier by another 10 percentage points.' },
     emergencyLighting: { name: 'Emergency Hall Lighting', price: 1200, icon: '💡', desc: 'Automatically lights the halls slightly dimmer than normal during a power or lighting failure.' },
   };
+
+  const STAFF_PROFESSIONS = {
+    board: { name: 'CEO board', count: 6, floors: [20, 21, 22], activity: 'Board meeting' },
+    leader: { name: 'Team leaders', count: 6, floors: [7, 8, 9], activity: 'Planning' },
+    developer: { name: 'Developers', count: 6, floors: [4, 5, 6], activity: 'Coding' },
+    tester: { name: 'Testers', count: 6, floors: [7, 8], activity: 'Testing' },
+    devops: { name: 'DevOps', count: 2, floors: [3, 13], activity: 'Deploying' },
+    designer: { name: 'Design', count: 3, floors: [9], activity: 'Designing' },
+    cybersecurity: { name: 'Cybersecurity', count: 3, floors: [13, 17], activity: 'Security checks' },
+    serviceDesk: { name: 'Service Desk', count: 8, floors: [4, 5], activity: 'Helping users' },
+    backup: { name: 'Backup ops', count: 2, floors: [3, 13], activity: 'Verifying backups' },
+    receptionist: { name: 'Receptionists', count: 2, floors: [0], activity: 'Reception' },
+    secretary: { name: 'Secretaries', count: 4, floors: [20, 21], activity: 'Organising' },
+    serverService: { name: 'Server service', count: 4, floors: [3, 13], activity: 'Servicing servers' },
+  };
+  const STAFF_SHIFTS = [{ start: 9, end: 17 }, { start: 15, end: 23 }];
+  const MAX_AMBIENT_PEOPLE = 28;
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.
   const PERSON_KINDS = {
@@ -615,7 +634,7 @@
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,
     STAIRS_X, STAIRS_W, SHAFT_X0, SHAFT_W, LEFT_DOORS, RIGHT_DOORS, STAFF_QUARTERS_FLOOR, STAFF_QUARTERS_X, STAFF_HIDEOUT_FLOOR, STAFF_HIDEOUT_X, DISPENSER_X,
-    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, COFFEE_MACHINES, ITEMS, SERVICES, PERSON_KINDS, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
+    CREW_NAMES, PEOPLE_NAMES, DISPENSER_FLOORS, DISPENSER_COOLDOWN, COFFEE_MACHINES, ITEMS, SERVICES, PERSON_KINDS, STAFF_PROFESSIONS, STAFF_SHIFTS, MAX_AMBIENT_PEOPLE, CEO_NAMES, DOG_NAMES, DOG_BREEDS, CHICKEN_NAMES, FEMALE_NAMES, CHRISTMAS_FLOORS, FURNITURE,
     HIRE_PRICE, CREW_ABILITIES, MAX_PER_ROLE, UPGRADES, INCIDENTS, GHOST_TIERS, MESS_KINDS, ACCIDENT_DETAILS, HORROR_MESS_KINDS, TUNING,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

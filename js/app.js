@@ -25,6 +25,7 @@
   let lastUiUpdate = 0;
   let toastTimer = 0;
   let dragging = null;
+  let bodySnatchSelection = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
   let tenantFocus = null;
@@ -38,7 +39,7 @@
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'cabinHeaters', 'cabinHeaters2', 'cabinCooling', 'cabinCooling2', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
-  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation']);
+  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -1322,8 +1323,37 @@
     }).join('');
   }
 
+  function updateStaffRoster() {
+    const active = new Map(state.people.filter((p) => p.staffId).map((p) => [p.staffId, p]));
+    $('staff-count').textContent = state.staff.filter((m) => !m.dead).length + ' / ' + state.staff.length;
+    for (const [profession, def] of Object.entries(C.STAFF_PROFESSIONS)) {
+      let group = document.getElementById('staff-' + profession);
+      if (!group) {
+        group = document.createElement('details');
+        group.id = 'staff-' + profession;
+        group.innerHTML = '<summary></summary><div></div>';
+        $('staff-list').appendChild(group);
+      }
+      const members = state.staff.filter((m) => m.profession === profession);
+      const summary = locale.t(def.name) + ': ' + members.filter((m) => !m.dead).length + ' / ' + def.count;
+      if (group.firstElementChild.textContent !== summary) group.firstElementChild.textContent = summary;
+      const html = members.map((member) => {
+        const person = active.get(member.id);
+        const shift = C.STAFF_SHIFTS[member.shift];
+        const status = member.dead ? 'Deceased' : person ? person.state === 'injured' ? 'Injured' :
+          person.dining ? 'Canteen / WC' : person.staffActivity === 'coffee' ? 'Coffee' :
+          person.staffActivity === 'leaving' ? 'Leaving' : person.state !== 'visitorSpot' ? 'On the way' :
+          C.STAFF_PROFESSIONS[member.profession].activity : 'Off site';
+        return '<p>' + escapeHtml(member.name) + ' · ' + shift.start + ':00–' + shift.end + ':00<br>' +
+          escapeHtml(locale.t(status)) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(person ? person.floor : member.workFloor) + '</p>';
+      }).join('');
+      if (group.lastElementChild.innerHTML !== html) group.lastElementChild.innerHTML = html;
+    }
+  }
+
   function updateUi() {
     updateHeader();
+    updateStaffRoster();
     updateCrew();
     updateIncidents();
     updateElevators();
@@ -1638,17 +1668,42 @@
     const survivors = (patrol?.members || []).filter((m) =>
       m.id !== member.id && m.hp > 0 && m.stamina > 0 && m.state !== 'reviving' && !m.aboard &&
       !(m.eatT > 0) && !patrol.finale && !patrol.retreat);
-    openMenu(x, y, [...staff, ...survivors].map((carrier) => ({
+    const options = [...staff, ...survivors].map((carrier) => ({
       label: carrier.name + ' · Drag ' + member.name + ' to rubbish collection',
       useful: available,
       run: () => { showToast(sim.dragPatrolMember(state, carrier.id, member.id).msg); updateUi(); },
-    })));
+    }));
+    options.push(...bodySnatchOptions({ kind: 'patrol', id: member.id, name: member.name }));
+    openMenu(x, y, options);
     $('canvas-hint').textContent = 'Deliver fallen Star Patrol to rubbish collection for space ambulance revival.';
   }
 
   function fallenPatrolAt(point, floor) {
     return state.invasion?.patrol?.members.find((m) => m.hp <= 0 && m.state !== 'reviving' &&
       m.lift?.phase !== 'riding' && m.floor === floor && Math.abs(m.x - point.x) <= 12);
+  }
+
+  function bodySnatchAt(point, floor) {
+    if (!state.upgrades.bodySnatch) return null;
+    return sim.bodySnatchTargets(state).filter((target) => target.floor === floor && Math.abs(target.x - point.x) < 9)
+      .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0] || null;
+  }
+
+  function bodySnatchOptions(target) {
+    if (!state.upgrades.bodySnatch || !target ||
+        !sim.bodySnatchTargets(state).some((t) => t.kind === target.kind && t.id === target.id)) return [];
+    const patrol = state.invasion?.patrol;
+    const carriers = [...state.crew.filter((c) => c.hp > 0 && !c.exhausted &&
+      !['dead', 'down', 'hidden', 'hospital', 'sleeping'].includes(c.state)),
+    ...(patrol?.phase === 'hunt' ? patrol.members.filter((m) =>
+      m.state === 'active' && m.hp > 0 && m.stamina > 0 && !m.aboard && !m.lift && !(m.eatT > 0)) : [])];
+    return carriers.filter((carrier) => carrier.id !== target.id).map((carrier) => ({
+      label: carrier.name + ' · Body Snatch ' + target.name,
+      run: () => {
+        bodySnatchSelection = { carrier: carrier.id, kind: target.kind, target: target.id };
+        $('canvas-hint').textContent = 'Click a destination for Body Snatch, or press Escape to cancel.';
+      },
+    }));
   }
 
   // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
@@ -1671,7 +1726,7 @@
     if (p?.phase !== 'hunt') return false;
     const alien = (state.invasion.aliens || []).find((a) => a.floor === floor && a.lift?.phase !== 'riding' &&
       !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && Math.abs(a.x - point.x) < 9 &&
-      a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
+      !a.inBin && !a.shaftDrop && a.state !== 'dead' && a.state !== 'arrested' && a.state !== 'gone');
     if (!alien) return false;
     const living = p.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
     const chosen = living.filter((m) => selectedPatrol.has(m.id));
@@ -1682,7 +1737,13 @@
     }
     const team = squad.length > 1 ? squad.map((m) => m.id) : null;
     const order = (type) => () => {
-      const msgs = squad.map((m) => sim.patrolCommand(state, m.id, { type, target: alien.id, team }));
+      const single = ['alienKnockout', 'alienBin', 'alienShaft', 'alienShaftBomb'].includes(type);
+      const msgs = [];
+      for (const m of squad) {
+        const result = sim.patrolCommand(state, m.id, { type, target: alien.id, team: single ? null : team });
+        msgs.push(result);
+        if (single && result.ok) break;
+      }
       showToast((msgs.find((r) => r.ok) || msgs[0]).msg);
       updateCrew();
     };
@@ -1693,8 +1754,16 @@
       return true;
     }
     const options = [];
-    if (alien.state === 'ko') options.push({ label: 'Finish off KOed alien', run: order('finish') });
-    else if (!p.holdFire) options.push({ label: 'Attack alien', run: order('shoot') });
+    options.push(...bodySnatchOptions(bodySnatchAt(point, floor)));
+    if (alien.state === 'ko') {
+      options.push({ label: 'Finish off KOed alien', run: order('finish') });
+      options.push({ label: locale.t('Put alien in rubbish bin'), run: order('alienBin') });
+      options.push({ label: locale.t('Drop alien down service shaft'), run: order('alienShaft') });
+      if (state.upgrades.patrolBomb) options.push({ label: locale.t('Drop alien down shaft with bomb'), run: order('alienShaftBomb') });
+    } else if (!p.holdFire) {
+      options.push({ label: 'Attack alien', run: order('shoot') });
+      options.push({ label: locale.t('Knock out alien'), run: order('alienKnockout') });
+    }
     if ((!p.holdFire || alien.state === 'ko') && !p.finale && !alien.heldBy) {
       squad.filter((m) => m.level >= 3).forEach((m) => options.push({
         label: m.name + ' · CQC execution',
@@ -1740,7 +1809,7 @@
     const { target, kind } = candidates[0];
     const members = patrol.members.filter((m) => selectedPatrol.has(m.id) && m.state === 'active' && m.hp > 0);
     if (!members.length) return false;
-    const options = [];
+    const options = bodySnatchOptions(bodySnatchAt(point, floor));
     const activeTarget = !!sim.patrolNpcTarget(state, kind, target.id);
     for (const m of members) {
       const add = (type, label) => options.push({
@@ -1948,6 +2017,14 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    if (bodySnatchSelection) {
+      const selection = bodySnatchSelection;
+      bodySnatchSelection = null;
+      showToast(sim.startBodySnatch(state, selection.carrier, selection.kind, selection.target, floor, point.x).msg);
+      $('canvas-hint').textContent = 'Choose a staff member and action on floor ' + sim.floorLabel(floor) + '.';
+      updateUi();
+      return;
+    }
     const fallen = fallenPatrolAt(point, floor);
     if (fallen) {
       openPatrolRescueMenu(event.clientX, event.clientY, fallen);
@@ -1992,7 +2069,8 @@
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
     if (patrolAlienMenu(event, point, floor)) return;
     if (patrolNpcMenu(event, point, floor)) return;
-    if (selectedPatrol.size && patrolMoveMenu(event, point, floor)) return;
+    const bodyTarget = bodySnatchAt(point, floor);
+    if (selectedPatrol.size && !bodyTarget && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
     const temperaturePanelClick = (state.upgrades.cabinHeaters || state.upgrades.cabinCooling) &&
@@ -2011,6 +2089,7 @@
       c.floor === floor && Math.abs(c.x - point.x) < 9);
     const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
+    actions.unshift(...bodySnatchOptions(bodyTarget));
     if (crew && !victim) actions.unshift({
       label: 'Select ' + crew.name,
       run: () => {
@@ -2541,7 +2620,13 @@
         paused = !paused;
         updateHeader();
       }
-      if (event.key === 'Escape') $('context-menu').hidden = true;
+      if (event.key === 'Escape') {
+        $('context-menu').hidden = true;
+        if (bodySnatchSelection) {
+          bodySnatchSelection = null;
+          $('canvas-hint').textContent = 'Body Snatch cancelled.';
+        }
+      }
     });
   }
 

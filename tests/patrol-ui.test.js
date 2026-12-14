@@ -68,9 +68,9 @@ async function exerciseUi() {
   const cards = () => document.querySelectorAll('.patrol-card');
   const click = (node, detail = 1) => node.dispatchEvent(new MouseEvent('click', { bubbles: true, detail, clientX: 42, clientY: 100 }));
   const check = (condition, message) => { if (!condition) throw new Error(message); };
-  const openAlien = () => {
+  const openAlien = (alienState = 'active') => {
     const alien = state.invasion.aliens[0];
-    Object.assign(alien, { floor: 8, x: 200, state: 'active' });
+    Object.assign(alien, { floor: 8, x: 200, state: alienState });
     delete alien.lift;
     state.invasion.patrol.holdFire = false;
     renderer.focusFloor(alien.floor, alien.x);
@@ -126,7 +126,7 @@ async function exerciseUi() {
   click(cards()[0]);
   check(cards()[1].textContent.includes('LV 2') && cards()[1].textContent.includes('8/15 XP'), 'cumulative XP progress');
   click(cards()[1].querySelector('.crew-icon'));
-  check(document.querySelector('#special-forces-upgrade-list').children.length === 6, 'special forces upgrades');
+  check(document.querySelector('#special-forces-upgrade-list').children.length === 7, 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
   click(cards()[1].querySelector('.crew-icon'), 0);
   const training = [...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
@@ -246,6 +246,19 @@ async function exerciseUi() {
 
   const alien = openAlien();
   check(option('Throw grenade · 3s fuse') && option('Drop bomb · 6s fuse') && option('Use dynamite'), 'weapon options');
+  check(option('Knock out alien'), 'alien knockout option missing');
+  option('Knock out alien').click();
+  check(commands.at(-1).type === 'alienKnockout' && commands.at(-1).target === alien.id, 'alien knockout order');
+  openAlien('ko');
+  check(option('Finish off KOed alien') && option('Put alien in rubbish bin') &&
+    option('Drop alien down service shaft') && option('Drop alien down shaft with bomb'), 'alien disposal options');
+  option('Drop alien down shaft with bomb').click();
+  check(commands.at(-1).type === 'alienShaftBomb' && commands.at(-1).target === alien.id, 'bomb disposal order');
+  KOE.locale.setLanguage('pl');
+  openAlien('ko');
+  check(option('Włóż kosmitę do kosza') && option('Zrzuć kosmitę do szybu serwisowego'), 'Polish alien disposal options');
+  KOE.locale.setLanguage('en');
+  openAlien();
   check(!option(members[0].name + ' · CQC execution'), 'CQC unlocked before level 3');
   Object.assign(members[0], { level: 3, xp: 25 });
   openAlien();
