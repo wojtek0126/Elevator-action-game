@@ -7147,7 +7147,29 @@
       waste.progress = 0;
     }
     if (waste.phase !== 'idle') {
-      waste.progress += dt;
+      if (waste.phase === 'disembarking') {
+        const available = (c) => c && c.role === 'janitor' && c.hp > 0 && !c.exhausted && !c.terror &&
+          c.floor === -1 && ['idle', 'walk'].includes(c.state) && !heldHostage(s, c.id);
+        let worker = s.crew.find((c) => c.id === waste.exitCrew);
+        if (!available(worker)) {
+          worker = s.crew.find((c) => available(c) && c.state === 'idle' && !c.goal && !c.task && !c.awaitingOrders);
+          if (!worker) {
+            if (!waste.operatorMissing) emit(s, 'alarm', 'The waste lift needs a janitor on B1 to press its button.');
+            waste.operatorMissing = true;
+            waste.progress = 0;
+          } else {
+            waste.exitCrew = worker.id;
+            waste.progress = 0;
+          }
+        }
+        if (worker) {
+          delete waste.operatorMissing;
+          if (walk(worker, C.LITTER_LIFT_X - 16, T.walkSpeed, dt, s)) {
+            worker.face = 1;
+            waste.progress += dt;
+          }
+        }
+      } else waste.progress += dt;
       const duration = waste.phase === 'collecting' ? C.WASTE_BAG_SECONDS * Math.max(1, waste.bags) :
         waste.phase === 'disembarking' ? 1.5 : 5;
       if (waste.progress >= duration) {
@@ -7155,6 +7177,7 @@
         if (waste.phase === 'disembarking') {
           waste.phase = 'descending';
           delete waste.exitCrew;
+          delete waste.operatorMissing;
         } else if (waste.phase === 'descending') waste.phase = 'arriving';
         else if (waste.phase === 'arriving') waste.phase = 'collecting';
         else if (waste.phase === 'collecting') {
@@ -8780,6 +8803,7 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (s.waste.phase === 'disembarking' && !s.waste.operatorMissing && c.id === s.waste.exitCrew) continue;
       if (heldHostage(s, c.id)) continue;
       if (c.blastRagT > 0) {
         c.blastRagT = Math.max(0, c.blastRagT - dt);
@@ -14608,6 +14632,8 @@
         !Number.isInteger(s.waste.queued) || s.waste.queued < 0 ||
         (s.waste.phase === 'disembarking' ? (!Number.isInteger(s.waste.exitCrew) ||
           !s.crew.some((c) => c.id === s.waste.exitCrew && c.role === 'janitor')) : s.waste.exitCrew !== undefined) ||
+        (s.waste.operatorMissing !== undefined &&
+          (s.waste.operatorMissing !== true || s.waste.phase !== 'disembarking')) ||
         (s.waste.porkBags !== undefined && (!Number.isInteger(s.waste.porkBags) || s.waste.porkBags < 0 || s.waste.porkBags > s.waste.bags)) ||
         (s.waste.porkQueued !== undefined && (!Number.isInteger(s.waste.porkQueued) || s.waste.porkQueued < 0 || s.waste.porkQueued > s.waste.queued)) ||
         !Number.isFinite(s.waste.progress) || s.waste.progress < 0 ||
