@@ -1862,7 +1862,7 @@
     return true;
   }
 
-  function sendSelectedCrewTo(event) {
+  function sendSelectedCrewTo(event, touchQuick = false) {
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
@@ -1881,7 +1881,7 @@
       openHostageMenu(event.clientX, event.clientY, hostageAlien);
       return;
     }
-    if (patrolAlienMenu(event, point, floor, true)) return;
+    if ((!touchQuick || selectedPatrol.size) && patrolAlienMenu(event, point, floor, true)) return;
     if (selectedPatrol.size && patrolOrderAt(point, floor)) {
       $('context-menu').hidden = true;
       return;
@@ -1933,7 +1933,7 @@
     }
     const bin = state.bins.find((b) => b.floor === floor && Math.abs(b.x - point.x) < 18);
     const janitors = workers.filter((c) => c.role === 'janitor');
-    if (bin && janitors.length) {
+    if (bin && janitors.length && (!touchQuick || bin.fill > 0 || !bin.dirty)) {
       const candidates = janitors.map((c) => ({
         worker: c,
         action: sim.crewActions(state, c.id, floor, bin.x).find((a) =>
@@ -1955,6 +1955,52 @@
       showToast(message);
       updateUi();
       return;
+    }
+    if (touchQuick && selected && !extraSelected.size) {
+      const victim = state.crew.find((c) => c.state === 'down' && c.floor === floor &&
+        Math.abs(c.x - point.x) < 12 && crewInjury(c));
+      if (victim && sim.crewAidHelpers(state, victim.id).some((c) => c.id === selected.id)) {
+        $('context-menu').hidden = true;
+        showToast(sim.dispatchCrewAid(state, victim.id, selected.id).msg);
+        updateUi();
+        return;
+      }
+      const jobs = { janitor: ['mess', 'toiletjam'], technician: ['malfunction', 'dispenserfault', 'overheat', 'lightsout'], medic: ['injury'] };
+      const isQuickJob = (action) => Math.abs(action.x - point.x) <= 12 &&
+          (['heal', 'catchAnimal'].includes(action.intent?.type) ||
+            (action.intent?.type === 'litter' && action.intent.action === 'clean') ||
+            (action.intent?.type === 'incident' &&
+              state.incidents.some((inc) => inc.id === action.intent.id && !inc.hidden &&
+                (jobs[selected.role]?.includes(inc.type) || (selected.role === 'security' && sim.canHelp(selected, inc))))));
+      const candidates = sim.crewActions(state, selected.id, floor, point.x).filter(isQuickJob);
+      const actions = sim.crewContextActions(state, floor, point.x, selected.id)
+        .filter((action) => action.crewId === selected.id && isQuickJob(action));
+      const perform = (action) => {
+        if (!sim.crewContextActions(state, floor, point.x, selected.id)
+          .some((candidate) => JSON.stringify(candidate) === JSON.stringify(action))) {
+          showToast('That action is no longer available.');
+          updateUi();
+          return;
+        }
+        const result = selected.multitaskingOn ? sim.queueCrewAction(state, selected.id, action) :
+          { ok: sim.performAction(state, selected.id, action) };
+        showToast(result.ok ? result.msg || action.label : result.msg || 'That action could not be completed.');
+        updateUi();
+      };
+      if (actions.length === 1) {
+        $('context-menu').hidden = true;
+        perform(actions[0]);
+        return;
+      }
+      if (actions.length > 1) {
+        openMenu(event.clientX, event.clientY, actions.map((action) => ({ label: action.label, run: () => perform(action) })));
+        return;
+      }
+      if (candidates.length) {
+        $('context-menu').hidden = true;
+        showToast('No available action for the selected staff member.');
+        return;
+      }
     }
     if (selected?.multitaskingOn && !extraSelected.size) {
       const actions = sim.crewActions(state, selected.id, floor, point.x)
@@ -2027,6 +2073,12 @@
     });
   }
 
+  function patrolHeadAt(point, floor) {
+    return (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
+      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 &&
+      point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
+  }
+
   function handleCanvasClick(event) {
     if (dragging && dragging.moved) return;
     const rect = canvas.getBoundingClientRect();
@@ -2052,9 +2104,7 @@
       openHostageMenu(event.clientX, event.clientY, hostageAlien);
       return;
     }
-    const patrolHead = (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
-      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 &&
-      point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
+    const patrolHead = patrolHeadAt(point, floor);
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
@@ -2122,23 +2172,69 @@
   }
 
   let suppressTapUntil = 0;
+  let pendingCanvasTap = null;
+  function cancelPendingCanvasTap() {
+    if (pendingCanvasTap) window.clearTimeout(pendingCanvasTap.timer);
+    pendingCanvasTap = null;
+  }
+
+  function handleCanvasTouch(event) {
+    const rect = canvas.getBoundingClientRect();
+    const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+    const floor = renderer.floorAt(point.y);
+    const head = crewHeadAt(point, floor);
+    const medic = state.crew.find((c) => c.id === selectedCrew && c.role === 'medic');
+    const healingHead = head && medic && head.id !== medic.id &&
+      sim.crewActions(state, medic.id, floor, point.x).some((action) =>
+        action.intent?.type === 'heal' && action.intent.crew === head.id && action.useful !== false);
+    if (patrolHeadAt(point, floor) || (head && !healingHead) || bodySnatchSelection) {
+      cancelPendingCanvasTap();
+      handleCanvasClick(event);
+      return;
+    }
+    const previous = pendingCanvasTap;
+    const doubleTap = previous && event.timeStamp >= previous.time &&
+      event.timeStamp - previous.time <= 350 &&
+      Math.hypot(event.clientX - previous.event.clientX, event.clientY - previous.event.clientY) <= 32;
+    cancelPendingCanvasTap();
+    if (doubleTap) {
+      sendSelectedCrewTo(event, true);
+      return;
+    }
+    const tap = {
+      clientX: event.clientX, clientY: event.clientY, timeStamp: event.timeStamp,
+      ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey,
+    };
+    pendingCanvasTap = { event: tap, time: event.timeStamp, timer: window.setTimeout(() => {
+      pendingCanvasTap = null;
+      handleCanvasClick(tap);
+    }, 350) };
+  }
+
   function setupCanvas() {
     renderer.resize();
     renderer.view.selected = selectedCrew;
     renderer.focusFloor(0);
+    let touchStart = null;
     canvas.addEventListener('pointerdown', (event) => {
       tenantFocus = null;
       if (event.button !== 0) return;
+      if (event.pointerType === 'touch') touchStart = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
       if (event.pointerType === 'touch' && window.matchMedia('(max-width: 760px)').matches && !canvas.classList.contains('tower-pan-enabled')) return;
       dragging = { x: event.clientX, y: event.clientY, cx: renderer.view.cx, cy: renderer.view.cy, moved: false };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove', (event) => {
+      if (touchStart?.id === event.pointerId && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) {
+        touchStart.moved = true;
+        cancelPendingCanvasTap();
+      }
       if (!dragging) return;
       const dx = event.clientX - dragging.x;
       const dy = event.clientY - dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 5) dragging.moved = true;
       if (dragging.moved) {
+        cancelPendingCanvasTap();
         if (trackedCrew !== null || trackedElevator !== null || trackedCctv !== null) {
           trackedCctv = null;
           trackedCrew = null;
@@ -2153,13 +2249,18 @@
       }
     });
     canvas.addEventListener('pointerup', (event) => {
-      const wasDrag = dragging && dragging.moved;
+      const wasDrag = (dragging && dragging.moved) || (touchStart?.id === event.pointerId && touchStart.moved);
       dragging = null;
+      if (touchStart?.id === event.pointerId) touchStart = null;
       if (event.button === 2 || pinch || performance.now() < suppressTapUntil) return;
-      if (!wasDrag) handleCanvasClick(event);
+      if (!wasDrag) {
+        if (event.pointerType === 'touch') handleCanvasTouch(event);
+        else handleCanvasClick(event);
+      }
     });
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
+      cancelPendingCanvasTap();
       sendSelectedCrewTo(event);
     });
     canvas.addEventListener('dblclick', (event) => {
@@ -2172,13 +2273,15 @@
         updateCrew();
       }
     });
-    canvas.addEventListener('pointercancel', () => { dragging = null; });
+    canvas.addEventListener('pointercancel', () => { dragging = null; touchStart = null; cancelPendingCanvasTap(); });
     let pinch = null;
     const touchDistance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
     canvas.addEventListener('touchstart', (event) => {
       if (event.touches.length !== 2) return;
       event.preventDefault();
+      cancelPendingCanvasTap();
       dragging = null;
+      touchStart = null;
       tenantFocus = null;
       const [a, b] = event.touches;
       const rect = canvas.getBoundingClientRect();
@@ -2210,6 +2313,7 @@
     };
     canvas.addEventListener('touchend', endPinch);
     canvas.addEventListener('touchcancel', endPinch);
+    window.addEventListener('scroll', cancelPendingCanvasTap, { capture: true, passive: true });
     canvas.addEventListener('wheel', (event) => {
       tenantFocus = null;
       event.preventDefault();
@@ -2598,6 +2702,7 @@
       }));
     });
     document.addEventListener('pointerdown', (event) => {
+      if (event.target !== canvas) cancelPendingCanvasTap();
       unlockGunfireAudio();
       if (event.target.closest('#crew-list')) crewPointers.set(event.pointerId, {});
       if (event.target.closest('#incident-list')) incidentPointers.set(event.pointerId, {});

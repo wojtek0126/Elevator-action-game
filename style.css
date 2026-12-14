@@ -56,6 +56,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .canvas-wrap { position: relative; height: min(68vh, 750px); min-height: 390px; background: #090e17; }
 #world { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; cursor: crosshair; }
 .canvas-hint { position: absolute; left: 12px; bottom: 10px; padding: 6px 9px; border: 1px solid #ffffff22; border-radius: 5px; background: #111a22d9; color: #c1cbd2; font-size: 11px; pointer-events: none; }
+.mobile-command-hint { display: none; }
 .world-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 47px; padding: 7px 12px; border-top: 1px solid var(--line); }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 10px; }
 .legend span { display: flex; align-items: center; gap: 5px; }
@@ -229,6 +230,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .status-strip { gap: 5px; } .status-strip > div { min-width: 62px; padding: 7px; }
 }
 @media (max-width: 760px) {
+  .mobile-command-hint { display: block; color: var(--muted); font-size: 11px; padding: 6px 0; }
   .context-menu { z-index: 22; }
   .context-menu:not([hidden]) ~ .context-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 21; touch-action: none; }
   .desktop-only { display: none; }

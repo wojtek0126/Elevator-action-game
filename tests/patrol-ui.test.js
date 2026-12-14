@@ -656,10 +656,130 @@ async function exerciseUi() {
     'converter activation or active countdown missing');
 }
 
-test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+async function exerciseMobileCommands() {
+  const { state, renderer, commands } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const menu = document.querySelector('#context-menu');
+  const canvas = renderer.canvas;
+  const janitor = state.crew.find((c) => c.role === 'janitor');
+  const technician = state.crew.find((c) => c.role === 'technician');
+  const medic = KOE.sim.hire(state, 'medic').crew;
+  state.day = 3;
+  state.upgrades.cctv = true;
+  state.upgrades.securityBooth = true;
+  const security = KOE.sim.hire(state, 'security').crew;
+  check(medic && security, 'specialist could not be hired');
+  state.incidents = [];
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const select = (crew) => document.querySelector('[data-crew-focus="crew-' + crew.id + '"]').click();
+  const tap = (floor, x, height = 4) => {
+    renderer.focusFloor(floor, x);
+    const point = renderer.worldToScreen(x, renderer.feetY(floor) - height);
+    const rect = canvas.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 7, pointerType: 'touch', button: 0,
+      clientX: rect.left + point.x, clientY: rect.top + point.y,
+    }));
+  };
+  const doubleTap = (floor, x, height) => {
+    tap(floor, x, height);
+    check(menu.hidden, 'first tap opened a menu before a double-tap');
+    tap(floor, x, height);
+  };
+
+  Object.assign(janitor, { state: 'idle', floor: 3, x: 80, goal: null, task: null, follow: null });
+  select(janitor);
+  doubleTap(6, 250);
+  check(janitor.goal?.floor === 6 && !janitor.goal.intent, 'double-tap did not move janitor');
+  const mess = KOE.sim.addIncident(state, 'mess', 8, 240, { kind: 'litter' });
+  doubleTap(mess.floor, mess.x);
+  check(janitor.goal?.intent?.id === mess.id, 'double-tap did not assign litter cleanup');
+  const bin = state.bins.find((b) => b.floor === 12);
+  bin.fill = 2;
+  doubleTap(bin.floor, bin.x);
+  check(janitor.goal?.intent?.type === 'litter' && janitor.goal.intent.action === 'empty', 'double-tap did not empty bin');
+  bin.fill = 0;
+  bin.dirty = true;
+  doubleTap(bin.floor, bin.x);
+  check(janitor.goal?.intent?.type === 'litter' && janitor.goal.intent.action === 'clean', 'double-tap did not clean bin');
+  const otherJanitor = KOE.sim.hire(state, 'janitor').crew;
+  otherJanitor.goal = { floor: bin.floor, x: bin.x, intent: { type: 'litter', action: 'empty' } };
+  const previousGoal = janitor.goal;
+  doubleTap(bin.floor, bin.x);
+  check(janitor.goal === previousGoal && document.querySelector('.toast').textContent.includes('No available action'),
+    'unavailable cleanup silently replaced the current order');
+
+  select(technician);
+  const overheat = KOE.sim.addIncident(state, 'overheat', 13, 210);
+  doubleTap(overheat.floor, overheat.x);
+  check(technician.goal?.intent?.id === overheat.id, 'double-tap did not assign server repair');
+
+  Object.assign(janitor, { state: 'idle', floor: 7, x: 250, hp: 30, goal: null, task: null, follow: null });
+  Object.assign(medic, { state: 'idle', floor: 7, x: 120, goal: null, task: null, follow: null });
+  select(medic);
+  doubleTap(janitor.floor, janitor.x, 12);
+  check(medic.goal?.intent?.type === 'heal' && medic.goal.intent.crew === janitor.id,
+    'double-tapping an injured crew head did not order healing');
+  Object.assign(janitor, { state: 'down', hp: 0, floor: 9, x: 250 });
+  const injury = KOE.sim.addIncident(state, 'injury', janitor.floor, janitor.x,
+    { crewVictim: janitor.id, victim: janitor.name, severity: 'serious' });
+  doubleTap(janitor.floor, janitor.x);
+  check(medic.goal?.intent?.id === injury.id, 'double-tap did not dispatch aid to downed crew');
+  const visitorInjury = KOE.sim.addIncident(state, 'injury', 11, 240,
+    { victim: 'Visitor', severity: 'light' });
+  doubleTap(visitorInjury.floor, visitorInjury.x);
+  check(medic.goal?.intent?.id === visitorInjury.id, 'double-tap did not order visitor treatment');
+
+  select(security);
+  const intruder = KOE.sim.addIncident(state, 'intruder', 15, 240);
+  doubleTap(intruder.floor, intruder.x);
+  check(security.goal?.intent?.id === intruder.id, 'double-tap did not order security to handle an intruder');
+
+  const patrol = state.invasion.patrol;
+  patrol.phase = 'hunt';
+  patrol.holdFire = false;
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  document.querySelectorAll('.patrol-card')[1].click();
+  const alien = state.invasion.aliens[0];
+  Object.assign(alien, { floor: 10, x: 250, state: 'active' });
+  delete alien.lift;
+  const before = commands.length;
+  doubleTap(alien.floor, alien.x);
+  check(commands.length === before + 1 && commands.at(-1).type === 'shoot' && commands.at(-1).target === alien.id,
+    'double-tap did not order the selected patrol member to attack');
+
+  select(janitor);
+  tap(11, 280);
+  check(menu.hidden, 'single tap opened before the double-tap window');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  check(!menu.hidden, 'single tap did not open actions');
+  menu.hidden = true;
+  tap(11, 280);
+  canvas.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 7, pointerType: 'touch' }));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  check(menu.hidden, 'cancelled gesture opened a menu');
+  const rect = canvas.getBoundingClientRect();
+  for (const [type, x] of [['pointerdown', 80], ['pointermove', 120], ['pointerup', 120]]) {
+    canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', button: 0,
+      clientX: rect.left + x, clientY: rect.top + 100 }));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  check(menu.hidden, 'swipe opened a menu');
+  tap(11, 280);
+  const pinch = new Event('touchstart', { bubbles: true, cancelable: true });
+  Object.defineProperty(pinch, 'touches', { value: [
+    { clientX: rect.left + 80, clientY: rect.top + 100 },
+    { clientX: rect.left + 120, clientY: rect.top + 100 },
+  ] });
+  canvas.dispatchEvent(pinch);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  check(menu.hidden, 'pinch opened a menu');
+}
+
+async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
-  const run = `<script>(async () => { try { await (${exerciseUi})(); document.body.dataset.uiTest = 'pass'; } catch (e) { document.body.dataset.uiTest = 'FAIL: ' + e.message; } })();</script>`;
+  const run = `<script>(async () => { try { await (${exercise})(); document.body.dataset.${dataset} = 'pass'; } catch (e) { document.body.dataset.${dataset} = 'FAIL: ' + e.message; } })();</script>`;
   const page = html.replace('<script src="js/app.js', fixture + '<script src="js/app.js').replace('</body>', run + '</body>');
   const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://localhost').pathname;
@@ -670,13 +790,22 @@ test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip:
     fs.createReadStream(file).pipe(res);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const profile = path.join(root, '.patrol-ui-chrome-' + process.pid);
+  const profile = path.join(root, '.patrol-ui-chrome-' + process.pid + '-' + dataset);
   try {
     const { stdout } = await promisify(execFile)(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-      '--user-data-dir=' + profile, '--virtual-time-budget=4000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024 });
-    assert.equal(stdout.match(/data-ui-test="([^"]*)"/)?.[1], 'pass');
+      '--window-size=' + windowSize, '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024 });
+    const attribute = dataset.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+    assert.equal(stdout.match(new RegExp('data-' + attribute + '="([^"]*)"'))?.[1], 'pass');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(profile, { recursive: true, force: true });
   }
+}
+
+test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseUi, 'uiTest');
+});
+
+test('mobile double-taps issue crew and patrol commands without breaking single taps', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseMobileCommands, 'mobileCommandsTest', '390,844');
 });

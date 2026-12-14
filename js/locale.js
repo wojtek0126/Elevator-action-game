@@ -1057,6 +1057,8 @@
     "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!": 'Kot pani Kowalskiej uciekł. Złap go, aby dostać premię radości!',
     'Select a crew member to issue orders.': 'Wybierz pracownika, aby wydawać polecenia.',
     'Select a crew member, then click a floor to send them there.': 'Wybierz pracownika, potem kliknij piętro, na które ma iść.',
+    'Select a crew member, then double-tap the tower to move or act. Tap once for more actions.': 'Wybierz pracownika, a potem dotknij wieży dwa razy, aby się przemieścić lub działać. Dotknij raz, aby zobaczyć więcej działań.',
+    'No available action for the selected staff member.': 'Wybrany pracownik nie ma dostępnego działania.',
     'All quiet. Enjoy it while it lasts.': 'Cisza i spokój. Ciesz się, zanim ktoś włączy toster.',
     'Thirty floors. Seven elevators. One slightly haunted building. Make it to shift 36.': 'Trzydzieści pięter. Siedem wind. Jeden lekko nawiedzony budynek. Dotrwaj do zmiany 36.',
     'Game sections': 'Sekcje gry', 'Zoom out': 'Oddal', 'Zoom in': 'Przybliż',
