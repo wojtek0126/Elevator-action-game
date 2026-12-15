@@ -268,7 +268,8 @@ test('Porkhead dynamite uses contact, upgrade, fuse, stamina and cooldown and su
 test('Porkhead charge survives shooting and follows the corpse to detonation', () => {
   const { s, captain } = setup();
   s.upgrades.patrolDynamite = true;
-  const pork = sim.addIncident(s, 'porkhead', 4, 205, { routine: 'done' });
+  const pork = sim.addIncident(s, 'porkhead', 4, 205, { routine: 'done',
+    porkMeals: { day: 2, morning: true, lunch: false, randomMinute: 300, randomDone: false } });
   assert.equal(sim.patrolCommand(s, captain.id, { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 30 }).ok, true);
   tick(s, 0.1);
   const charge = s.invasion.explosives[0];

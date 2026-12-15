@@ -802,6 +802,7 @@
       furniture: C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false })),
       holidayRollDay: 0,
       porkArrivalDay: 0,
+      porkLunchDay: 0,
       reindeerGifts: [],
       cashTips: [],
       celebrityBags: [],
@@ -1014,8 +1015,9 @@
         id: profession + ':' + (i + 1), profession,
         name: C.PEOPLE_NAMES[number++ % C.PEOPLE_NAMES.length] + ' #' + number,
         shift: i % 2, workFloor: def.floors[Math.floor(i / 2) % def.floors.length],
-        workX: profession === 'receptionist' ? 312 + i * 22 : 32 + (i % 3) * 22,
-        arrivalOffset: profession === 'receptionist' ? 0 : (number * 7) % 45,
+        workX: profession === 'receptionist' ? 312 + i * 22 :
+          profession === 'canteenService' ? 366 + Math.floor(i / 2) * 12 : 32 + (i % 3) * 22,
+        arrivalOffset: ['receptionist', 'canteenService'].includes(profession) ? 0 : (number * 7) % 45,
         breakOffset: (number * 3) % 30,
         attendedDay: 0, dead: false,
       })));
@@ -1059,13 +1061,20 @@
       }
       if (!p && member.attendedDay !== s.day &&
           time >= shift.start * 60 + member.arrivalOffset && time < shift.end * 60) {
-        p = spawnPerson(s, 0, member.workFloor, member.profession === 'board' ? 'ceo' : 'staff');
+        const canteenService = member.profession === 'canteenService';
+        p = spawnPerson(s, canteenService ? member.workFloor : 0, member.workFloor,
+          member.profession === 'board' ? 'ceo' : 'staff');
         p.name = member.name;
         p.gender = genderOf(p.name);
         p.staffId = member.id;
         p.staffBreaks = [];
         member.attendedDay = s.day;
         staffTrip(s, p, member.workFloor, 'work', member.workX);
+        if (canteenService) {
+          p.x = member.workX;
+          p.state = 'visitorSpot';
+          p.staffTimer = 8;
+        }
       }
       if (!p || p.dining || p.escortedBy || p.frozenBy || p.terror || p.abandoned ||
           !['visitorSpot', 'walkOut', 'walkIn', 'waiting'].includes(p.state)) continue;
@@ -1076,6 +1085,20 @@
       if (p.staffActivity !== 'work') continue;
       const hour = Math.floor(time / 60);
       const due = time % 60 >= member.breakOffset;
+      if (member.profession === 'canteenService') {
+        const mealHour = { 'canteenService:1': 11, 'canteenService:2': 18,
+          'canteenService:3': 14, 'canteenService:4': 21 }[member.id];
+        const covered = s.people.some((other) => other !== p && other.staffId &&
+          s.staff.some((colleague) => colleague.id === other.staffId && colleague.profession === 'canteenService' &&
+            !colleague.dead) && other.staffActivity === 'work' && other.state === 'visitorSpot' &&
+          other.floor === C.CANTEEN.floor && !other.dining && !other.terror && !other.frozenBy && !other.escortedBy);
+        if (hour === mealHour && due && covered && !p.staffBreaks.includes('meal:' + hour)) {
+          p.staffBreaks.push('meal:' + hour);
+          p.dest = member.workFloor;
+          visitCanteen(s, p);
+        }
+        continue;
+      }
       if (due && [10, 13, 17, 20].includes(hour) && !p.staffBreaks.includes('meal:' + hour)) {
         p.staffBreaks.push('meal:' + hour);
         p.dest = member.workFloor;
@@ -1110,6 +1133,10 @@
     const member = staffMember(s, p);
     p.staffTimer = Math.max(0, p.staffTimer - dt);
     if (p.staffTimer <= 0) {
+      if (member.profession === 'canteenService' && p.staffActivity === 'work') {
+        p.staffTimer = 8;
+        return true;
+      }
       if (p.staffActivity === 'coffee') {
         const machine = s.coffeeMachines.find((m) => m.floor === p.floor && m.x === p.x);
         if (machine && !machine.broken && machine.cooldown > 0) {
@@ -4596,6 +4623,8 @@
       const inc = addIncident(s, type, 0, type === 'blobfish' ? 30 : 54, { departureMinute: visit.departure });
       emit(s, 'alarm', C.INCIDENTS[type].name + ' arrived for a visit.', { floor: inc.floor, x: inc.x });
     }
+    const companionRng = { seed: (s.seed ^ Math.imul(s.day, 0x85ebca6b)) >>> 0 };
+    if (arrivals.length && rnd(companionRng) < 0.25) spawnPorkheadVisit(s);
   }
 
   function trySpawnDogInvasion(s) {
@@ -4644,10 +4673,17 @@
   }
 
   function trySpawnPorkhead(s) {
-    const arrivalMinutes = (9 - T.shiftStartHour) * 60;
-    if (s.porkArrivalDay === s.day || (s.day !== 1 && (s.day % 2 !== 0 || s.minutes < arrivalMinutes))) return;
-    s.porkArrivalDay = s.day;
-    if (porkheadInBuilding(s)) return;
+    if (s.porkArrivalDay !== s.day && (s.day === 1 || s.minutes >= (9 - T.shiftStartHour) * 60)) {
+      s.porkArrivalDay = s.day;
+      if (s.day === 1 && s.minutes < 60 || s.minutes >= 180 && s.minutes < 240) spawnPorkheadVisit(s);
+    }
+    if (s.porkLunchDay !== s.day && s.minutes >= (13 - T.shiftStartHour) * 60) {
+      s.porkLunchDay = s.day;
+      if (s.minutes < (14 - T.shiftStartHour) * 60) spawnPorkheadVisit(s);
+    }
+  }
+
+  function spawnPorkheadVisit(s) {
     const inc = spawnRandomIncident(s, 'porkhead');
     if (inc) emit(s, 'alarm', 'Porkhead entered the building.', { floor: inc.floor, x: inc.x });
   }
@@ -5317,6 +5353,31 @@
     return true;
   }
 
+  function updatePorkMeals(s, inc) {
+    if (!inc.porkMeals || inc.porkMeals.day !== s.day) {
+      const rng = { seed: (Math.imul(s.day, 0x9e3779b9) ^ inc.id) >>> 0 };
+      const randomMinute = rnd(rng) < 0.5 ? rint(rng, 255, 405) : rint(rng, 495, 630);
+      inc.porkMeals = { day: s.day, morning: s.minutes >= 240, lunch: s.minutes >= 480,
+        randomMinute, randomDone: s.minutes >= randomMinute + 30 };
+    }
+    const meals = inc.porkMeals;
+    const slot = s.minutes >= 180 && s.minutes < 240 && !meals.morning ? 'morning' :
+      s.minutes >= 420 && s.minutes < 480 && !meals.lunch ? 'lunch' :
+      s.minutes >= meals.randomMinute && s.minutes < meals.randomMinute + 30 && !meals.randomDone ? 'randomDone' : null;
+    if (!slot) return;
+    if (['canteen', 'eating'].includes(inc.routine)) {
+      meals[slot] = true;
+    } else if (['waiting', 'done'].includes(inc.routine) && !inc.lift && inc.mode !== 'stairs') {
+      meals[slot] = true;
+      inc.routine = 'canteen';
+      inc.mode = 'roaming';
+      inc.target = null;
+      inc.harassT = 0;
+      delete inc.porkInspect;
+      emit(s, 'info', 'Porkhead is heading to the canteen.', { floor: inc.floor, x: inc.x });
+    }
+  }
+
   function updatePorkInspection(s, inc, dt) {
     if (inc.lift || inc.mode === 'stairs' || inc.routine === 'entering' || ['eating', 'using', 'drinking'].includes(inc.routine)) return false;
     if (inc.porkInspect && !s.incidents.some((mess) => mess.id === inc.porkInspect.id && mess.type === 'mess')) {
@@ -5373,6 +5434,7 @@
       inc.harassT = 0;
       return;
     }
+    if (inc.type === 'porkhead') updatePorkMeals(s, inc);
     if (inc.type === 'porkhead' && updatePorkInspection(s, inc, dt)) return;
     if (HARASSER_TYPES.includes(inc.type) && updateHarasserRoutine(s, inc, dt, speed)) return;
     const partner = BULLY_PAIR.includes(inc.type) &&
@@ -14100,6 +14162,10 @@
     if (object(s) && s.showers === undefined) s.showers = [];
     if (object(s) && s.bodySnatches === undefined) s.bodySnatches = [];
     if (object(s) && s.staff === undefined) s.staff = createStaffRoster();
+    if (object(s) && Array.isArray(s.staff) && s.staff.length === 52 &&
+        !s.staff.some((member) => member?.profession === 'canteenService')) {
+      s.staff.push(...createStaffRoster().filter((member) => member.profession === 'canteenService'));
+    }
     if (object(s) && s.staffScheduleMinute === undefined) s.staffScheduleMinute = -1;
     if (object(s) && s.bullySchedule === undefined) s.bullySchedule = null;
     if (object(s) && s.superBoostT === undefined) s.superBoostT = 0;
@@ -14187,7 +14253,8 @@
       if (object(s.achievements) && s.achievements.collectionIndexed === undefined) s.achievements.collectionIndexed = false;
       if (s.towerEncounterTriggered === undefined) s.towerEncounterTriggered = s.day > 5 || (s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond);
       if (s.porkArrivalDay === undefined) s.porkArrivalDay = s.day === 1 ||
-        s.day % 2 === 0 && s.minutes >= (9 - T.shiftStartHour) * 60 ? s.day : 0;
+        s.minutes >= (9 - T.shiftStartHour) * 60 ? s.day : 0;
+      if (s.porkLunchDay === undefined) s.porkLunchDay = s.minutes >= (13 - T.shiftStartHour) * 60 ? s.day : 0;
       if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.alienInvasionTriggered === undefined) s.alienInvasionTriggered = s.day > 2;
       if (s.invasion === undefined) s.invasion = null;
@@ -14568,7 +14635,8 @@
         Number.isFinite(p.staffTargetX) && p.staffTargetX >= 0 && p.staffTargetX < C.WORLD_W &&
         Number.isInteger(p.staffTripFrom) && p.staffTripFrom >= 0 && p.staffTripFrom < C.FLOORS &&
         Array.isArray(p.staffBreaks) && p.staffBreaks.every((h) =>
-          [10, 11, 14, 16, 19, 21, 'meal:10', 'meal:13', 'meal:17', 'meal:20'].includes(h)) &&
+          [10, 11, 14, 16, 19, 21, 'meal:10', 'meal:11', 'meal:13', 'meal:14',
+            'meal:17', 'meal:18', 'meal:20', 'meal:21'].includes(h)) &&
         new Set(p.staffBreaks).size === p.staffBreaks.length &&
         (p.staffTimer === undefined || Number.isFinite(p.staffTimer) && p.staffTimer >= 0 && p.staffTimer <= 16) &&
         (p.state !== 'visitorSpot' || Number.isFinite(p.staffTimer))) &&
@@ -14765,6 +14833,11 @@
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
       (i.porkLastMess === undefined || (i.type === 'porkhead' && Number.isInteger(i.porkLastMess) && i.porkLastMess > 0 && i.porkLastMess < s.nextId)) &&
+      (i.porkMeals === undefined || i.type === 'porkhead' && object(i.porkMeals) &&
+        Number.isInteger(i.porkMeals.day) && i.porkMeals.day > 0 && i.porkMeals.day <= s.day &&
+        typeof i.porkMeals.morning === 'boolean' && typeof i.porkMeals.lunch === 'boolean' &&
+        Number.isInteger(i.porkMeals.randomMinute) && i.porkMeals.randomMinute >= 255 && i.porkMeals.randomMinute <= 630 &&
+        typeof i.porkMeals.randomDone === 'boolean') &&
       (i.porkCarrier === undefined || ((i.type === 'porkhead' && i.knockoutT > 0 || isPorkCorpse(i)) &&
         Number.isInteger(i.porkCarrier) && s.crew.some((c) => c.id === i.porkCarrier))) &&
       (i.porkShaft === undefined || ((i.type === 'porkhead' && i.knockoutT > 0 || isPorkCorpse(i)) && !i.porkCarrier &&
@@ -15205,6 +15278,7 @@
           !s.upgrades[key] || !Number.isInteger(day) || day < 1 || day > s.day) ||
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
         !Number.isInteger(s.porkArrivalDay) || s.porkArrivalDay < 0 || s.porkArrivalDay > s.day ||
+        !Number.isInteger(s.porkLunchDay) || s.porkLunchDay < 0 || s.porkLunchDay > s.day ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
         !Array.isArray(s.cashTips) || s.cashTips.length > T.tipMax ||
         !s.cashTips.every((tip) => position(tip) && Number.isInteger(tip.floor) && tip.floor >= 0 && tip.floor < C.FLOORS &&

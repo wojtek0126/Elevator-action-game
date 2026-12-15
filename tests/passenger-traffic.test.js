@@ -143,14 +143,15 @@ test('an incapacitated passenger outside the door does not strand riders in the 
   assert.equal(e.phase, 'idle');
 });
 
-test('the finite staff roster has all 52 employees in their assigned professions and workplaces', () => {
+test('the finite staff roster has all 56 employees in their assigned professions and workplaces', () => {
   const s = sim.createState(230);
   const counts = Object.fromEntries(Object.keys(config.STAFF_PROFESSIONS)
     .map((key) => [key, s.staff.filter((m) => m.profession === key).length]));
   assert.deepEqual(counts, { board: 6, leader: 6, developer: 6, tester: 6, devops: 2,
-    designer: 3, cybersecurity: 3, serviceDesk: 8, backup: 2, receptionist: 2, secretary: 4, serverService: 4 });
-  assert.equal(new Set(s.staff.map((m) => m.id)).size, 52);
-  assert.equal(new Set(s.staff.map((m) => m.name)).size, 52);
+    designer: 3, cybersecurity: 3, serviceDesk: 8, backup: 2, receptionist: 2, secretary: 4, serverService: 4,
+    canteenService: 4 });
+  assert.equal(new Set(s.staff.map((m) => m.id)).size, 56);
+  assert.equal(new Set(s.staff.map((m) => m.name)).size, 56);
   for (const m of s.staff) {
     assert.ok(config.STAFF_PROFESSIONS[m.profession].floors.includes(m.workFloor));
   }
@@ -162,13 +163,13 @@ test('employees approach in two staggered shifts, without duplicating arrivals o
   assert.equal(s.people.filter((p) => p.staffId).length, 0);
   setHour(s, 9);
   const opening = s.people.filter((p) => p.staffId).length;
-  assert.ok(opening > 0 && opening < 27);
+  assert.ok(opening > 0 && opening < 29);
   setHour(s, 9.75);
-  assert.equal(s.people.filter((p) => p.staffId).length, 27);
+  assert.equal(s.people.filter((p) => p.staffId).length, 29);
   setHour(s, 15);
-  assert.ok(s.people.filter((p) => p.staffId).length < 52);
+  assert.ok(s.people.filter((p) => p.staffId).length < 56);
   setHour(s, 15.75);
-  assert.equal(s.people.filter((p) => p.staffId).length, 52);
+  assert.equal(s.people.filter((p) => p.staffId).length, 56);
   for (let i = 0; i < 10; i++) sim.advance(s, 0.05, { noIncidents: true });
   const ids = s.people.filter((p) => p.staffId).map((p) => p.staffId);
   assert.equal(new Set(ids).size, ids.length);
@@ -180,10 +181,39 @@ test('normal spawning cannot exceed the ambient cap even with a large saved spaw
   s.spawnAcc = 10000;
   sim.advance(s, 0.05, { noIncidents: true });
   assert.equal(s.people.filter((p) => !p.staffId).length, 28);
-  assert.equal(s.people.filter((p) => p.staffId).length, 52);
+  assert.equal(s.people.filter((p) => p.staffId).length, 56);
   sim.advance(s, 1, { noIncidents: true });
-  assert.ok(s.people.length <= 80);
+  assert.ok(s.people.length <= 84);
   assert.ok(s.spawnAcc < 1);
+});
+
+test('canteen service staff cover every regular meal window and take staggered meals', () => {
+  const s = atHour(9);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const serving = () => s.people.filter((p) => p.staffId?.startsWith('canteenService:') &&
+    p.floor === 2 && p.staffActivity === 'work' && p.state === 'visitorSpot' && !p.dining);
+  assert.equal(serving().length, 2);
+  for (const hour of [10, 13, 17, 20]) {
+    setHour(s, hour);
+    for (let i = 0; i < 20; i++) {
+      sim.advance(s, 1, { noIncidents: true });
+      assert.ok(serving().length >= 1, 'coverage at ' + hour + ':' + i * 3);
+    }
+  }
+  const meal = atHour(9);
+  sim.advance(meal, 0.05, { noIncidents: true });
+  setHour(meal, 11.75);
+  const first = meal.people.find((p) => p.staffId === 'canteenService:1');
+  const second = meal.people.find((p) => p.staffId === 'canteenService:3');
+  assert.equal(first.dining?.phase, 'canteen');
+  assert.equal(second.state, 'visitorSpot');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(meal)));
+  const alone = atHour(9);
+  sim.advance(alone, 0.05, { noIncidents: true });
+  const covering = alone.people.find((p) => p.staffId === 'canteenService:3');
+  Object.assign(covering, { state: 'knockedOut', knockoutT: 30, knockoutState: 'visitorSpot' });
+  setHour(alone, 11.75);
+  assert.equal(alone.people.find((p) => p.staffId === 'canteenService:1').dining, undefined);
 });
 
 test('employees remain at work between trips, and second-shift departure starts at 23:45', () => {
@@ -303,7 +333,15 @@ test('staff survival and identities persist across days and legacy saves get a f
   const legacy = sim.createState(230);
   delete legacy.staff;
   delete legacy.staffScheduleMinute;
-  assert.equal(sim.deserialize(JSON.stringify(legacy)).staff.length, 52);
+  assert.equal(sim.deserialize(JSON.stringify(legacy)).staff.length, 56);
+  const prior = JSON.parse(sim.serialize(s));
+  prior.staff = prior.staff.filter((m) => m.profession !== 'canteenService');
+  prior.people = prior.people.filter((p) => !p.staffId?.startsWith('canteenService:'));
+  const absent = prior.staff.find((member) => !prior.people.some((p) => p.staffId === member.id));
+  absent.dead = true;
+  const migrated = sim.deserialize(JSON.stringify(prior));
+  assert.equal(migrated.staff.length, 56);
+  assert.equal(migrated.staff.find((member) => member.id === absent.id).dead, true);
 });
 
 test('invalid rosters, duplicate staff and unknown professions cannot enter through a save', () => {

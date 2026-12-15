@@ -27,6 +27,7 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.equal(locale.t('Another building project is already underway.'), 'Trwa już inny projekt budowlany.');
   assert.equal(locale.t('Canteen'), 'Stołówka');
   assert.equal(locale.t('Canteen Connection'), 'Połączenie stołówki');
+  assert.match(locale.t('With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating, adding laxatives to their food.'), /środki przeczyszczające/);
   assert.equal(locale.t('Activate Poo-tion on Blobfish'), 'Aktywuj Kupoołkę na: Ryba glut');
   assert.equal(locale.t('Poo-tion activated: +250 joy.'), 'Kupoołka aktywowana: +250 radości.');
   assert.match(locale.t('WC break · 12 s left'), /pozostało 12 s/);

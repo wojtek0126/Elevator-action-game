@@ -271,7 +271,7 @@
     ...Object.fromEntries(SHOWER.floors.map((floor) => ['shower' + floor,
       { name: 'Shower Cabin (floor ' + floor + ')', price: SHOWER.price, unlock: 1, icon: '🚿',
         desc: 'Builders install a shower cabin for soiled visitors.' }])),
-    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating.' },
+    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating, adding laxatives to their food.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
@@ -305,6 +305,7 @@
     receptionist: { name: 'Receptionists', count: 2, floors: [0], activity: 'Reception' },
     secretary: { name: 'Secretaries', count: 4, floors: [20, 21], activity: 'Organising' },
     serverService: { name: 'Server service', count: 4, floors: [3, 13], activity: 'Servicing servers' },
+    canteenService: { name: 'Canteen service', count: 4, floors: [2], activity: 'Serving food' },
   };
   const STAFF_SHIFTS = [{ start: 9, end: 17 }, { start: 15, end: 23.75 }];
   const MAX_AMBIENT_PEOPLE = 28;
@@ -372,7 +373,7 @@
     daniel: { shp: 0, name: 'Daniel S.', icon: '🥊', role: 'manager', work: 100, desc: 'A fictional tiptoeing martial artist arrives at each 3000 total SHP and stays for three simulation minutes. Ordinary visitors risk injury; other special characters can be knocked out. Other staff lose half their stamina and flee to the hideout. The manager or security can win a stamina battle; police cannot remove him.' },
     blobfish: { shp: 0, name: 'Blobfish', icon: '📋', role: 'security', work: 5, desc: 'Visits on even shifts, sometimes alone. Arrives between 06:00 and 09:00 and leaves between 14:00 and 19:00. Harasses tenants and has 35 HP.' },
     dick: { shp: 0, name: 'Dick', icon: '💼', role: 'security', work: 5, desc: 'Visits on even shifts, sometimes alone. Arrives between 06:00 and 09:00 and leaves between 14:00 and 19:00. Harasses tenants and has 35 HP.' },
-    porkhead: { shp: 0, name: 'Porkhead', icon: '👔', role: 'security', work: 5, desc: 'A grim blue-collar visitor in a suit who harasses tenants and inspects bodily messes for vegan ingredients. Enters through the left lobby at the start of shift 1 and at 9:00 AM on every even-numbered shift, occasionally visits the canteen, coffee machines or WC, and leaves at 17:00. Security or police can escort him out.' },
+    porkhead: { shp: 0, name: 'Porkhead', icon: '👔', role: 'security', work: 5, desc: 'A grim blue-collar visitor who inspects bodily messes for vegan ingredients. Visits at 09:00 and 13:00 if absent, sometimes accompanies Blobfish or Dick, and eats at those times and randomly. Leaves at 17:00; security or police can escort him out.' },
     santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
     grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },

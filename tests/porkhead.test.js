@@ -50,7 +50,7 @@ test('Porkhead cannot return while he is in a bin, carried waste or a corpse', (
   }
 });
 
-test('Porkhead arrives at the start of shift 1 and at 9:00 on even shifts, once per shift even at the incident cap', () => {
+test('Porkhead arrives at the start of shift 1 and at 9:00 on later shifts, once per window even at the incident cap', () => {
   const s = sim.createState(44);
   s.alienInvasionTriggered = true;
   sim.step(s, 0, { noPeople: true });
@@ -73,7 +73,7 @@ test('Porkhead arrives at the start of shift 1 and at 9:00 on even shifts, once 
     s.minutes = 180;
     sim.step(s, 0, { noPeople: true });
     const arrivals = s.incidents.filter((inc) => inc.type === 'porkhead');
-    assert.equal(arrivals.length, day % 2 === 0 ? 1 : 0);
+    assert.equal(arrivals.length, 1);
     if (arrivals.length) {
       assert.equal(sim.clockText(s), '09:00');
       assert.equal(arrivals[0].x, 10);
@@ -83,6 +83,90 @@ test('Porkhead arrives at the start of shift 1 and at 9:00 on even shifts, once 
       assert.equal(restored.incidents.some((inc) => inc.type === 'porkhead'), false);
     }
   }
+});
+
+test('Porkhead returns for lunch only if absent, and missed windows do not spawn late', () => {
+  const s = sim.createState(44);
+  s.day = 3;
+  s.porkArrivalDay = 3;
+  s.holidayRollDay = 3;
+  s.alienInvasionTriggered = true;
+  s.minutes = 420;
+  sim.step(s, 0, { noPeople: true });
+  const pork = s.incidents.find((inc) => inc.type === 'porkhead');
+  assert.ok(pork);
+  assert.equal(s.porkLunchDay, 3);
+  s.incidents.splice(s.incidents.indexOf(pork), 1);
+  const restored = sim.deserialize(sim.serialize(s));
+  sim.step(restored, 0, { noPeople: true });
+  assert.equal(restored.incidents.filter((inc) => inc.type === 'porkhead').length, 0);
+
+  const occupied = sim.createState(45);
+  occupied.day = 3;
+  occupied.porkArrivalDay = 3;
+  occupied.holidayRollDay = 3;
+  occupied.minutes = 420;
+  sim.addIncident(occupied, 'porkhead', 5, 100);
+  sim.step(occupied, 0, { noPeople: true });
+  assert.equal(occupied.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
+  const late = sim.createState(46);
+  late.day = 3;
+  late.holidayRollDay = 3;
+  late.minutes = 500;
+  sim.step(late, 0, { noPeople: true });
+  assert.equal(late.incidents.filter((inc) => inc.type === 'porkhead').length, 0);
+});
+
+test('Porkhead eats in both regular windows and takes a random extra meal across saves', () => {
+  const { s, pork } = setup();
+  Object.assign(pork, { floor: 2, x: config.CANTEEN.x, routine: 'done' });
+  s.minutes = 180;
+  tick(s, 0.05);
+  assert.equal(pork.routine, 'eating');
+  assert.equal(pork.porkMeals.morning, true);
+  assert.equal(pork.porkMeals.lunch, false);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.incidents.find((inc) => inc.id === pork.id).porkMeals, pork.porkMeals);
+  for (const [minute, slot] of [[420, 'lunch'], [pork.porkMeals.randomMinute, 'randomDone']].sort((a, b) => a[0] - b[0])) {
+    pork.routine = 'done';
+    pork.routineT = 0;
+    s.minutes = minute;
+    tick(s, 0.05);
+    assert.equal(pork.routine, 'eating', slot);
+    assert.equal(pork.porkMeals[slot], true);
+  }
+  pork.routine = 'done';
+  pork.routineT = 0;
+  tick(s, 0.05);
+  assert.notEqual(pork.routine, 'eating');
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.incidents.find((inc) => inc.id === pork.id).porkMeals.randomDone = 'yes';
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+});
+
+test('Porkhead sometimes accompanies office visitors without creating a duplicate', () => {
+  const outcomes = new Set();
+  for (let seed = 1; seed <= 80; seed++) {
+    const s = sim.createState(seed);
+    s.day = 2;
+    s.holidayRollDay = 2;
+    s.porkArrivalDay = 2;
+    s.alienInvasionTriggered = true;
+    s.bullySchedule = { day: 2, arrival: 60, departure: 600, visitors: ['dick'], arrived: false };
+    s.minutes = 60;
+    sim.step(s, 0, { noPeople: true });
+    const count = s.incidents.filter((inc) => inc.type === 'porkhead').length;
+    outcomes.add(count);
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.incidents.filter((inc) => inc.type === 'porkhead').length, count);
+    if (count) {
+      s.bullySchedule.arrived = false;
+      s.incidents = s.incidents.filter((inc) => inc.type !== 'dick');
+      sim.step(s, 0, { noPeople: true });
+      assert.equal(s.incidents.filter((inc) => inc.type === 'porkhead').length, 1);
+    }
+  }
+  assert.deepEqual(outcomes, new Set([0, 1]));
 });
 
 test('scheduled arrival does not duplicate an existing visitor and old saves do not spawn retroactively', () => {
