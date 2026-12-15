@@ -570,6 +570,8 @@
     'No animals or NPCs in view.': 'Brak zwierząt i postaci w zasięgu kamer.',
     'Canteen': 'Stołówka', 'CANTEEN': 'STOŁÓWKA', 'YUM': 'MNIAM', 'URK!': 'BLE!', 'JAM': 'ZATOR',
     'Canteen Connection': 'Połączenie stołówki', 'Poo-tion': 'Kupoołka',
+    'Visits on even shifts, sometimes alone. Arrives between 06:00 and 09:00 and leaves between 14:00 and 19:00. Harasses tenants and has 35 HP.':
+      'Odwiedza budynek na parzystych zmianach, czasem samotnie. Przybywa między 06:00 a 09:00 i odchodzi między 14:00 a 19:00. Nęka lokatorów i ma 35 punktów zdrowia.',
     'SHAKING!': 'TRZĘSIE!', 'STINK': 'SMRÓD', 'PHEW!': 'ALE SMRÓD!',
     'Connect the canteen to the WC network. The manager can activate Poo-tion on Blobfish, Dick or Porkhead while they are eating.':
       'Połącz stołówkę z siecią WC. Kierownik może aktywować Kupoołkę na Rybie Glut, Dicku lub Porkheadzie podczas ich posiłku.',
@@ -1861,7 +1863,7 @@
       'event:crewLove': ['Two eligible crew members may randomly find romance on an upward ride to the top floor or during an emergency stop between floors.', 'Dwoje odpowiednich pracowników może losowo zakochać się podczas jazdy na najwyższe piętro lub awaryjnego zatrzymania między piętrami.'],
       'event:poisoning': ['Reach 2,500 SHP. A one-time 50% roll determines whether a canteen food-poisoning outbreak occurs.', 'Osiągnij 2500 SHP. Jednorazowe losowanie z szansą 50% decyduje o wybuchu zatrucia w stołówce.'],
       'event:tower': ['Reach shift 5 and wait about three minutes for the scripted blackout encounter.', 'Dotrzyj do zmiany 5 i poczekaj około trzech minut na zaplanowane spotkanie podczas awarii zasilania.'],
-      'event:bullies': ['Reach 1,000 SHP and wait for Blobfish and Dick to arrive together.', 'Osiągnij 1000 SHP i poczekaj na wspólne przybycie Blobfisha i Dicka.'],
+      'event:bullies': ['Wait for Blobfish and Dick to arrive together on an even shift.', 'Poczekaj na wspólne przybycie Ryby glut i Dicka na parzystej zmianie.'],
       'event:porkDrop': ['Have a staff member or the coroner drop Porkhead down the service shaft from the top floor.', 'Niech pracownik lub koroner zrzuci Czywege z najwyższego piętra do szybu windy towarowej.'],
       'event:children': ['After the Grinch steals a present, let the crying children reach him and start a scuffle.', 'Gdy Grinch ukradnie prezent, pozwól płaczącym dzieciom dotrzeć do niego i rozpocząć bójkę.'],
       'event:furniture': ['Wait for a tier 2 or higher ghost to throw furniture.', 'Poczekaj, aż duch co najmniej 2. poziomu rzuci meblem.'],

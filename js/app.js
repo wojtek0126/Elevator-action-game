@@ -859,14 +859,16 @@
           inc.visitedTrees.length + '/' + state.furniture.filter((item) => item.kind === 'tree').length :
         ['blobfish', 'dick', 'porkhead'].includes(inc.type) ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
           (inc.type === 'porkhead' ? ' · ' + locale.t('Leaves at 17:00') :
-            ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left') :
+            inc.departureMinute === undefined ? ' · Visit: ' + Math.max(0, Math.ceil(C.TUNING.harasserVisitSeconds - inc.age)) + 's left' :
+              ' · Leaves at ' + String(Math.floor((inc.departureMinute + 360) / 60)).padStart(2, '0') + ':' +
+              String((inc.departureMinute + 360) % 60).padStart(2, '0')) :
         inc.type === 'grinch' ? ' · ' + inc.mode + ' · Loot: ' + inc.loot :
         inc.type === 'daniel' ? ' · ' + inc.mode + ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.danielVisitSeconds - inc.age)) + 's left' :
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (['santa', 'grinch', 'porkhead'].includes(inc.type)) {
-        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : 50);
+      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick'].includes(inc.type)) {
+        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
@@ -1834,7 +1836,10 @@
       if (activeTarget) {
         add('npcKnockout', 'Knock out NPC');
         if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-        if (kind === 'incident' && ['santa', 'grinch', 'porkhead'].includes(target.type)) add('npcShoot', target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick'].includes(target.type)) {
+          add('npcShoot', ['blobfish', 'dick'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
+            target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+        }
       }
       if (kind === 'incident' && target.type === 'porkhead' && state.upgrades.patrolDynamite) options.push({
         label: m.name + ' · ' + locale.t('Use dynamite'), fuse: true,
@@ -1973,7 +1978,7 @@
         return inc ? inc.x : action.x;
       };
       const isQuickJob = (action) => Math.abs(actionX(action) - point.x) <= (action.intent?.type === 'use' ? 16 : 12) &&
-          (['heal', 'catchAnimal', 'extinguisher', 'use'].includes(action.intent?.type) ||
+          (['heal', 'catchAnimal', 'extinguisher', 'use', 'pooPotion'].includes(action.intent?.type) ||
             (action.intent?.type === 'litter' && action.intent.action === 'clean') ||
             (action.intent?.type === 'incident' &&
               state.incidents.some((inc) => inc.id === action.intent.id && !inc.hidden &&
@@ -2014,7 +2019,7 @@
     }
     if (selected?.multitaskingOn && !extraSelected.size) {
       const actions = sim.crewActions(state, selected.id, floor, point.x)
-        .filter((action) => action.useful !== false && (action.intent || action.inc !== undefined) &&
+        .filter((action) => action.intent?.type !== 'pooPotion' && action.useful !== false && (action.intent || action.inc !== undefined) &&
           Math.abs(action.x - point.x) <= 12);
       const queue = (action) => {
         showToast(sim.queueCrewAction(state, selected.id, action).msg);

@@ -757,6 +757,7 @@
       crew: [],
       incidents: [],
       harassersSpawned: false,
+      bullySchedule: null,
       dogInvasionSpawned: false,
       birdInvasionSpawned: false,
       poisoningMilestone: 0,
@@ -3322,7 +3323,7 @@
       }, data || {});
       if (type !== 'santa') {
         Object.assign(inc, { routine: type === 'porkhead' ? 'entering' : 'waiting', routineT: 0, wcFloor: null }, data || {});
-        if (type === 'porkhead' && inc.hp === undefined) inc.hp = 50;
+        if (inc.hp === undefined) inc.hp = type === 'porkhead' ? 50 : 35;
         if (BULLY_PAIR.includes(type)) s.harassersSpawned = true;
       }
       else Object.assign(inc, { mischiefT: 0, giftT: 0, antic: null, anticT: 0, strikeT: 0, strikeFace: 1,
@@ -3408,7 +3409,9 @@
         target.progress = 0;
         clearIncidentAssignments(s, target);
       }
-      if (BULLY_PAIR.includes(target.type)) target.age = Math.min(target.age, T.harasserVisitSeconds - 1e-6);
+      if (BULLY_PAIR.includes(target.type) && target.departureMinute === undefined) {
+        target.age = Math.min(target.age, T.harasserVisitSeconds - 1e-6);
+      }
       if (target.type === 'marauder') target.age = Math.min(target.age, T.marauderVisitSeconds - 1e-6);
     }
     delete target.knockoutT;
@@ -3782,9 +3785,7 @@
       return addIncident(s, type, 0, 10);
     }
     if (BULLY_PAIR.includes(type)) {
-      if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return null;
-      trySpawnHarassers(s);
-      return s.incidents.find((inc) => inc.type === type);
+      return null;
     }
     if (type === 'scumbag') {
       if (s.shp < T.scumbagShp || s.incidents.some((inc) => inc.type === 'scumbag')) return null;
@@ -4394,12 +4395,23 @@
   }
 
   function trySpawnHarassers(s) {
-    if (s.harassersSpawned || s.shp < T.harasserShpThreshold) return;
-    unlockAchievement(s, 'event:bullies');
-    // The milestone pair can temporarily exceed the ordinary incident limit.
-    addIncident(s, 'blobfish', 0, 30);
-    addIncident(s, 'dick', 0, 54);
-    emit(s, 'alarm', 'Blobfish and Dick arrived at 1,000 total SHP. Three minutes of unsolicited management advice!');
+    if (s.day % 2 !== 0) return;
+    if (!s.bullySchedule || s.bullySchedule.day !== s.day) {
+      const scheduleRng = { seed: (s.seed ^ Math.imul(s.day, 0x9e3779b9)) >>> 0 };
+      const choice = rnd(scheduleRng);
+      s.bullySchedule = { day: s.day, arrival: rint(scheduleRng, 0, 180), departure: rint(scheduleRng, 480, 780),
+        visitors: choice < 0.25 ? ['blobfish'] : choice < 0.5 ? ['dick'] : BULLY_PAIR.slice(),
+        arrived: s.minutes >= 180 };
+    }
+    const visit = s.bullySchedule;
+    if (visit.arrived || s.minutes < visit.arrival) return;
+    visit.arrived = true;
+    const arrivals = visit.visitors.filter((type) => !s.incidents.some((inc) => inc.type === type));
+    if (arrivals.length === 2) unlockAchievement(s, 'event:bullies');
+    for (const type of arrivals) {
+      const inc = addIncident(s, type, 0, type === 'blobfish' ? 30 : 54, { departureMinute: visit.departure });
+      emit(s, 'alarm', C.INCIDENTS[type].name + ' arrived for a visit.', { floor: inc.floor, x: inc.x });
+    }
   }
 
   function trySpawnDogInvasion(s) {
@@ -4985,6 +4997,7 @@
     if (inc.routine === 'done' || inc.routine === 'waiting' && inc.age < 10) return false;
     if (inc.routine === 'waiting') {
       inc.routine = inc.type === 'porkhead' ? pick(s, ['canteen', 'toilet', 'coffee', 'done']) : 'canteen';
+      if (inc.routine === 'canteen' && BULLY_PAIR.includes(inc.type)) inc.canteenX = pick(s, [43, C.CANTEEN.x]);
       inc.mode = 'roaming';
       inc.harassT = 0;
       if (inc.routine === 'done') return false;
@@ -5026,7 +5039,7 @@
       }
       return true;
     }
-    let destination = C.CANTEEN;
+    let destination = inc.canteenX === undefined ? C.CANTEEN : { floor: C.CANTEEN.floor, x: inc.canteenX };
     if (inc.routine === 'coffee') {
       destination = s.coffeeMachines.filter((machine) => !machine.broken && machine.cooldown <= 0)
         .sort((a, b) => Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
@@ -5087,7 +5100,8 @@
 
   function harasserVisitOver(s, inc) {
     return inc.type === 'porkhead' ? s.minutes >= (T.porkDepartureHour - T.shiftStartHour) * 60 - 1e-7 :
-      BULLY_PAIR.includes(inc.type) && inc.age >= T.harasserVisitSeconds - 1e-7;
+      BULLY_PAIR.includes(inc.type) && (inc.departureMinute === undefined ?
+        inc.age >= T.harasserVisitSeconds - 1e-7 : s.minutes >= inc.departureMinute - 1e-7);
   }
 
   function updateHarasser(s, inc, dt) {
@@ -5097,7 +5111,8 @@
       return;
     }
     if (harasserVisitOver(s, inc)) {
-      resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
+      resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' :
+        inc.departureMinute === undefined ? 'left after three minutes' : 'left after their visit');
       return;
     }
     if (inc.liftCooldown > 0) {
@@ -5815,7 +5830,8 @@
       if (updateTerror(s, inc, dt)) {
         inc.age += dt;
         if (harasserVisitOver(s, inc)) {
-          resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
+          resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' :
+            inc.departureMinute === undefined ? 'left after three minutes' : 'left after their visit');
         } else if (inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) {
           resolveIncident(s, inc, 'left after five minutes');
         }
@@ -5870,12 +5886,13 @@
         if (inc.knockoutCause !== undefined && ((inc.type === 'marauder' && inc.age >= T.marauderVisitSeconds - 1e-7) ||
             harasserVisitOver(s, inc))) {
           resolveIncident(s, inc, inc.type === 'marauder' ? 'left after five minutes' :
-            inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
+            inc.type === 'porkhead' ? 'left at 17:00' :
+              inc.departureMinute === undefined ? 'left after three minutes' : 'left after their visit');
         } else {
           inc.knockoutT = Math.max(0, inc.knockoutT - dt);
           if (inc.knockoutT < 1e-7) {
             clearDanielRevivalAssignments(s, 'incident', inc.id);
-            if (inc.knockoutCause === undefined && BULLY_PAIR.includes(inc.type)) {
+            if (inc.knockoutCause === undefined && BULLY_PAIR.includes(inc.type) && inc.departureMinute === undefined) {
               inc.age = Math.min(inc.age, T.harasserVisitSeconds - 1e-6);
             }
             if (inc.knockoutCause === undefined && inc.type === 'marauder') {
@@ -11764,7 +11781,7 @@
 
   const PATROL_SIGHT = 110;
   const PATROL_INTIMIDATE_STAMINA = 20;
-  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50 };
+  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35 };
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
@@ -11871,7 +11888,8 @@
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
     emit(s, 'alarm', target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
-      'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
+      BULLY_PAIR.includes(target.type) ? 'Star Patrol shot ' + victim + '. Call the coroner!' :
+        'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
   }
 
   const PATROL_WEAPONS = {
@@ -13799,6 +13817,7 @@
     if (object(s) && s.bodySnatches === undefined) s.bodySnatches = [];
     if (object(s) && s.staff === undefined) s.staff = createStaffRoster();
     if (object(s) && s.staffScheduleMinute === undefined) s.staffScheduleMinute = -1;
+    if (object(s) && s.bullySchedule === undefined) s.bullySchedule = null;
     if (object(s) && s.superBoostT === undefined) s.superBoostT = 0;
     if (object(s) && s.shpBurstT === undefined) s.shpBurstT = 0;
     if (object(s) && s.coffeeMachines === undefined) {
@@ -14425,14 +14444,18 @@
         i.seenPeople.every(Number.isInteger) && i.seenCrew.every(Number.isInteger) && i.seenSpecial.every(Number.isInteger) &&
         new Set(i.seenPeople).size === i.seenPeople.length && new Set(i.seenCrew).size === i.seenCrew.length &&
         new Set(i.seenSpecial).size === i.seenSpecial.length)) &&
-      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((i.type === 'santa' || i.type === 'porkhead' || s.harassersSpawned && s.shp + s.divineShpOffset >= T.harasserShpThreshold) &&
+      (i.departureMinute === undefined || BULLY_PAIR.includes(i.type) &&
+        Number.isInteger(i.departureMinute) && i.departureMinute >= 480 && i.departureMinute <= 780) &&
+      (i.canteenX === undefined || BULLY_PAIR.includes(i.type) && [43, C.CANTEEN.x].includes(i.canteenX)) &&
+      (!(HARASSER_TYPES.includes(i.type) || i.type === 'santa') || ((
+        i.type === 'santa' || i.type === 'porkhead' || s.harassersSpawned) &&
         numbers(i, ['targetFloor', 'targetX', 'stairsT', 'harassT']) &&
         Number.isInteger(i.floor) && Number.isInteger(i.targetFloor) && i.targetFloor >= 0 && i.targetFloor < C.FLOORS &&
         i.targetX >= 0 && i.targetX < C.WORLD_W && ['roaming', 'harassing', 'stairs'].includes(i.mode) &&
         i.stairsT >= 0 && i.stairsT < T.stairsSecondsPerFloor &&
         i.harassT >= 0 && i.harassT < T.harassmentSeconds && Number.isInteger(i.harassed) && i.harassed >= 0 &&
         (i.target === null || Number.isInteger(i.target)) && i.age >= 0 &&
-        (i.type === 'santa' || i.type === 'porkhead' || i.age < T.harasserVisitSeconds ||
+        (i.type === 'santa' || i.type === 'porkhead' || i.departureMinute !== undefined || i.age < T.harasserVisitSeconds ||
           i.knockoutT > 0 && i.knockoutCause === undefined) &&
         (i.togetherT === undefined || (Number.isFinite(i.togetherT) && i.togetherT >= 0 && i.togetherT <= T.harasserSpreadSeconds)) &&
         (i.spread === undefined || typeof i.spread === 'boolean'))) &&
@@ -14842,6 +14865,14 @@
         (Array.isArray(s.incidents) && s.incidents.some((inc) => TOWER_ACTORS.includes(inc.type) &&
           (!s.towerEncounter || ![s.towerEncounter.engineer, s.towerEncounter.saboteur].includes(inc.id)))) ||
         typeof s.harassersSpawned !== 'boolean' ||
+        (s.bullySchedule !== null && (!object(s.bullySchedule) || !Number.isInteger(s.bullySchedule.day) ||
+          s.bullySchedule.day < 2 || s.bullySchedule.day > s.day || s.bullySchedule.day % 2 !== 0 ||
+          !Number.isInteger(s.bullySchedule.arrival) || s.bullySchedule.arrival < 0 || s.bullySchedule.arrival > 180 ||
+          !Number.isInteger(s.bullySchedule.departure) || s.bullySchedule.departure < 480 || s.bullySchedule.departure > 780 ||
+          !Array.isArray(s.bullySchedule.visitors) || !s.bullySchedule.visitors.length ||
+          s.bullySchedule.visitors.length > 2 || s.bullySchedule.visitors.some((type) => !BULLY_PAIR.includes(type)) ||
+          new Set(s.bullySchedule.visitors).size !== s.bullySchedule.visitors.length ||
+          typeof s.bullySchedule.arrived !== 'boolean')) ||
         !Number.isInteger(s.divineResetDay) || s.divineResetDay < 0 || s.divineResetDay > s.day ||
         !Number.isInteger(s.cleaningCallDay) || s.cleaningCallDay < 0 || s.cleaningCallDay > s.day ||
         !object(s.joyConversion) || !numbers(s.joyConversion, ['remaining', 'tick', 'usedDay']) ||

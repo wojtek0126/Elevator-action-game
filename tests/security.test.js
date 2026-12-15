@@ -449,28 +449,52 @@ test('donut timers pause off duty and old saves gain donut stock without accepti
 
 const officeBullies = (s) => s.incidents.filter((inc) => ['blobfish', 'dick'].includes(inc.type));
 
-test('Blobfish and Dick arrive together exactly at 1,000 cumulative SHP, even at the incident cap', () => {
+test('Blobfish and Dick visit on even shifts at their scheduled time, even at the incident cap', () => {
   const s = sim.createState(823);
+  s.day = 2;
+  s.bullySchedule = { day: 2, arrival: 60, departure: 600, visitors: ['blobfish', 'dick'], arrived: false };
   s.porkArrivalDay = 1;
   s.holidayRollDay = s.day;
   for (let i = 0; i < config.TUNING.maxIncidentsBase + 2; i++) sim.addIncident(s, 'mess', 4, 54);
   const existing = s.incidents.length;
-  s.shp = 999;
-  s.streetVisitorMilestone = 1;
-  s.danielMilestone = 1;
+  s.minutes = 59.8;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(officeBullies(s).length, 0);
-  sim.shitHappens(s, 1, 'milestone');
-  s.streetVisitorMilestone = 2;
   advance(s, 0.05);
-  assert.equal(officeBullies(s).length, 0, 'noIncidents suppresses new milestone spawns');
+  assert.equal(officeBullies(s).length, 0, 'noIncidents suppresses scheduled arrivals');
   sim.advance(s, 0.05, { noPeople: true });
   assert.deepEqual(officeBullies(s).map((inc) => inc.type), ['blobfish', 'dick']);
   assert.equal(s.incidents.length, existing + 2);
+  assert.ok(officeBullies(s).every((inc) => inc.hp === 35 && inc.departureMinute === 600));
   assert.equal(s.harassersSpawned, true);
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(officeBullies(s).length, 2);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('even-shift visitor schedules include solo and paired visits and survive save/load', () => {
+  const combinations = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = sim.createState(seed);
+    s.day = 2;
+    s.holidayRollDay = 2;
+    s.porkArrivalDay = 2;
+    sim.step(s, 0, { noPeople: true });
+    const visit = s.bullySchedule;
+    combinations.add(visit.visitors.join(','));
+    assert.ok(visit.arrival >= 0 && visit.arrival <= 180);
+    assert.ok(visit.departure >= 480 && visit.departure <= 780);
+    const restored = sim.deserialize(sim.serialize(s));
+    assert.deepEqual(restored.bullySchedule, visit);
+    s.minutes = Math.max(0, visit.arrival - 0.1);
+    sim.step(s, 0.05, { noPeople: true });
+    assert.deepEqual(officeBullies(s).map((inc) => inc.type), visit.visitors);
+    assert.ok(officeBullies(s).every((inc) => inc.hp === 35));
+  }
+  assert.deepEqual(combinations, new Set(['blobfish', 'dick', 'blobfish,dick']));
+  const odd = sim.createState(1);
+  sim.step(odd, 0, { noPeople: true });
+  assert.equal(odd.bullySchedule, null);
 });
 
 test('both office bullies harass nearby human tenants, reducing mood and patience without injury', () => {
@@ -771,16 +795,18 @@ test('police interrupt a bully using the WC and escort them without corrupting s
   }
 });
 
-test('three-minute visits expire exactly, clear staff flags and never repeat after saving or shifting', () => {
+test('scheduled visits expire at their departure time, clear staff flags and do not repeat that shift', () => {
   const s = sim.createState(827);
-  s.shp = 1000;
+  s.day = 2;
+  s.bullySchedule = { day: 2, arrival: 0, departure: 600, visitors: ['blobfish', 'dick'], arrived: false };
   sim.advance(s, 0.05, { noPeople: true });
   const pair = officeBullies(s);
   const manager = s.crew[0];
   const janitor = s.crew.find((c) => c.role === 'janitor');
   sim.commandCrew(s, manager.id, 0, 340, { type: 'incident', id: pair[0].id });
   janitor.follow = pair[1].id;
-  advance(s, 179.95);
+  s.minutes = 599.8;
+  advance(s, 0.05);
   assert.equal(officeBullies(s).length, 2);
   advance(s, 0.05);
   assert.equal(officeBullies(s).length, 0);
@@ -841,14 +867,16 @@ test('security and police can escort either office bully out before the three-mi
   }
 });
 
-test('old saves above the milestone spawn the pair, while malformed new NPC saves are rejected', () => {
+test('legacy bully saves migrate and malformed NPC saves are rejected', () => {
   const s = sim.createState(831);
   s.shp = 1500;
+  sim.addIncident(s, 'blobfish', 0, 30);
   const legacy = JSON.parse(sim.serialize(s));
   delete legacy.harassersSpawned;
+  delete legacy.bullySchedule;
+  delete officeBullies(legacy)[0].hp;
   const restored = sim.deserialize(JSON.stringify(legacy));
-  sim.advance(restored, 0.05, { noPeople: true });
-  assert.equal(officeBullies(restored).length, 2);
+  assert.equal(officeBullies(restored)[0].hp, 35);
   const saved = sim.serialize(restored);
   for (const [key, value] of [['mode', 'teleport'], ['harassT', -1], ['harassT', 5], ['harassed', 0.5],
     ['stairsT', 3], ['targetFloor', 99], ['target', 'tenant'], ['age', 180]]) {

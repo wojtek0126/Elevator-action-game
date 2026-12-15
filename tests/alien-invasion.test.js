@@ -496,6 +496,7 @@ test('aliens shooting each other say ZAP in English and "jeb z lasera" in Polish
   let renderer;
   try { renderer = globalThis.KOE.render.create({ width: 320, height: 400, getContext: () => ({}) }); } finally { globalThis.document = previous; }
   const { s } = setup();
+  s.bullySchedule = { day: 2, arrival: 0, departure: 600, visitors: ['blobfish'], arrived: true };
   run(s, 62);
   const said = new Set();
   for (let i = 0; i < 240 * 4 && live(s).length > 1 && !said.size; i++) {

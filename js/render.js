@@ -2189,9 +2189,13 @@
           text(w, 'STUPID HO', x + 2, y + 8, '#a32e32');
         }
         if (inc.vomitT > 0) drawVomit(w, inc.x, feetY(inc.floor), inc.face || 1, t);
-        if (inc.bodilyT > 0 && inc.bodilyKind === 'pee' && inc.type !== 'scumbag' &&
+        if (inc.bodilyT > 0 && ['pee', 'poo'].includes(inc.bodilyKind) && inc.type !== 'scumbag' &&
             inc.type !== 'disruptor' && inc.lift?.phase !== 'riding') {
-          drawBodilyAction(w, inc.x, feetY(inc.floor), inc.face || 1, 'pee', t, false);
+          drawBodilyAction(w, inc.x, feetY(inc.floor), inc.face || 1, inc.bodilyKind, t, false);
+        }
+        if (inc.stains?.poo && inc.lift?.phase !== 'riding') {
+          const drip = Math.floor(t * 7 + inc.id) % 8;
+          px(w, inc.x + 3, feetY(inc.floor) - 8 + drip, 1, 2, '#6d4c41');
         }
         if (fighting) w.restore();
       });
@@ -3804,7 +3808,7 @@
       } else if (escort && escort.state === 'stairs' && escort.porkDrop?.stage !== 'retrieve') {
         y = feetY(escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir);
       }
-      if (inc.knockoutT > 0) {
+      if (inc.knockoutT > 0 || inc.pooPotion?.phase === 'fall') {
         if (inc.type === 'grinch' && escort?.dragging) {
           drawHolidayCharacter(g, inc.type, x, y, t, inc, true);
           drawKnockoutStars(g, x, y, t);
@@ -4054,6 +4058,7 @@
             hair: pork ? '#533c2a' : woman ? '#f1d36d' : '#101017', tie: pork ? '#7898b3' : woman ? '#c62828' : '#ffd700',
             face, profile: !!inc.porkInspect || inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
             walk: inc.mode === 'harassing' || inc.porkInspect || ['eating', 'drinking', 'using'].includes(inc.routine) ? 0 : t * 7,
+            sitting: inc.routine === 'eating',
             angry: pork || inc.mode === 'harassing',
           };
           if (inc.porkInspect) {
@@ -4347,7 +4352,8 @@
         } else {
           const visitLeft = inc.type === 'porkhead' ?
             Math.max(0, 1 - s.minutes / ((T.porkDepartureHour - T.shiftStartHour) * 60)) :
-            1 - inc.age / T.harasserVisitSeconds;
+            inc.departureMinute === undefined ? 1 - inc.age / T.harasserVisitSeconds :
+              Math.max(0, 1 - s.minutes / inc.departureMinute);
           bar(g, labelX, y + 7, 16, visitLeft, '#ffb74d', '#382615');
         }
         if (inc.progress > 0) bar(g, labelX, y + 11, 16, inc.progress / def.work, '#4caf50', '#0a2a0a');
