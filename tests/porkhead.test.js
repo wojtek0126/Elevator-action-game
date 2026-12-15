@@ -28,6 +28,28 @@ test('Porkhead arrives alone through the left entrance without triggering the of
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('Porkhead cannot return while he is in a bin, carried waste or a corpse', () => {
+  for (const location of ['bin', 'crew', 'lift', 'queued', 'corpse']) {
+    const s = sim.createState(3);
+    if (location === 'bin') Object.assign(s.bins[2], { fill: 1, porkBag: true });
+    if (location === 'crew') {
+      const janitor = s.crew.find((c) => c.role === 'janitor');
+      Object.assign(janitor, { litterLoad: 1, porkBag: true });
+    }
+    if (location === 'lift') Object.assign(s.waste, { bags: 1, porkBags: 1 });
+    if (location === 'queued') Object.assign(s.waste, { phase: 'arriving', queued: 1, porkQueued: 1 });
+    if (location === 'corpse') sim.addIncident(s, 'corpse', 2, 200,
+      { victim: config.INCIDENTS.porkhead.name, crewVictim: null, sceneVictim: true, timer: null });
+    assert.equal(sim.spawnRandomIncident(s, 'porkhead'), null, location);
+    if (location === 'bin') delete s.bins[2].porkBag;
+    if (location === 'crew') delete s.crew.find((c) => c.role === 'janitor').porkBag;
+    if (location === 'lift') s.waste.porkBags = 0;
+    if (location === 'queued') s.waste.porkQueued = 0;
+    if (location === 'corpse') s.incidents = s.incidents.filter((inc) => inc.type !== 'corpse');
+    assert.ok(sim.spawnRandomIncident(s, 'porkhead'), location + ' cleared');
+  }
+});
+
 test('Porkhead arrives at the start of shift 1 and at 9:00 on even shifts, once per shift even at the incident cap', () => {
   const s = sim.createState(44);
   s.alienInvasionTriggered = true;

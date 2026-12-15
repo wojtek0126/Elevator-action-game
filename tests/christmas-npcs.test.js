@@ -771,10 +771,14 @@ test('Santa physically visits every tree, leaves a present there and resumes his
   for (let i = 0; i < 20; i++) {
     s.reindeerGifts.push({ id: s.nextId++, floor: 3, x: 100 + i, money: 25 });
   }
-  advance(s, 90);
+  let elapsed = 0;
+  while (elapsed < 250 && santa.visitedTrees.length === 0) {
+    advance(s, 1);
+    elapsed++;
+  }
   assert.ok(santa.visitedTrees.length > 0 && santa.visitedTrees.length < trees.length);
   const loaded = sim.deserialize(sim.serialize(s));
-  for (let elapsed = 90; elapsed < 750 && santa.visitedTrees.length < trees.length; elapsed++) {
+  for (; elapsed < 4000 && santa.visitedTrees.length < trees.length; elapsed++) {
     if (s.dayEnded) {
       sim.nextDay(s);
       sim.nextDay(loaded);

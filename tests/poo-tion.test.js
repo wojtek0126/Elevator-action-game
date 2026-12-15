@@ -103,3 +103,67 @@ test('bursting leaves poo skidmarks and disgusts nearby visitors', () => {
   assert.ok(s.incidents.some((item) => item.kind === 'poo skidmarks'));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
+
+test('Santa eats on schedule and Poo-tion sends him to the WC without leaving', () => {
+  const { s, manager } = setup();
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'blobfish');
+  const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  advance(s, 0.05);
+  santa.santaMeal.nextRandom = 100000;
+  s.minutes = santa.santaMeal.nextDue - 0.3;
+  advance(s, 0.05);
+  assert.equal(santa.santaMeal.phase, 'waiting');
+  advance(s, 0.1);
+  for (let i = 0; i < 250 && santa.santaMeal.phase !== 'eating'; i++) advance(s, 0.1);
+  assert.equal(santa.santaMeal.phase, 'eating');
+  const before = s.joyTotal;
+  s.seed = seedForBurst(false);
+  assert.equal(activate(s, manager, santa), true);
+  assert.equal(s.joyTotal, before + 250);
+  assert.equal(santa.pooPotion.phase, 'toilet');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 1000 && santa.pooPotion?.phase !== 'shake'; i++) advance(s, 0.1);
+  assert.equal(santa.pooPotion.phase, 'shake');
+  const saved = sim.deserialize(sim.serialize(s));
+  advance(s, 3.05);
+  advance(saved, 3.05);
+  assert.equal(santa.pooPotion.phase, 'fall');
+  assert.equal(s.joyTotal, before + 1250);
+  assert.equal(sim.serialize(saved), sim.serialize(s));
+  advance(s, 1.3);
+  assert.equal(santa.pooPotion, undefined);
+  assert.ok(s.incidents.includes(santa));
+  assert.ok(santa.stains.poo);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Santa waits or chooses another WC rather than using a bin', () => {
+  const { s, manager } = setup();
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'blobfish');
+  const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  advance(s, 0.05);
+  Object.assign(santa.santaMeal, { phase: 'eating', timer: 10 });
+  for (const toilet of config.TOILETS) sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+  assert.equal(activate(s, manager, santa), true);
+  advance(s, 20);
+  assert.equal(santa.pooPotion.phase, 'toilet');
+  assert.ok(s.incidents.includes(santa));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Santa can take an extra random meal and preserves the decision across saves', () => {
+  const { s } = setup();
+  s.incidents = s.incidents.filter((inc) => inc.type !== 'blobfish');
+  const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
+  advance(s, 0.05);
+  let seed = 0;
+  while (sim._rnd({ seed }) >= 0.15) seed++;
+  Object.assign(santa.santaMeal, { seed, nextRandom: s.minutes + 0.1, nextDue: s.minutes + 180 });
+  const saved = sim.deserialize(sim.serialize(s));
+  advance(s, 0.1);
+  advance(saved, 0.1);
+  assert.notEqual(santa.santaMeal.phase, 'waiting');
+  assert.equal(sim.serialize(saved), sim.serialize(s));
+});

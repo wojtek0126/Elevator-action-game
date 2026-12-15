@@ -573,8 +573,12 @@
     'Visits on even shifts, sometimes alone. Arrives between 06:00 and 09:00 and leaves between 14:00 and 19:00. Harasses tenants and has 35 HP.':
       'Odwiedza budynek na parzystych zmianach, czasem samotnie. Przybywa między 06:00 a 09:00 i odchodzi między 14:00 a 19:00. Nęka lokatorów i ma 35 punktów zdrowia.',
     'SHAKING!': 'TRZĘSIE!', 'STINK': 'SMRÓD', 'PHEW!': 'ALE SMRÓD!',
-    'Connect the canteen to the WC network. The manager can activate Poo-tion on Blobfish, Dick or Porkhead while they are eating.':
-      'Połącz stołówkę z siecią WC. Kierownik może aktywować Kupoołkę na Rybie Glut, Dicku lub Porkheadzie podczas ich posiłku.',
+    'Drunken Santa is looking for a meal.': 'Pijany Mikołaj szuka posiłku.',
+    'Drunken Santa is eating.': 'Pijany Mikołaj je posiłek.',
+    'Santa made a poo explosion! +1000 joy.': 'Mikołaj wywołał kupową eksplozję! +1000 radości.',
+    'Poo-tion only works on an available NPC while they are eating.': 'Kupoołka działa tylko na dostępną postać podczas posiłku.',
+    'Connect the canteen to the WC network. The manager can activate Poo-tion on Blobfish, Dick, Porkhead or Santa while they are eating.':
+      'Połącz stołówkę z siecią WC. Kierownik może aktywować Kupoołkę na Rybie Glut, Dicku, Porkheadzie lub Mikołaju podczas ich posiłku.',
     'Jammed toilet': 'Zatkana toaleta', 'Unblock the toilet': 'Udrożnij toaletę',
     'Activate Poo-tion on Blobfish': 'Aktywuj Kupoołkę na Rybie Glut',
     'Activate Poo-tion on Dick': 'Aktywuj Kupoołkę na Dicku',

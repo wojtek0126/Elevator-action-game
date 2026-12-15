@@ -105,6 +105,12 @@
   function pooPotionTarget(s, inc) {
     const distance = (spot) => Math.abs(spot.floor - inc.floor) * C.FLOOR_H + Math.abs(spot.x - inc.x);
     const toilet = toiletLocations(s).sort((a, b) => distance(a) - distance(b))[0];
+    if (inc.type === 'santa') {
+      const available = toiletLocations(s).filter((spot) => toiletAvailable(s, spot.floor))
+        .sort((a, b) => distance(a) - distance(b))[0];
+      const destination = available || toilet;
+      return { phase: 'toilet', floor: destination.floor, x: destination.x };
+    }
     if (toilet && toiletAvailable(s, toilet.floor)) return { phase: 'toilet', floor: toilet.floor, x: toilet.x };
     const bin = s.bins.slice().sort((a, b) => distance(a) - distance(b))[0];
     return { phase: 'bin', floor: bin.floor, x: bin.x };
@@ -113,21 +119,28 @@
   function activatePooPotion(s, incidentId) {
     const inc = s.incidents.find((item) => item.id === incidentId);
     if (!s.upgrades.canteenConnection) return { ok: false, msg: 'Buy Canteen Connection first.' };
-    if (!inc || !HARASSER_TYPES.includes(inc.type) || inc.routine !== 'eating' || inc.pooPotion ||
-        inc.escortedBy || inc.detained || s.over || s.won || s.dayEnded) {
-      return { ok: false, msg: 'Poo-tion only works on an available harasser while they are eating.' };
+    if (!inc || !(HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
+        inc.type === 'santa' && inc.santaMeal?.phase === 'eating') || inc.pooPotion ||
+        inc.knockoutT > 0 || inc.escortedBy || inc.detained || policeHolding(s, inc) ||
+        s.over || s.won || s.dayEnded) {
+      return { ok: false, msg: 'Poo-tion only works on an available NPC while they are eating.' };
     }
     const target = pooPotionTarget(s, inc);
     Object.assign(inc, {
       pooPotion: { phase: target.phase, targetFloor: target.floor, targetX: target.x, timer: 0,
         burst: rnd(s) < 0.25, trailT: 0 },
-      routine: 'done',
-      routineT: 0,
-      wcFloor: null,
       target: null,
       harassT: 0,
       mode: 'roaming',
     });
+    if (inc.type === 'santa') {
+      inc.santaMeal.phase = 'waiting';
+      inc.santaMeal.timer = 0;
+    } else {
+      inc.routine = 'done';
+      inc.routineT = 0;
+      inc.wcFloor = null;
+    }
     delete inc.lift;
     delete inc.porkInspect;
     s.joyTotal += 250;
@@ -151,28 +164,27 @@
     }
   }
 
-  function movePooPotionHarasser(s, inc, dt, speed) {
-    const potion = inc.pooPotion;
-    if (inc.floor !== potion.targetFloor) {
+  function moveHarasserTo(s, inc, targetFloor, targetX, dt, speed) {
+    if (inc.floor !== targetFloor) {
       if (inc.mode === 'stairs') {
         inc.stairsT += dt * speed;
         if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
           inc.stairsT = 0;
-          inc.floor += Math.sign(potion.targetFloor - inc.floor);
-          if (inc.floor === potion.targetFloor) inc.mode = 'roaming';
+          inc.floor += Math.sign(targetFloor - inc.floor);
+          if (inc.floor === targetFloor) inc.mode = 'roaming';
         }
       } else if (walk(inc, STAIRS_CX, T.walkSpeed * speed, dt, s)) {
-        inc.targetFloor = potion.targetFloor;
+        inc.targetFloor = targetFloor;
         inc.mode = 'stairs';
         inc.stairsT = 0;
       }
       return false;
     }
     inc.mode = 'roaming';
-    inc.targetFloor = potion.targetFloor;
-    inc.targetX = potion.targetX;
-    inc.face = Math.sign(potion.targetX - inc.x) || inc.face || 1;
-    return walk(inc, potion.targetX, T.walkSpeed * speed, dt, s);
+    inc.targetFloor = targetFloor;
+    inc.targetX = targetX;
+    inc.face = Math.sign(targetX - inc.x) || inc.face || 1;
+    return walk(inc, targetX, T.walkSpeed * speed, dt, s);
   }
 
   function updatePooPotion(s, inc, dt, speed) {
@@ -185,7 +197,15 @@
         potion.trailT = 1.2;
       }
     }
-    if (potion.phase === 'toilet' && !toiletAvailable(s, potion.targetFloor)) {
+    if (potion.phase === 'toilet' && !toiletAvailable(s, potion.targetFloor) && inc.type === 'santa') {
+      const available = toiletLocations(s).filter((spot) => toiletAvailable(s, spot.floor))
+        .sort((a, b) => Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
+          (Math.abs(b.floor - inc.floor) * C.FLOOR_H + Math.abs(b.x - inc.x)))[0];
+      if (available) {
+        potion.targetFloor = available.floor;
+        potion.targetX = available.x;
+      }
+    } else if (potion.phase === 'toilet' && !toiletAvailable(s, potion.targetFloor)) {
       const bin = s.bins.slice().sort((a, b) =>
         Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
         (Math.abs(b.floor - inc.floor) * C.FLOOR_H + Math.abs(b.x - inc.x)))[0];
@@ -197,13 +217,15 @@
         { floor: inc.floor, x: inc.x });
     }
     if (['toilet', 'bin'].includes(potion.phase)) {
-      if (!movePooPotionHarasser(s, inc, dt, speed)) return;
+      if (!moveHarasserTo(s, inc, potion.targetFloor, potion.targetX, dt, speed)) return;
       inc.stains = { ...(inc.stains || {}), poo: true };
       if (potion.phase === 'toilet' && toiletAvailable(s, potion.targetFloor)) {
         potion.phase = 'shake';
         potion.timer = 3;
-        inc.routine = 'done';
+        if (inc.type !== 'santa') inc.routine = 'done';
         emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' is shaking in the WC!', { floor: inc.floor, x: inc.x });
+      } else if (potion.phase === 'toilet' && inc.type === 'santa') {
+        return;
       } else if (potion.phase === 'toilet') {
         const bin = s.bins.slice().sort((a, b) =>
           Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
@@ -239,6 +261,12 @@
         pooPotionToilet(s, inc.floor);
         potion.phase = 'fall';
         potion.timer = 1.2;
+        if (inc.type === 'santa') {
+          pooPotionMess(s, inc, 'poo burst');
+          s.joyTotal += 1000;
+          s.stats.joyDay += 1000;
+          emit(s, 'good', 'Santa made a poo explosion! +1000 joy.', { floor: inc.floor, x: inc.x });
+        }
         emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' fell out of the WC covered in poo!', { floor: inc.floor, x: inc.x });
       }
       return;
@@ -246,6 +274,11 @@
     if (potion.phase === 'fall') {
       potion.timer = Math.max(0, potion.timer - dt);
       if (potion.timer <= 1e-7) {
+        if (inc.type === 'santa') {
+          delete inc.pooPotion;
+          inc.mode = 'roaming';
+          return;
+        }
         potion.phase = 'flee';
         inc.mode = 'roaming';
         inc.targetFloor = 0;
@@ -1368,7 +1401,7 @@
       (s.invasion?.aliens || []).filter((a) => a.type === 'suckodoodler' && a.state === 'active' &&
         a.cards?.phase === 'using' && a.floor === floor).length +
       s.incidents.filter((inc) => (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using' ||
-        HARASSER_TYPES.includes(inc.type) && inc.pooPotion?.phase === 'shake' ||
+        (HARASSER_TYPES.includes(inc.type) || inc.type === 'santa') && inc.pooPotion?.phase === 'shake' ||
         inc.type === 'santa' && inc.santaWcT > 0) &&
         inc.floor === floor && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0)).length;
   }
@@ -3781,7 +3814,7 @@
     }
     const def = C.INCIDENTS[type];
     if (type === 'porkhead') {
-      if (s.incidents.some((inc) => inc.type === type)) return null;
+      if (porkheadInBuilding(s)) return null;
       return addIncident(s, type, 0, 10);
     }
     if (BULLY_PAIR.includes(type)) {
@@ -4463,12 +4496,65 @@
     const arrivalMinutes = (9 - T.shiftStartHour) * 60;
     if (s.porkArrivalDay === s.day || (s.day !== 1 && (s.day % 2 !== 0 || s.minutes < arrivalMinutes))) return;
     s.porkArrivalDay = s.day;
-    if (s.incidents.some((inc) => inc.type === 'porkhead')) return;
+    if (porkheadInBuilding(s)) return;
     const inc = spawnRandomIncident(s, 'porkhead');
     if (inc) emit(s, 'alarm', 'Porkhead entered the building.', { floor: inc.floor, x: inc.x });
   }
 
+  function porkheadInBuilding(s) {
+    return s.incidents.some((inc) => inc.type === 'porkhead' || isPorkCorpse(inc)) ||
+      s.bins.some((bin) => bin.porkBag) || s.crew.some((crew) => crew.porkBag) ||
+      (s.waste.porkBags || 0) > 0 || (s.waste.porkQueued || 0) > 0;
+  }
+
+  function updateSantaMeal(s, inc, dt) {
+    const now = (s.day - 1) * T.shiftMinutes + s.minutes;
+    if (!inc.santaMeal) {
+      inc.santaMeal = { phase: 'waiting', nextDue: now + 180, nextRandom: now + 60,
+        timer: 0, floor: C.CANTEEN.floor, x: C.CANTEEN.x, seed: (s.seed ^ inc.id) | 0 };
+    }
+    const meal = inc.santaMeal;
+    if (meal.phase === 'waiting') {
+      let randomVisit = false;
+      while (now >= meal.nextRandom) {
+        meal.nextRandom += 60;
+        if (rnd(meal) < 0.15) randomVisit = true;
+      }
+      const scheduled = now >= meal.nextDue;
+      if ((!scheduled && !randomVisit) || inc.santaWcT > 0 || inc.anticT > 0 || inc.binVisit ||
+          inc.mode === 'stairs') return false;
+      while (meal.nextDue <= now) meal.nextDue += 180;
+      meal.phase = 'travel';
+      meal.floor = inc.floor;
+      meal.x = meal.floor === C.CANTEEN.floor ? pick(meal, [43, C.CANTEEN.x]) : inc.x;
+      inc.target = null;
+      inc.harassT = 0;
+      emit(s, 'info', 'Drunken Santa is looking for a meal.', { floor: inc.floor, x: inc.x });
+    }
+    if (meal.phase === 'travel') {
+      if (moveHarasserTo(s, inc, meal.floor, meal.x, dt, 0.7)) {
+        meal.phase = 'eating';
+        meal.timer = C.CANTEEN.mealSeconds;
+        emit(s, 'info', 'Drunken Santa is eating.', { floor: inc.floor, x: inc.x });
+      }
+      return true;
+    }
+    if (meal.phase === 'eating') {
+      meal.timer = Math.max(0, meal.timer - dt);
+      if (meal.timer <= 1e-7) {
+        meal.timer = 0;
+        meal.phase = 'waiting';
+      }
+      return true;
+    }
+    return false;
+  }
+
   function updateSanta(s, inc, dt) {
+    if (inc.pooPotion) {
+      updatePooPotion(s, inc, dt, 0.7);
+      return;
+    }
     inc.strikeT = Math.max(0, inc.strikeT - dt);
     if (inc.shoutT > 0) {
       inc.shoutT = Math.max(0, inc.shoutT - dt);
@@ -4487,8 +4573,13 @@
       delete inc.binVisit;
       inc.mode = 'roaming';
       inc.harassT = 0;
+      if (inc.santaMeal && inc.santaMeal.phase !== 'waiting') {
+        inc.santaMeal.phase = 'waiting';
+        inc.santaMeal.timer = 0;
+      }
       return;
     }
+    if (updateSantaMeal(s, inc, dt)) return;
     if (inc.binVisit) {
       inc.mode = 'roaming';
       if (walk(inc, C.BIN_X, T.walkSpeed * 0.7, dt, s)) {
@@ -8485,7 +8576,9 @@
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
         if (c.role === 'manager' && s.upgrades.canteenConnection &&
-            HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' && !inc.pooPotion) {
+            (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
+              inc.type === 'santa' && inc.santaMeal?.phase === 'eating') &&
+            !inc.pooPotion && !(inc.knockoutT > 0) && !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
           out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + def.name,
             floor, x: inc.x, intent: { type: 'pooPotion', id: inc.id }, useful: true });
         }
@@ -14470,7 +14563,17 @@
         Object.keys(i.porkInspect).length === 3 && Number.isInteger(i.porkInspect.id) && i.porkInspect.id > 0 &&
         i.porkInspect.id < s.nextId && typeof i.porkInspect.vegan === 'boolean' &&
         Number.isFinite(i.porkInspect.remaining) && i.porkInspect.remaining > 0 && i.porkInspect.remaining <= 5)) &&
-      (i.pooPotion === undefined || (HARASSER_TYPES.includes(i.type) && object(i.pooPotion) &&
+      (i.santaMeal === undefined || (i.type === 'santa' && object(i.santaMeal) &&
+        ['waiting', 'travel', 'eating'].includes(i.santaMeal.phase) &&
+        Number.isFinite(i.santaMeal.nextDue) && i.santaMeal.nextDue >= 0 &&
+        Number.isFinite(i.santaMeal.nextRandom) && i.santaMeal.nextRandom >= 0 &&
+        Number.isFinite(i.santaMeal.timer) && i.santaMeal.timer >= 0 &&
+        i.santaMeal.timer <= C.CANTEEN.mealSeconds &&
+        (i.santaMeal.phase === 'eating' ? i.santaMeal.timer > 0 : i.santaMeal.timer === 0) &&
+        Number.isInteger(i.santaMeal.floor) && i.santaMeal.floor >= 0 && i.santaMeal.floor < C.FLOORS &&
+        Number.isFinite(i.santaMeal.x) && i.santaMeal.x >= 0 && i.santaMeal.x < C.WORLD_W &&
+        Number.isInteger(i.santaMeal.seed) && i.santaMeal.seed >= -0x80000000 && i.santaMeal.seed <= 0x7fffffff)) &&
+      (i.pooPotion === undefined || ((HARASSER_TYPES.includes(i.type) || i.type === 'santa') && object(i.pooPotion) &&
         Object.keys(i.pooPotion).length === 6 &&
         ['toilet', 'bin', 'shake', 'fall', 'flee'].includes(i.pooPotion.phase) &&
         Number.isInteger(i.pooPotion.targetFloor) && i.pooPotion.targetFloor >= C.MIN_FLOOR &&

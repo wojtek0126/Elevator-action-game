@@ -659,13 +659,14 @@
     if (!inc.scaled) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(santa ? 0.64 : 0.75, santa ? 0.64 : 0.75);
+      ctx.scale(santa ? 0.64 : 0.75, santa ? inc.santaMeal?.phase === 'eating' ? 0.48 : 0.64 : 0.75);
       drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, scaled: true });
       ctx.restore();
       return;
     }
     const f = inc.face || 1;
-    const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic;
+    const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic &&
+      inc.santaMeal?.phase !== 'eating';
     const profile = moving || ['harassing', 'stealing', 'scuffling'].includes(inc.mode) ||
       ['pee', 'vomit'].includes(inc.antic) || inc.strikeT > 0;
     const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
@@ -2140,6 +2141,15 @@
           const y = feetY(toilet.floor);
           drawWcDoor(w, toilet.x, floorTop(toilet.floor), true);
           text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
+        }
+        if (s.incidents.some((inc) => inc.floor === toilet.floor && inc.pooPotion?.phase === 'shake')) {
+          const y = floorTop(toilet.floor);
+          const shake = Math.round(Math.sin(t * 35) * 2);
+          drawWcDoor(w, toilet.x + shake, y, true);
+          for (let drop = 0; drop < 4; drop++) {
+            const phase = (Math.floor(t * 12) + drop * 3) % 12;
+            px(w, toilet.x + (drop % 2 ? 9 + phase : -11 - phase), y + 8 + phase % 8, 2, 2, '#6d4c41');
+          }
         }
         const captor = s.invasion?.aliens.find((a) => a.state === 'active' &&
           a.hostage?.toiletIndex === toiletIndex && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase));
@@ -3792,6 +3802,7 @@
         return;
       }
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
+      if (inc.type === 'santa' && inc.pooPotion?.phase === 'shake') return;
       if (inc.porkCarrier) {
         const carrier = s.crew.find((c) => c.id === inc.porkCarrier);
         if (carrier && !['riding', 'stairs'].includes(carrier.state)) {
@@ -3816,10 +3827,15 @@
         }
         if (inc.pooPotion?.phase === 'fall') {
           const age = 1.2 - inc.pooPotion.timer;
-          drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm',
-            { shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }),
-          () => drawHuman(g, x, y, [0, 0, 0], 'm',
-            { lying: true, shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }));
+          if (inc.type === 'santa') {
+            drawFalling(g, x, y, age, () => drawHolidayCharacter(g, 'santa', 0, 0, t, inc),
+              () => drawHolidayCharacter(g, 'santa', x, y, t, inc, true));
+          } else {
+            drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm',
+              { shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }),
+            () => drawHuman(g, x, y, [0, 0, 0], 'm',
+              { lying: true, shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }));
+          }
           drawStains(g, x, y, inc.stains, false, true);
           text(g, 'KO', x - 3, y - 14, '#ffca80');
           drawKnockoutStars(g, x, y, t);
@@ -3914,6 +3930,10 @@
           if (inc.type === 'grinch' && s.cryingChildren.some((c) => c.state === 'scuffling' && c.scuffleGrinch === inc.id)) {
             drawHolidayCharacter(g, inc.type, x + (Math.floor(t * 10) % 2 ? 2 : -2), y, t, { ...inc, mode: 'scuffling' });
           } else drawHolidayCharacter(g, inc.type, x, y, t, inc);
+          if (inc.type === 'santa' && inc.santaMeal?.phase === 'eating') {
+            px(g, x + 5, y - 10, 5, 2, '#e6d4ac');
+            text(g, 'YUM', x + 7, y - 19, '#e3e7ad');
+          }
           break;
         case 'petcorpse':
           if (inc.animal === 'cat') {
