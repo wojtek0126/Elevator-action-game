@@ -2007,7 +2007,7 @@
                 (jobs[selected.role]?.includes(inc.type) || (selected.role === 'security' && sim.canHelp(selected, inc))))));
       const candidates = sim.crewActions(state, selected.id, floor, point.x).filter(isQuickJob);
       const quick = sim.crewContextActions(state, floor, point.x, selected.id)
-        .filter((action) => action.crewId === selected.id && isQuickJob(action));
+        .filter((action) => action.crewId === selected.id && action.useful !== false && isQuickJob(action));
       // The item in hand wins over the bare-handed version of the same job.
       const actions = quick.some((action) => action.intent?.type === 'use') ?
         quick.filter((action) => action.intent?.type === 'use') : quick;
@@ -2059,7 +2059,7 @@
     }
     const targetAction = manager && sim.crewActions(state, manager.id, floor, point.x)
       .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal', 'collectCelebrityBag', 'pooPotion'].includes(action.intent?.type) &&
-        Math.abs(action.x - point.x) <= 10)
+        action.useful !== false && Math.abs(action.x - point.x) <= 10)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
     if (targetAction) {
       $('context-menu').hidden = true;

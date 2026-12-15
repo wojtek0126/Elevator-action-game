@@ -8895,25 +8895,27 @@
         intent: { type: 'extinguisher', index }, useful: !!cabinet.stock && !c.item,
       });
     });
-    if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion && s.showers.length > 0) {
+    const potionAction = (id, name, targetX) => ({
+      icon: '🧪', label: s.showers.length ? 'Activate Poo-tion on ' + name :
+        'Activate Poo-tion on ' + name + ' (install a shower first)',
+      floor, x: targetX, intent: { type: 'pooPotion', id }, useful: s.showers.length > 0,
+    });
+    if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion) {
       (s.invasion?.aliens || []).filter((alien) => alien.floor === floor && Math.abs(alien.x - x) < 24 &&
         alien.state === 'active' && alien.alienMeal?.phase === 'eating' &&
         !alien.heldBy && !alien.fallen && !alien.lift).forEach((alien) => {
-        out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + ALIEN_NAMES[alien.type],
-          floor, x: alien.x, intent: { type: 'pooPotion', id: alien.id }, useful: true });
+        out.push(potionAction(alien.id, ALIEN_NAMES[alien.type], alien.x));
       });
       s.crew.filter((worker) => worker.floor === floor && Math.abs(worker.x - x) < 24 &&
         worker.state === 'meal' && worker.hp > 0 && !worker.exhausted && !worker.terror &&
         !heldHostage(s, worker.id)).forEach((worker) => {
-        out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + worker.name,
-          floor, x: worker.x, intent: { type: 'pooPotion', id: worker.id }, useful: true });
+        out.push(potionAction(worker.id, worker.name, worker.x));
       });
       s.people.filter((p) => p.floor === floor && Math.abs(p.x - x) < 24 &&
         p.state === 'dining' && p.dining?.phase === 'eating' &&
         !p.escortedBy && !p.frozenBy && !p.terror && !p.abandoned &&
         !heldHostage(s, p.id) && !policeHoldingPerson(s, p)).forEach((p) => {
-        out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + p.name,
-          floor, x: p.x, intent: { type: 'pooPotion', id: p.id }, useful: true });
+        out.push(potionAction(p.id, p.name, p.x));
       });
     }
     s.incidents
@@ -8922,13 +8924,12 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
-        if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion && s.showers.length > 0 &&
+        if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion &&
             (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
               inc.type === 'bum' && inc.bumShower?.phase === 'eating' ||
               inc.type === 'santa' && inc.santaMeal?.phase === 'eating') &&
             !inc.pooPotion && !(inc.knockoutT > 0) && !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
-          out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + def.name,
-            floor, x: inc.x, intent: { type: 'pooPotion', id: inc.id }, useful: true });
+          out.push(potionAction(inc.id, def.name, inc.x));
         }
         if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier && !inc.porkShaft &&
             !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
@@ -9077,7 +9078,7 @@
         if (action.restockKind !== undefined) continue;
         const personal = action.drink || action.eat || action.calm || action.selfHeal || action.drop || action.torch !== undefined;
         if (personal && c.id !== selectedId && c.id !== clickedCrewId) continue;
-        if (action.useful === false) continue;
+        if (action.useful === false && action.intent?.type !== 'pooPotion') continue;
         if (['toilet', 'meal'].includes(action.intent?.type) && c.goal?.intent?.type === action.intent.type) continue;
         if (action.intent?.type === 'use' && action.intent.inc !== undefined &&
             s.incidents.some((inc) => inc.id === action.intent.inc && inc.hidden)) continue;
@@ -9099,7 +9100,7 @@
         actions.push({ ...action, crewId: c.id });
       }
     }
-    return actions;
+    return actions.sort((a, b) => Number(b.intent?.type === 'pooPotion') - Number(a.intent?.type === 'pooPotion'));
   }
 
   function incidentAssignments(s, incidentId) {

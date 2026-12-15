@@ -272,7 +272,7 @@
       { name: 'Shower Cabin (floor ' + floor + ')', price: SHOWER.price, unlock: 1, icon: '🚿',
         desc: 'Builders install a shower cabin for soiled visitors.' }])),
     canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'Establish a connection to bribe canteen staff for favors. Unlocks the Poo-tion improvement.' },
-    pooPotion: { name: 'Poo-tion', price: 150, requires: 'canteenConnection', icon: '🧪', desc: 'With an installed shower, the manager can add laxatives to eligible diners’ food.' },
+    pooPotion: { name: 'Poo-tion', price: 150, requires: 'canteenConnection', icon: '🧪', desc: 'Install a shower, then click an eligible diner while they eat to add laxatives to their food.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },

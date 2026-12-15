@@ -46,17 +46,31 @@ test('Poo-tion requires a completed shower, not just a purchased project', () =>
   s.showers = [];
   delete s.upgrades.shower10;
   buyPotion(s);
-  assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
-    .some((action) => action.intent?.type === 'pooPotion'), false);
+  let action = sim.crewContextActions(s, harasser.floor, harasser.x, manager.id)
+    .find((item) => item.intent?.type === 'pooPotion' && item.intent.id === harasser.id);
+  assert.equal(action.useful, false);
+  assert.match(action.label, /install a shower first/);
   assert.equal(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: harasser.id } }), false);
   assert.equal(sim.buyUpgrade(s, 'shower10').ok, true);
-  assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
-    .some((action) => action.intent?.type === 'pooPotion'), false);
+  action = sim.crewContextActions(s, harasser.floor, harasser.x, manager.id)
+    .find((item) => item.intent?.type === 'pooPotion' && item.intent.id === harasser.id);
+  assert.equal(action.useful, false);
   advance(s, config.CONSTRUCTION.arrival + config.CONSTRUCTION.setup + config.CONSTRUCTION.work + 0.2);
   harasser.routine = 'eating';
   harasser.routineT = 12;
   assert.equal(sim.crewActions(s, manager.id, harasser.floor, harasser.x)
     .some((action) => action.intent?.type === 'pooPotion'), true);
+});
+
+test('eating Porkhead has a prominent Poo-tion action in the diner context menu', () => {
+  const { s, manager, harasser } = setup('porkhead');
+  buyPotion(s);
+  const actions = sim.crewContextActions(s, harasser.floor, harasser.x, null);
+  assert.equal(actions[0].intent?.type, 'pooPotion');
+  assert.equal(actions[0].intent.id, harasser.id);
+  assert.equal(actions[0].crewId, manager.id);
+  assert.equal(actions[0].useful, true);
+  assert.equal(sim.performAction(s, actions[0].crewId, actions[0]), true);
 });
 
 function activate(s, manager, harasser) {

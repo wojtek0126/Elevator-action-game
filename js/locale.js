@@ -590,8 +590,8 @@
     'Poo-tion only works on an available NPC while they are eating.': 'Kupoołka działa tylko na dostępną postać podczas posiłku.',
     'Establish a connection to bribe canteen staff for favors. Unlocks the Poo-tion improvement.':
       'Nawiąż kontakt, by przekupywać obsługę stołówki w zamian za przysługi. Odblokowuje ulepszenie Kupoołka.',
-    'With an installed shower, the manager can add laxatives to eligible diners’ food.':
-      'Po zamontowaniu prysznica kierownik może dodać środki przeczyszczające do jedzenia wybranych gości.',
+    'Install a shower, then click an eligible diner while they eat to add laxatives to their food.':
+      'Zamontuj prysznic, a potem kliknij wybraną osobę podczas posiłku, aby dodać środki przeczyszczające do jej jedzenia.',
     'Jammed toilet': 'Zatkana toaleta', 'Unblock the toilet': 'Udrożnij toaletę',
     'Jammed shower': 'Zablokowany prysznic', 'Repair the shower door': 'Napraw drzwi prysznica',
     'The shower door is stuck. Send a technician to repair it.': 'Drzwi prysznica się zacięły. Wyślij technika do naprawy.',
@@ -1350,6 +1350,7 @@
     [/^(.*) is eating in the canteen\.$/, '$1 je w stołówce.'],
     [/^(.*) finished eating and is looking for a WC\.$/, '$1 kończy posiłek i szuka toalety.'],
     [/^(.*) finished their WC visit\.$/, '$1 kończy wizytę w toalecie.'],
+    [/^Activate Poo-tion on (.+) \(install a shower first\)$/, 'Aktywuj Kupoołkę na: $1 (najpierw zamontuj prysznic)'],
     [/^Activate Poo-tion on (.+)$/, 'Aktywuj Kupoołkę na: $1'],
     [/^(.*) bolts for the WC after the Poo-tion!$/, '$1 pędzi do toalety po Kupoołce!'],
     [/^(.*) bolts for the nearest bin after the Poo-tion!$/, '$1 pędzi do najbliższego kosza po Kupoołce!'],
