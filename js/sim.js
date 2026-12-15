@@ -3874,8 +3874,48 @@
     }
   }
 
+  // Where a chaser should head: a target inside an elevator is met at its exit floor by that shaft.
+  function chaseSpot(s, target) {
+    if (!target) return null;
+    const bound = ['drunk', 'drugvisitor', 'furious'].includes(target.type) ? s.people.find((p) => p.id === target.person) : null;
+    const a = bound || target;
+    let e = null;
+    let floor;
+    if (a.lift?.phase === 'riding') {
+      e = elevById(s, a.lift.id);
+      floor = a.lift.leg;
+    } else if (a.state === 'riding' || a.state === 'trapped') {
+      e = s.elevators.find((lift) => lift.riders.includes(a.id));
+      floor = a.role ? a.liftTarget : a.leg;
+    }
+    if (!e) return { floor: target.floor, x: target.x, riding: false };
+    if (e.broken || a.state === 'trapped' || !Number.isFinite(floor)) floor = Math.round(e.pos);
+    return { floor, x: doorX(e.idx), riding: true };
+  }
+
+  function steerChase(s, c, spot) {
+    const floorChanged = c.goal.floor !== spot.floor;
+    c.goal.floor = spot.floor;
+    c.goal.x = spot.x;
+    if (c.state === 'riding' || c.state === 'stairs') return;
+    // idle with a chase goal means the chaser waited at the doors; the target has stepped out
+    if (floorChanged || (c.state === 'idle' && !spot.riding)) routeCrew(s, c);
+    else if (c.state === 'walk' && c.floor === spot.floor) c.wx = spot.x;
+  }
+
+  // Arrived while the target rides: wait at its exit doors (or head there) instead of dropping the order.
+  function awaitRidingTarget(s, c, g, target) {
+    const spot = chaseSpot(s, target);
+    if (!spot?.riding) return false;
+    if (c.floor === spot.floor && Math.abs(c.x - spot.x) <= 18) {
+      c.goal = g;
+      c.state = 'idle';
+    } else commandCrew(s, c.id, spot.floor, spot.x, g.intent);
+    return true;
+  }
+
   function crewNear(s, inc, radius) {
-    if (inc.escortedBy || inc.detained || inc.lift?.phase === 'riding') return [];
+    if (inc.escortedBy || inc.detained || inc.lift?.phase === 'riding' || chaseSpot(s, inc).riding) return [];
     return s.crew.filter((c) => c.state === 'idle' && !c.terror && !c.exhausted && !c.awaitingOrders &&
       !(c.goal && c.goal.intent && c.goal.intent.type === 'catchAnimal') &&
       !['reviveDaniel', 'reviveChildren'].includes(c.goal?.intent?.type) &&
@@ -7437,13 +7477,14 @@
     }
     if (g && g.intent && g.intent.type === 'catchAnimal') {
       const animal = s.people.find((p) => p.id === g.intent.person && C.PERSON_KINDS[p.kind]?.animal);
-      if (animal && animal.floor === c.floor && Math.abs(animal.x - c.x) <= 18) {
+      const spot = chaseSpot(s, animal);
+      if (animal && spot.floor === c.floor && Math.abs(spot.x - c.x) <= 18) {
         c.state = 'idle';
         return;
       }
       if (animal) {
-        g.floor = animal.floor;
-        g.x = animal.x;
+        g.floor = spot.floor;
+        g.x = spot.x;
         routeCrew(s, c);
         return;
       }
@@ -7485,6 +7526,7 @@
     if (g?.intent?.type === 'openTreeGift') openTreeGift(s, c, g.intent.index);
     if (g?.intent?.type === 'knockout') {
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
+      if (target && awaitRidingTarget(s, c, g, target)) return;
       if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18 || target.mode === 'stairs')) {
         commandCrew(s, c.id, target.floor, target.x, g.intent);
       } else finishKnockout(s, c, target);
@@ -7605,6 +7647,7 @@
       c.follow = g.intent.id;
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
       if (c.role === 'manager' && target && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(target.type)) {
+        if (awaitRidingTarget(s, c, { ...g, intent: { type: 'knockout', id: target.id } }, target)) return;
         if (target.floor !== c.floor || Math.abs(target.x - c.x) > 18 || target.mode === 'stairs') {
           commandCrew(s, c.id, target.floor, target.x, { type: 'knockout', id: target.id });
         } else finishKnockout(s, c, target);
@@ -7624,6 +7667,7 @@
     }
     if (g && g.intent && g.intent.type === 'heal') {
       const k = s.crew.find((x) => x.id === g.intent.crew);
+      if (k && awaitRidingTarget(s, c, g, k)) return;
       if (k && k.floor === c.floor && Math.abs(k.x - c.x) > 20) commandCrew(s, c.id, k.floor, k.x + 6, g.intent);
     }
   }
@@ -9128,20 +9172,27 @@
           c.follow = null;
           if (c.goal && c.goal.intent && ['incident', 'knockout'].includes(c.goal.intent.type)) clearCrewGoal(c);
         } else if (c.goal) {
-          if (c.goal.floor !== inc.floor && c.state !== 'riding' && c.state !== 'stairs') {
-            c.goal.floor = inc.floor;
-            c.goal.x = inc.x;
+          steerChase(s, c, chaseSpot(s, inc));
+        } else if (c.state === 'idle' && chaseSpot(s, inc).riding) {
+          // the followed target boarded an elevator: meet it at its exit floor
+          const spot = chaseSpot(s, inc);
+          if (spot.floor !== c.floor || Math.abs(spot.x - c.x) > 18) {
+            c.goal = { floor: spot.floor, x: spot.x, intent: { type: 'incident', id: inc.id } };
             routeCrew(s, c);
-          } else {
-            c.goal.floor = inc.floor;
-            c.goal.x = inc.x;
-            if (c.state === 'walk' && c.floor === inc.floor) c.wx = inc.x;
           }
         } else if (c.state === 'idle' && inc.floor === c.floor && Math.abs(inc.x - c.x) > 10) {
           c.goal = { floor: inc.floor, x: inc.x, intent: { type: 'incident', id: inc.id } };
           c.state = 'walk';
           c.wx = inc.x;
         }
+      }
+      const healIntent = c.goal?.intent && (c.goal.intent.type === 'heal' ||
+        (c.goal.intent.type === 'use' && c.goal.intent.crew !== undefined)) ? c.goal.intent : null;
+      const patient = healIntent && s.crew.find((k) => k.id === healIntent.crew && k !== c);
+      if (patient && (chaseSpot(s, patient).riding || patient.floor !== c.goal.floor ||
+          (c.state === 'idle' && Math.abs(patient.x - c.x) > 20))) {
+        const spot = chaseSpot(s, patient);
+        steerChase(s, c, spot.riding ? spot : { ...spot, x: spot.x + 6 });
       }
       if (c.goal?.intent?.type === 'calmNpc') {
         const target = calmingTarget(s, c.goal.intent);
@@ -9183,10 +9234,11 @@
               }
               c.patrolTimer = T.patrolPauseSeconds;
             }
-          } else if (c.goal.floor !== animal.floor || c.state === 'idle') {
+          } else if (c.goal.floor !== chaseSpot(s, animal).floor || c.state === 'idle') {
+            const spot = chaseSpot(s, animal);
             catchIntent.progress = 0;
-            c.goal.floor = animal.floor;
-            c.goal.x = animal.x;
+            c.goal.floor = spot.floor;
+            c.goal.x = spot.x;
             routeCrew(s, c);
           } else {
             catchIntent.progress = 0;
