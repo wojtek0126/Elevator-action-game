@@ -133,7 +133,7 @@ test('a Poo-tioned bum eats, visits a shower and brings roaches', () => {
   const manager = s.crew.find((c) => c.role === 'manager');
   Object.assign(manager, { state: 'idle', floor: 2, x: C.CANTEEN.x });
   const bum = sim.addIncident(s, 'bum', 2, C.CANTEEN.x, { hopT: 6 });
-  until(s, () => bum.bumShower?.phase === 'eating');
+  until(s, () => bum.bumShower?.phase === 'eating' && bum.canteenSeat?.seat != null && bum.x === bum.canteenSeat.seat);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   const action = sim.crewActions(s, manager.id, 2, bum.x)
     .find((item) => item.intent?.type === 'pooPotion' && item.intent.id === bum.id);

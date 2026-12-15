@@ -184,8 +184,8 @@ test('Suckodoodlers have elephant features, cards and their own rocket', () => {
   try {
     h.state.invasion.shipKind = 'macaoRocket';
     h.state.invasion.shipT = 5;
-    h.state.invasion.aliens = [alien({ type: 'suckodoodler', look: 0,
-      cards: { phase: 'cards', seat: 0 } })];
+    h.state.invasion.aliens = [alien({ type: 'suckodoodler', look: 0, x: 318,
+      canteenSeat: { order: 1, seat: 318, side: 'right' }, cards: { phase: 'cards', seat: 0 } })];
     const before = JSON.stringify(h.state);
     const rectangles = h.draw();
     assert.ok(rectangles.some((r) => r.color === '#9eaccb' && r.width === 14 && r.height === 11));
@@ -200,7 +200,8 @@ test('Suckodoodlers have elephant features, cards and their own rocket', () => {
 test('Suckodoodler walking, card play, held and knockout poses animate without changing state', () => {
   const h = harness();
   try {
-    const a = alien({ id: 8, type: 'suckodoodler', look: 1, cards: { phase: 'canteen', seat: 0 } });
+    const a = alien({ id: 8, type: 'suckodoodler', look: 1, x: 318,
+      canteenSeat: { order: 1, seat: 318, side: 'right' }, cards: { phase: 'canteen', seat: 0 } });
     h.state.invasion.aliens = [a];
     const before = JSON.stringify(h.state);
     const skin = (rects) => rects.filter((r) => ['#caa69b', '#9e796f', '#ead1c1', '#446878', '#77a1a1', '#30364b'].includes(r.color))
@@ -361,6 +362,7 @@ test('Doodlosaur shows curiosity, accidents and dynamite without changing simula
     const normal = h.draw();
     assert.ok(normal.some((r) => r.color === '#17171d'));
     h.state.invasion.aliens[0] = alien({
+      x: 318, canteenSeat: { order: 1, seat: 318, side: 'right' },
       curiosity: { kind: 'tree', index: 0, phase: 'sit', t: 1 },
       accidentT: 0.5, accidentKind: 'shock', dynamite: { remaining: 2, owner: 5 },
     });

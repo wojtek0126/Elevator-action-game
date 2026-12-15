@@ -40,6 +40,10 @@ Poo-tion are documented in README.md.
   timed extra meal when available. His existing 17:00 departure remains.
 - Rostered staff passenger meals and ordinary ambient passenger detours use the
   four requested time windows. Canteen meals last 15–60 game minutes.
+- Twelve shared seats serve both canteen sides, including extra right-hand
+  tables. Diners reserve free seats, overflow to the other side and queue FIFO
+  when full; meal timers begin after seating. Reservations survive saves and
+  interrupted diners release their places.
 - Four canteen-service employees have been added to the persistent roster.
   Two staff each shift, work at the new right-hand counter, and stagger their
   own meals outside regular dining windows when a colleague can cover. Fires,

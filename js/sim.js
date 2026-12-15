@@ -122,7 +122,7 @@
     if (!s.upgrades.pooPotion) return { ok: false, msg: 'Buy Poo-tion first.' };
     if (!s.showers.length) return { ok: false, msg: 'Install a shower cabin before using Poo-tion.' };
     const worker = s.crew.find((item) => item.id === incidentId);
-    if (worker?.state === 'meal' && worker.hp > 0 && !worker.exhausted && !worker.terror &&
+    if (worker?.state === 'meal' && canteenSeated(worker) && worker.hp > 0 && !worker.exhausted && !worker.terror &&
         !heldHostage(s, worker.id) && !s.over && !s.won && !s.dayEnded) {
       worker.state = 'idle';
       worker.mealRemaining = 0;
@@ -135,7 +135,7 @@
       return { ok: true, msg: 'Poo-tion activated on ' + worker.name + '.' };
     }
     const alien = s.invasion?.aliens.find((item) => item.id === incidentId);
-    if (alien?.state === 'active' && alien.alienMeal?.phase === 'eating' && !alien.heldBy && !alien.fallen &&
+    if (alien?.state === 'active' && alien.alienMeal?.phase === 'eating' && canteenSeated(alien) && !alien.heldBy && !alien.fallen &&
         !alien.lift && !s.over && !s.won && !s.dayEnded) {
       alien.alienMeal.phase = 'waiting';
       alien.alienMeal.timer = 0;
@@ -148,7 +148,7 @@
       emit(s, 'alarm', ALIEN_NAMES[alien.type] + ' needs a shower after the Poo-tion!', { floor: alien.floor, x: alien.x });
       return { ok: true, msg: 'Poo-tion activated on ' + ALIEN_NAMES[alien.type] + '.' };
     }
-    if (inc?.type === 'bum' && inc.bumShower?.phase === 'eating' && !inc.escortedBy &&
+    if (inc?.type === 'bum' && inc.bumShower?.phase === 'eating' && canteenSeated(inc) && !inc.escortedBy &&
         !inc.detained && !policeHolding(s, inc) && !(inc.knockoutT > 0) && !securityWorkers(s, inc).length &&
         !s.over && !s.won && !s.dayEnded) {
       inc.bumShower.phase = 'shower';
@@ -162,7 +162,7 @@
       return { ok: true, msg: 'Poo-tion activated on the bum.' };
     }
     const person = s.people.find((item) => item.id === incidentId);
-    if (person && person.dining?.phase === 'eating' && person.state === 'dining' &&
+    if (person && person.dining?.phase === 'eating' && canteenSeated(person) && person.state === 'dining' &&
         !person.escortedBy && !person.frozenBy && !person.terror && !person.abandoned &&
         !policeHoldingPerson(s, person) && !heldHostage(s, person.id) && !s.over && !s.won && !s.dayEnded) {
       const returnDest = person.dining.returnDest;
@@ -178,9 +178,9 @@
       emit(s, 'alarm', person.name + ' needs a shower after the Poo-tion!', { floor: person.floor, x: person.x });
       return { ok: true, msg: 'Poo-tion activated on ' + person.name + '.' };
     }
-    if (!inc || !(HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
+    if (!inc || !canteenSeated(inc) || !(HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
         inc.type === 'santa' && inc.santaMeal?.phase === 'eating') || inc.pooPotion ||
-        inc.knockoutT > 0 || inc.escortedBy || inc.detained || policeHolding(s, inc) ||
+          inc.knockoutT > 0 || inc.escortedBy || inc.detained || policeHolding(s, inc) || securityWorkers(s, inc).length ||
         s.over || s.won || s.dayEnded) {
       return { ok: false, msg: 'Poo-tion only works on an available NPC while they are eating.' };
     }
@@ -832,6 +832,7 @@
       porkArrivalDay: 0,
       porkLunchDay: 0,
       pooPotionShopVersion: 1,
+      canteenSeatingVersion: 1,
       reindeerGifts: [],
       cashTips: [],
       celebrityBags: [],
@@ -1569,6 +1570,64 @@
     return rint(s, 15, 60) / T.gameMinutesPerSecond;
   }
 
+  function canteenDiners(s) {
+    const people = s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'eating' &&
+      !p.terror && !p.frozenBy && !p.escortedBy && !p.abandoned && !heldHostage(s, p.id) &&
+      !policeHoldingPerson(s, p));
+    const crew = s.crew.filter((c) => c.state === 'meal' && c.hp > 0 && !c.exhausted &&
+      !c.terror && !heldHostage(s, c.id));
+    const incidents = s.incidents.filter((inc) => inc.floor === C.CANTEEN.floor &&
+      (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
+        inc.type === 'santa' && inc.santaMeal?.phase === 'eating' && inc.santaMeal.floor === C.CANTEEN.floor ||
+        inc.type === 'bum' && inc.bumShower?.phase === 'eating') &&
+      !inc.pooPotion && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0) &&
+      !policeHolding(s, inc) && !securityWorkers(s, inc).length);
+    const aliens = (s.invasion?.phase === 'done' ? [] : s.invasion?.aliens || []).filter((a) =>
+      a.state === 'active' && a.floor === C.CANTEEN.floor && !['drop', 'surrender', 'flee'].includes(a.mode) &&
+      (a.alienMeal?.phase === 'eating' || a.curiosity?.kind === 'canteen' && a.curiosity.phase === 'sit' ||
+        a.cards?.phase === 'cards') && !a.heldBy && !a.fallen && !a.lift && !a.showerVisit &&
+      !(a.type === 'doodlosaur' && a.curiosity?.phase === 'sit' &&
+        s.invasion.explosives.some((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3)));
+    return people.concat(crew, incidents, aliens);
+  }
+
+  function requestCanteenSeat(s, actor) {
+    if (!actor.canteenSeat) actor.canteenSeat = {
+      order: s.nextId++, seat: null, side: actor.x < C.SHAFT_X0 ? 'left' : 'right',
+    };
+  }
+
+  function canteenSeated(actor) {
+    return actor.floor !== C.CANTEEN.floor || !!actor.canteenSeat &&
+      actor.canteenSeat.seat !== null && actor.x === actor.canteenSeat.seat;
+  }
+
+  function updateCanteenSeat(s, actor, dt) {
+    requestCanteenSeat(s, actor);
+    const diners = canteenDiners(s).filter((diner) => diner.canteenSeat);
+    const visit = actor.canteenSeat;
+    const waiting = diners.filter((diner) => diner.canteenSeat.seat === null)
+      .sort((a, b) => a.canteenSeat.order - b.canteenSeat.order);
+    if (visit.seat === null && waiting[0] === actor) {
+      const occupied = new Set(diners.map((diner) => diner.canteenSeat.seat));
+      const preferred = C.CANTEEN.seats.filter((seat) => (seat < C.SHAFT_X0) === (visit.side === 'left'));
+      const other = C.CANTEEN.seats.filter((seat) => !preferred.includes(seat));
+      const free = preferred.concat(other).find((seat) => !occupied.has(seat));
+      if (free !== undefined) visit.seat = free;
+    }
+    if (visit.seat !== null) return walk(actor, visit.seat, T.walkSpeed, dt, s);
+    const index = waiting.indexOf(actor);
+    walk(actor, Math.max(116, 282 - Math.max(0, index) * 12), T.walkSpeed, dt, s);
+    return false;
+  }
+
+  function cleanupCanteenSeats(s) {
+    const active = new Set(canteenDiners(s));
+    for (const actor of s.people.concat(s.crew, s.incidents, s.invasion?.aliens || [])) {
+      if (actor.canteenSeat && !active.has(actor)) delete actor.canteenSeat;
+    }
+  }
+
   function showerLine(s, floor, order) {
     const queued = [];
     let busy = false;
@@ -1651,8 +1710,10 @@
       if (moveHarasserTo(s, inc, C.CANTEEN.floor, C.CANTEEN.x, dt, 0.9)) {
         visit.phase = 'eating';
         visit.timer = canteenMealDuration(s);
+        requestCanteenSeat(s, inc);
       }
     } else if (visit.phase === 'eating') {
+      if (!updateCanteenSeat(s, inc, dt)) return true;
       visit.timer = Math.max(0, visit.timer - dt);
       if (visit.timer <= 1e-7) {
         visit.timer = 0;
@@ -1807,6 +1868,7 @@
       p.state = 'dining';
       d.phase = 'eating';
       d.timer = canteenMealDuration(s);
+      requestCanteenSeat(s, p);
     } else if (d.phase === 'shower') {
       p.state = 'dining';
       d.phase = 'showerQueue';
@@ -1912,8 +1974,13 @@
         emit(s, 'good', p.name + ' washed in the shower.', { floor: p.floor, x: p.x });
       }
     } else if (d.phase === 'eating') {
+      if (fireActive(s)) {
+        seekToilet(s, p);
+        return true;
+      }
+      if (!updateCanteenSeat(s, p, dt)) return true;
       d.timer = Math.max(0, d.timer - dt);
-      if (d.timer === 0 || fireActive(s)) seekToilet(s, p);
+      if (d.timer === 0) seekToilet(s, p);
     } else if (d.phase === 'queue') {
       if (d.queueOrder === undefined) d.queueOrder = s.nextId++;
       if (!d.washing && !d.triedToilets.includes(p.floor)) d.triedToilets.push(p.floor);
@@ -4814,11 +4881,13 @@
       if (moveHarasserTo(s, inc, meal.floor, meal.x, dt, 0.7)) {
         meal.phase = 'eating';
         meal.timer = canteenMealDuration(s);
+        if (meal.floor === C.CANTEEN.floor) requestCanteenSeat(s, inc);
         emit(s, 'info', 'Drunken Santa is eating.', { floor: inc.floor, x: inc.x });
       }
       return true;
     }
     if (meal.phase === 'eating') {
+      if (meal.floor === C.CANTEEN.floor && !updateCanteenSeat(s, inc, dt)) return true;
       meal.timer = Math.max(0, meal.timer - dt);
       if (meal.timer <= 1e-7) {
         meal.timer = 0;
@@ -5381,6 +5450,7 @@
         inc.wcFloor = null;
         return true;
       }
+      if (inc.routine === 'eating' && !updateCanteenSeat(s, inc, dt)) return true;
       inc.routineT = Math.max(0, inc.routineT - dt);
       if (inc.routineT > 1e-7) return true;
       inc.routineT = 0;
@@ -5433,6 +5503,7 @@
     else if (inc.routine === 'canteen') {
       inc.routine = 'eating';
       inc.routineT = canteenMealDuration(s);
+      requestCanteenSeat(s, inc);
       emit(s, 'info', C.INCIDENTS[inc.type].name + ' is eating in the canteen.', { floor: inc.floor, x: inc.x });
     } else if (inc.routine === 'coffee') {
       destination.cooldown = 10;
@@ -8182,6 +8253,7 @@
           !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === C.CANTEEN.floor)) {
         c.state = 'meal';
         c.mealRemaining = canteenMealDuration(s);
+        requestCanteenSeat(s, c);
         c.follow = null;
         c.task = null;
       } else emit(s, 'alarm', 'The canteen is unsafe or that staff member already ate this shift.');
@@ -8902,17 +8974,17 @@
     });
     if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion) {
       (s.invasion?.aliens || []).filter((alien) => alien.floor === floor && Math.abs(alien.x - x) < 24 &&
-        alien.state === 'active' && alien.alienMeal?.phase === 'eating' &&
+        alien.state === 'active' && alien.alienMeal?.phase === 'eating' && canteenSeated(alien) &&
         !alien.heldBy && !alien.fallen && !alien.lift).forEach((alien) => {
         out.push(potionAction(alien.id, ALIEN_NAMES[alien.type], alien.x));
       });
       s.crew.filter((worker) => worker.floor === floor && Math.abs(worker.x - x) < 24 &&
-        worker.state === 'meal' && worker.hp > 0 && !worker.exhausted && !worker.terror &&
+        worker.state === 'meal' && canteenSeated(worker) && worker.hp > 0 && !worker.exhausted && !worker.terror &&
         !heldHostage(s, worker.id)).forEach((worker) => {
         out.push(potionAction(worker.id, worker.name, worker.x));
       });
       s.people.filter((p) => p.floor === floor && Math.abs(p.x - x) < 24 &&
-        p.state === 'dining' && p.dining?.phase === 'eating' &&
+        p.state === 'dining' && p.dining?.phase === 'eating' && canteenSeated(p) &&
         !p.escortedBy && !p.frozenBy && !p.terror && !p.abandoned &&
         !heldHostage(s, p.id) && !policeHoldingPerson(s, p)).forEach((p) => {
         out.push(potionAction(p.id, p.name, p.x));
@@ -8928,7 +9000,8 @@
             (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
               inc.type === 'bum' && inc.bumShower?.phase === 'eating' ||
               inc.type === 'santa' && inc.santaMeal?.phase === 'eating') &&
-            !inc.pooPotion && !(inc.knockoutT > 0) && !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
+            canteenSeated(inc) && !inc.pooPotion && !(inc.knockoutT > 0) && !inc.escortedBy && !inc.detained &&
+            !policeHolding(s, inc) && !securityWorkers(s, inc).length) {
           out.push(potionAction(inc.id, def.name, inc.x));
         }
         if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier && !inc.porkShaft &&
@@ -9705,6 +9778,7 @@
           c[timer] = 0;
           emit(s, 'alarm', c.name + (wc ? ' left the WC early. No stamina gained.' : ' left the canteen early. No meal used.'));
         } else {
+          if (!wc && !updateCanteenSeat(s, c, dt)) continue;
           c[timer] = Math.max(0, c[timer] - dt);
           if (c[timer] < 1e-7) {
             c[timer] = 0;
@@ -11797,10 +11871,17 @@
       if (alienMove(s, a, C.CANTEEN.floor, meal.x, dt)) {
         meal.phase = 'eating';
         meal.timer = canteenMealDuration(s);
+        requestCanteenSeat(s, a);
       }
     } else if (meal.phase === 'eating') {
+      if (s.incidents.some((inc) => inc.type === 'fire' && inc.floor === a.floor)) {
+        meal.phase = 'waiting';
+        meal.timer = 0;
+        return true;
+      }
+      if (!updateCanteenSeat(s, a, dt)) return true;
       meal.timer = Math.max(0, meal.timer - dt);
-      if (meal.timer <= 1e-7 || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === a.floor)) {
+      if (meal.timer <= 1e-7) {
         meal.phase = 'waiting';
         meal.timer = 0;
       }
@@ -11886,6 +11967,11 @@
 
   function updateCuriousAlien(s, a, dt) {
     const q = a.curiosity;
+    if (q.kind === 'canteen' && q.phase === 'sit' && a.floor !== C.CANTEEN.floor) {
+      q.phase = 'travel';
+      q.t = 0;
+      delete a.canteenSeat;
+    }
     const places = curiousPlaces(s, q.kind);
     const spot = places[q.index];
     if (!spot) { nextCuriosity(s, a); return; }
@@ -11893,10 +11979,12 @@
       if (alienMove(s, a, spot.floor, spot.x, dt)) {
         q.phase = q.kind === 'canteen' ? 'sit' : 'inspect';
         q.t = 0;
+        if (q.kind === 'canteen') requestCanteenSeat(s, a);
         alienSay(a, q.kind === 'server' ? 'Hmmm, a cóż to pamiętniczku' : 'drogi pamiętniczku...', 3);
       }
       return;
     }
+    if (q.kind === 'canteen' && q.phase === 'sit' && !updateCanteenSeat(s, a, dt)) return;
     q.t += dt;
     if (q.kind === 'tree' && q.t > 1 && !(a.sayT > 0)) alienSay(a, 'la la la...', 2);
     if (q.t < (q.phase === 'sit' ? 10 : T.curiousInspectSeconds)) return;
@@ -11950,6 +12038,11 @@
   function updateMacaoAlien(s, a, dt) {
     const scene = a.cards;
     const partner = s.invasion.aliens.find((other) => other.id === scene.partner);
+    if (scene.phase === 'cards' && a.floor !== C.CANTEEN.floor) {
+      scene.phase = 'canteen';
+      scene.t = 0;
+      delete a.canteenSeat;
+    }
     a.retaliationT = Math.max(0, (a.retaliationT || 0) - dt);
     const target = s.invasion.patrol?.phase === 'hunt' && s.invasion.patrol.members.find((m) =>
       m.hp > 0 && !m.aboard && !m.lift && m.floor === a.floor && Math.abs(m.x - a.x) < 90);
@@ -11997,12 +12090,15 @@
       if (alienMove(s, a, C.CANTEEN.floor, C.CANTEEN.x + (scene.seat ? 14 : -14), dt)) {
         scene.phase = 'cards';
         scene.t = 0;
+        requestCanteenSeat(s, a);
       }
       return;
     }
     if (scene.phase === 'cards') {
       if (!partner || (scene.step < 6 && !aliveAlien(partner))) { scene.phase = 'roof'; return; }
-      if (scene.seat !== 0 || (scene.step < 6 && partner.cards.phase !== 'cards')) return;
+      if (!updateCanteenSeat(s, a, dt)) return;
+      if (scene.seat !== 0 || (scene.step < 6 && (partner.cards.phase !== 'cards' ||
+          partner.canteenSeat?.seat == null || partner.x !== partner.canteenSeat.seat))) return;
       scene.t += dt;
       if (scene.t < 60 + scene.step * 3) return;
       const speaker = [1, 0, 1, 0, 1, 1, 0, 0][scene.step] ? partner : a;
@@ -12034,7 +12130,7 @@
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
     updateBodilyAnimation(a, dt);
-    if (a.state !== 'active' || a.fallen || a.heldBy) {
+    if (a.state !== 'active' || a.fallen || a.heldBy || ['drop', 'surrender', 'flee'].includes(a.mode)) {
       if (a.showerVisit && a.showerVisit.phase !== 'travel') {
         a.showerVisit.phase = 'travel';
         a.showerVisit.order = null;
@@ -14218,6 +14314,7 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    cleanupCanteenSeats(s);
     updateMultitasking(s);
     const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
       .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode, roomSide: a.roomSide }]));
@@ -14306,6 +14403,7 @@
     updatePatrol(s, dt);
     updateLootLust(s);
     updateBodySnatches(s, 0);
+    cleanupCanteenSeats(s);
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
       endShift(s);
@@ -14680,8 +14778,12 @@
         visit.order === null) &&
       Number.isFinite(visit.timer) && (visit.phase === 'washing' ?
         visit.timer > 0 && visit.timer <= C.SHOWER.seconds : visit.timer === 0);
+    const validCanteenSeat = (seat) => seat === undefined || object(seat) &&
+      Object.keys(seat).length === 3 && Number.isInteger(seat.order) && seat.order > 0 &&
+      seat.order < s.nextId && (seat.seat === null || C.CANTEEN.seats.includes(seat.seat)) &&
+      ['left', 'right'].includes(seat.side);
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
-      validShowerVisit(c.showerVisit) && validStains(c.stains) &&
+      validShowerVisit(c.showerVisit) && validStains(c.stains) && validCanteenSeat(c.canteenSeat) &&
       Number.isInteger(c.multitasking) && c.multitasking >= 0 && c.multitasking <= 3 &&
       typeof c.multitaskingOn === 'boolean' && (!c.multitaskingOn || c.multitasking > 0) &&
       Array.isArray(c.goalQueue) && c.goalQueue.length <= c.multitasking * 3 &&
@@ -14716,7 +14818,8 @@
       (c.state !== 'toilet' || (c.wcRemaining > 0 && c.hp > 0 && !c.exhausted && c.goal === null && c.task === null &&
         toiletLocations(s).some((spot) => spot.floor === c.floor && spot.x === c.x))) &&
       (c.state !== 'meal' || (c.mealRemaining > 0 && c.mealDay !== s.day && c.hp > 0 && !c.exhausted &&
-        c.goal === null && c.task === null && c.floor === C.CANTEEN.floor && c.x === C.CANTEEN.x)) &&
+        c.goal === null && c.task === null && c.floor === C.CANTEEN.floor &&
+        (c.canteenSeat !== undefined || c.x === C.CANTEEN.x))) &&
       Number.isFinite(c.donutT) && c.donutT >= 0 && c.donutT <= T.donutCravingSeconds &&
       typeof c.trappedHeartAttackRolled === 'boolean' &&
       typeof c.torch === 'boolean' &&
@@ -14816,7 +14919,8 @@
         Number.isInteger(member.attendedDay) && member.attendedDay >= 0 && member.attendedDay <= s.day) &&
       Number.isInteger(s.staffScheduleMinute) && s.staffScheduleMinute >= -1 &&
       s.staffScheduleMinute <= (s.day - 1) * T.shiftMinutes + Math.floor(s.minutes);
-    const validPerson = (p) => position(p) && numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
+    const validPerson = (p) => position(p) && validCanteenSeat(p.canteenSeat) &&
+      numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
       (p.staffId === undefined || validStaff &&
         s.staff.some((m) => m.id === p.staffId && !m.dead && m.attendedDay > 0 && m.attendedDay <= s.day &&
           p.kind === (m.profession === 'board' ? 'ceo' : 'staff')) &&
@@ -14897,7 +15001,7 @@
       (p.disgustedT === undefined || Number.isFinite(p.disgustedT) && p.disgustedT > 0 && p.disgustedT <= 3) &&
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
-    const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
+    const validIncident = (i) => position(i) && validCanteenSeat(i.canteenSeat) && numbers(i, ['id', 'age', 'progress']) &&
       (!Object.hasOwn(SHOOTABLE_NPC_HP, i.type) || Number.isFinite(i.hp) && i.hp > 0 && i.hp <= SHOOTABLE_NPC_HP[i.type]) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
         Number.isInteger(i.patrolFlee.from) && i.patrolFlee.from === i.floor &&
@@ -15208,14 +15312,14 @@
         ['arriving', 'working'].includes(machine.service.phase) && Number.isFinite(machine.service.progress) &&
         machine.service.progress >= 0 && machine.service.progress < (machine.service.phase === 'arriving' ? 15 : 10));
     const validAlien = (a) => position(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
-      validShowerVisit(a.showerVisit) && validStains(a.stains) && validBodilyAnimation(a) &&
+      validShowerVisit(a.showerVisit) && validStains(a.stains) && validBodilyAnimation(a) && validCanteenSeat(a.canteenSeat) &&
       (a.alienMeal === undefined || object(a.alienMeal) &&
         ['waiting', 'travel', 'eating'].includes(a.alienMeal.phase) &&
         Number.isFinite(a.alienMeal.nextDue) && a.alienMeal.nextDue >= 0 &&
         [43, C.CANTEEN.x].includes(a.alienMeal.x) &&
         Number.isFinite(a.alienMeal.timer) && (a.alienMeal.phase === 'eating' ?
           a.alienMeal.timer > 0 && a.alienMeal.timer <= C.CANTEEN.mealSeconds &&
-            a.floor === C.CANTEEN.floor && a.x === a.alienMeal.x : a.alienMeal.timer === 0)) &&
+            a.floor === C.CANTEEN.floor && (a.canteenSeat !== undefined || a.x === a.alienMeal.x) : a.alienMeal.timer === 0)) &&
       (a.inBin === undefined || a.inBin === true && a.state === 'ko' && a.koT > 0 && !a.heldBy && !a.shaftDrop &&
         a.x === C.BIN_X && s.bins.some((bin) => bin.floor === a.floor && bin.fill > 0) &&
         s.invasion.aliens.filter((other) => other.inBin && other.floor === a.floor).length === 1) &&
@@ -15380,7 +15484,8 @@
       return s.crew.every((c) => c.goal?.intent?.type !== 'bodySnatch' || carriers.has(c.id)) &&
         (s.invasion?.patrol?.members || []).every((m) => m.order?.type !== 'bodySnatch' || carriers.has(m.id));
     };
-    if (!object(s) || (s.version !== 2 && s.version !== 3) || !validAmbulance() ||
+    if (!object(s) || (s.canteenSeatingVersion !== undefined && s.canteenSeatingVersion !== 1) ||
+        (s.version !== 2 && s.version !== 3) || !validAmbulance() ||
         !validBodySnatches() ||
         !object(s.achievements) || !object(s.achievements.unlocked) ||
         typeof s.achievements.upgradesIndexed !== 'boolean' || typeof s.achievements.collectionIndexed !== 'boolean' ||
@@ -15634,6 +15739,12 @@
         ((s.dayEnded || s.won) && !numbers(s.summary, ['day', 'delivered', 'joy', 'money', 'shp', 'bonus']))) {
       throw new Error('Invalid or incompatible save file');
     }
+    const seating = canteenDiners(s).filter((actor) => actor.canteenSeat).map((actor) => actor.canteenSeat);
+    const seats = seating.filter((visit) => visit.seat !== null).map((visit) => visit.seat);
+    if (new Set(seats).size !== seats.length ||
+        new Set(seating.map((visit) => visit.order)).size !== seating.length) {
+      throw new Error('Invalid or incompatible save file');
+    }
     if (s.version === 2) {
       s.crew.forEach((c) => {
         if (c.state === 'sleeping') {
@@ -15761,6 +15872,10 @@
         if (s.upgrades[key]) s.achievements.unlocked['upgrade:' + key] = true;
       }
       s.achievements.collectionIndexed = true;
+    }
+    if (s.canteenSeatingVersion === undefined) {
+      s.canteenSeatingVersion = 1;
+      canteenDiners(s).forEach((actor) => requestCanteenSeat(s, actor));
     }
     return s;
   }

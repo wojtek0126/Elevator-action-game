@@ -35,6 +35,120 @@ function seedForSlip(succeeds, extraRolls = 0) {
   throw new Error('No matching seed');
 }
 
+test('canteen diners use both sides, queue in order and resume when a seat is freed', () => {
+  const s = setup(72);
+  const manager = s.crew[0];
+  Object.assign(manager, { state: 'idle', floor: 0, x: 60 });
+  Object.assign(s.upgrades, { canteenConnection: true, pooPotion: true, shower10: true });
+  s.showers.push({ floor: 10, dirt: {} });
+  const visitors = Array.from({ length: config.CANTEEN.seats.length + 2 }, () => {
+    const p = sim.spawnPerson(s, 2, 8, 'regular');
+    Object.assign(p, { floor: 2, x: config.CANTEEN.x, state: 'walkOut' });
+    assert.equal(sim.visitCanteen(s, p), true);
+    return p;
+  });
+  sim.step(s, 0, { noPeople: true, noIncidents: true });
+  visitors.forEach((p) => { p.dining.timer = 20; });
+  until(s, () => visitors.filter((p) => p.canteenSeat?.seat != null && p.x === p.canteenSeat.seat).length === config.CANTEEN.seats.length, 20);
+  const seated = visitors.filter((p) => p.canteenSeat.seat !== null);
+  const queued = visitors.filter((p) => p.canteenSeat.seat === null)
+    .sort((a, b) => a.canteenSeat.order - b.canteenSeat.order);
+  assert.equal(queued.length, 2);
+  assert.equal(new Set(seated.map((p) => p.x)).size, seated.length);
+  assert.ok(seated.some((p) => p.x < config.SHAFT_X0));
+  assert.ok(seated.some((p) => p.x > config.SHAFT_X0));
+  const queueTimers = queued.map((p) => p.dining.timer);
+  assert.ok(!sim.crewActions(s, manager.id, 2, queued[0].x)
+    .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === queued[0].id));
+  advance(s, 1);
+  assert.deepEqual(queued.map((p) => p.dining.timer), queueTimers);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  advance(s, 0.5);
+  advance(restored, 0.5);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  const releasedSeat = seated[0].canteenSeat.seat;
+  seated.forEach((p) => { p.dining.timer = 20; });
+  seated[0].dining.timer = 0.05;
+  advance(s, 0.1);
+  assert.equal(queued[1].canteenSeat.seat, null);
+  until(s, () => queued[0].canteenSeat.seat === releasedSeat && queued[0].x === releasedSeat, 20);
+  assert.ok(queued[0].dining.timer < queueTimers[0]);
+  assert.ok(sim.crewActions(s, manager.id, 2, queued[0].x)
+    .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === queued[0].id));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('crew, visitors, Porkhead, Santa, the bum and aliens share canteen seats', () => {
+  const s = setup(73);
+  s.day = 2;
+  s.minutes = 180;
+  s.porkArrivalDay = 2;
+  sim.step(s, 0, { noPeople: true });
+  s.invasion.phase = 'roam';
+  const alien = s.invasion.aliens[0];
+  Object.assign(alien, { mode: 'wander', state: 'active', floor: 2, x: config.CANTEEN.x,
+    alienMeal: { phase: 'eating', nextDue: 9999, timer: 20, x: config.CANTEEN.x } });
+  const visitor = diner(s);
+  const worker = s.crew[0];
+  Object.assign(worker, { state: 'meal', floor: 2, x: config.CANTEEN.x, mealRemaining: 20, goal: null, task: null });
+  const pork = sim.addIncident(s, 'porkhead', 2, config.CANTEEN.x, { routine: 'eating', routineT: 20 });
+  const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
+  santa.santaMeal = { phase: 'eating', nextDue: 9999, nextRandom: 9999, timer: 20,
+    floor: 2, x: config.CANTEEN.x, seed: 1 };
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
+  const bum = sim.addIncident(s, 'bum', 2, config.CANTEEN.x, { hopT: 6 });
+  bum.bumShower = { phase: 'eating', floor: 10, timer: 20, queueOrder: null, pooed: false };
+  const diners = [visitor, worker, pork, santa, bum, alien];
+  until(s, () => diners.every((a) => a.canteenSeat?.seat != null && a.x === a.canteenSeat.seat), 20);
+  assert.equal(new Set(diners.map((a) => a.x)).size, diners.length);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  alien.mode = 'flee';
+  advance(s, 0.1);
+  assert.equal(alien.canteenSeat, undefined);
+  assert.equal(alien.alienMeal.phase, 'waiting');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('legacy meals gain seat requests and invalid duplicate reservations are rejected', () => {
+  const s = setup(74);
+  const first = diner(s);
+  const second = diner(s);
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.canteenSeatingVersion;
+  const restored = sim.deserialize(JSON.stringify(legacy));
+  const diners = restored.people.filter((p) => [first.id, second.id].includes(p.id));
+  assert.ok(diners.every((p) => p.canteenSeat && p.canteenSeat.seat === null));
+  advance(restored, 0.1);
+  const invalid = JSON.parse(sim.serialize(restored));
+  const [a, b] = invalid.people.filter((p) => [first.id, second.id].includes(p.id));
+  b.canteenSeat.seat = a.canteenSeat.seat;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
+});
+
+test('the expanded canteen draws extra tables on the right', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    renderer.draw(setup(), 0, 0);
+    for (const x of [404, 440]) {
+      assert.ok(rectangles.some((r) => r.x === x && r.y === render.floorTop(2) + 15 &&
+        r.width === 22 && r.color === '#b18152'));
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('bodily-fluid messes roll 10% once per contact for ordinary and special NPCs', () => {
   for (const kind of ['dog poo', 'dog pee puddle', 'Santa vomit', 'reindeer droppings', 'poo skidmarks']) {
     for (const succeeds of [true, false]) {
@@ -663,6 +777,7 @@ test('full diners select toilets along their onward route, making all four facil
   for (const [destination, floor] of [[0, 0], [8, 4], [19, 17], [29, 22]]) {
     const s = setup();
     const p = diner(s, 'regular', destination);
+    until(s, () => p.canteenSeat?.seat != null && p.x === p.canteenSeat.seat, 10);
     p.dining.timer = 0;
     advance(s, 0.05);
     assert.equal(p.dining.toilet, floor);
@@ -997,6 +1112,7 @@ test('staff sit for 15 to 60 game minutes to restore full HP, with one completed
   advance(s, 0.05);
   assert.equal(c.state, 'meal');
   assert.equal(sim.visitCrewCanteen(s, c.id).ok, false);
+  until(s, () => c.canteenSeat?.seat !== null && c.x === c.canteenSeat?.seat, 10);
   const remaining = c.mealRemaining;
   assert.ok(remaining >= 5 && remaining <= 20);
   advance(s, remaining - 0.05);

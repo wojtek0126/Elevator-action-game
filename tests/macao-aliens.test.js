@@ -47,7 +47,10 @@ test('Macao partners wait a minute, exchange their lines, kill one and leave by 
     Object.assign(alien, { mode: 'wander', floor: 2, x: C.CANTEEN.x, dropT: 0 });
     alien.cards.phase = 'cards';
   }
-  sim.advance(s, 59, quiet);
+  sim.advance(s, 2, quiet);
+  assert.ok([a, b].every((alien) => alien.canteenSeat?.seat != null && alien.x === alien.canteenSeat.seat));
+  assert.notEqual(a.x, b.x);
+  sim.advance(s, 57, quiet);
   assert.equal(b.state, 'active');
   assert.equal(a.cards.step, 0);
   s = sim.deserialize(sim.serialize(s));

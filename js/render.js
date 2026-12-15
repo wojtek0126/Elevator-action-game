@@ -12,6 +12,8 @@
   const feetY = (f) => floorTop(f) + FH - 2;
   const cabTop = (pos) => C.ROOF_H + (C.FLOORS - 1 - pos) * FH + 2;
   const UNDER_Y = C.ROOF_H + (C.FLOORS - C.MIN_FLOOR) * FH;
+  const canteenSeated = (actor) => actor.floor !== C.CANTEEN.floor || !!actor.canteenSeat &&
+    actor.canteenSeat.seat !== null && actor.x === actor.canteenSeat.seat;
 
   // ---------- tiny 3x5 bitmap font ----------
   const GLYPHS = {
@@ -291,13 +293,14 @@
           px(g, x + 1, y + 10, 10, 2, '#d5ba66');
         });
         text(g, 'CANTEEN', 40, y + 3, '#314831');
-        [303, 337].forEach((x) => {
+        [26, 62, 298, 334, 404, 440].forEach((x) => {
           px(g, x, y + 15, 22, 2, '#b18152');
           px(g, x + 2, y + 17, 2, 5, '#684b35');
           px(g, x + 18, y + 17, 2, 5, '#684b35');
           px(g, x + 6, y + 13, 9, 2, '#e3ead7');
           px(g, x + 8, y + 13, 4, 1, '#71934c');
           px(g, x - 3, y + 17, 4, 4, '#85493d');
+          px(g, x + 15, y + 17, 4, 4, '#85493d');
         });
         px(g, 360, y + 4, 37, 17, '#b8c2a0');
         px(g, 387, y + 5, 10, 16, '#9cb2ad');
@@ -667,14 +670,14 @@
     if (!inc.scaled) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(santa ? 0.64 : 0.75, santa ? inc.santaMeal?.phase === 'eating' ? 0.48 : 0.64 : 0.75);
+      ctx.scale(santa ? 0.64 : 0.75, santa ? inc.santaMeal?.phase === 'eating' && canteenSeated(inc) ? 0.48 : 0.64 : 0.75);
       drawHolidayCharacter(ctx, type, 0, 0, t, { ...inc, scaled: true });
       ctx.restore();
       return;
     }
     const f = inc.face || 1;
     const moving = ['roaming', 'stairs', 'fleeing', 'leaving'].includes(inc.mode) && !inc.antic &&
-      inc.santaMeal?.phase !== 'eating';
+      (inc.santaMeal?.phase !== 'eating' || !canteenSeated(inc));
     const profile = moving || ['harassing', 'stealing', 'scuffling'].includes(inc.mode) ||
       ['pee', 'vomit'].includes(inc.antic) || inc.strikeT > 0;
     const stride = moving ? Math.floor(t * (santa ? 5 : 10)) % 2 : 0;
@@ -976,7 +979,7 @@
       ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, face: p.face, profile: moving, stairs: p.state === 'stairs',
       walk: moving ? p.state === 'stairs' || p.state === 'fleeLobby' && p.floor > 0 ? t * 20 + p.id : p.x : 0,
-      lying: p.state === 'knockedOut' || !!p.cabinExposure?.fainted, sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating',
+      lying: p.state === 'knockedOut' || !!p.cabinExposure?.fainted, sitting: p.state === 'sitting' || p.state === 'chatting' || p.dining?.phase === 'eating' && canteenSeated(p),
       angry: p.mood <= 0 || p.pervDisgustT > 0 };
     if (p.dining?.sick) o.skin = '#b7c889';
     if (p.kind === 'ceo') {
@@ -1177,7 +1180,7 @@
       face: c.face, profile: c.state === 'walk' || c.state === 'stairs',
       stairs: c.state === 'stairs',
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
-      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' }, ROLE_STYLE[c.role]);
+      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     if (c.state === 'down') {
       drawFalling(ctx, c.x, y, knockoutAge,
@@ -2400,7 +2403,7 @@
           px(w, p.x - 1, feetY(pf) - 16, 3, 8, '#ff7043');
         }
         if (p.hp < 100) bar(w, p.x - 6, feetY(pf) - 20, 12, p.hp / 100, healthColor(p.hp / 100));
-        if (p.dining?.phase === 'eating') {
+        if (p.dining?.phase === 'eating' && canteenSeated(p)) {
           const bite = Math.floor(t * 3) % 2;
           px(w, p.x + 3, feetY(p.floor) - 9 - bite * 2, 4, 1, '#e6d4ac');
           text(w, 'YUM', p.x - 4, feetY(p.floor) - 23, '#e3e7ad');
@@ -2477,7 +2480,7 @@
           px(w, c.x + face * (5 + reach), y - 14, 2, 5, '#fff3a0');
         }
         if (c.state === 'down' && !injury) drawKnockoutStars(w, c.x, y, t);
-        if (c.state === 'meal') {
+        if (c.state === 'meal' && canteenSeated(c)) {
           px(w, c.x + 3, y - 9 - Math.floor(t * 3) % 2 * 2, 4, 1, '#e6d4ac');
           text(w, 'YUM', c.x - 4, y - 23, '#e3e7ad');
         }
@@ -2729,7 +2732,7 @@
         ['#98bfa8', '#6d977e', '#c9e2c7', '#8a554f', '#c48d6a'],
       ][(a.look || 0) % 3];
       const [skin, shade, light, sweater, trim] = palette;
-      const seated = a.cards?.phase === 'cards' && !a.heldBy;
+      const seated = a.cards?.phase === 'cards' && !a.heldBy && canteenSeated(a);
       const destination = a.cards?.phase === 'canteen' ? { floor: C.CANTEEN.floor, x: C.CANTEEN.x + (a.cards.seat ? 14 : -14) } :
         a.cards?.phase === 'roof' ? { floor: C.FLOORS - 1, x: 250 } :
         a.cards?.phase === 'toilet' ? KOE.sim.toiletLocations(s)[a.cards.toilet] : null;
@@ -2859,7 +2862,7 @@
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
         body(g, a, t);
         g.restore();
-      } else if (a.alienMeal?.phase === 'eating' && a.state === 'active') {
+      } else if (a.alienMeal?.phase === 'eating' && a.state === 'active' && canteenSeated(a)) {
         const bx = Math.round(a.x);
         g.save();
         g.translate(bx, fy);
@@ -2936,7 +2939,7 @@
     }
 
     function drawDoodlosaur(g, a, t, x, y, f) {
-      const sit = a.curiosity?.phase === 'sit';
+      const sit = a.curiosity?.phase === 'sit' && canteenSeated(a);
       const inspecting = a.curiosity?.phase === 'inspect';
       const interacting = inspecting && a.curiosity.t >= 1;
       const singing = (interacting && a.curiosity.kind === 'tree') || a.mode === 'sing' || a.mode === 'singing' || a.singT > 0;
@@ -4000,7 +4003,7 @@
           if (inc.type === 'grinch' && s.cryingChildren.some((c) => c.state === 'scuffling' && c.scuffleGrinch === inc.id)) {
             drawHolidayCharacter(g, inc.type, x + (Math.floor(t * 10) % 2 ? 2 : -2), y, t, { ...inc, mode: 'scuffling' });
           } else drawHolidayCharacter(g, inc.type, x, y, t, inc);
-          if (inc.type === 'santa' && inc.santaMeal?.phase === 'eating') {
+          if (inc.type === 'santa' && inc.santaMeal?.phase === 'eating' && canteenSeated(inc)) {
             px(g, x + 5, y - 10, 5, 2, '#e6d4ac');
             text(g, 'YUM', x + 7, y - 19, '#e3e7ad');
           }
@@ -4147,8 +4150,9 @@
             big: !pork, shirt: pork ? '#365875' : woman ? '#263238' : '#1a1a1a', pants: pork ? '#25384d' : '#1a1a1a', skirt: '#263238',
             hair: pork ? '#533c2a' : woman ? '#f1d36d' : '#101017', tie: pork ? '#7898b3' : woman ? '#c62828' : '#ffd700',
             face, profile: !!inc.porkInspect || inc.mode === 'roaming' || inc.mode === 'stairs', stairs: inc.mode === 'stairs',
-            walk: inc.mode === 'harassing' || inc.porkInspect || ['eating', 'drinking', 'using'].includes(inc.routine) ? 0 : t * 7,
-            sitting: inc.routine === 'eating',
+            walk: inc.mode === 'harassing' || inc.porkInspect || ['drinking', 'using'].includes(inc.routine) ||
+              inc.routine === 'eating' && canteenSeated(inc) ? 0 : t * 7,
+            sitting: inc.routine === 'eating' && canteenSeated(inc),
             angry: pork || inc.mode === 'harassing',
           };
           if (inc.porkInspect) {
@@ -4165,7 +4169,7 @@
             drawHuman(g, x + shake, y, [0, 0, 0], woman ? 'f' : 'm',
               { ...style, walk: inc.pooPotion?.phase === 'flee' ? t * 24 : style.walk });
           }
-          if (inc.routine === 'eating') {
+          if (inc.routine === 'eating' && canteenSeated(inc)) {
             px(g, x + face * 5, y - 11, 5, 2, '#e6d4ac');
             text(g, 'YUM', x + face * 7, y - 19, '#e3e7ad');
           }
@@ -4348,8 +4352,9 @@
           break;
         case 'bum':
           drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232',
-            sitting: inc.bumShower?.phase === 'eating', walk: inc.bumShower?.phase === 'eating' ? 0 : t * 10 });
-          if (inc.bumShower?.phase === 'eating') text(g, 'YUM', x - 4, y - 22, '#e3e7ad');
+            sitting: inc.bumShower?.phase === 'eating' && canteenSeated(inc),
+            walk: inc.bumShower?.phase === 'eating' && canteenSeated(inc) ? 0 : t * 10 });
+          if (inc.bumShower?.phase === 'eating' && canteenSeated(inc)) text(g, 'YUM', x - 4, y - 22, '#e3e7ad');
           if (inc.stains?.poo) {
             drawStains(g, x, y, inc.stains);
             px(g, x + 2, y - 5 + Math.floor(t * 5) % 4, 2, 2, '#795239');

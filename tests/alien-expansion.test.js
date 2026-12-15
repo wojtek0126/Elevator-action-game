@@ -221,6 +221,17 @@ test('Doodlosaur first visits the left canteen and never harasses nearby visitor
   assert.deepEqual(a.seen, []);
   assert.equal(person.state, 'waiting');
   assert.equal(person.injury, undefined);
+  const b = s.invasion.aliens[1];
+  Object.assign(b, { state: 'active', mode: 'wander', floor: 2, x: 43 });
+  b.curiosity = { kind: 'canteen', index: 0, phase: 'sit', t: 0 };
+  advance(s, 3);
+  assert.ok([a, b].every((alien) => alien.canteenSeat?.seat != null && alien.x === alien.canteenSeat.seat));
+  assert.notEqual(a.x, b.x);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  b.floor = 3;
+  advance(s, 0.1);
+  assert.equal(b.curiosity.phase, 'travel');
+  assert.equal(b.canteenSeat, undefined);
 });
 
 test('tree visits soil presents and create SHP, with distinct fire and self-knockout outcomes', () => {

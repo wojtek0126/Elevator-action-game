@@ -11,6 +11,11 @@ function buyPotion(s) {
   assert.equal(sim.buyUpgrade(s, 'pooPotion').ok, true);
 }
 
+function seatActor(s, actor, seat = 318) {
+  actor.x = seat;
+  actor.canteenSeat = { order: s.nextId++, seat, side: 'right' };
+}
+
 function setup(type = 'blobfish') {
   const s = sim.createState(780);
   s.upgrades.shower10 = true;
@@ -22,6 +27,7 @@ function setup(type = 'blobfish') {
   Object.assign(manager, { state: 'idle', floor: 2, x: config.CANTEEN.x, goal: null, task: null });
   const harasser = sim.addIncident(s, type, 2, config.CANTEEN.x,
     { routine: 'eating', routineT: 12 });
+  seatActor(s, harasser);
   return { s, manager, harasser };
 }
 
@@ -58,6 +64,7 @@ test('Poo-tion requires a completed shower, not just a purchased project', () =>
   advance(s, config.CONSTRUCTION.arrival + config.CONSTRUCTION.setup + config.CONSTRUCTION.work + 0.2);
   harasser.routine = 'eating';
   harasser.routineT = 12;
+  seatActor(s, harasser);
   assert.equal(sim.crewActions(s, manager.id, harasser.floor, harasser.x)
     .some((action) => action.intent?.type === 'pooPotion'), true);
 });
@@ -169,6 +176,8 @@ test('ordinary diners can be Poo-tioned only while eating and head to the instal
     .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === p.id), false);
   advance(s, 0.1);
   assert.equal(p.dining.phase, 'eating');
+  for (let i = 0; i < 100 && (p.canteenSeat?.seat == null || p.x !== p.canteenSeat.seat); i++) advance(s, 0.1);
+  assert.equal(p.x, p.canteenSeat.seat);
   const before = s.joyTotal;
   assert.equal(activate(s, manager, p), true);
   assert.equal(s.joyTotal, before + 250);
@@ -187,6 +196,7 @@ test('Poo-tioned crew wait for repair and wash before returning to work', () => 
   const worker = s.crew.find((c) => c.role === 'janitor');
   Object.assign(worker, { state: 'meal', floor: 2, x: config.CANTEEN.x, goal: null, task: null,
     mealRemaining: 10, hp: 40, hurt: 100 });
+  seatActor(s, worker, 336);
   assert.equal(activate(s, manager, worker), true);
   assert.equal(worker.mealDay, 0);
   assert.equal(worker.hp, 40);
@@ -212,6 +222,7 @@ test('Poo-tioned crew share the visitor queue and resume after an interrupted wa
   buyPotion(s);
   const worker = s.crew.find((c) => c.role === 'janitor');
   Object.assign(worker, { state: 'meal', floor: 2, x: config.CANTEEN.x, goal: null, task: null, mealRemaining: 10 });
+  seatActor(s, worker, 336);
   assert.equal(activate(s, manager, worker), true);
   const visitor = sim.spawnPerson(s, 10, 8, 'regular');
   Object.assign(visitor, { floor: 10, x: config.SHOWER.x - 12, state: 'walkOut', stains: { poo: true } });
@@ -248,6 +259,9 @@ test('aliens randomly dine seated, can be Poo-tioned and use the shared shower',
   for (let i = 0; i < 300 && alien.alienMeal.phase !== 'eating'; i++) advance(s, 0.1);
   assert.equal(alien.alienMeal.phase, 'eating');
   assert.ok(alien.alienMeal.timer >= 5 && alien.alienMeal.timer <= 20);
+  for (let i = 0; i < 100 && (alien.canteenSeat?.seat == null || alien.x !== alien.canteenSeat.seat); i++) advance(s, 0.1);
+  assert.equal(alien.x, alien.canteenSeat.seat);
+  assert.ok(alien.alienMeal.timer > 0);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   assert.equal(activate(s, manager, alien), true);
   assert.equal(alien.stains.poo, true);
@@ -290,6 +304,8 @@ test('Santa eats on schedule and Poo-tion sends him to the WC without leaving', 
   advance(s, 0.1);
   for (let i = 0; i < 250 && santa.santaMeal.phase !== 'eating'; i++) advance(s, 0.1);
   assert.equal(santa.santaMeal.phase, 'eating');
+  for (let i = 0; i < 100 && (santa.canteenSeat?.seat == null || santa.x !== santa.canteenSeat.seat); i++) advance(s, 0.1);
+  assert.equal(santa.x, santa.canteenSeat.seat);
   const before = s.joyTotal;
   s.seed = seedForBurst(false);
   assert.equal(activate(s, manager, santa), true);
@@ -318,6 +334,7 @@ test('Santa waits or chooses another WC rather than using a bin', () => {
   buyPotion(s);
   advance(s, 0.05);
   Object.assign(santa.santaMeal, { phase: 'eating', timer: 10 });
+  seatActor(s, santa);
   for (const toilet of config.TOILETS) sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
   assert.equal(activate(s, manager, santa), true);
   advance(s, 20);

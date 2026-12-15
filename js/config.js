@@ -82,7 +82,8 @@
   const SHOWER = { floors: [10, 11, 12, 14, 15, 23, 24, 25], x: 414, price: 600, seconds: 15, jamChance: 0.1 };
   const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25,
     queueOverflow: 6, queueBrawlChance: 0.05 };
-  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 20, crewSeconds: 20, jamChance: 0.15 };
+  const CANTEEN = { floor: 2, x: 320, seats: [300, 318, 336, 354, 406, 424, 442, 460, 28, 46, 64, 82],
+    visitChance: 0.18, mealSeconds: 20, crewSeconds: 20, jamChance: 0.15 };
   const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
   const FURNITURE = FLOOR_TYPES.flatMap((type, floor) => {
     const festive = CHRISTMAS_FLOORS.includes(floor);
