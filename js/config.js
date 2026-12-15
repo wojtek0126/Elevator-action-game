@@ -119,11 +119,13 @@
   ];
   CAMPAIGN_LIFTS.forEach((name, i) => {
     const tier = i + 1;
+    // Spread over shifts 3-30 so the best cabin still matters before the shift 36 finale.
+    const unlock = Math.round(tier * 2.5);
     MODELS['campaign' + tier] = {
-      name, unlock: tier * 3, price: 1800 + tier * 600, speed: 1 + tier * 0.055,
+      name, unlock, price: 1800 + tier * 600, speed: 1 + tier * 0.055,
       wear: 1 - tier * 0.06, breaks: 1 - tier * 0.075, joy: 1 + tier * 0.065,
       capacity: 6, color: ['#668c99', '#a67c63', '#6b8f79', '#9c82a6'][i % 4],
-      desc: 'Shift ' + tier * 3 + ' model. The buttons promise not to judge your floor choice.',
+      desc: 'Shift ' + unlock + ' model. The buttons promise not to judge your floor choice.',
     };
   });
   const MYSTERY_PRICE = 18000;

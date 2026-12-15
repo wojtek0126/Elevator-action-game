@@ -121,7 +121,10 @@ test('a well-maintained cabin earns more joy for the same completed trip', () =>
   assert.ok(rideWithDurability(100) > rideWithDurability(20));
 });
 
-test('models unlock every three shifts and tuning is paid, capped, and persisted', () => {
+test('models unlock through the campaign and tuning is paid, capped, and persisted', () => {
+  const unlocks = Array.from({ length: 12 }, (_, i) => config.MODELS['campaign' + (i + 1)].unlock);
+  assert.ok(unlocks.every((day, i) => i === 0 || day > unlocks[i - 1]));
+  assert.ok(unlocks[11] <= config.TUNING.lastDay - 6, 'best cabin must arrive well before the final shift');
   const s = sim.createState(14);
   s.money = 100000;
   assert.equal(sim.buyModel(s, 'campaign1', 0).ok, false);

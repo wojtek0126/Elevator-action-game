@@ -1966,15 +1966,24 @@
         return;
       }
       const jobs = { janitor: ['mess', 'toiletjam'], technician: ['malfunction', 'dispenserfault', 'overheat', 'lightsout'], medic: ['injury'] };
-      const isQuickJob = (action) => Math.abs(action.x - point.x) <= 12 &&
-          (['heal', 'catchAnimal'].includes(action.intent?.type) ||
+      // Carried items aim at their target, not where the crew member stands (extinguishers keep their distance).
+      const actionX = (action) => {
+        const inc = action.intent?.type === 'use' && action.intent.inc !== undefined &&
+          state.incidents.find((i) => i.id === action.intent.inc);
+        return inc ? inc.x : action.x;
+      };
+      const isQuickJob = (action) => Math.abs(actionX(action) - point.x) <= (action.intent?.type === 'use' ? 16 : 12) &&
+          (['heal', 'catchAnimal', 'extinguisher', 'use'].includes(action.intent?.type) ||
             (action.intent?.type === 'litter' && action.intent.action === 'clean') ||
             (action.intent?.type === 'incident' &&
               state.incidents.some((inc) => inc.id === action.intent.id && !inc.hidden &&
                 (jobs[selected.role]?.includes(inc.type) || (selected.role === 'security' && sim.canHelp(selected, inc))))));
       const candidates = sim.crewActions(state, selected.id, floor, point.x).filter(isQuickJob);
-      const actions = sim.crewContextActions(state, floor, point.x, selected.id)
+      const quick = sim.crewContextActions(state, floor, point.x, selected.id)
         .filter((action) => action.crewId === selected.id && isQuickJob(action));
+      // The item in hand wins over the bare-handed version of the same job.
+      const actions = quick.some((action) => action.intent?.type === 'use') ?
+        quick.filter((action) => action.intent?.type === 'use') : quick;
       const perform = (action) => {
         if (!sim.crewContextActions(state, floor, point.x, selected.id)
           .some((candidate) => JSON.stringify(candidate) === JSON.stringify(action))) {
@@ -2183,10 +2192,11 @@
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
     const head = crewHeadAt(point, floor);
-    const medic = state.crew.find((c) => c.id === selectedCrew && c.role === 'medic');
-    const healingHead = head && medic && head.id !== medic.id &&
-      sim.crewActions(state, medic.id, floor, point.x).some((action) =>
-        action.intent?.type === 'heal' && action.intent.crew === head.id && action.useful !== false);
+    const healer = state.crew.find((c) => c.id === selectedCrew);
+    const healingHead = head && healer && head.id !== healer.id &&
+      sim.crewActions(state, healer.id, floor, point.x).some((action) =>
+        (action.intent?.type === 'heal' || action.intent?.type === 'use') &&
+        action.intent.crew === head.id && action.useful !== false);
     if (patrolHeadAt(point, floor) || (head && !healingHead) || bodySnatchSelection) {
       cancelPendingCanvasTap();
       handleCanvasClick(event);

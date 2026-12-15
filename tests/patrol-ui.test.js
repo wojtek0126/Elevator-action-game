@@ -735,6 +735,24 @@ async function exerciseMobileCommands() {
   doubleTap(intruder.floor, intruder.x);
   check(security.goal?.intent?.id === intruder.id, 'double-tap did not order security to handle an intruder');
 
+  select(technician);
+  Object.assign(technician, { state: 'idle', floor: 10, x: 200, goal: null, task: null, follow: null, item: null });
+  const cabinet = state.fireExtinguishers.find((c) => c.floor === 10);
+  cabinet.stock = 1;
+  doubleTap(cabinet.floor, cabinet.x);
+  check(technician.goal?.intent?.type === 'extinguisher', 'double-tap did not send technician for the extinguisher');
+  Object.assign(technician, { goal: null, state: 'idle', item: { type: 'extinguisher', uses: 5 } });
+  const fire = KOE.sim.addIncident(state, 'fire', 10, 240);
+  doubleTap(fire.floor, fire.x);
+  check(technician.goal?.intent?.type === 'use' && technician.goal.intent.inc === fire.id,
+    'double-tap did not use the carried extinguisher on the fire');
+  state.incidents = state.incidents.filter((inc) => inc !== fire);
+  Object.assign(technician, { goal: null, state: 'idle', floor: 7, x: 100, item: { type: 'medkit', uses: 1 } });
+  Object.assign(janitor, { state: 'idle', floor: 7, x: 250, hp: 30, goal: null, task: null, follow: null });
+  doubleTap(janitor.floor, janitor.x, 12);
+  check(technician.goal?.intent?.type === 'use' && technician.goal.intent.crew === janitor.id,
+    'double-tapping an injured head did not use the carried medkit');
+
   const patrol = state.invasion.patrol;
   patrol.phase = 'hunt';
   patrol.holdFire = false;
