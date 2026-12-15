@@ -36,19 +36,22 @@ Poo-tion are documented in README.md.
 - Porkhead spawn checks include his corpse and bin, janitor, and rubbish-lift
   bags. The requested 09:00–10:00 and 13:00–14:00 visits, random extras and
   accompaniment are not yet implemented.
-- Rostered staff passenger meals use the four requested time windows; ordinary
-  ambient passenger meal timing and player-controlled crew still need review.
+- Rostered staff passenger meals and ordinary ambient passenger detours use the
+  four requested time windows. Player-controlled crew still need integration.
+- Showers are now separate $600 improvements on the eight requested floors,
+  using the extra-WC builder lifecycle. Poo-tion requires a finished cabin.
+  Stained passengers and the bum use FIFO shower queues; dirt, cleaning, jams,
+  technician repair, sliding doors and the Poo-tioned bum's roaches are present.
+  Ordinary seated passengers can now be Poo-tioned. These features need further
+  integration for player-controlled crew and aliens.
 - `js/sim.js`: visitor schedule and `updateHarasserRoutine` handle Blobfish and
   Dick; `updateSanta` handles Santa's meals and Poo-tion; person dining, crew
   meals and alien behaviors are separate state machines. The existing action
-  handles Blobfish, Dick, Porkhead and Santa. Extend each actor's lifecycle rather
-  than changing its type or bypassing existing interruption rules.
-- `js/config.js`, `js/app.js` and `js/sim.js`: reuse the existing selectable
-  construction and repair/cleaning patterns for showers. Update save validation
-  and migration for new state, and cover mid-journey, interruptions and
-  save/load round trips.
+  handles Blobfish, Dick, Porkhead, Santa, the bum and ordinary seated passengers.
+  Extend each remaining actor's lifecycle rather than changing its type or
+  bypassing existing interruption rules.
 - `js/render.js`: normal diners, crew, harassers and Santa have sitting
-  support. Alien seating, shower doors and cleaning animations still need
-  integration; Santa's WC has a shaking and poo-burst effect.
+  support. Alien seating and Poo-tion animations still need integration;
+  showers and Santa's WC have their own animations.
 - Decide and document balanced prices, random probabilities, repair behavior,
   and unavailable-shower fallback while preserving the confirmed requirements.

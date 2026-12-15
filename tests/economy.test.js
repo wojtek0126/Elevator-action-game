@@ -109,6 +109,8 @@ test('a modest 36-shift budget can reserve operating costs and invest selectivel
     const reserve = operating * 1.03;
     const budget = s.money - reserve;
     const upgrade = upgrades.find((key) => !s.upgrades[key] &&
+      (!key.startsWith('shower') && !key.startsWith('extraToilet') ||
+        !s.construction || s.construction.phase === 'done') &&
       (!config.UPGRADES[key].unlock || s.day >= config.UPGRADES[key].unlock) &&
       (!config.UPGRADES[key].crewLevel || s.crew.some((c) => c.level >= config.UPGRADES[key].crewLevel)) &&
       (!config.UPGRADES[key].requires || s.upgrades[config.UPGRADES[key].requires]) &&
@@ -147,7 +149,7 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 33);
+  assert.equal(starters.length, 33 + config.SHOWER.floors.length);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
     if (!item.unlock) continue;
     const s = sim.createState(3);

@@ -638,19 +638,21 @@ test('canteen visits exclude animals, special visitors, lovers and passengers al
   assert.equal(sim.visitCanteen(s, p), false);
 });
 
-test('natural passenger spawns sometimes choose the canteen without diverting special kinds', () => {
+test('natural passenger detours follow meal windows without diverting special kinds', () => {
   const chance = config.CANTEEN.visitChance;
   try {
-    for (const visitChance of [0, 1]) {
-      config.CANTEEN.visitChance = visitChance;
+    for (const hour of [9, 10, 11, 13, 17, 20]) {
+      config.CANTEEN.visitChance = 1;
       const s = setup(80);
+      s.minutes = (hour - config.TUNING.shiftStartHour) * 60;
       s.spawnAcc = 25;
       sim.advance(s, 0.05, { noIncidents: true });
-      const ordinary = s.people.filter((p) => ['regular', 'staff', 'claustro'].includes(p.kind));
+      const ambient = s.people.filter((p) => !p.staffId);
+      const ordinary = ambient.filter((p) => ['regular', 'staff', 'claustro'].includes(p.kind));
       assert.ok(ordinary.length > 0);
-      assert.ok(ordinary.every((p) => visitChance ? !!p.dining :
+      assert.ok(ordinary.every((p) => [10, 13, 17, 20].includes(hour) ? !!p.dining :
         !p.dining || p.floor === 2 || p.dining.returnDest === 2));
-      assert.ok(s.people.filter((p) => !ordinary.includes(p)).every((p) => !p.dining));
+      assert.ok(ambient.filter((p) => !ordinary.includes(p)).every((p) => !p.dining));
     }
   } finally {
     config.CANTEEN.visitChance = chance;

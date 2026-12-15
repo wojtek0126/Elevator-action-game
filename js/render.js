@@ -1909,6 +1909,40 @@
         }
       }
 
+      for (const shower of s.showers) {
+        const x = C.SHOWER.x;
+        const y = floorTop(shower.floor);
+        const occupant = s.people.find((p) => p.dining?.phase === 'showering' && p.dining.shower === shower.floor);
+        const bum = s.incidents.find((inc) => inc.type === 'bum' && inc.bumShower?.phase === 'washing' &&
+          inc.bumShower.floor === shower.floor);
+        const entrant = s.people.find((p) => p.dining?.phase === 'showerQueue' &&
+          p.dining.shower === shower.floor && p.x > x - 12) ||
+          s.incidents.find((inc) => inc.type === 'bum' && inc.bumShower?.phase === 'queue' &&
+            inc.bumShower.floor === shower.floor && inc.x > x - 12);
+        const remaining = occupant?.dining.timer ?? bum?.bumShower.timer;
+        const open = remaining !== undefined ? Math.max(0, Math.min(1, C.SHOWER.seconds - remaining < 1 ?
+          remaining - C.SHOWER.seconds + 1 : 1 - remaining)) :
+          entrant ? Math.min(1, (entrant.x - (x - 12)) / 12) : 0;
+        px(w, x - 9, y + 1, 18, 21, '#43585c');
+        px(w, x - 8, y + 2, 16, 19, '#b7d4d0');
+        if (occupant || bum) {
+          const sway = Math.round(Math.sin(t * 5) * 2);
+          px(w, x - 2 + sway, y + 6, 4, 4, '#93aaa4');
+          px(w, x - 4 + sway, y + 10, 8, 8, '#91aaa4');
+          px(w, x - 6, y + 3 + Math.floor(t * 6) % 8, 1, 3, '#def3ef');
+        }
+        const panelX = x - 8 + Math.round(14 * open);
+        const panelWidth = Math.max(0, 15 - Math.round(14 * open));
+        px(w, panelX, y + 2, panelWidth, 19, 'rgba(135,168,166,0.65)');
+        px(w, panelX, y + 2, panelWidth, 1, '#e2efea');
+        if (panelWidth > 2) px(w, panelX + panelWidth - 2, y + 10, 1, 3, '#384d50');
+        if (shower.dirt.poo) px(w, panelX + 2, y + 13, Math.min(4, panelWidth), 4, '#795239');
+        if (shower.dirt.pee) px(w, panelX + 5, y + 8, Math.min(3, panelWidth), 6, '#c6b455');
+        if (shower.dirt.vomit) px(w, panelX + 8, y + 11, Math.min(4, panelWidth), 4, '#778b48');
+        if (s.incidents.some((inc) => inc.type === 'showerjam' && inc.floor === shower.floor)) {
+          text(w, 'JAM', x - 7, y - 4, '#ff8176');
+        }
+      }
       drawWasteSystem(w, s, t);
       drawRoofDamage(w, s);
       if (s.upgrades.hideoutUpgrade) {
@@ -2314,7 +2348,7 @@
       for (const p of s.people) {
         if (hostageIds.has(p.id)) continue;
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
-        if (p.state === 'dining' && p.dining?.phase === 'using') continue;
+        if (p.state === 'dining' && ['using', 'showering'].includes(p.dining?.phase)) continue;
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
         const pf = escort && escort.state === 'stairs' ? escort.floor + escort.stairsT / T.stairsSecondsPerFloor * escort.stairsDir :
           p.state === 'stairs' ? p.floor + p.stairsT / T.stairsSecondsPerFloor * p.stairsDir : p.floor;
@@ -2342,6 +2376,9 @@
         }
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
           drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
+        }
+        if (p.stains?.poo) {
+          px(w, p.x + 2, feetY(pf) - 5 + Math.floor(t * 5) % 4, 2, 2, '#795239');
         }
         if (p.hitT > 0) {
           px(w, p.x - 4, feetY(pf) - 13, 9, 2, '#fff3a0');
@@ -2371,13 +2408,14 @@
       if (construction && construction.phase !== 'done') {
         const e = s.elevators.find((lift) => lift.id === construction.elev);
         if (construction.phase !== 'arriving') {
-          const x = construction.type === 'toilet' ? 354 : C.SHAFT_X0 + e.idx * C.SHAFT_W + C.SHAFT_W / 2;
+          const x = construction.type === 'toilet' ? 354 : construction.type === 'shower' ? C.SHOWER.x :
+            C.SHAFT_X0 + e.idx * C.SHAFT_W + C.SHAFT_W / 2;
           const y = feetY(construction.floor);
           px(w, x - 5, y - 7, 7, 5, '#e8b933');
           px(w, x - 4, y - 6, 5, 1, '#242424');
           px(w, x + 2, y - 7, 7, 5, '#e8b933');
           px(w, x + 3, y - 6, 5, 1, '#242424');
-          if (construction.phase === 'working' && construction.type !== 'toilet') {
+          if (construction.phase === 'working' && !['toilet', 'shower'].includes(construction.type)) {
             px(w, x + 7, y - 13, Math.round(8 * construction.progress / C.CONSTRUCTION.work), 8, '#090d12');
             px(w, x + 12, y - 14 - Math.floor(t * 5) % 2, 2, 2, '#fff3a0');
           } else if (construction.phase === 'working') {
@@ -3802,7 +3840,8 @@
         return;
       }
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
-      if (inc.type === 'santa' && inc.pooPotion?.phase === 'shake') return;
+      if (inc.type === 'santa' && inc.pooPotion?.phase === 'shake' ||
+          inc.type === 'bum' && inc.bumShower?.phase === 'washing') return;
       if (inc.porkCarrier) {
         const carrier = s.crew.find((c) => c.id === inc.porkCarrier);
         if (carrier && !['riding', 'stairs'].includes(carrier.state)) {
@@ -4277,7 +4316,13 @@
           } else drawCat(g, x, y, t, inc.face, inc.mode === 'stairs');
           break;
         case 'bum':
-          drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232', walk: t * 10 });
+          drawHuman(g, x, y, [1, 4, 7], 'm', { time: t, seed: inc.id, shirt: '#6d5a3a', pants: '#4e4232',
+            sitting: inc.bumShower?.phase === 'eating', walk: inc.bumShower?.phase === 'eating' ? 0 : t * 10 });
+          if (inc.bumShower?.phase === 'eating') text(g, 'YUM', x - 4, y - 22, '#e3e7ad');
+          if (inc.stains?.poo) {
+            drawStains(g, x, y, inc.stains);
+            px(g, x + 2, y - 5 + Math.floor(t * 5) % 4, 2, 2, '#795239');
+          }
           px(g, x - 1, y - 8, 3, 2, '#9e9e9e');
           if (Math.floor(t * 3) % 2) {
             px(g, x - 4, y - 16, 1, 3, '#9ccc65');

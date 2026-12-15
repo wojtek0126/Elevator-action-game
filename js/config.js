@@ -79,6 +79,7 @@
     { upgrade: 'extraToiletTier1', floor: 26, x: 354 },
     { upgrade: 'extraToiletTier2', floor: 11, x: 354 },
   ];
+  const SHOWER = { floors: [10, 11, 12, 14, 15, 23, 24, 25], x: 414, price: 600, seconds: 15, jamChance: 0.1 };
   const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25,
     queueOverflow: 6, queueBrawlChance: 0.05 };
   const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
@@ -267,7 +268,10 @@
     roofFans3: { name: 'Roof Fans III', price: 3600, requires: 'roofFans2', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 45%.' },
     extraToiletTier1: { name: 'Extra Toilets Tier 1', price: 2400, unlock: 1, icon: '🚽', desc: 'Builders install a new WC door on floor 26.' },
     extraToiletTier2: { name: 'Extra Toilets Tier 2', price: 4800, unlock: 1, requires: 'extraToiletTier1', icon: '🚽', desc: 'Builders install another WC door on floor 11.' },
-    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'Connect the canteen to the WC network. The manager can activate Poo-tion on Blobfish, Dick, Porkhead or Santa while they are eating.' },
+    ...Object.fromEntries(SHOWER.floors.map((floor) => ['shower' + floor,
+      { name: 'Shower Cabin (floor ' + floor + ')', price: SHOWER.price, unlock: 1, icon: '🚿',
+        desc: 'Builders install a shower cabin for soiled visitors.' }])),
+    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
@@ -345,6 +349,7 @@
     petcorpse: { shp: 10, name: 'Deceased animal', icon: '🐾', role: null, work: 0, desc: 'Call the pet coroner to collect the animal.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },
+    showerjam: { shp: 8, name: 'Jammed shower', icon: '🚿', role: 'technician', work: 6, desc: 'The shower door is stuck. Send a technician to repair it.' },
     roaches: { shp: 15, name: 'Roach infestation', icon: '🪳', role: null, work: 0, desc: 'Bums can infest full bins and elevators at least 75% dirty. Infestations sicken visitors and spread to neighboring tiles every three minutes. Call Bug Patrol.' },
     ratinfestation: { shp: 12, name: 'Rat infestation', icon: '🐀', role: null, work: 0, desc: 'Bums may infest full bins and dirty elevators with rats. Rats roam the area and can be caught by staff. Call Rodent Control to clear the infestation.' },
     rat: { shp: 0, name: 'Rat', icon: '🐀', role: 'janitor', work: 2, desc: 'A rat is roaming nearby. Send a janitor or manager to catch it.' },
@@ -633,7 +638,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

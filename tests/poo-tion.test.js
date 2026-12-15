@@ -8,6 +8,8 @@ const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noInci
 
 function setup(type = 'blobfish') {
   const s = sim.createState(780);
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
   s.money = 100000;
   s.shp = 1000;
   s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
@@ -17,6 +19,24 @@ function setup(type = 'blobfish') {
     { routine: 'eating', routineT: 12 });
   return { s, manager, harasser };
 }
+
+test('Poo-tion requires a completed shower, not just a purchased project', () => {
+  const { s, manager, harasser } = setup();
+  s.showers = [];
+  delete s.upgrades.shower10;
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
+    .some((action) => action.intent?.type === 'pooPotion'), false);
+  assert.equal(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: harasser.id } }), false);
+  assert.equal(sim.buyUpgrade(s, 'shower10').ok, true);
+  assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
+    .some((action) => action.intent?.type === 'pooPotion'), false);
+  advance(s, config.CONSTRUCTION.arrival + config.CONSTRUCTION.setup + config.CONSTRUCTION.work + 0.2);
+  harasser.routine = 'eating';
+  harasser.routineT = 12;
+  assert.equal(sim.crewActions(s, manager.id, harasser.floor, harasser.x)
+    .some((action) => action.intent?.type === 'pooPotion'), true);
+});
 
 function activate(s, manager, harasser) {
   const action = sim.crewActions(s, manager.id, harasser.floor, harasser.x)
@@ -102,6 +122,28 @@ test('bursting leaves poo skidmarks and disgusts nearby visitors', () => {
   advance(s, 1.3);
   assert.ok(s.incidents.some((item) => item.kind === 'poo skidmarks'));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('ordinary diners can be Poo-tioned only while eating and head to the installed shower', () => {
+  const { s, manager } = setup();
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  const p = sim.spawnPerson(s, 2, 8, 'regular');
+  Object.assign(p, { floor: 2, x: config.CANTEEN.x, state: 'walkOut' });
+  assert.equal(sim.visitCanteen(s, p), true);
+  assert.equal(sim.crewActions(s, manager.id, 2, p.x)
+    .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === p.id), false);
+  advance(s, 0.1);
+  assert.equal(p.dining.phase, 'eating');
+  const before = s.joyTotal;
+  assert.equal(activate(s, manager, p), true);
+  assert.equal(s.joyTotal, before + 250);
+  assert.equal(p.stains.poo, true);
+  assert.equal(p.dining.phase, 'shower');
+  assert.equal(p.dining.shower, 10);
+  assert.equal(p.dining.returnDest, 8);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  assert.equal(sim.crewActions(s, manager.id, 2, p.x)
+    .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === p.id), false);
 });
 
 test('Santa eats on schedule and Poo-tion sends him to the WC without leaving', () => {

@@ -1185,6 +1185,7 @@
     const paused = job && ['setup', 'working'].includes(job.phase) &&
       (state.fireLockdown || state.incidents.some((inc) => inc.type === 'fire' && inc.floor === job.floor));
     $('construction-status').textContent = job ? (job.type === 'toilet' ? locale.t('Installing extra toilet') :
+      job.type === 'shower' ? locale.t('Installing shower') :
       locale.t('Elevator') + ' ' + job.elev) + ' · ' + locale.t('FLOOR') + ' ' + sim.floorLabel(job.floor) +
       ' · ' + locale.t(phaseLabels[job.phase]) +
       (phaseDurations[job.phase] ? ' · ' + Math.floor(100 * job.progress / phaseDurations[job.phase]) + '%' : '') +
@@ -1919,7 +1920,7 @@
     const toiletIssue = toilet && state.incidents.find((inc) => inc.floor === floor && inc.type === 'toiletjam') ||
       toilet && state.incidents.find((inc) => inc.floor === floor && inc.type === 'mess' && inc.kind === 'dirty toilet');
     const repairs = state.incidents.filter((inc) => !inc.hidden && inc.floor === floor &&
-      ['malfunction', 'dispenserfault', 'overheat', 'lightsout'].includes(inc.type) && Math.abs(inc.x - point.x) < 14)
+      ['malfunction', 'dispenserfault', 'overheat', 'lightsout', 'showerjam'].includes(inc.type) && Math.abs(inc.x - point.x) < 14)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x));
     const trapped = state.incidents.find((inc) => inc.type === 'trapped' && inc.floor === floor &&
       Math.abs(inc.x - point.x) < 14);
@@ -1991,7 +1992,7 @@
         updateUi();
         return;
       }
-      const jobs = { janitor: ['mess', 'toiletjam'], technician: ['malfunction', 'dispenserfault', 'overheat', 'lightsout'], medic: ['injury'] };
+      const jobs = { janitor: ['mess', 'toiletjam'], technician: ['malfunction', 'dispenserfault', 'overheat', 'lightsout', 'showerjam'], medic: ['injury'] };
       // Carried items aim at their target, not where the crew member stands (extinguishers keep their distance).
       const actionX = (action) => {
         const inc = action.intent?.type === 'use' && action.intent.inc !== undefined &&
