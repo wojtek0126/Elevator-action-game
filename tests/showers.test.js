@@ -129,6 +129,7 @@ test('a Poo-tioned bum eats, visits a shower and brings roaches', () => {
   s.upgrades.shower10 = true;
   s.showers.push({ floor: 10, dirt: {} });
   assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  assert.equal(sim.buyUpgrade(s, 'pooPotion').ok, true);
   const manager = s.crew.find((c) => c.role === 'manager');
   Object.assign(manager, { state: 'idle', floor: 2, x: C.CANTEEN.x });
   const bum = sim.addIncident(s, 'bum', 2, C.CANTEEN.x, { hopT: 6 });

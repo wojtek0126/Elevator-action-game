@@ -588,8 +588,10 @@
     'Drunken Santa is eating.': 'Pijany Mikołaj je posiłek.',
     'Santa made a poo explosion! +1000 joy.': 'Mikołaj wywołał kupową eksplozję! +1000 radości.',
     'Poo-tion only works on an available NPC while they are eating.': 'Kupoołka działa tylko na dostępną postać podczas posiłku.',
-    'With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating, adding laxatives to their food.':
-      'Po zamontowaniu prysznica kierownik może aktywować Kupoołkę na wybranych postaciach podczas posiłku, dodając środki przeczyszczające do ich jedzenia.',
+    'Establish a connection to bribe canteen staff for favors. Unlocks the Poo-tion improvement.':
+      'Nawiąż kontakt, by przekupywać obsługę stołówki w zamian za przysługi. Odblokowuje ulepszenie Kupoołka.',
+    'With an installed shower, the manager can add laxatives to eligible diners’ food.':
+      'Po zamontowaniu prysznica kierownik może dodać środki przeczyszczające do jedzenia wybranych gości.',
     'Jammed toilet': 'Zatkana toaleta', 'Unblock the toilet': 'Udrożnij toaletę',
     'Jammed shower': 'Zablokowany prysznic', 'Repair the shower door': 'Napraw drzwi prysznica',
     'The shower door is stuck. Send a technician to repair it.': 'Drzwi prysznica się zacięły. Wyślij technika do naprawy.',
@@ -603,7 +605,8 @@
     'MEAL USED THIS SHIFT': 'POSIŁEK WYKORZYSTANY',
     'toilet': 'w toalecie', 'meal': 'posiłek w stołówce',
     'Visit WC (15 seconds, +15 stamina)': 'Odwiedź WC (15 sekund, +15 energii)',
-    'Eat in canteen (20 seconds, full HP, once per shift)': 'Posiłek w stołówce (20 sekund, pełne zdrowie, raz na zmianę)',
+    'Eat in canteen (15–60 game minutes, full HP, once per shift)': 'Posiłek w stołówce (15–60 minut gry, pełne zdrowie, raz na zmianę)',
+    'Buy Poo-tion first.': 'Najpierw kup Kupoołkę.',
     'Visit a free WC for 15 seconds to recover 15 stamina. Three shared spaces per WC.': 'Odwiedź wolne WC na 15 sekund, aby odzyskać 15 energii. Wspólny limit trzech osób w WC.',
     'Sit in the floor 2 canteen for 20 seconds to restore full HP, once per shift.': 'Usiądź na 20 sekund w stołówce na piętrze 2, aby odzyskać pełne zdrowie. Raz na zmianę.',
     'Select an available staff member for a WC break.': 'Wybierz dostępnego pracownika na przerwę WC.',
@@ -1471,7 +1474,7 @@
     [/^(.*) could not enter the WC: full, jammed or unsafe\. No stamina gained\.$/, '$1 nie może wejść do WC: pełne, zatkane lub niebezpieczne. Brak odzyskanej energii.'],
     [/^(.*) left the WC early\. No stamina gained\.$/, '$1 przerywa wizytę w WC. Brak odzyskanej energii.'],
     [/^(.*) finished the WC break: \+15 stamina\.$/, '$1 kończy przerwę WC: +15 energii.'],
-    [/^(.*) is heading to the canteen: a 20-second meal restores full HP, once per shift\.$/, '$1 idzie do stołówki: 20 sekund posiłku przywraca pełne zdrowie, raz na zmianę.'],
+    [/^(.*) is heading to the canteen: a 15–60 game minute meal restores full HP, once per shift\.$/, '$1 idzie do stołówki: posiłek trwający 15–60 minut gry przywraca pełne zdrowie, raz na zmianę.'],
     [/^(.*) left the canteen early\. No meal used\.$/, '$1 przerywa posiłek. Limit posiłków pozostaje niewykorzystany.'],
     [/^(.*) finished the canteen meal: full HP\. Next meal available next shift\.$/, '$1 kończy posiłek: pełne zdrowie. Kolejny posiłek w następnej zmianie.'],
     [/^WC break · (\d+) s left$/, 'Przerwa WC · pozostało $1 s'],

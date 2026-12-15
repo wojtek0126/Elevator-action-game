@@ -498,6 +498,13 @@ test('aliens shooting each other say ZAP in English and "jeb z lasera" in Polish
   const { s } = setup();
   s.bullySchedule = { day: 2, arrival: 0, departure: 600, visitors: ['blobfish'], arrived: true };
   run(s, 62);
+  s.invasion.phase = 'brawl';
+  s.invasion.tick = 0;
+  for (const a of s.invasion.aliens) {
+    Object.assign(a, { mode: 'party', state: 'active', floor: config.CANTEEN.floor, x: config.CANTEEN.x });
+    delete a.lift;
+  }
+  s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => !s.invasion.aliens.some((a) => a.id === id)); });
   const said = new Set();
   for (let i = 0; i < 240 * 4 && live(s).length > 1 && !said.size; i++) {
     sim.advance(s, 0.25, { noPeople: true });

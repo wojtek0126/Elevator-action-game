@@ -82,7 +82,7 @@
   const SHOWER = { floors: [10, 11, 12, 14, 15, 23, 24, 25], x: 414, price: 600, seconds: 15, jamChance: 0.1 };
   const WC = { capacity: 3, seconds: 15, stamina: 15, dirtyChance: 0.25, vomitChance: 0.25, skidChance: 0.25,
     queueOverflow: 6, queueBrawlChance: 0.05 };
-  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 16, crewSeconds: 20, jamChance: 0.15 };
+  const CANTEEN = { floor: 2, x: 320, visitChance: 0.18, mealSeconds: 20, crewSeconds: 20, jamChance: 0.15 };
   const CHRISTMAS_FLOORS = [0, 2, 5, 10, 19, 25, 29];
   const FURNITURE = FLOOR_TYPES.flatMap((type, floor) => {
     const festive = CHRISTMAS_FLOORS.includes(floor);
@@ -271,7 +271,8 @@
     ...Object.fromEntries(SHOWER.floors.map((floor) => ['shower' + floor,
       { name: 'Shower Cabin (floor ' + floor + ')', price: SHOWER.price, unlock: 1, icon: '🚿',
         desc: 'Builders install a shower cabin for soiled visitors.' }])),
-    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'With an installed shower, the manager can activate Poo-tion on eligible NPCs while they are eating, adding laxatives to their food.' },
+    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'Establish a connection to bribe canteen staff for favors. Unlocks the Poo-tion improvement.' },
+    pooPotion: { name: 'Poo-tion', price: 150, requires: 'canteenConnection', icon: '🧪', desc: 'With an installed shower, the manager can add laxatives to eligible diners’ food.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },

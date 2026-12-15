@@ -1188,6 +1188,8 @@
       return y - 4;
     }
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
+    drawStains(ctx, c.x, y, c.stains);
+    if (c.stains?.poo) px(ctx, c.x + 2, y + 1 + Math.floor(t * 5) % 4, 1, 2, '#795239');
     if (c.terror) {
       text(ctx, '!!', c.x - 3, headY - 8 + Math.floor(t * 5) % 2, '#ffca80');
       px(ctx, c.x + 5, headY + Math.floor(t * 6) % 3, 1, 2, '#69c5ed');
@@ -1923,17 +1925,22 @@
         const occupant = s.people.find((p) => p.dining?.phase === 'showering' && p.dining.shower === shower.floor);
         const bum = s.incidents.find((inc) => inc.type === 'bum' && inc.bumShower?.phase === 'washing' &&
           inc.bumShower.floor === shower.floor);
+        const actor = s.crew.concat(s.invasion?.aliens || []).find((item) =>
+          item.showerVisit?.phase === 'washing' && item.showerVisit.floor === shower.floor &&
+          (item.actor ? item.state === 'active' && !item.heldBy && !item.fallen : item.state === 'idle' && !item.terror));
         const entrant = s.people.find((p) => p.dining?.phase === 'showerQueue' &&
           p.dining.shower === shower.floor && p.x > x - 12) ||
           s.incidents.find((inc) => inc.type === 'bum' && inc.bumShower?.phase === 'queue' &&
-            inc.bumShower.floor === shower.floor && inc.x > x - 12);
-        const remaining = occupant?.dining.timer ?? bum?.bumShower.timer;
+            inc.bumShower.floor === shower.floor && inc.x > x - 12) ||
+          s.crew.concat(s.invasion?.aliens || []).find((item) => item.showerVisit?.phase === 'queue' &&
+            item.showerVisit.floor === shower.floor && item.x > x - 12);
+        const remaining = occupant?.dining.timer ?? bum?.bumShower.timer ?? actor?.showerVisit.timer;
         const open = remaining !== undefined ? Math.max(0, Math.min(1, C.SHOWER.seconds - remaining < 1 ?
           remaining - C.SHOWER.seconds + 1 : 1 - remaining)) :
           entrant ? Math.min(1, (entrant.x - (x - 12)) / 12) : 0;
         px(w, x - 9, y + 1, 18, 21, '#43585c');
         px(w, x - 8, y + 2, 16, 19, '#b7d4d0');
-        if (occupant || bum) {
+        if (occupant || bum || actor) {
           const sway = Math.round(Math.sin(t * 5) * 2);
           px(w, x - 2 + sway, y + 6, 4, 4, '#93aaa4');
           px(w, x - 4 + sway, y + 10, 8, 8, '#91aaa4');
@@ -2446,7 +2453,9 @@
       }
       // crew
       for (const c of s.crew) {
-        if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' || c.state === 'sleeping' || c.state === 'toilet') continue;
+        if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' ||
+            c.state === 'sleeping' || c.state === 'toilet' ||
+            c.showerVisit?.phase === 'washing' && c.state === 'idle' && !c.terror) continue;
         let y = feetY(c.floor);
         if (c.state === 'stairs') y -= Math.round((c.stairsT / T.stairsSecondsPerFloor) * FH * (c.stairsDir || 0));
         const injury = c.state === 'down' && s.incidents.find((inc) => inc.type === 'injury' && inc.crewVictim === c.id &&
@@ -2850,6 +2859,15 @@
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
         body(g, a, t);
         g.restore();
+      } else if (a.alienMeal?.phase === 'eating' && a.state === 'active') {
+        const bx = Math.round(a.x);
+        g.save();
+        g.translate(bx, fy);
+        g.scale(1, 0.72);
+        g.translate(-bx, -fy);
+        body(g, a, t);
+        g.restore();
+        px(g, bx + f * 5, fy - 6 - Math.floor(t * 3) % 2, 4, 2, '#d5ba66');
       } else if (a.searching && a.state === 'active') {
         const bx = Math.round(a.x);
         g.save();
@@ -2861,6 +2879,11 @@
         g.restore();
         if (Math.floor(t * 8) % 2) px(g, bx + f * 9, fy - 3, 2, 1, '#ffe082');
       } else body(g, a, t);
+      if (a.stains?.poo) {
+        drawStains(g, a.x, fy, a.stains);
+        px(g, a.x + 2, fy + 1 + Math.floor(t * 5) % 4, 1, 2, '#795239');
+      }
+      if (a.bodilyT > 0) drawBodilyAction(g, a.x, fy, a.face || 1, a.bodilyKind, t, false);
       if (a.dynamite) drawAttachedDynamite(g, a, t);
     }
 
@@ -3504,7 +3527,7 @@
           }
           continue;
         }
-        if (a.mode === 'drop' && a.dropT > 1) continue;
+        if (a.mode === 'drop' && a.dropT > 1 || a.showerVisit?.phase === 'washing' && a.state === 'active' && !a.heldBy) continue;
         drawAlien(g, a, t, s);
         const heldCharge = inv.explosives?.find((ex) => ex.carrier === a.id);
         if (heldCharge) drawPatrolCharge(g, heldCharge, t, a);

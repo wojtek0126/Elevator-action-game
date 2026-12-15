@@ -119,7 +119,35 @@
   function activatePooPotion(s, incidentId) {
     const inc = s.incidents.find((item) => item.id === incidentId);
     if (!s.upgrades.canteenConnection) return { ok: false, msg: 'Buy Canteen Connection first.' };
+    if (!s.upgrades.pooPotion) return { ok: false, msg: 'Buy Poo-tion first.' };
     if (!s.showers.length) return { ok: false, msg: 'Install a shower cabin before using Poo-tion.' };
+    const worker = s.crew.find((item) => item.id === incidentId);
+    if (worker?.state === 'meal' && worker.hp > 0 && !worker.exhausted && !worker.terror &&
+        !heldHostage(s, worker.id) && !s.over && !s.won && !s.dayEnded) {
+      worker.state = 'idle';
+      worker.mealRemaining = 0;
+      worker.stains = { ...(worker.stains || {}), poo: true };
+      startBodilyAnimation(worker, 'poo');
+      startCrewShower(s, worker);
+      s.joyTotal += 250;
+      s.stats.joyDay += 250;
+      emit(s, 'alarm', worker.name + ' needs a shower after the Poo-tion!', { floor: worker.floor, x: worker.x });
+      return { ok: true, msg: 'Poo-tion activated on ' + worker.name + '.' };
+    }
+    const alien = s.invasion?.aliens.find((item) => item.id === incidentId);
+    if (alien?.state === 'active' && alien.alienMeal?.phase === 'eating' && !alien.heldBy && !alien.fallen &&
+        !alien.lift && !s.over && !s.won && !s.dayEnded) {
+      alien.alienMeal.phase = 'waiting';
+      alien.alienMeal.timer = 0;
+      alien.stains = { ...(alien.stains || {}), poo: true };
+      startBodilyAnimation(alien, 'poo');
+      const shower = s.showers.slice().sort((a, b) => Math.abs(a.floor - alien.floor) - Math.abs(b.floor - alien.floor))[0];
+      alien.showerVisit = { phase: 'travel', floor: shower.floor, order: null, timer: 0 };
+      s.joyTotal += 250;
+      s.stats.joyDay += 250;
+      emit(s, 'alarm', ALIEN_NAMES[alien.type] + ' needs a shower after the Poo-tion!', { floor: alien.floor, x: alien.x });
+      return { ok: true, msg: 'Poo-tion activated on ' + ALIEN_NAMES[alien.type] + '.' };
+    }
     if (inc?.type === 'bum' && inc.bumShower?.phase === 'eating' && !inc.escortedBy &&
         !inc.detained && !policeHolding(s, inc) && !(inc.knockoutT > 0) && !securityWorkers(s, inc).length &&
         !s.over && !s.won && !s.dayEnded) {
@@ -803,6 +831,7 @@
       holidayRollDay: 0,
       porkArrivalDay: 0,
       porkLunchDay: 0,
+      pooPotionShopVersion: 1,
       reindeerGifts: [],
       cashTips: [],
       celebrityBags: [],
@@ -1536,6 +1565,81 @@
     }
   }
 
+  function canteenMealDuration(s) {
+    return rint(s, 15, 60) / T.gameMinutesPerSecond;
+  }
+
+  function showerLine(s, floor, order) {
+    const queued = [];
+    let busy = false;
+    for (const p of s.people) {
+      if (p.state !== 'dining' || p.dining?.shower !== floor) continue;
+      if (p.dining.phase === 'showerQueue') queued.push(p.dining.queueOrder);
+      if (p.dining.phase === 'showering') busy = true;
+    }
+    for (const inc of s.incidents) {
+      if (inc.type !== 'bum' || inc.bumShower?.floor !== floor) continue;
+      if (inc.bumShower.phase === 'queue') queued.push(inc.bumShower.queueOrder);
+      if (inc.bumShower.phase === 'washing') busy = true;
+    }
+    for (const actor of s.crew.concat(s.invasion?.aliens || [])) {
+      const visit = actor.showerVisit;
+      if (!visit || visit.floor !== floor) continue;
+      const available = actor.actor ? actor.state === 'active' && !actor.heldBy && !actor.fallen :
+        actor.state === 'idle' && !actor.goal && !actor.terror && !actor.exhausted &&
+          actor.hp > 0 && !heldHostage(s, actor.id);
+      if (!available) continue;
+      if (visit.phase === 'queue') queued.push(visit.order);
+      if (visit.phase === 'washing') busy = true;
+    }
+    return { ahead: queued.filter((n) => n < order).length, busy,
+      blocked: s.incidents.some((inc) => inc.floor === floor && ['showerjam', 'fire'].includes(inc.type)) };
+  }
+
+  function finishActorShower(s, actor) {
+    const shower = s.showers.find((item) => item.floor === actor.showerVisit.floor);
+    soilShower(s, shower, actor.stains || {});
+    delete actor.stains;
+    delete actor.showerVisit;
+    if (rnd(s) < C.SHOWER.jamChance &&
+        !s.incidents.some((inc) => inc.type === 'showerjam' && inc.floor === shower.floor)) {
+      addIncident(s, 'showerjam', shower.floor, C.SHOWER.x);
+    }
+  }
+
+  function updateActorShower(s, actor, dt) {
+    const visit = actor.showerVisit;
+    if (visit.phase === 'washing' && s.incidents.some((inc) => inc.floor === visit.floor && inc.type === 'fire')) {
+      visit.phase = 'queue';
+      visit.order = s.nextId++;
+      visit.timer = 0;
+    }
+    if (visit.phase === 'queue') {
+      const line = showerLine(s, visit.floor, visit.order);
+      const target = !line.ahead && !line.busy && !line.blocked ? C.SHOWER.x :
+        Math.max(20, C.SHOWER.x - 12 - line.ahead * 8);
+      if (walk(actor, target, T.walkSpeed, dt, s) && target === C.SHOWER.x) {
+        visit.phase = 'washing';
+        visit.timer = C.SHOWER.seconds;
+        visit.order = null;
+      }
+    } else if (visit.phase === 'washing') {
+      visit.timer = Math.max(0, visit.timer - dt);
+      if (visit.timer <= 1e-7) finishActorShower(s, actor);
+    }
+  }
+
+  function startCrewShower(s, worker) {
+    const shower = s.showers.slice().sort((a, b) => Math.abs(a.floor - worker.floor) - Math.abs(b.floor - worker.floor))[0];
+    if (!shower) return false;
+    worker.showerVisit = { phase: 'travel', floor: shower.floor, order: null, timer: 0 };
+    worker.patrol = false;
+    worker.animalWatch = false;
+    worker.careFloor = null;
+    worker.goalQueue = [];
+    return commandCrew(s, worker.id, shower.floor, C.SHOWER.x - 12, { type: 'showerVisit' });
+  }
+
   function updateBumShower(s, inc, dt) {
     if (!inc.bumShower && s.showers.length) {
       const shower = s.showers.slice().sort((a, b) => Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
@@ -1546,7 +1650,7 @@
     if (visit.phase === 'canteen') {
       if (moveHarasserTo(s, inc, C.CANTEEN.floor, C.CANTEEN.x, dt, 0.9)) {
         visit.phase = 'eating';
-        visit.timer = C.CANTEEN.mealSeconds;
+        visit.timer = canteenMealDuration(s);
       }
     } else if (visit.phase === 'eating') {
       visit.timer = Math.max(0, visit.timer - dt);
@@ -1560,12 +1664,9 @@
         visit.queueOrder = s.nextId++;
       }
     } else if (visit.phase === 'queue') {
-      const peopleAhead = s.people.filter((p) => p.dining?.phase === 'showerQueue' &&
-        p.dining.shower === visit.floor && p.dining.queueOrder < visit.queueOrder && p.state === 'dining').length;
-      const busy = s.people.some((p) => p.dining?.phase === 'showering' && p.dining.shower === visit.floor);
-      const blocked = s.incidents.some((other) => other.floor === visit.floor &&
-        (other.type === 'showerjam' || other.type === 'fire'));
-      const target = !peopleAhead && !busy && !blocked ? C.SHOWER.x : C.SHOWER.x - 12 - peopleAhead * 8;
+      const line = showerLine(s, visit.floor, visit.queueOrder);
+      const target = !line.ahead && !line.busy && !line.blocked ? C.SHOWER.x :
+        Math.max(20, C.SHOWER.x - 12 - line.ahead * 8);
       if (walk(inc, target, T.walkSpeed, dt, s) && target === C.SHOWER.x) {
         visit.phase = 'washing';
         visit.queueOrder = null;
@@ -1619,7 +1720,7 @@
     }
     releaseCrewService(s, c, c.task);
     commandCrew(s, c.id, C.CANTEEN.floor, C.CANTEEN.x, { type: 'meal' });
-    return { ok: true, msg: c.name + ' is heading to the canteen: a 20-second meal restores full HP, once per shift.' };
+    return { ok: true, msg: c.name + ' is heading to the canteen: a 15–60 game minute meal restores full HP, once per shift.' };
   }
 
   function seekToilet(s, p) {
@@ -1705,7 +1806,7 @@
     if (d.phase === 'canteen') {
       p.state = 'dining';
       d.phase = 'eating';
-      d.timer = C.CANTEEN.mealSeconds;
+      d.timer = canteenMealDuration(s);
     } else if (d.phase === 'shower') {
       p.state = 'dining';
       d.phase = 'showerQueue';
@@ -1785,19 +1886,10 @@
     if (p.state !== 'dining') return false;
     if (d.phase === 'showerQueue') {
       p.mood = Math.max(0, p.mood - dt);
-      const queue = s.people.filter((other) => other.dining?.phase === 'showerQueue' &&
-        other.dining.shower === d.shower && other.state === 'dining').sort((a, b) => a.dining.queueOrder - b.dining.queueOrder);
-      const index = queue.indexOf(p);
-      const bumQueue = s.incidents.filter((other) => other.type === 'bum' &&
-        other.bumShower?.phase === 'queue' && other.bumShower.floor === d.shower);
-      const firstBum = bumQueue.reduce((min, other) => Math.min(min, other.bumShower.queueOrder), Infinity);
-      const busy = s.people.some((other) => other.dining?.phase === 'showering' && other.dining.shower === d.shower) ||
-        s.incidents.some((other) => other.type === 'bum' && other.bumShower?.phase === 'washing' && other.bumShower.floor === d.shower);
-      const blocked = s.incidents.some((inc) => inc.floor === d.shower &&
-        (inc.type === 'showerjam' || inc.type === 'fire'));
-      const target = index === 0 && d.queueOrder < firstBum && !busy && !blocked ? C.SHOWER.x :
-        Math.max(20, C.SHOWER.x - 12 - (index + (firstBum < d.queueOrder ? 1 : 0)) * 8);
-      if (index >= 0 && walk(p, target, T.walkSpeed, dt, s) && target === C.SHOWER.x) {
+      const line = showerLine(s, d.shower, d.queueOrder);
+      const target = !line.ahead && !line.busy && !line.blocked ? C.SHOWER.x :
+        Math.max(20, C.SHOWER.x - 12 - line.ahead * 8);
+      if (walk(p, target, T.walkSpeed, dt, s) && target === C.SHOWER.x) {
         d.phase = 'showering';
         d.timer = C.SHOWER.seconds;
         delete d.queueOrder;
@@ -4721,7 +4813,7 @@
     if (meal.phase === 'travel') {
       if (moveHarasserTo(s, inc, meal.floor, meal.x, dt, 0.7)) {
         meal.phase = 'eating';
-        meal.timer = C.CANTEEN.mealSeconds;
+        meal.timer = canteenMealDuration(s);
         emit(s, 'info', 'Drunken Santa is eating.', { floor: inc.floor, x: inc.x });
       }
       return true;
@@ -5340,7 +5432,7 @@
     if (inc.floor !== destination.floor) inc.mode = 'stairs';
     else if (inc.routine === 'canteen') {
       inc.routine = 'eating';
-      inc.routineT = C.CANTEEN.mealSeconds;
+      inc.routineT = canteenMealDuration(s);
       emit(s, 'info', C.INCIDENTS[inc.type].name + ' is eating in the canteen.', { floor: inc.floor, x: inc.x });
     } else if (inc.routine === 'coffee') {
       destination.cooldown = 10;
@@ -7732,6 +7824,7 @@
       return false;
     }
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (c.showerVisit && intent?.type !== 'showerVisit') delete c.showerVisit;
     if (c.goal?.intent?.type === 'bodySnatch' && (intent?.type !== 'bodySnatch' ||
         intent.id !== c.goal.intent.id || intent.kind !== c.goal.intent.kind)) releasePatrolCarrier(s, c.id);
     if (c.goal?.intent?.type === 'dragPatrol' && (intent?.type !== 'dragPatrol' || intent.id !== c.goal.intent.id)) releasePatrolCarrier(s, c.id);
@@ -8088,10 +8181,15 @@
       if (c.floor === C.CANTEEN.floor && c.x === C.CANTEEN.x && c.mealDay !== s.day &&
           !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === C.CANTEEN.floor)) {
         c.state = 'meal';
-        c.mealRemaining = C.CANTEEN.crewSeconds;
+        c.mealRemaining = canteenMealDuration(s);
         c.follow = null;
         c.task = null;
       } else emit(s, 'alarm', 'The canteen is unsafe or that staff member already ate this shift.');
+    }
+    if (g?.intent?.type === 'showerVisit' && c.showerVisit?.phase === 'travel' &&
+        c.floor === c.showerVisit.floor) {
+      c.showerVisit.phase = 'queue';
+      c.showerVisit.order = s.nextId++;
     }
     if (g && g.intent && g.intent.type === 'patrol') c.patrolTimer = T.patrolPauseSeconds;
     if (g && g.intent && g.intent.type === 'flee') c.fleeing = false;
@@ -8797,7 +8895,19 @@
         intent: { type: 'extinguisher', index }, useful: !!cabinet.stock && !c.item,
       });
     });
-    if (c.role === 'manager' && s.upgrades.canteenConnection && s.showers.length > 0) {
+    if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion && s.showers.length > 0) {
+      (s.invasion?.aliens || []).filter((alien) => alien.floor === floor && Math.abs(alien.x - x) < 24 &&
+        alien.state === 'active' && alien.alienMeal?.phase === 'eating' &&
+        !alien.heldBy && !alien.fallen && !alien.lift).forEach((alien) => {
+        out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + ALIEN_NAMES[alien.type],
+          floor, x: alien.x, intent: { type: 'pooPotion', id: alien.id }, useful: true });
+      });
+      s.crew.filter((worker) => worker.floor === floor && Math.abs(worker.x - x) < 24 &&
+        worker.state === 'meal' && worker.hp > 0 && !worker.exhausted && !worker.terror &&
+        !heldHostage(s, worker.id)).forEach((worker) => {
+        out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + worker.name,
+          floor, x: worker.x, intent: { type: 'pooPotion', id: worker.id }, useful: true });
+      });
       s.people.filter((p) => p.floor === floor && Math.abs(p.x - x) < 24 &&
         p.state === 'dining' && p.dining?.phase === 'eating' &&
         !p.escortedBy && !p.frozenBy && !p.terror && !p.abandoned &&
@@ -8812,7 +8922,7 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
-        if (c.role === 'manager' && s.upgrades.canteenConnection && s.showers.length > 0 &&
+        if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion && s.showers.length > 0 &&
             (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
               inc.type === 'bum' && inc.bumShower?.phase === 'eating' ||
               inc.type === 'santa' && inc.santaMeal?.phase === 'eating') &&
@@ -8891,7 +9001,7 @@
         intent: { type: 'toilet' }, useful: toiletAvailable(s, floor) && c.state !== 'toilet' });
     });
     if (floor === C.CANTEEN.floor && Math.abs(C.CANTEEN.x - x) < 24) {
-      out.push({ icon: '🍽️', label: 'Eat in canteen (20 seconds, full HP, once per shift)',
+      out.push({ icon: '🍽️', label: 'Eat in canteen (15–60 game minutes, full HP, once per shift)',
         floor, x: C.CANTEEN.x, intent: { type: 'meal' },
         useful: c.mealDay !== s.day && c.state !== 'meal' &&
           !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) });
@@ -9470,6 +9580,10 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (c.showerVisit && c.showerVisit.phase !== 'travel' &&
+          (c.state !== 'idle' || c.goal || c.exhausted || c.terror || c.hp <= 0 || heldHostage(s, c.id))) {
+        delete c.showerVisit;
+      }
       if (s.waste.phase === 'disembarking' && !s.waste.operatorMissing && c.id === s.waste.exitCrew) continue;
       if (heldHostage(s, c.id)) continue;
       if (c.blastRagT > 0) {
@@ -9574,6 +9688,13 @@
           emit(s, 'good', '☀ ' + c.name + ' is rested and ready for work.');
         }
         continue;
+      }
+      if (c.showerVisit && c.showerVisit.phase !== 'travel') {
+        updateActorShower(s, c, dt);
+        continue;
+      }
+      if (c.stains?.poo && !c.showerVisit && c.state === 'idle' && !c.goal && !c.exhausted && !c.terror) {
+        startCrewShower(s, c);
       }
       if (c.state === 'toilet' || c.state === 'meal') {
         const wc = c.state === 'toilet';
@@ -11644,6 +11765,48 @@
     return actorMove(s, a, floor, x, dt, T.walkSpeed * (a.mode === 'flee' ? 1.2 : 1.4), T.stairsSecondsPerFloor * 0.5);
   }
 
+  function updateAlienDining(s, a, dt) {
+    const now = (s.day - 1) * T.shiftMinutes + s.minutes;
+    if (!a.alienMeal) {
+      const rng = { seed: (s.seed ^ Math.imul(a.id, 0x9e3779b9)) >>> 0 };
+      a.alienMeal = { phase: 'waiting', nextDue: now + rint(rng, 30, 180), timer: 0, x: C.CANTEEN.x };
+    }
+    const meal = a.alienMeal;
+    if (a.showerVisit) {
+      const visit = a.showerVisit;
+      if (visit.phase === 'travel') {
+        if (alienMove(s, a, visit.floor, C.SHOWER.x - 12, dt)) {
+          visit.phase = 'queue';
+          visit.order = s.nextId++;
+        }
+      } else updateActorShower(s, a, dt);
+      return true;
+    }
+    if (meal.phase === 'waiting') {
+      if (now < meal.nextDue || s.invasion.phase !== 'roam' ||
+          a.mode === 'flee' || a.mode === 'surrender' || a.lift ||
+          a.type === 'perveesaurus' && !['travel', 'wait'].includes(a.hostage.phase) ||
+          a.type === 'doodlosaur' && a.curiosity.phase !== 'travel' ||
+          a.type === 'suckodoodler' && !['toilet', 'canteen'].includes(a.cards.phase)) return false;
+      meal.phase = 'travel';
+      meal.x = pick(s, [43, C.CANTEEN.x]);
+      meal.nextDue = now + rint(s, 120, 300);
+    }
+    if (meal.phase === 'travel') {
+      if (alienMove(s, a, C.CANTEEN.floor, meal.x, dt)) {
+        meal.phase = 'eating';
+        meal.timer = canteenMealDuration(s);
+      }
+    } else if (meal.phase === 'eating') {
+      meal.timer = Math.max(0, meal.timer - dt);
+      if (meal.timer <= 1e-7 || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === a.floor)) {
+        meal.phase = 'waiting';
+        meal.timer = 0;
+      }
+    }
+    return true;
+  }
+
   const CURIOUS_KINDS = ['canteen', 'tree', 'bin', 'dispenser', 'elevator', 'server'];
   const CABIN_COMPLAINTS = ['co tu tak śmierdzi??', 'Aaa, to on!', 'Wali jak nie myta dupa',
     'Skąd wiesz jak wali niemyta dupa?', 'Yyyy, spierdalaj', 'Niech ktoś wezwie pomoc', 'duszę się od tego smrodu'];
@@ -11869,6 +12032,18 @@
 
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
+    updateBodilyAnimation(a, dt);
+    if (a.state !== 'active' || a.fallen || a.heldBy) {
+      if (a.showerVisit && a.showerVisit.phase !== 'travel') {
+        a.showerVisit.phase = 'travel';
+        a.showerVisit.order = null;
+        a.showerVisit.timer = 0;
+      }
+      if (a.alienMeal?.phase === 'eating') {
+        a.alienMeal.phase = 'waiting';
+        a.alienMeal.timer = 0;
+      }
+    }
     if (a.pervConversation && (a.state !== 'active' || a.heldBy || a.lift || a.hostage?.phase !== 'travel')) {
       delete a.pervConversation;
     }
@@ -11951,6 +12126,7 @@
       if (alienMove(s, a, TOP_FLOOR, fleeX(), dt)) a.cornered = true;
       return;
     }
+    if (updateAlienDining(s, a, dt)) return;
     if (a.type === 'suckodoodler') {
       updateMacaoAlien(s, a, dt);
       return;
@@ -14160,6 +14336,10 @@
     if (object(s) && s.difficulty === undefined) s.difficulty = 'hardcore';
     if (object(s) && s.construction === undefined) s.construction = null;
     if (object(s) && s.showers === undefined) s.showers = [];
+    if (object(s) && s.pooPotionShopVersion === undefined) {
+      if (object(s.upgrades) && s.upgrades.canteenConnection === true) s.upgrades.pooPotion = true;
+      s.pooPotionShopVersion = 1;
+    }
     if (object(s) && s.bodySnatches === undefined) s.bodySnatches = [];
     if (object(s) && s.staff === undefined) s.staff = createStaffRoster();
     if (object(s) && Array.isArray(s.staff) && s.staff.length === 52 &&
@@ -14492,7 +14672,15 @@
       a.terror.remaining <= (a.terror.kind === 'panic' ? T.darknessPanicSeconds : T.ghostTerrorSeconds) &&
       typeof a.terror.fleeing === 'boolean' && Number.isFinite(a.terror.destination) &&
       a.terror.destination >= 22 && a.terror.destination <= C.WORLD_W - 22));
+    const validShowerVisit = (visit) => visit === undefined || object(visit) &&
+      ['travel', 'queue', 'washing'].includes(visit.phase) &&
+      s.showers.some((shower) => shower.floor === visit.floor) &&
+      (visit.phase === 'queue' ? Number.isInteger(visit.order) && visit.order > 0 && visit.order < s.nextId :
+        visit.order === null) &&
+      Number.isFinite(visit.timer) && (visit.phase === 'washing' ?
+        visit.timer > 0 && visit.timer <= C.SHOWER.seconds : visit.timer === 0);
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
+      validShowerVisit(c.showerVisit) && validStains(c.stains) &&
       Number.isInteger(c.multitasking) && c.multitasking >= 0 && c.multitasking <= 3 &&
       typeof c.multitaskingOn === 'boolean' && (!c.multitaskingOn || c.multitasking > 0) &&
       Array.isArray(c.goalQueue) && c.goalQueue.length <= c.multitasking * 3 &&
@@ -15019,6 +15207,14 @@
         ['arriving', 'working'].includes(machine.service.phase) && Number.isFinite(machine.service.progress) &&
         machine.service.progress >= 0 && machine.service.progress < (machine.service.phase === 'arriving' ? 15 : 10));
     const validAlien = (a) => position(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
+      validShowerVisit(a.showerVisit) && validStains(a.stains) && validBodilyAnimation(a) &&
+      (a.alienMeal === undefined || object(a.alienMeal) &&
+        ['waiting', 'travel', 'eating'].includes(a.alienMeal.phase) &&
+        Number.isFinite(a.alienMeal.nextDue) && a.alienMeal.nextDue >= 0 &&
+        [43, C.CANTEEN.x].includes(a.alienMeal.x) &&
+        Number.isFinite(a.alienMeal.timer) && (a.alienMeal.phase === 'eating' ?
+          a.alienMeal.timer > 0 && a.alienMeal.timer <= C.CANTEEN.mealSeconds &&
+            a.floor === C.CANTEEN.floor && a.x === a.alienMeal.x : a.alienMeal.timer === 0)) &&
       (a.inBin === undefined || a.inBin === true && a.state === 'ko' && a.koT > 0 && !a.heldBy && !a.shaftDrop &&
         a.x === C.BIN_X && s.bins.some((bin) => bin.floor === a.floor && bin.fill > 0) &&
         s.invasion.aliens.filter((other) => other.inBin && other.floor === a.floor).length === 1) &&
@@ -15279,6 +15475,7 @@
         !Number.isInteger(s.holidayRollDay) || s.holidayRollDay < 0 || s.holidayRollDay > s.day ||
         !Number.isInteger(s.porkArrivalDay) || s.porkArrivalDay < 0 || s.porkArrivalDay > s.day ||
         !Number.isInteger(s.porkLunchDay) || s.porkLunchDay < 0 || s.porkLunchDay > s.day ||
+        s.pooPotionShopVersion !== 1 || s.upgrades?.pooPotion && !s.upgrades.canteenConnection ||
         (Array.isArray(s.incidents) && HOLIDAY_TYPES.some((type) => s.incidents.filter((inc) => inc?.type === type).length > 1)) ||
         !Array.isArray(s.cashTips) || s.cashTips.length > T.tipMax ||
         !s.cashTips.every((tip) => position(tip) && Number.isInteger(tip.floor) && tip.floor >= 0 && tip.floor < C.FLOORS &&

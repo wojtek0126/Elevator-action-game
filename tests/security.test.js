@@ -752,14 +752,14 @@ test('rescuers evacuate a bully from a broken elevator without corrupting the vi
 });
 
 test('Blobfish and Dick walk to eat, share WC capacity, and return to roaming once each', () => {
-  const s = sim.createState(843);
+  const s = sim.createState(844);
   s.shp = 1000;
   s.poisoningMilestone = 2;
   s.danielMilestone = 1;
   for (const c of s.crew) Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X });
-  const pair = ['blobfish', 'dick'].map((type) => sim.addIncident(s, type, 0, 30));
+  const pair = ['blobfish', 'dick'].map((type) => sim.addIncident(s, type, 0, 30, { departureMinute: 780 }));
   const phases = pair.map(() => new Set());
-  for (let second = 0; second < 160 && pair.some((inc) => inc.routine !== 'done'); second++) {
+  for (let second = 0; second < 220 && pair.some((inc) => inc.routine !== 'done'); second++) {
     advance(s, 1);
     pair.forEach((inc, i) => phases[i].add(inc.routine));
     for (const wc of config.TOILETS) assert.ok(sim.toiletOccupancy(s, wc.floor) <= config.WC.capacity);

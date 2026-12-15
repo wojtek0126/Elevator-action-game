@@ -985,7 +985,7 @@ test('staff and visitors share three WC spaces and admission is checked again af
   assert.ok(s.events.some((event) => /could not enter the WC/.test(event.text)));
 });
 
-test('staff sit for 20 seconds to restore full HP, with one completed meal per worker per shift', () => {
+test('staff sit for 15 to 60 game minutes to restore full HP, with one completed meal per shift', () => {
   const s = setup();
   const c = s.crew[0];
   const other = s.crew[1];
@@ -997,11 +997,13 @@ test('staff sit for 20 seconds to restore full HP, with one completed meal per w
   advance(s, 0.05);
   assert.equal(c.state, 'meal');
   assert.equal(sim.visitCrewCanteen(s, c.id).ok, false);
-  advance(s, 19.95);
+  const remaining = c.mealRemaining;
+  assert.ok(remaining >= 5 && remaining <= 20);
+  advance(s, remaining - 0.05);
   assert.equal(c.state, 'meal');
   assert.equal(c.hp, 10);
   assert.equal(c.mealDay, 0);
-  advance(s, 0.05);
+  advance(s, 0.1);
   assert.equal(c.state, 'idle');
   assert.equal(c.hp, sim.crewMax(c));
   assert.equal(c.mealDay, s.day);

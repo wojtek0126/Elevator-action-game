@@ -39,7 +39,7 @@ Poo-tion are documented in README.md.
   visitors, and visits the canteen during both meal windows plus a randomly
   timed extra meal when available. His existing 17:00 departure remains.
 - Rostered staff passenger meals and ordinary ambient passenger detours use the
-  four requested time windows. Player-controlled crew still need integration.
+  four requested time windows. Canteen meals last 15–60 game minutes.
 - Four canteen-service employees have been added to the persistent roster.
   Two staff each shift, work at the new right-hand counter, and stagger their
   own meals outside regular dining windows when a colleague can cover. Fires,
@@ -48,16 +48,18 @@ Poo-tion are documented in README.md.
   using the extra-WC builder lifecycle. Poo-tion requires a finished cabin.
   Stained passengers and the bum use FIFO shower queues; dirt, cleaning, jams,
   technician repair, sliding doors and the Poo-tioned bum's roaches are present.
-  Ordinary seated passengers can now be Poo-tioned. These features need further
-  integration for player-controlled crew and aliens.
+  Ordinary seated passengers, player-controlled crew and eating aliens can be
+  Poo-tioned and use the shared shower queue. Aliens take random meals while
+  roaming; scripted hostage, card and invasion scenes retain their priority.
+- Canteen Connection enables staff favors; Poo-tion is a separate $150
+  improvement requiring it and an installed shower. Old saves with Canteen
+  Connection retain Poo-tion access.
 - `js/sim.js`: visitor schedule and `updateHarasserRoutine` handle Blobfish and
   Dick; `updateSanta` handles Santa's meals and Poo-tion; person dining, crew
   meals and alien behaviors are separate state machines. The existing action
-  handles Blobfish, Dick, Porkhead, Santa, the bum and ordinary seated passengers.
-  Extend each remaining actor's lifecycle rather than changing its type or
-  bypassing existing interruption rules.
-- `js/render.js`: normal diners, crew, harassers and Santa have sitting
-  support. Alien seating and Poo-tion animations still need integration;
-  showers and Santa's WC have their own animations.
+  handles Blobfish, Dick, Porkhead, Santa, the bum, crew, aliens and ordinary
+  seated passengers. Extend actor lifecycles without bypassing interruption rules.
+- `js/render.js`: diners, crew, aliens, harassers and Santa have sitting
+  support; showers and Santa's WC have their own animations.
 - Decide and document balanced prices, random probabilities, repair behavior,
   and unavailable-shower fallback while preserving the confirmed requirements.

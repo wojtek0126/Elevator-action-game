@@ -6,6 +6,11 @@ const { sim, config } = globalThis.KOE;
 
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
+function buyPotion(s) {
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  assert.equal(sim.buyUpgrade(s, 'pooPotion').ok, true);
+}
+
 function setup(type = 'blobfish') {
   const s = sim.createState(780);
   s.upgrades.shower10 = true;
@@ -20,11 +25,27 @@ function setup(type = 'blobfish') {
   return { s, manager, harasser };
 }
 
+test('Poo-tion is a separate cheap improvement requiring the canteen connection', () => {
+  const { s, manager, harasser } = setup();
+  assert.equal(sim.buyUpgrade(s, 'pooPotion').ok, false);
+  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  assert.equal(sim.crewActions(s, manager.id, 2, harasser.x)
+    .some((action) => action.intent?.type === 'pooPotion'), false);
+  assert.equal(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: harasser.id } }), false);
+  assert.ok(config.UPGRADES.pooPotion.price < config.UPGRADES.canteenConnection.price);
+  const newer = sim.deserialize(sim.serialize(s));
+  assert.equal(!!newer.upgrades.pooPotion, false);
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.pooPotionShopVersion;
+  assert.equal(sim.deserialize(JSON.stringify(legacy)).upgrades.pooPotion, true);
+  assert.equal(sim.buyUpgrade(s, 'pooPotion').ok, true);
+});
+
 test('Poo-tion requires a completed shower, not just a purchased project', () => {
   const { s, manager, harasser } = setup();
   s.showers = [];
   delete s.upgrades.shower10;
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
     .some((action) => action.intent?.type === 'pooPotion'), false);
   assert.equal(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: harasser.id } }), false);
@@ -52,12 +73,12 @@ function seedForBurst(burst) {
   throw new Error('No matching seed');
 }
 
-test('Canteen Connection unlocks Poo-tion only for an eating harasser and preserves its route', () => {
+test('Poo-tion targets only an eating harasser and preserves its route', () => {
   for (const type of ['blobfish', 'dick', 'porkhead']) {
     const { s, manager, harasser } = setup(type);
     assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
       .some((action) => action.intent?.type === 'pooPotion'), false);
-    assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+    buyPotion(s);
     harasser.routine = 'done';
     assert.equal(sim.crewActions(s, manager.id, 2, config.CANTEEN.x)
       .some((action) => action.intent?.type === 'pooPotion'), false);
@@ -87,7 +108,7 @@ test('Canteen Connection unlocks Poo-tion only for an eating harasser and preser
 
 test('a busy nearest WC sends the harasser to the nearest bin and soils Porkhead already inside', () => {
   const { s, manager, harasser } = setup('porkhead');
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   const toilet = config.TOILETS.find((spot) => spot.floor === 0);
   sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
   const bin = s.bins.find((item) => item.floor === 2);
@@ -109,7 +130,7 @@ test('a busy nearest WC sends the harasser to the nearest bin and soils Porkhead
 
 test('bursting leaves poo skidmarks and disgusts nearby visitors', () => {
   const { s, manager, harasser } = setup();
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   const passer = sim.spawnPerson(s, 2, 0, 'regular');
   Object.assign(passer, { floor: 2, x: config.CANTEEN.x + 8, state: 'waiting', replan: 100, patience: 100 });
   s.seed = seedForBurst(true);
@@ -126,7 +147,7 @@ test('bursting leaves poo skidmarks and disgusts nearby visitors', () => {
 
 test('ordinary diners can be Poo-tioned only while eating and head to the installed shower', () => {
   const { s, manager } = setup();
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   const p = sim.spawnPerson(s, 2, 8, 'regular');
   Object.assign(p, { floor: 2, x: config.CANTEEN.x, state: 'walkOut' });
   assert.equal(sim.visitCanteen(s, p), true);
@@ -146,11 +167,107 @@ test('ordinary diners can be Poo-tioned only while eating and head to the instal
     .some((action) => action.intent?.type === 'pooPotion' && action.intent.id === p.id), false);
 });
 
+test('Poo-tioned crew wait for repair and wash before returning to work', () => {
+  const { s, manager } = setup();
+  buyPotion(s);
+  const worker = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(worker, { state: 'meal', floor: 2, x: config.CANTEEN.x, goal: null, task: null,
+    mealRemaining: 10, hp: 40, hurt: 100 });
+  assert.equal(activate(s, manager, worker), true);
+  assert.equal(worker.mealDay, 0);
+  assert.equal(worker.hp, 40);
+  assert.equal(worker.showerVisit.phase, 'travel');
+  assert.equal(worker.stains.poo, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const jam = sim.addIncident(s, 'showerjam', 10, config.SHOWER.x);
+  for (let i = 0; i < 2500 && worker.showerVisit?.phase !== 'queue'; i++) advance(s, 0.1);
+  assert.equal(worker.showerVisit?.phase, 'queue');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  advance(s, 2);
+  assert.equal(worker.stains.poo, true);
+  s.incidents.splice(s.incidents.indexOf(jam), 1);
+  for (let i = 0; i < 500 && worker.showerVisit; i++) advance(s, 0.1);
+  assert.equal(worker.showerVisit, undefined);
+  assert.equal(worker.stains, undefined);
+  assert.equal(s.showers[0].dirt.poo, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Poo-tioned crew share the visitor queue and resume after an interrupted wash', () => {
+  const { s, manager } = setup();
+  buyPotion(s);
+  const worker = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(worker, { state: 'meal', floor: 2, x: config.CANTEEN.x, goal: null, task: null, mealRemaining: 10 });
+  assert.equal(activate(s, manager, worker), true);
+  const visitor = sim.spawnPerson(s, 10, 8, 'regular');
+  Object.assign(visitor, { floor: 10, x: config.SHOWER.x - 12, state: 'walkOut', stains: { poo: true } });
+  for (let i = 0; i < 80 && visitor.dining?.phase !== 'showering'; i++) advance(s, 0.1);
+  assert.equal(visitor.dining?.phase, 'showering');
+  Object.assign(worker, { floor: 10, x: config.SHOWER.x - 12, state: 'idle', goal: null });
+  Object.assign(worker.showerVisit, { phase: 'queue', order: s.nextId++, timer: 0 });
+  advance(s, 1);
+  assert.equal(worker.showerVisit.phase, 'queue');
+  assert.equal(worker.stains.poo, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 250 && worker.showerVisit?.phase !== 'washing'; i++) advance(s, 0.1);
+  assert.equal(worker.showerVisit?.phase, 'washing');
+  assert.equal(visitor.stains, undefined);
+  assert.equal(sim.commandCrew(s, worker.id, 10, 360), true);
+  assert.equal(worker.showerVisit, undefined);
+  assert.equal(worker.stains.poo, true);
+  for (let i = 0; i < 400 && (worker.stains || worker.showerVisit); i++) advance(s, 0.1);
+  assert.equal(worker.stains, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('aliens randomly dine seated, can be Poo-tioned and use the shared shower', () => {
+  const { s, manager } = setup();
+  buyPotion(s);
+  s.day = 2;
+  s.minutes = 180;
+  s.porkArrivalDay = 2;
+  sim.step(s, 0, { noPeople: true });
+  const alien = s.invasion.aliens[0];
+  s.invasion.phase = 'roam';
+  Object.assign(alien, { mode: 'wander', state: 'active', floor: 2, x: config.CANTEEN.x,
+    alienMeal: { phase: 'waiting', nextDue: 0, timer: 0, x: config.CANTEEN.x } });
+  for (let i = 0; i < 300 && alien.alienMeal.phase !== 'eating'; i++) advance(s, 0.1);
+  assert.equal(alien.alienMeal.phase, 'eating');
+  assert.ok(alien.alienMeal.timer >= 5 && alien.alienMeal.timer <= 20);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  assert.equal(activate(s, manager, alien), true);
+  assert.equal(alien.stains.poo, true);
+  assert.equal(alien.showerVisit.phase, 'travel');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let i = 0; i < 3000 && alien.showerVisit; i++) advance(s, 0.1);
+  assert.equal(alien.showerVisit, undefined);
+  assert.equal(alien.stains, undefined);
+  assert.equal(s.showers[0].dirt.poo, true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('canteen meal durations vary between 15 and 60 game minutes', () => {
+  const durations = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = sim.createState(seed);
+    s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+    const diner = sim.spawnPerson(s, 2, 8, 'regular');
+    Object.assign(diner, { floor: 2, x: config.CANTEEN.x, state: 'walkOut' });
+    assert.equal(sim.visitCanteen(s, diner), true);
+    advance(s, 0.05);
+    assert.equal(diner.dining.phase, 'eating');
+    const minutes = diner.dining.timer * config.TUNING.gameMinutesPerSecond;
+    assert.ok(minutes >= 15 && minutes <= 60, 'duration ' + minutes);
+    durations.add(minutes);
+  }
+  assert.ok(durations.size > 1);
+});
+
 test('Santa eats on schedule and Poo-tion sends him to the WC without leaving', () => {
   const { s, manager } = setup();
   s.incidents = s.incidents.filter((inc) => inc.type !== 'blobfish');
   const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   advance(s, 0.05);
   santa.santaMeal.nextRandom = 100000;
   s.minutes = santa.santaMeal.nextDue - 0.3;
@@ -184,7 +301,7 @@ test('Santa waits or chooses another WC rather than using a bin', () => {
   const { s, manager } = setup();
   s.incidents = s.incidents.filter((inc) => inc.type !== 'blobfish');
   const santa = sim.addIncident(s, 'santa', 2, config.CANTEEN.x);
-  assert.equal(sim.buyUpgrade(s, 'canteenConnection').ok, true);
+  buyPotion(s);
   advance(s, 0.05);
   Object.assign(santa.santaMeal, { phase: 'eating', timer: 10 });
   for (const toilet of config.TOILETS) sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
