@@ -1062,6 +1062,23 @@
     });
   }
 
+  function filterShop() {
+    const query = $('shop-search').value.trim().toLocaleLowerCase();
+    let matches = 0;
+    $('shop-section').querySelectorAll('.shop-row').forEach((row) => {
+      const parts = [...row.querySelectorAll('.shop-copy strong, .shop-copy small')].map((node) => node.textContent);
+      const searchable = parts.concat(parts.map((part) => locale.t(part))).join(' ').toLocaleLowerCase();
+      row.hidden = !!query && !searchable.includes(query);
+      if (!row.hidden) matches++;
+    });
+    for (const id of ['elevator-shop-heading', 'special-forces-heading']) {
+      const section = $(id).closest('section');
+      section.hidden = !!query && !section.querySelector('.shop-row:not([hidden])');
+    }
+    $('building-shop-heading').hidden = !!query && !$('shop-list').querySelector('.shop-row:not([hidden])');
+    $('shop-search-empty').hidden = !query || matches > 0;
+  }
+
   function updateShop() {
     const list = $('shop-list');
     const elevatorUpgrades = $('elevator-upgrade-list');
@@ -1179,7 +1196,10 @@
     models.innerHTML = '';
     mystery.innerHTML = '';
     tuning.innerHTML = '';
-    if (!elevator) return;
+    if (!elevator) {
+      filterShop();
+      return;
+    }
     Object.keys(C.MODELS).forEach((key) => {
       const model = C.MODELS[key];
       const locked = model.unlock && state.day < model.unlock;
@@ -1230,6 +1250,7 @@
       });
       tuning.appendChild(row);
     });
+    filterShop();
   }
 
   function showEndCard() {
@@ -3032,6 +3053,7 @@
   });
   window.addEventListener('resize', measurePinnedMeters);
   $('shop-elevator').addEventListener('change', updateShop);
+  $('shop-search').addEventListener('input', filterShop);
   $('shop-elevator').addEventListener('blur', updateShop);
   $('construction-floor').addEventListener('blur', updateShop);
   $('start-construction').addEventListener('click', () => {

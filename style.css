@@ -114,6 +114,7 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .fleet-status { color: var(--muted); font: 9px ui-monospace, monospace; }
 .fleet-status.broken, .incident-deadline { color: var(--red); }
 .shop-row { align-items: flex-start; }
+.shop-row[hidden] { display: none; }
 .shop-copy { flex: 1; }
 .shop-copy strong, .shop-copy small { display: block; }
 .shop-copy strong { font-size: 10px; }
@@ -125,7 +126,7 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .shop-picker { display: grid; gap: 5px; padding: 0 11px 9px; }
 #construction-stop-controls { display: grid; gap: 5px; }
 .shop-picker label, .shop-note { color: var(--muted); font-size: 10px; line-height: 1.4; }
-.shop-picker select { width: 100%; min-width: 0; padding: 7px; border: 1px solid #485764; border-radius: 5px; background: #202a34; color: inherit; font: inherit; font-size: 12px; }
+.shop-picker select, .shop-picker input { width: 100%; min-width: 0; padding: 7px; border: 1px solid #485764; border-radius: 5px; background: #202a34; color: inherit; font: inherit; font-size: 12px; }
 .shop-note { margin: 0; padding: 0 12px 9px; }
 .shop-copy { min-width: 0; overflow-wrap: anywhere; }
 .event-panel { margin-top: 14px; }

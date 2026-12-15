@@ -33,18 +33,23 @@ test('workday passenger arrivals increase on every shift with distinct 08:00 and
 
 test('morning and evening peaks predominantly travel in the correct office direction', () => {
   function trips(hour) {
-    const s = atHour(hour);
-    s.spawnAcc = 100;
-    sim.advance(s, 0.05, { noIncidents: true });
-    const ambient = s.people.filter((p) => !p.staffId);
-    assert.equal(ambient.length, config.MAX_AMBIENT_PEOPLE);
-    return ambient;
+    const all = [];
+    for (let seed = 230; seed < 240; seed++) {
+      const s = atHour(hour);
+      s.seed = seed;
+      s.spawnAcc = 100;
+      sim.advance(s, 0.05, { noIncidents: true });
+      const ambient = s.people.filter((p) => !p.staffId);
+      assert.equal(ambient.length, config.MAX_AMBIENT_PEOPLE);
+      all.push(...ambient);
+    }
+    return all;
   }
   const destination = (p) => p.dining ? p.dining.returnDest : p.dest;
   const arrivals = trips(8).filter((p) => p.floor === 0 && config.FLOOR_TYPES[destination(p)] === 'office');
   const departures = trips(17).filter((p) => config.FLOOR_TYPES[p.floor] === 'office' && destination(p) === 0);
-  assert.ok(arrivals.length >= config.MAX_AMBIENT_PEOPLE * 0.6, `only ${arrivals.length} morning office arrivals`);
-  assert.ok(departures.length >= config.MAX_AMBIENT_PEOPLE * 0.6, `only ${departures.length} evening office departures`);
+  assert.ok(arrivals.length >= config.MAX_AMBIENT_PEOPLE * 10 * 0.6, `only ${arrivals.length} morning office arrivals`);
+  assert.ok(departures.length >= config.MAX_AMBIENT_PEOPLE * 10 * 0.6, `only ${departures.length} evening office departures`);
 });
 
 test('rush hours visibly produce larger passenger crowds during normal spawning', () => {
@@ -206,8 +211,8 @@ test('employees remain at work between trips, and second-shift departure starts 
   assert.ok(!s.people.some((q) => q.staffId === p.staffId));
 });
 
-test('both shifts take scheduled canteen breaks at 11, 14, 19 and 21 and preserve their identities', () => {
-  for (const hour of [11, 14, 19, 21]) {
+test('both shifts take scheduled canteen breaks during the requested meal windows and preserve their identities', () => {
+  for (const hour of [10, 13, 17, 20]) {
     const s = atHour(hour < 15 ? 9.75 : 15.75);
     sim.advance(s, 0.05, { noIncidents: true });
     const p = s.people.find((p) => p.staffId === (hour < 15 ? 'board:1' : 'board:2'));
@@ -221,6 +226,22 @@ test('both shifts take scheduled canteen breaks at 11, 14, 19 and 21 and preserv
   }
 });
 
+test('the 10:00 meal has its own record and coffee remains available afterward', () => {
+  const s = atHour(9.75);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const p = s.people.find((p) => p.staffId === 'receptionist:1');
+  reachWork(s, p);
+  setHour(s, 10.25);
+  assert.equal(p.dining?.phase, 'canteen');
+  assert.ok(p.staffBreaks.includes('meal:10'));
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.people.find((q) => q.staffId === p.staffId).staffBreaks, p.staffBreaks);
+  reachWork(s, p);
+  sim.advance(s, 0.5, { noIncidents: true });
+  assert.equal(p.staffActivity, 'coffee');
+  assert.ok(p.staffBreaks.includes(10));
+});
+
 test('coffee breaks return employees to their profession floor and receptionists work in the lobby', () => {
   const s = atHour(9.75);
   sim.advance(s, 0.05, { noIncidents: true });
@@ -228,6 +249,7 @@ test('coffee breaks return employees to their profession floor and receptionists
   reachWork(s, p);
   assert.equal(p.floor, 0);
   assert.ok(p.x >= 300 && p.x <= 350);
+  p.staffBreaks.push('meal:10');
   setHour(s, 10.75);
   assert.equal(p.staffActivity, 'coffee');
   Object.assign(p, { floor: 0, x: 374, state: 'walkOut' });

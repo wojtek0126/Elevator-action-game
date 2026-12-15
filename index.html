@@ -168,6 +168,11 @@
               <div><span class="eyebrow">INVEST IN THE FUTURE</span><h2>Improvements</h2></div>
               <span class="disclosure">⌄</span>
             </summary>
+            <div class="shop-picker">
+              <label for="shop-search">Search improvements</label>
+              <input id="shop-search" type="search" placeholder="Search by name or description" autocomplete="off">
+              <span id="shop-search-empty" class="shop-note" role="status" hidden>No matching improvements.</span>
+            </div>
             <section class="shop-section" aria-labelledby="elevator-shop-heading">
               <h3 id="elevator-shop-heading">Elevator shop</h3>
               <div class="shop-picker">
@@ -208,7 +213,7 @@
               <h4>Star Patrol upgrades</h4>
               <div id="special-forces-upgrade-list" class="shop-list"></div>
             </section>
-            <h3 class="shop-heading">Building improvements</h3>
+            <h3 id="building-shop-heading" class="shop-heading">Building improvements</h3>
             <div id="shop-list" class="shop-list"></div>
           </details>
         </aside>

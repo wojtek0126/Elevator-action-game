@@ -36,6 +36,8 @@ Poo-tion are documented in README.md.
 - Porkhead spawn checks include his corpse and bin, janitor, and rubbish-lift
   bags. The requested 09:00–10:00 and 13:00–14:00 visits, random extras and
   accompaniment are not yet implemented.
+- Rostered staff passenger meals use the four requested time windows; ordinary
+  ambient passenger meal timing and player-controlled crew still need review.
 - `js/sim.js`: visitor schedule and `updateHarasserRoutine` handle Blobfish and
   Dick; `updateSanta` handles Santa's meals and Poo-tion; person dining, crew
   meals and alien behaviors are separate state machines. The existing action

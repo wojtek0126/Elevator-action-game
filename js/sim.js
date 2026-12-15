@@ -1044,8 +1044,8 @@
       if (p.staffActivity !== 'work') continue;
       const hour = Math.floor(time / 60);
       const due = time % 60 >= member.breakOffset;
-      if (due && [11, 14, 19, 21].includes(hour) && !p.staffBreaks.includes(hour)) {
-        p.staffBreaks.push(hour);
+      if (due && [10, 13, 17, 20].includes(hour) && !p.staffBreaks.includes('meal:' + hour)) {
+        p.staffBreaks.push('meal:' + hour);
         p.dest = member.workFloor;
         visitCanteen(s, p);
       } else if (due && hour === (member.shift === 0 ? 10 : 16) && !p.staffBreaks.includes(hour)) {
@@ -14369,7 +14369,8 @@
         ['work', 'coffee', 'leaving'].includes(p.staffActivity) &&
         Number.isFinite(p.staffTargetX) && p.staffTargetX >= 0 && p.staffTargetX < C.WORLD_W &&
         Number.isInteger(p.staffTripFrom) && p.staffTripFrom >= 0 && p.staffTripFrom < C.FLOORS &&
-        Array.isArray(p.staffBreaks) && p.staffBreaks.every((h) => [10, 11, 14, 16, 19, 21].includes(h)) &&
+        Array.isArray(p.staffBreaks) && p.staffBreaks.every((h) =>
+          [10, 11, 14, 16, 19, 21, 'meal:10', 'meal:13', 'meal:17', 'meal:20'].includes(h)) &&
         new Set(p.staffBreaks).size === p.staffBreaks.length &&
         (p.staffTimer === undefined || Number.isFinite(p.staffTimer) && p.staffTimer >= 0 && p.staffTimer <= 16) &&
         (p.state !== 'visitorSpot' || Number.isFinite(p.staffTimer))) &&

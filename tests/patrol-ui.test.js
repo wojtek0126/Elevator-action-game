@@ -81,6 +81,32 @@ async function exerciseUi() {
   };
   const option = (text) => [...document.querySelectorAll('#context-menu button')].find((button) => button.textContent === text);
 
+  const search = document.querySelector('#shop-search');
+  const searchFor = (value) => {
+    search.value = value;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  searchFor('  CANTEEN connection  ');
+  check([...document.querySelectorAll('#shop-list .shop-row:not([hidden])')]
+    .some((row) => row.textContent.includes('Canteen Connection')), 'building improvement search');
+  check(document.querySelector('#special-forces-heading').closest('section').hidden, 'unmatched category hidden');
+  KOE.locale.setLanguage('pl');
+  searchFor('połączenie stołówki');
+  check([...document.querySelectorAll('#shop-list .shop-row:not([hidden])')]
+    .some((row) => row.textContent.includes('Canteen Connection')), 'translated search');
+  KOE.locale.setLanguage('en');
+  searchFor('minigun');
+  check([...document.querySelectorAll('#special-forces-upgrade-list .shop-row:not([hidden])')]
+    .some((row) => row.textContent.includes('Minigun')), 'patrol upgrade search');
+  document.querySelector('#shop-elevator').dispatchEvent(new Event('change', { bubbles: true }));
+  check([...document.querySelectorAll('#special-forces-upgrade-list .shop-row:not([hidden])')]
+    .some((row) => row.textContent.includes('Minigun')), 'search persists across updates');
+  searchFor('no-such-improvement');
+  check(!document.querySelector('#shop-search-empty').hidden, 'empty search result');
+  searchFor('');
+  check(document.querySelector('#shop-search-empty').hidden &&
+    !document.querySelector('#special-forces-heading').closest('section').hidden, 'clearing search restores categories');
+
   click(cards()[0]);
   click(cards()[0], 2);
   check(document.querySelector('#canvas-hint').textContent.includes('whole Star Patrol'), 'group focus');
