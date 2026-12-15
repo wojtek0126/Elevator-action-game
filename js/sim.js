@@ -79,6 +79,199 @@
     s.stats.moneyDay += achievement.reward;
     emit(s, 'good', 'Achievement unlocked: ' + achievement.label + (achievement.number ? ' ' + achievement.number : '') + ' · +$' + achievement.reward + '!');
   }
+  function pooPotionMess(s, inc, kind = 'poo skidmarks') {
+    if (kind === 'poo burst') {
+      addIncident(s, 'mess', inc.floor, inc.x, { kind, foul: true, seenPeople: [] });
+      emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' burst with poo! Nearby visitors are disgusted.',
+        { floor: inc.floor, x: inc.x });
+    } else if (!s.incidents.some((item) => item.type === 'mess' && item.kind === kind &&
+        item.floor === inc.floor && Math.abs(item.x - inc.x) < 12)) {
+      addIncident(s, 'mess', inc.floor, inc.x, { kind, foul: true });
+    }
+    inc.stains = { ...(inc.stains || {}), poo: true };
+    startBodilyAnimation(inc, 'poo');
+  }
+
+  function pooPotionToilet(s, floor) {
+    let mess = dirtyToilet(s, floor);
+    if (!mess) {
+      const toilet = toiletLocations(s).find((spot) => spot.floor === floor);
+      mess = addIncident(s, 'mess', floor, toilet.x,
+        { kind: 'dirty toilet', foul: true, dirt: { poo: 0, pee: 0, vomit: 0 } });
+    }
+    mess.dirt.poo = Math.min(100, mess.dirt.poo + rint(s, 55, 85));
+  }
+
+  function pooPotionTarget(s, inc) {
+    const distance = (spot) => Math.abs(spot.floor - inc.floor) * C.FLOOR_H + Math.abs(spot.x - inc.x);
+    const toilet = toiletLocations(s).sort((a, b) => distance(a) - distance(b))[0];
+    if (toilet && toiletAvailable(s, toilet.floor)) return { phase: 'toilet', floor: toilet.floor, x: toilet.x };
+    const bin = s.bins.slice().sort((a, b) => distance(a) - distance(b))[0];
+    return { phase: 'bin', floor: bin.floor, x: bin.x };
+  }
+
+  function activatePooPotion(s, incidentId) {
+    const inc = s.incidents.find((item) => item.id === incidentId);
+    if (!s.upgrades.canteenConnection) return { ok: false, msg: 'Buy Canteen Connection first.' };
+    if (!inc || !HARASSER_TYPES.includes(inc.type) || inc.routine !== 'eating' || inc.pooPotion ||
+        inc.escortedBy || inc.detained || s.over || s.won || s.dayEnded) {
+      return { ok: false, msg: 'Poo-tion only works on an available harasser while they are eating.' };
+    }
+    const target = pooPotionTarget(s, inc);
+    Object.assign(inc, {
+      pooPotion: { phase: target.phase, targetFloor: target.floor, targetX: target.x, timer: 0,
+        burst: rnd(s) < 0.25, trailT: 0 },
+      routine: 'done',
+      routineT: 0,
+      wcFloor: null,
+      target: null,
+      harassT: 0,
+      mode: 'roaming',
+    });
+    delete inc.lift;
+    delete inc.porkInspect;
+    s.joyTotal += 250;
+    s.stats.joyDay += 250;
+    if (inc.pooPotion.burst) pooPotionMess(s, inc, 'poo burst');
+    emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' bolts for the ' +
+      (target.phase === 'toilet' ? 'WC' : 'nearest bin') + ' after the Poo-tion!', { floor: inc.floor, x: inc.x });
+    emit(s, 'good', 'Poo-tion activated: +250 joy.');
+    return { ok: true, msg: 'Poo-tion activated on ' + C.INCIDENTS[inc.type].name + '.' };
+  }
+
+  function disgustAtPoo(s, mess) {
+    if (mess.kind !== 'poo burst') return;
+    for (const person of s.people) {
+      if (C.PERSON_KINDS[person.kind]?.animal || person.floor !== mess.floor ||
+          Math.abs(person.x - mess.x) > 40 || mess.seenPeople.includes(person.id)) continue;
+      mess.seenPeople.push(person.id);
+      person.mood = Math.max(0, person.mood - 8);
+      person.disgustedT = 3;
+      emit(s, 'alarm', person.name + ' is disgusted by the poo!', { floor: person.floor, x: person.x });
+    }
+  }
+
+  function movePooPotionHarasser(s, inc, dt, speed) {
+    const potion = inc.pooPotion;
+    if (inc.floor !== potion.targetFloor) {
+      if (inc.mode === 'stairs') {
+        inc.stairsT += dt * speed;
+        if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+          inc.stairsT = 0;
+          inc.floor += Math.sign(potion.targetFloor - inc.floor);
+          if (inc.floor === potion.targetFloor) inc.mode = 'roaming';
+        }
+      } else if (walk(inc, STAIRS_CX, T.walkSpeed * speed, dt, s)) {
+        inc.targetFloor = potion.targetFloor;
+        inc.mode = 'stairs';
+        inc.stairsT = 0;
+      }
+      return false;
+    }
+    inc.mode = 'roaming';
+    inc.targetFloor = potion.targetFloor;
+    inc.targetX = potion.targetX;
+    inc.face = Math.sign(potion.targetX - inc.x) || inc.face || 1;
+    return walk(inc, potion.targetX, T.walkSpeed * speed, dt, s);
+  }
+
+  function updatePooPotion(s, inc, dt, speed) {
+    const potion = inc.pooPotion;
+    if (!potion || inc.escortedBy || inc.detained || policeHolding(s, inc)) return;
+    if (potion.burst && ['toilet', 'bin'].includes(potion.phase)) {
+      potion.trailT -= dt;
+      if (potion.trailT <= 0) {
+        if (inc.floor !== 0 || Math.abs(inc.x - 10) > 8) pooPotionMess(s, inc);
+        potion.trailT = 1.2;
+      }
+    }
+    if (potion.phase === 'toilet' && !toiletAvailable(s, potion.targetFloor)) {
+      const bin = s.bins.slice().sort((a, b) =>
+        Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
+        (Math.abs(b.floor - inc.floor) * C.FLOOR_H + Math.abs(b.x - inc.x)))[0];
+      potion.phase = 'bin';
+      potion.targetFloor = bin.floor;
+      potion.targetX = bin.x;
+      potion.trailT = 0;
+      emit(s, 'info', C.INCIDENTS[inc.type].name + ' found the WC occupied and is running for a bin.',
+        { floor: inc.floor, x: inc.x });
+    }
+    if (['toilet', 'bin'].includes(potion.phase)) {
+      if (!movePooPotionHarasser(s, inc, dt, speed)) return;
+      inc.stains = { ...(inc.stains || {}), poo: true };
+      if (potion.phase === 'toilet' && toiletAvailable(s, potion.targetFloor)) {
+        potion.phase = 'shake';
+        potion.timer = 3;
+        inc.routine = 'done';
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' is shaking in the WC!', { floor: inc.floor, x: inc.x });
+      } else if (potion.phase === 'toilet') {
+        const bin = s.bins.slice().sort((a, b) =>
+          Math.abs(a.floor - inc.floor) * C.FLOOR_H + Math.abs(a.x - inc.x) -
+          (Math.abs(b.floor - inc.floor) * C.FLOOR_H + Math.abs(b.x - inc.x)))[0];
+        potion.phase = 'bin';
+        potion.targetFloor = bin.floor;
+        potion.targetX = bin.x;
+      } else {
+        const bin = s.bins.find((item) => item.floor === inc.floor);
+        if (bin) {
+          bin.fill = Math.min(C.BIN_CAPACITY, Math.max(1, bin.fill));
+          bin.dirty = true;
+          bin.stinkT = Math.max(bin.stinkT || 0, bin.porkBag ? 30 : 15);
+          if (bin.porkBag && !bin.porkPooed) {
+            bin.porkPooed = true;
+            s.joyTotal += 500;
+            s.stats.joyDay += 500;
+            emit(s, 'good', 'The person in the bin got covered in poo! +500 joy.', { floor: bin.floor, x: bin.x });
+          }
+        }
+        pooPotionMess(s, inc, 'poo burst');
+        potion.phase = 'flee';
+        inc.targetFloor = 0;
+        inc.targetX = 10;
+        inc.mode = 'roaming';
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' pooped in a bin and is fleeing!', { floor: inc.floor, x: inc.x });
+      }
+      return;
+    }
+    if (potion.phase === 'shake') {
+      potion.timer = Math.max(0, potion.timer - dt);
+      if (potion.timer <= 1e-7) {
+        pooPotionToilet(s, inc.floor);
+        potion.phase = 'fall';
+        potion.timer = 1.2;
+        emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' fell out of the WC covered in poo!', { floor: inc.floor, x: inc.x });
+      }
+      return;
+    }
+    if (potion.phase === 'fall') {
+      potion.timer = Math.max(0, potion.timer - dt);
+      if (potion.timer <= 1e-7) {
+        potion.phase = 'flee';
+        inc.mode = 'roaming';
+        inc.targetFloor = 0;
+        inc.targetX = 10;
+      }
+      return;
+    }
+    if (potion.phase === 'flee') {
+      if (inc.floor !== 0) {
+        if (inc.mode === 'stairs') {
+          inc.stairsT += dt * speed;
+          if (inc.stairsT >= T.stairsSecondsPerFloor - 1e-7) {
+            inc.stairsT = 0;
+            inc.floor--;
+            if (inc.floor === 0) inc.mode = 'roaming';
+          }
+        } else if (walk(inc, STAIRS_CX, T.walkSpeed * speed, dt, s)) {
+          inc.targetFloor = 0;
+          inc.mode = 'stairs';
+          inc.stairsT = 0;
+        }
+      } else if (walk(inc, 10, T.walkSpeed * speed, dt, s)) {
+        resolveIncident(s, inc, 'fled after the Poo-tion');
+      }
+    }
+  }
   // ---------- helpers ----------
   function rnd(s) {
     // mulberry32, seed kept in state so saves stay deterministic
@@ -323,7 +516,7 @@
   }
   function isNight(s) {
     const h = clockHour(s);
-    return h >= 22 || h < 5;
+    return h >= 22 || h < 6;
   }
   function isNightmare(s) {
     return T.nightmareDays.indexOf(s.day) !== -1;
@@ -1174,6 +1367,7 @@
       (s.invasion?.aliens || []).filter((a) => a.type === 'suckodoodler' && a.state === 'active' &&
         a.cards?.phase === 'using' && a.floor === floor).length +
       s.incidents.filter((inc) => (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using' ||
+        HARASSER_TYPES.includes(inc.type) && inc.pooPotion?.phase === 'shake' ||
         inc.type === 'santa' && inc.santaWcT > 0) &&
         inc.floor === floor && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0)).length;
   }
@@ -4897,6 +5091,11 @@
   }
 
   function updateHarasser(s, inc, dt) {
+    const speed = inc.type === 'santa' ? 0.7 : inc.type === 'blobfish' ? 0.9 : 1;
+    if (inc.pooPotion) {
+      updatePooPotion(s, inc, dt, speed);
+      return;
+    }
     if (harasserVisitOver(s, inc)) {
       resolveIncident(s, inc, inc.type === 'porkhead' ? 'left at 17:00' : 'left after three minutes');
       return;
@@ -4905,7 +5104,6 @@
       inc.liftCooldown = Math.max(0, inc.liftCooldown - dt);
       if (!inc.liftCooldown) delete inc.liftCooldown;
     }
-    const speed = inc.type === 'santa' ? 0.7 : inc.type === 'blobfish' ? 0.9 : 1;
     if (inc.lift?.phase === 'riding' && harasserLift(s, inc, inc.targetFloor, dt, speed)) return;
     if (securityWorkers(s, inc).length) {
       delete inc.lift;
@@ -5524,6 +5722,18 @@
   }
 
   function updateIncidents(s, dt) {
+    for (const person of s.people) {
+      if (person.disgustedT > 0) {
+        person.disgustedT = Math.max(0, person.disgustedT - dt);
+        if (!person.disgustedT) delete person.disgustedT;
+      }
+    }
+    for (const bin of s.bins) {
+      if (bin.stinkT > 0) {
+        bin.stinkT = Math.max(0, bin.stinkT - dt);
+        if (!bin.stinkT) delete bin.stinkT;
+      }
+    }
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
       if (TOWER_ACTORS.includes(inc.type)) continue;
@@ -5556,6 +5766,7 @@
           s.stats.joyDay = Math.max(0, s.stats.joyDay - 10);
         }
       }
+      if (inc.type === 'mess' && inc.kind === 'poo burst') disgustAtPoo(s, inc);
       updateSkidmarks(s, inc, dt);
       updateBodilyAnimation(inc, dt);
       if (inc.vomitT > 0) {
@@ -8256,6 +8467,11 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
+        if (c.role === 'manager' && s.upgrades.canteenConnection &&
+            HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' && !inc.pooPotion) {
+          out.push({ icon: '🧪', label: 'Activate Poo-tion on ' + def.name,
+            floor, x: inc.x, intent: { type: 'pooPotion', id: inc.id }, useful: true });
+        }
         if (inc.type === 'porkhead' && inc.knockoutT > 0 && !inc.porkCarrier && !inc.porkShaft &&
             !inc.escortedBy && !inc.detained && !policeHolding(s, inc)) {
           out.push({ icon: '🗑️', label: 'Put Porkhead in the litter bin', floor, x: inc.x,
@@ -8503,6 +8719,12 @@
       }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, target.floor, target.x, action.intent);
+    }
+    if (action.intent?.type === 'pooPotion') {
+      if (c.role !== 'manager') return false;
+      const result = activatePooPotion(s, action.intent.id);
+      emit(s, result.ok ? 'info' : 'alarm', result.msg);
+      return result.ok;
     }
     if (action.intent?.type === 'reviveDaniel') {
       const { kind, id, useKit } = action.intent;
@@ -9156,7 +9378,7 @@
               positiveTask(s, 0);
               emit(s, 'good', c.name + ' collected the unconscious alien with the rubbish.', { floor: bin.floor, x: bin.x });
             }
-            if (bin.porkBag) { c.porkBag = true; delete bin.porkBag; }
+            if (bin.porkBag) { c.porkBag = true; delete bin.porkBag; delete bin.porkPooed; }
             c.litterLoad = (c.litterLoad || 0) + 1;
             positiveTask(s, 0);
             emit(s, 'good', c.name + ' collected a litter bag.');
@@ -14015,7 +14237,7 @@
       new Set(contacts).size === contacts.length;
     const validStainContacts = (a) => a.stainContacts === undefined || validStainContactList(a.stainContacts);
     const validStains = (stains) => stains === undefined || (object(stains) &&
-      Object.keys(stains).length > 0 && Object.keys(stains).every((key) => ['pee', 'vomit'].includes(key) && stains[key] === true));
+      Object.keys(stains).length > 0 && Object.keys(stains).every((key) => ['pee', 'vomit', 'poo'].includes(key) && stains[key] === true));
     const validBodilyAnimation = (a) => a.bodilyT === undefined ? a.bodilyKind === undefined :
       Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
       ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
@@ -14103,6 +14325,7 @@
       (!['chatting', 'walkToSeat'].includes(p.state) || (p.seat && p.seat.floor === p.floor && p.socialRemaining > 0)) &&
       (p.state !== 'injured' || Number.isInteger(p.injury)) &&
       (p.frozenBy === undefined || p.frozenBy === null || (Number.isInteger(p.frozenBy) && Number.isFinite(p.freezeT) && p.freezeT >= 0)) &&
+      (p.disgustedT === undefined || Number.isFinite(p.disgustedT) && p.disgustedT > 0 && p.disgustedT <= 3) &&
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && numbers(i, ['id', 'age', 'progress']) &&
@@ -14127,6 +14350,9 @@
       (i.kind === 'blood stain' ? i.type === 'mess' && Array.isArray(i.seenBlood) &&
         i.seenBlood.every((id) => Number.isInteger(id) && id > 0 && id < s.nextId) &&
         new Set(i.seenBlood).size === i.seenBlood.length : i.seenBlood === undefined) &&
+      (i.kind !== 'poo burst' || (i.type === 'mess' && Array.isArray(i.seenPeople) &&
+        i.seenPeople.every((id) => Number.isInteger(id) && id > 0 && id < s.nextId) &&
+        new Set(i.seenPeople).size === i.seenPeople.length)) &&
       (i.blastKoT === undefined || (i.type === 'cat' && Number.isFinite(i.blastKoT) && i.blastKoT > 0 && i.blastKoT <= 3)) &&
       (i.blastRagT === undefined || (['cat', 'injury', ...DANIEL_SPECIAL_INCIDENTS].includes(i.type) && Number.isFinite(i.blastRagT) && i.blastRagT >= 0 && i.blastRagT <= 0.6)) &&
       (i.fireExposure === undefined || (i.type === 'cat' && Number.isFinite(i.fireExposure) && i.fireExposure >= 0 && i.fireExposure < 5)) &&
@@ -14183,6 +14409,7 @@
         numbers(i.dirt, ['poo', 'pee', 'vomit']) && ['poo', 'pee', 'vomit'].every((kind) =>
           Number.isInteger(i.dirt[kind]) && i.dirt[kind] >= 0 && i.dirt[kind] <= 100) &&
         i.dirt.poo + i.dirt.pee + i.dirt.vomit > 0)) &&
+      (i.kind !== 'poo burst' || i.type === 'mess' && i.foul === true) &&
       (i.type !== 'toiletjam' || toiletLocations(s).some((spot) => spot.floor === i.floor && spot.x === i.x)) &&
       (i.type !== 'daniel' || (numbers(i, ['targetFloor', 'targetX', 'stairsT', 'stamina']) &&
         (i.seenPatrol === undefined || Array.isArray(i.seenPatrol) && i.seenPatrol.every(Number.isInteger) &&
@@ -14220,6 +14447,18 @@
         Object.keys(i.porkInspect).length === 3 && Number.isInteger(i.porkInspect.id) && i.porkInspect.id > 0 &&
         i.porkInspect.id < s.nextId && typeof i.porkInspect.vegan === 'boolean' &&
         Number.isFinite(i.porkInspect.remaining) && i.porkInspect.remaining > 0 && i.porkInspect.remaining <= 5)) &&
+      (i.pooPotion === undefined || (HARASSER_TYPES.includes(i.type) && object(i.pooPotion) &&
+        Object.keys(i.pooPotion).length === 6 &&
+        ['toilet', 'bin', 'shake', 'fall', 'flee'].includes(i.pooPotion.phase) &&
+        Number.isInteger(i.pooPotion.targetFloor) && i.pooPotion.targetFloor >= C.MIN_FLOOR &&
+        i.pooPotion.targetFloor < C.FLOORS &&
+        Number.isFinite(i.pooPotion.targetX) && i.pooPotion.targetX >= 0 && i.pooPotion.targetX < C.WORLD_W &&
+        Number.isFinite(i.pooPotion.timer) && i.pooPotion.timer >= 0 &&
+        i.pooPotion.timer <= (i.pooPotion.phase === 'shake' ? 3 : 1.2) &&
+        (i.pooPotion.phase === 'shake' || i.pooPotion.phase === 'fall' ?
+          i.pooPotion.timer > 0 : i.pooPotion.timer === 0) &&
+        typeof i.pooPotion.burst === 'boolean' && Number.isFinite(i.pooPotion.trailT) &&
+        i.pooPotion.trailT >= 0 && i.pooPotion.trailT <= 1.2)) &&
       (!HARASSER_TYPES.includes(i.type) || ((['waiting', 'canteen', 'eating', 'toilet', 'using', 'done'].includes(i.routine) ||
         i.type === 'porkhead' && ['entering', 'coffee', 'drinking'].includes(i.routine)) &&
         Number.isFinite(i.routineT) && i.routineT >= 0 && i.routineT <= C.CANTEEN.mealSeconds &&
@@ -14743,7 +14982,9 @@
         !Array.isArray(s.bins) || s.bins.length !== C.FLOORS - C.MIN_FLOOR ||
         !s.bins.every((bin, i) => position(bin) && bin.floor === i + C.MIN_FLOOR && bin.x === C.BIN_X &&
           Number.isInteger(bin.fill) && bin.fill >= 0 && bin.fill <= C.BIN_CAPACITY && typeof bin.dirty === 'boolean' &&
-          (bin.porkBag === undefined || bin.porkBag === true && bin.fill > 0)) ||
+          (bin.porkBag === undefined || bin.porkBag === true && bin.fill > 0) &&
+          (bin.porkPooed === undefined || bin.porkPooed === true && bin.porkBag === true) &&
+          (bin.stinkT === undefined || Number.isFinite(bin.stinkT) && bin.stinkT > 0 && bin.stinkT <= 30)) ||
         !object(s.waste) || !['idle', 'disembarking', 'descending', 'arriving', 'collecting', 'ascending'].includes(s.waste.phase) ||
         !Number.isInteger(s.waste.bags) || s.waste.bags < 0 ||
         !Number.isInteger(s.waste.queued) || s.waste.queued < 0 ||

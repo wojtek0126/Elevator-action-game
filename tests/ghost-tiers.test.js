@@ -67,6 +67,14 @@ test('natural ghost tiers require their shift and cumulative SHP thresholds', ()
   }
 });
 
+test('nighttime ghost activity runs from 22:00 through 05:59 and ends at 06:00', () => {
+  const s = sim.createState(951);
+  for (const [hour, expected] of [[21.99, false], [22, true], [5.99, true], [6, false]]) {
+    s.minutes = ((hour - config.TUNING.shiftStartHour + 24) % 24) * 60;
+    assert.equal(sim.isNight(s), expected, hour + ':00');
+  }
+});
+
 test('cleaners use exact 90%, 80%, 65% and 30% seeded contact outcomes without per-frame rerolls', () => {
   for (const [tier, chance] of [[1, 0.9], [2, 0.8], [3, 0.65], [4, 0.3]]) {
     let successes = 0;

@@ -1991,7 +1991,8 @@
           updateUi();
           return;
         }
-        const result = selected.multitaskingOn ? sim.queueCrewAction(state, selected.id, action) :
+        const result = selected.multitaskingOn && action.intent?.type !== 'pooPotion' ?
+          sim.queueCrewAction(state, selected.id, action) :
           { ok: sim.performAction(state, selected.id, action) };
         showToast(result.ok ? result.msg || action.label : result.msg || 'That action could not be completed.');
         updateUi();
@@ -2030,12 +2031,13 @@
       }
     }
     const targetAction = manager && sim.crewActions(state, manager.id, floor, point.x)
-      .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal', 'collectCelebrityBag'].includes(action.intent?.type) &&
+      .filter((action) => ['openGift', 'openTreeGift', 'catchAnimal', 'collectCelebrityBag', 'pooPotion'].includes(action.intent?.type) &&
         Math.abs(action.x - point.x) <= 10)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
     if (targetAction) {
       $('context-menu').hidden = true;
-      showToast(manager.multitaskingOn ? sim.queueCrewAction(state, manager.id, targetAction).msg :
+      showToast(manager.multitaskingOn && targetAction.intent?.type !== 'pooPotion' ?
+        sim.queueCrewAction(state, manager.id, targetAction).msg :
         sim.performAction(state, manager.id, targetAction) ? targetAction.label : 'That action could not be completed.');
       updateUi();
       return;

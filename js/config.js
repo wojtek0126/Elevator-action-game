@@ -267,6 +267,7 @@
     roofFans3: { name: 'Roof Fans III', price: 3600, requires: 'roofFans2', icon: '🌬️', desc: 'Raise the minimum cabin oxygen to 45%.' },
     extraToiletTier1: { name: 'Extra Toilets Tier 1', price: 2400, unlock: 1, icon: '🚽', desc: 'Builders install a new WC door on floor 26.' },
     extraToiletTier2: { name: 'Extra Toilets Tier 2', price: 4800, unlock: 1, requires: 'extraToiletTier1', icon: '🚽', desc: 'Builders install another WC door on floor 11.' },
+    canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'Connect the canteen to the WC network. The manager can activate Poo-tion on Blobfish, Dick or Porkhead while they are eating.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
@@ -301,7 +302,7 @@
     secretary: { name: 'Secretaries', count: 4, floors: [20, 21], activity: 'Organising' },
     serverService: { name: 'Server service', count: 4, floors: [3, 13], activity: 'Servicing servers' },
   };
-  const STAFF_SHIFTS = [{ start: 9, end: 17 }, { start: 15, end: 23 }];
+  const STAFF_SHIFTS = [{ start: 9, end: 17 }, { start: 15, end: 23.75 }];
   const MAX_AMBIENT_PEOPLE = 28;
 
   // Passenger kinds. Unlock day is spread over the 36-shift campaign.

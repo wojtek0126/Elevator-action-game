@@ -181,7 +181,7 @@ test('normal spawning cannot exceed the ambient cap even with a large saved spaw
   assert.ok(s.spawnAcc < 1);
 });
 
-test('employees remain at work between trips, and second-shift departure starts at 23:00', () => {
+test('employees remain at work between trips, and second-shift departure starts at 23:45', () => {
   const s = atHour(15.75);
   sim.advance(s, 0.05, { noIncidents: true });
   const p = s.people.find((p) => p.staffId === 'serverService:2');
@@ -195,6 +195,8 @@ test('employees remain at work between trips, and second-shift departure starts 
   assert.ok(s.people.includes(p));
   assert.equal(s.stats.delivered, delivered, 'on-floor work must not farm trip rewards');
   setHour(s, 23);
+  assert.equal(p.staffActivity, 'work');
+  setHour(s, 23.75);
   assert.equal(p.staffActivity, 'leaving');
   assert.equal(p.dest, 0);
   Object.assign(p, { floor: 0, x: 10, state: 'walkOut' });

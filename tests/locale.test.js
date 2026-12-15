@@ -26,6 +26,9 @@ test('Polish event translations preserve names, money, severity and actionable e
   assert.match(locale.t('🚽 The new WC door is open on floor 26!'), /nowe drzwi.*piętrze 26/i);
   assert.equal(locale.t('Another building project is already underway.'), 'Trwa już inny projekt budowlany.');
   assert.equal(locale.t('Canteen'), 'Stołówka');
+  assert.equal(locale.t('Canteen Connection'), 'Połączenie stołówki');
+  assert.equal(locale.t('Activate Poo-tion on Blobfish'), 'Aktywuj Kupoołkę na: Ryba glut');
+  assert.equal(locale.t('Poo-tion activated: +250 joy.'), 'Kupoołka aktywowana: +250 radości.');
   assert.match(locale.t('WC break · 12 s left'), /pozostało 12 s/);
   assert.match(locale.t('Canteen meal · 19 s left'), /pozostało 19 s/);
   assert.match(locale.t('Janusz finished the WC break: +15 stamina.'), /Janusz.*\+15 energii/);

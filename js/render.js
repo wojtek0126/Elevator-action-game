@@ -1039,6 +1039,7 @@
     if (p.kind === 'ceo') px(ctx, p.x + 2, y - 4, 3, 3, '#5d4037');
     if (p.kind === 'claustro' && (p.patience < 60 || p.state === 'waiting') && Math.floor(t * 2) % 2) px(ctx, p.x + 2, headY, 1, 2, '#64b5f6');
     if (p.scared > 0 || p.terror) text(ctx, p.terror ? '!!' : '!', p.x - 1, headY - 8, '#ff5252');
+    if (p.disgustedT > 0) text(ctx, 'URK!', p.x - 6, headY - 11, '#9ab64d');
     if (p.ratScreamT > 0) text(ctx, '!!!', p.x - 4, headY - 12, '#ff5252');
     if (p.kind === 'drugvisitor') text(ctx, p.state === 'sitting' ? '...' : '?', p.x - 2, headY - 8, '#cfb7e6');
     if (p.staffId?.startsWith('receptionist:') && p.floor === 0 && p.state === 'visitorSpot' && p.staffActivity === 'work') {
@@ -1053,6 +1054,10 @@
     if (stains.vomit) {
       px(ctx, x - 1, y - (lying ? 2 : animal ? 4 : 7), 3, 2, '#91a34e');
       px(ctx, x + 1, y - (lying ? 3 : animal ? 5 : 8), 1, 1, '#b7ba65');
+    }
+    if (stains.poo) {
+      px(ctx, x - 3, y - (lying ? 3 : 7), 3, 2, '#795239');
+      px(ctx, x + 1, y - (lying ? 2 : 5), 2, 2, '#a57a4d');
     }
   }
 
@@ -1337,6 +1342,19 @@
       if (bin.porkBag) {
         px(ctx, bx - 2, by - 13, 4, 3, '#d7a580');
         px(ctx, bx - 2, by - 14, 4, 1, '#533c2a');
+        if (bin.porkPooed) {
+          px(ctx, bx - 3, by - 12, 2, 2, '#795239');
+          px(ctx, bx + 1, by - 11, 2, 2, '#a57a4d');
+        }
+      }
+      if (bin.stinkT > 0 || bin.porkPooed) {
+        const stink = Math.floor(t * 4 + bin.floor);
+        for (let puff = 0; puff < 3; puff++) {
+          const sx = bx - 4 + puff * 4 + (stink + puff) % 2;
+          const sy = by - 16 - ((stink + puff * 2) % 4);
+          px(ctx, sx, sy, 2, 2, puff % 2 ? '#a5c85a' : '#c1d76d');
+        }
+        text(ctx, 'STINK', bx - 9, by - 21, '#a5c85a');
       }
       if (s.invasion?.aliens.some((a) => a.inBin && a.floor === bin.floor)) {
         px(ctx, bx - 3, by - 13, 6, 3, '#86c75d');
@@ -3792,6 +3810,17 @@
           drawKnockoutStars(g, x, y, t);
           return;
         }
+        if (inc.pooPotion?.phase === 'fall') {
+          const age = 1.2 - inc.pooPotion.timer;
+          drawFalling(g, x, y, age, () => drawHuman(g, 0, 0, [0, 0, 0], 'm',
+            { shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }),
+          () => drawHuman(g, x, y, [0, 0, 0], 'm',
+            { lying: true, shirt: inc.type === 'porkhead' ? '#365875' : '#1a1a1a', pants: '#25384d' }));
+          drawStains(g, x, y, inc.stains, false, true);
+          text(g, 'KO', x - 3, y - 14, '#ffca80');
+          drawKnockoutStars(g, x, y, t);
+          return;
+        }
         const age = (inc.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) - inc.knockoutT;
         if (inc.type === 'ghost') {
           const ghost = C.GHOST_TIERS[inc.tier];
@@ -4036,7 +4065,11 @@
             const stage = Math.min(4, Math.floor(5 - inc.porkInspect.remaining));
             const phrase = ['sniff', 'sniff', 'lick', 'mmm', inc.porkInspect.vegan ? 'vegan' : 'non vegan'][stage];
             alienBubble(g, x, y - 22, KOE.locale ? KOE.locale.t(phrase) : phrase, '#365875');
-          } else drawHuman(g, x, y, [0, 0, 0], woman ? 'f' : 'm', style);
+          } else {
+            const shake = inc.pooPotion?.phase === 'shake' ? Math.round(Math.sin(t * 35) * 3) : 0;
+            drawHuman(g, x + shake, y, [0, 0, 0], woman ? 'f' : 'm',
+              { ...style, walk: inc.pooPotion?.phase === 'flee' ? t * 24 : style.walk });
+          }
           if (inc.routine === 'eating') {
             px(g, x + face * 5, y - 11, 5, 2, '#e6d4ac');
             text(g, 'YUM', x + face * 7, y - 19, '#e3e7ad');
@@ -4059,6 +4092,14 @@
                 const rayX = x + face * (11 + (Math.floor(t * 16) + i * 4) % 12);
                 if (Math.abs(rayX - x) < distance - 4) px(g, rayX, y - 14 + i * 2, 2, 1, '#ffb74d');
               }
+            }
+          }
+          if (inc.pooPotion?.phase === 'shake') text(g, 'SHAKING!', x - 12, y - 22, '#ffca80');
+          if (inc.stains?.poo) {
+            text(g, 'PHEW!', x - 9, y - 25, '#a5c85a');
+            for (let puff = 0; puff < 3; puff++) {
+              const sx = x - 5 + puff * 5 + (Math.floor(t * 4 + inc.id + puff) % 2);
+              px(g, sx, y - 19 - (Math.floor(t * 3 + puff * 2) % 4), 2, 2, '#a5c85a');
             }
           }
           break;
