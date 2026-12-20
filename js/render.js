@@ -6,6 +6,8 @@
   const KOE = (G.KOE = G.KOE || {});
   const C = KOE.config;
   const T = C.TUNING;
+  const scorecarderImage = typeof G.Image === 'function' ? new G.Image() : null;
+  if (scorecarderImage) scorecarderImage.src = 'assets/scorecarder.png';
 
   const FH = C.FLOOR_H;
   const floorTop = (f) => C.ROOF_H + (C.FLOORS - 1 - f) * FH;
@@ -932,6 +934,20 @@
     text(ctx, 'SLIP!', x - 8, y - 22, '#ffec80');
   }
 
+  function drawScorecarder(ctx, x, y, face, stride) {
+    x = Math.round(x);
+    px(ctx, x - 3 + stride, y - 6, 3, 5, '#39434b');
+    px(ctx, x + 1 - stride, y - 6, 3, 5, '#252d35');
+    px(ctx, x - 4 + stride, y - 2, 4, 2, '#15191e');
+    px(ctx, x + 1 - stride, y - 2, 4, 2, '#15191e');
+    ctx.save();
+    ctx.translate(x, y - 6);
+    ctx.scale(face === -1 ? -1 : 1, 1);
+    if (stride) ctx.rotate(stride * 0.035);
+    ctx.drawImage(scorecarderImage, -8, -14, 16, 14);
+    ctx.restore();
+  }
+
   function drawPerson(ctx, p, y, t, harasser) {
     if (p.blastRagT > 0) {
       ctx.save();
@@ -1013,16 +1029,33 @@
     if (p.state === 'knockedOut') {
       const age = T.danielKnockoutSeconds - p.knockoutT;
       const look = p.look || [0, 0, 0];
+      const photo = p.scorecarder && scorecarderImage?.complete && scorecarderImage.naturalWidth;
       drawFalling(ctx, p.x, y, age,
-        () => drawHuman(ctx, 0, 0, look, p.gender, { ...o, lying: false, sitting: false }),
-        () => drawHuman(ctx, p.x, y, look, p.gender, o));
+        () => photo ? drawScorecarder(ctx, 0, 0, p.face, 0) : drawHuman(ctx, 0, 0, look, p.gender, { ...o, lying: false, sitting: false }),
+        () => {
+          if (!photo) return drawHuman(ctx, p.x, y, look, p.gender, o);
+          ctx.save();
+          ctx.translate(p.x, y - 3);
+          ctx.rotate(Math.PI / 2);
+          drawScorecarder(ctx, 0, 0, p.face, 0);
+          ctx.restore();
+        });
       text(ctx, 'KO', p.x - 3, y - 14, '#ffca80');
       drawKnockoutImpact(ctx, p.x, y, age);
       drawKnockoutStars(ctx, p.x, y, t);
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
       return;
     }
-    const headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
+    let headY;
+    if (p.scorecarder && scorecarderImage?.complete && scorecarderImage.naturalWidth && !o.lying) {
+      const x = Math.round(p.x + flinch);
+      const walking = moving || p.dining?.phase === 'eating' && !canteenSeated(p);
+      const stride = walking && !o.sitting ? [0, 2, 0, -2][Math.floor(Math.abs(p.x) / 3) % 4] : 0;
+      drawScorecarder(ctx, x, y, p.face, stride);
+      headY = y - 19;
+    } else {
+      headY = drawHuman(ctx, p.x + flinch, y, p.look || [0, 0, 0], p.gender, o);
+    }
     if (p.carryingBag) {
       const bx = Math.round(p.x + (p.face || 1) * 5);
       px(ctx, bx - 2, y - 7, 5, 5, '#a35b36');
@@ -2194,7 +2227,9 @@
           drawWcDoor(w, toilet.x, floorTop(toilet.floor), true);
           text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
         }
-        if (s.incidents.some((inc) => inc.floor === toilet.floor && inc.pooPotion?.phase === 'shake')) {
+        if (s.incidents.some((inc) => inc.floor === toilet.floor && inc.pooPotion?.phase === 'shake') ||
+            s.people.some((p) => p.floor === toilet.floor && p.scorecarderPotion?.phase === 'toilet' &&
+              p.state === 'dining' && p.dining?.phase === 'using')) {
           const y = floorTop(toilet.floor);
           const shake = Math.round(Math.sin(t * 35) * 2);
           drawWcDoor(w, toilet.x + shake, y, true);
@@ -2365,6 +2400,20 @@
           a.hostage.hostageIds : []));
       for (const p of s.people) {
         if (hostageIds.has(p.id)) continue;
+        if (p.scorecarderCarrier || p.scorecarderShaft) {
+          const carrier = s.crew.find((c) => c.id === p.scorecarderCarrier);
+          if (p.scorecarderShaft || carrier && !['riding', 'stairs'].includes(carrier.state)) {
+            const x = p.scorecarderShaft ? p.x : carrier.x - (carrier.face || 1) * 7;
+            const y = p.scorecarderShaft ? feetY(KOE.sim.porkShaftFloor(p.scorecarderShaft.t)) : feetY(carrier.floor);
+            w.save();
+            w.translate(x, y - 4);
+            w.rotate(p.scorecarderShaft ? p.scorecarderShaft.t * 6 : Math.PI / 2);
+            if (scorecarderImage?.complete && scorecarderImage.naturalWidth) drawScorecarder(w, 0, 0, p.face, 0);
+            else drawHuman(w, 0, 0, p.look || [0, 0, 0], p.gender, { lying: true });
+            w.restore();
+          }
+          continue;
+        }
         if (p.state === 'riding' || p.state === 'trapped' || p.state === 'injured') continue;
         if (p.state === 'dining' && ['using', 'showering'].includes(p.dining?.phase)) continue;
         const escort = p.escortedBy && s.responders.find((r) => r.id === p.escortedBy);
@@ -2375,6 +2424,15 @@
           inc.floor === p.floor && Math.abs(inc.x - p.x) <= 22);
         const vomiting = p.state !== 'knockedOut' && (p.vomitT > 0 ||
           (p.dining?.sick && !p.dining.vomitNext && p.dining.messT > 4.4));
+        if (p.scorecarderPotion?.phase === 'fall' && p.dining?.phase === 'potionFall') {
+          w.save();
+          w.translate(p.x, feetY(pf));
+          w.rotate(Math.min(1, (1.2 - p.dining.timer) / 0.6) * Math.PI / 2);
+          if (scorecarderImage?.complete && scorecarderImage.naturalWidth) drawScorecarder(w, 0, 0, p.face, 0);
+          else drawHuman(w, 0, 0, p.look || [0, 0, 0], p.gender, {});
+          w.restore();
+          continue;
+        }
         drawSlip(w, p.x, feetY(pf), p.slipAnim, () =>
           drawBodilyPose(w, p.x, feetY(pf), (p.bodilyT > 0 || vomiting) && p.state !== 'knockedOut',
             () => {
@@ -2402,7 +2460,8 @@
           px(w, p.x - 4, feetY(pf) - 13, 9, 2, '#fff3a0');
           px(w, p.x - 1, feetY(pf) - 16, 3, 8, '#ff7043');
         }
-        if (p.hp < 100) bar(w, p.x - 6, feetY(pf) - 20, 12, p.hp / 100, healthColor(p.hp / 100));
+        const maxHp = p.scorecarder ? 45 : 100;
+        if (p.hp < maxHp) bar(w, p.x - 6, feetY(pf) - (p.scorecarder ? 23 : 20), 12, p.hp / maxHp, healthColor(p.hp / maxHp));
         if (p.dining?.phase === 'eating' && canteenSeated(p)) {
           const bite = Math.floor(t * 3) % 2;
           px(w, p.x + 3, feetY(p.floor) - 9 - bite * 2, 4, 1, '#e6d4ac');

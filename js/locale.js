@@ -3,6 +3,13 @@
   const K = (G.KOE = G.KOE || {});
   let language = 'en';
   const pl = {
+    'Drop Scorecarder down the service shaft': 'Zrzuć Scorecardera do szybu windy towarowej',
+    'Scorecarder is no longer available for the shaft.': 'Scorecarder nie jest już dostępny do zrzucenia.',
+    'Scorecarder is no longer available for knockout.': 'Scorecarder nie jest już dostępny do nokautu.',
+    'Knockout unavailable: check target, stamina and distance.': 'Nokaut niedostępny: sprawdź cel, wytrzymałość i odległość.',
+    'Scorecarder landed on B2. +50 joy! Call the coroner!': 'Scorecarder spadł na B2. +50 radości! Wezwij koronera!',
+    'Scorecarder made a poo explosion! +500 joy.': 'Scorecarder wywołał eksplozję kupy! +500 radości.',
+    'Poo-tion activated on Scorecarder.': 'Kupoołka aktywowana na Scorecarderze.',
     'Star Patrol Training: Kudarate and Hudo': 'Trening Gwiezdnego Patrolu: Kudarate i Hudo',
     'Cosmic martial arts training raises Star Patrol alien knockout chances from 50% to 75%.': 'Trening kosmicznych sztuk walki zwiększa szansę ogłuszenia kosmity przez Gwiezdny Patrol z 50% do 75%.',
     'Knock out alien': 'Ogłusz kosmitę',
@@ -1338,6 +1345,9 @@
     [/^(.*) opened a recovered present: \+\$(\d+)!$/, '$1 otwiera odzyskany prezent: +$$$2!'],
     [/^Drunken Santa knocked out (.*) for 30 seconds!$/, 'Pijany Mikołaj nokautuje: $1 na 30 sekund!'],
     [/^(.*) knocked out (.*) for 30 seconds! Call police to collect them\.$/, '$1 nokautuje: $2 na 30 sekund! Wezwij policję po odbiór.'],
+    [/^(.*) knocked out Scorecarder for 30 seconds!$/, '$1 nokautuje Scorecardera na 30 sekund!'],
+    [/^(.*) drops Scorecarder down the service shaft!$/, '$1 zrzuca Scorecardera do szybu windy towarowej!'],
+    [/^(.*) recovered from the manager’s knockout\.$/, '$1 odzyskuje przytomność po nokaucie kierownika.'],
     [/^(.*) recovered from the knockout\.$/, '$1 odzyskuje przytomność po nokaucie.'],
     [/^(.*) revived the children\.$/, '$1 cuci dzieci.'],
     [/^(.*) revived (.*)\.$/, '$1 cuci: $2.'],

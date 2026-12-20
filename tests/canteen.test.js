@@ -35,6 +35,151 @@ function seedForSlip(succeeds, extraRolls = 0) {
   throw new Error('No matching seed');
 }
 
+test('Scorecarder enters once in shift 1, eats, uses the toilet and leaves', () => {
+  let s = setup(72);
+  sim.step(s, 0, { noIncidents: true });
+  let p = s.people.find((person) => person.scorecarder);
+  assert.ok(p);
+  assert.equal(p.name, 'Scorecarder');
+  assert.equal(p.hp, 45);
+  assert.equal(p.floor, 0);
+  assert.equal(p.x, 6);
+  assert.equal(p.dining.phase, 'canteen');
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.dining?.phase === 'eating', 300);
+  assert.equal(p.floor, config.CANTEEN.floor);
+  until(s, () => p.dining?.phase === 'using', 300);
+  assert.ok(config.TOILETS.some((toilet) => toilet.floor === p.floor));
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  until(s, () => !s.people.includes(p), 300);
+  sim.step(s, 0, { noIncidents: true });
+  assert.equal(s.people.filter((person) => person.scorecarder).length, 0);
+});
+
+test('old saves introduce Scorecarder only on the first shift', () => {
+  for (const day of [1, 2]) {
+    const old = setup(73);
+    old.day = day;
+    delete old.scorecarderSpawned;
+    const restored = sim.deserialize(sim.serialize(old));
+    sim.step(restored, 0, { noIncidents: true });
+    assert.equal(restored.people.filter((p) => p.scorecarder).length, day === 1 ? 1 : 0);
+  }
+});
+
+test('only the manager can reliably knock out Scorecarder and he resumes his meal', () => {
+  let s = setup(74);
+  sim.step(s, 0, { noIncidents: true });
+  let p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.dining?.phase === 'eating' && p.canteenSeat?.seat === p.x, 300);
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: p.floor, x: p.x, stamina: 100, goal: null });
+  const action = sim.crewActions(s, manager.id, p.floor, p.x).find((a) => a.intent?.type === 'knockoutPerson');
+  assert.ok(action);
+  const janitor = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(janitor, { state: 'idle', floor: p.floor, x: p.x });
+  assert.equal(sim.performAction(s, janitor.id, action), false);
+  assert.equal(sim.performAction(s, manager.id, action), true);
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.state === 'knockedOut', 10);
+  assert.equal(p.knockoutCause, 'manager');
+  assert.ok(Math.abs(s.crew.find((c) => c.id === manager.id).stamina - 75) < 0.1);
+  assert.equal(p.hp, 45);
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.state !== 'knockedOut', 35);
+  assert.equal(p.dining.phase, 'eating');
+});
+
+test('staff carry an unconscious Scorecarder to the shaft for exactly 50 joy', () => {
+  let s = setup(75);
+  sim.step(s, 0, { noIncidents: true });
+  let p = s.people.find((person) => person.scorecarder);
+  let manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 15, stamina: 100, goal: null });
+  Object.assign(p, { x: 15 });
+  const knockout = sim.crewActions(s, manager.id, 0, p.x).find((a) => a.intent?.type === 'knockoutPerson');
+  assert.equal(sim.performAction(s, manager.id, knockout), true);
+  until(s, () => p.state === 'knockedOut', 10);
+  const shaftX = sim.doorX(config.ELEVATORS.findIndex((e) => e.service));
+  Object.assign(p, { floor: 28, x: shaftX });
+  Object.assign(manager, { floor: 28, x: shaftX, state: 'idle', goal: null });
+  const drop = sim.crewActions(s, manager.id, p.floor, p.x).find((a) => a.intent?.type === 'scorecarderShaft');
+  assert.ok(drop);
+  assert.equal(sim.performAction(s, manager.id, drop), true);
+  until(s, () => p.scorecarderCarrier === manager.id, 10);
+  assert.equal(sim.commandCrew(s, manager.id, manager.floor, manager.x + 12), true);
+  advance(s, 0.1);
+  assert.equal(p.scorecarderCarrier, undefined);
+  const retry = sim.crewActions(s, manager.id, p.floor, p.x).find((a) => a.intent?.type === 'scorecarderShaft');
+  assert.equal(sim.performAction(s, manager.id, retry), true);
+  until(s, () => p.scorecarderCarrier === manager.id, 10);
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  manager = s.crew.find((c) => c.id === manager.id);
+  until(s, () => !!p.scorecarderShaft, 300);
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  const joy = s.joyTotal;
+  until(s, () => !s.people.includes(p), 6);
+  assert.equal(s.joyTotal, joy + 50);
+  assert.ok(s.incidents.some((inc) => inc.type === 'corpse' && inc.victim === 'Scorecarder' && inc.floor === config.MIN_FLOOR));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Scorecarder Poo-tion follows Santa’s WC sequence with a 500 joy finale', () => {
+  let s = setup(76);
+  sim.step(s, 0, { noIncidents: true });
+  let p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.dining?.phase === 'eating' && p.canteenSeat?.seat === p.x, 300);
+  Object.assign(s.upgrades, { canteenConnection: true, pooPotion: true, shower10: true });
+  s.showers.push({ floor: 10, dirt: {} });
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: p.floor, x: p.x, goal: null });
+  const potion = sim.crewActions(s, manager.id, p.floor, p.x).find((a) => a.intent?.type === 'pooPotion' && a.intent.id === p.id);
+  assert.ok(potion);
+  assert.equal(sim.performAction(s, manager.id, potion), true);
+  assert.equal(p.scorecarderPotion.phase, 'toilet');
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.dining?.phase === 'using', 300);
+  assert.ok(p.dining.timer <= 3);
+  p.dining.timer = 0.01;
+  const joy = s.joyTotal;
+  advance(s, 0.05);
+  assert.equal(p.scorecarderPotion.phase, 'fall');
+  assert.equal(s.joyTotal, joy + 500);
+  assert.ok(s.incidents.some((inc) => inc.kind === 'poo burst' && inc.floor === p.floor));
+  s = sim.deserialize(sim.serialize(s));
+  p = s.people.find((person) => person.scorecarder);
+  advance(s, 1.3);
+  assert.equal(p.scorecarderPotion, undefined);
+  assert.equal(p.dining.phase, 'leaving');
+});
+
+test('Poo-tioned Scorecarder waits for a WC instead of using a bin', () => {
+  const s = setup(77);
+  sim.step(s, 0, { noIncidents: true });
+  const p = s.people.find((person) => person.scorecarder);
+  until(s, () => p.dining?.phase === 'eating' && p.canteenSeat?.seat === p.x, 300);
+  Object.assign(s.upgrades, { canteenConnection: true, pooPotion: true, shower10: true });
+  s.showers.push({ floor: 10, dirt: {} });
+  for (const toilet of config.TOILETS) sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: p.floor, x: p.x, goal: null });
+  const potion = sim.crewActions(s, manager.id, p.floor, p.x).find((a) => a.intent?.type === 'pooPotion' && a.intent.id === p.id);
+  assert.equal(sim.performAction(s, manager.id, potion), true);
+  Object.assign(p, { floor: 0, x: config.TOILETS[0].x - 12, dest: 0, state: 'dining' });
+  Object.assign(p.dining, { phase: 'queue', toilet: 0, timer: 0, queueOrder: s.nextId++ });
+  advance(s, 10);
+  assert.equal(p.dining.phase, 'queue');
+  assert.equal(p.scorecarderPotion.phase, 'toilet');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('canteen diners use both sides, queue in order and resume when a seat is freed', () => {
   const s = setup(72);
   const manager = s.crew[0];
@@ -761,7 +906,7 @@ test('natural passenger detours follow meal windows without diverting special ki
       s.minutes = (hour - config.TUNING.shiftStartHour) * 60;
       s.spawnAcc = 25;
       sim.advance(s, 0.05, { noIncidents: true });
-      const ambient = s.people.filter((p) => !p.staffId);
+      const ambient = s.people.filter((p) => !p.staffId && !p.scorecarder);
       const ordinary = ambient.filter((p) => ['regular', 'staff', 'claustro'].includes(p.kind));
       assert.ok(ordinary.length > 0);
       assert.ok(ordinary.every((p) => [10, 13, 17, 20].includes(hour) ? !!p.dining :
