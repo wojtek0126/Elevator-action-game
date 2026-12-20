@@ -2498,6 +2498,7 @@
         p.scorecarderShaft.t = Math.min(4, p.scorecarderShaft.t + dt);
         p.floor = Math.round(porkShaftFloor(p.scorecarderShaft.t));
         if (p.scorecarderShaft.t >= 4) {
+          shaftImpactBlood(s, p.x);
           s.people.splice(s.people.indexOf(p), 1);
           addIncident(s, 'corpse', C.MIN_FLOOR, p.x, {
             victim: p.name, crewVictim: null, sceneVictim: true, timer: null,
@@ -4076,9 +4077,13 @@
     return (C.FLOORS - 1) + (C.MIN_FLOOR - (C.FLOORS - 1)) * t / 4;
   }
 
-  function porkShaftImpact(s, x, id) {
+  function shaftImpactBlood(s, x) {
     emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: -1, big: true, impact: true });
     emit(s, 'blood', null, { floor: C.MIN_FLOOR, x, dir: 1, big: true });
+  }
+
+  function porkShaftImpact(s, x, id) {
+    shaftImpactBlood(s, x);
     emit(s, 'info', null, { floor: C.MIN_FLOOR, x, porkFallLanded: id });
   }
 
