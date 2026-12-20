@@ -36,8 +36,8 @@ function seedForSlip(succeeds, extraRolls = 0) {
 }
 
 test('Scorecarder enters once in shift 1, eats, uses the toilet and leaves', () => {
-  let s = setup(72);
-  sim.step(s, 0, { noIncidents: true });
+  let s = sim.createState(72, { scorecarder: true });
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
   let p = s.people.find((person) => person.scorecarder);
   assert.ok(p);
   assert.equal(p.name, 'Scorecarder');
@@ -45,6 +45,8 @@ test('Scorecarder enters once in shift 1, eats, uses the toilet and leaves', () 
   assert.equal(p.floor, 0);
   assert.equal(p.x, 6);
   assert.equal(p.dining.phase, 'canteen');
+  sim.step(s, 0, { noIncidents: true });
+  assert.equal(s.people.filter((person) => person.scorecarder).length, 1);
   s = sim.deserialize(sim.serialize(s));
   p = s.people.find((person) => person.scorecarder);
   until(s, () => p.dining?.phase === 'eating', 300);

@@ -912,6 +912,12 @@
     s.crew.push(newCrew(s, 'technician', 'Mietek'));
     s.crew.forEach((c) => { c.floor = 1; c.x += 120; });
     s.usedNames = ['Zbyszek', 'Grażyna', 'Mietek'];
+    if (opts.scorecarder) {
+      const p = spawnPerson(s, 0, 0, 'regular');
+      Object.assign(p, { name: 'Scorecarder', scorecarder: true, hp: 45, x: 6 });
+      visitCanteen(s, p);
+      s.scorecarderSpawned = true;
+    }
     return s;
   }
 
