@@ -227,6 +227,21 @@
         renderer.focusFloor(ev.floor, ev.x);
         updateCctv();
       }
+      if (ev.scorecarderFallFocus && !state.over) {
+        tenantFocus = null;
+        trackedCrew = null;
+        trackedElevator = null;
+        trackedCctv = 'person:' + ev.scorecarderFallFocus;
+        updateCrew();
+        updateElevators();
+        $('canvas-hint').textContent = locale.t('Following Scorecarder down the service shaft.');
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
+      if (ev.scorecarderFallLanded && trackedCctv === 'person:' + ev.scorecarderFallLanded && !state.over) {
+        trackedCctv = null;
+        renderer.focusFloor(ev.floor, ev.x);
+        updateCctv();
+      }
       if (ev.towerSceneFocus && !state.over) {
         trackedCrew = null;
         trackedElevator = null;
@@ -1426,6 +1441,10 @@
   }
 
   function focusCctv(target) {
+    if (target.agent.scorecarderShaft) {
+      renderer.focusFloor(sim.porkShaftFloor(target.agent.scorecarderShaft.t), target.agent.x);
+      return true;
+    }
     if (target.agent.lift?.phase === 'riding') {
       const elevator = state.elevators.find((e) => e.id === target.agent.lift.id);
       if (!elevator) return false;
@@ -2506,14 +2525,19 @@
         }
       }
       const fallingPork = state.incidents.find((inc) => porkFallTime(inc) !== null);
+      const fallingScorecarder = state.people.find((p) => p.scorecarderShaft);
       if (fallingPork) {
         trackedCctv = 'incident:' + fallingPork.id;
         focusCctv({ agent: fallingPork, person: false });
+      } else if (fallingScorecarder) {
+        trackedCctv = 'person:' + fallingScorecarder.id;
+        focusCctv({ agent: fallingScorecarder, person: true });
       }
       if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
       $('context-menu').hidden = true;
       $('event-log').innerHTML = '';
       $('canvas-hint').textContent = fallingPork ? locale.t('Following Porkhead down the service shaft.') :
+        fallingScorecarder ? locale.t('Following Scorecarder down the service shaft.') :
         trackedCctv ? 'Following Silas Voss down the service shaft.' :
         'Save loaded and paused. Select a crew member, then click a floor to send them there.';
       updateUi();
@@ -2967,7 +2991,7 @@
     if (trackedCctv !== null) {
       const target = cctvTargets().find((entry) => entry.key === trackedCctv);
       const scripted = target && (['towerEngineer', 'towerSaboteur'].includes(target.agent.type) ||
-        target.agent.sceneVictim || porkFallTime(target.agent) !== null);
+        target.agent.sceneVictim || target.agent.scorecarderShaft || porkFallTime(target.agent) !== null);
       if ((!state.upgrades.cctv && !scripted) || state.over || trackedCrew !== null || trackedElevator !== null || !target || !focusCctv(target)) {
         trackedCctv = null;
         $('canvas-hint').textContent = 'CCTV tracking stopped · target no longer available.';

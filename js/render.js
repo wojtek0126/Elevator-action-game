@@ -2408,6 +2408,10 @@
             w.save();
             w.translate(x, y - 4);
             w.rotate(p.scorecarderShaft ? p.scorecarderShaft.t * 6 : Math.PI / 2);
+            if (p.scorecarderShaft) {
+              w.scale(0.7, 0.7);
+              w.translate(0, 10);
+            }
             if (scorecarderImage?.complete && scorecarderImage.naturalWidth) drawScorecarder(w, 0, 0, p.face, 0);
             else drawHuman(w, 0, 0, p.look || [0, 0, 0], p.gender, { lying: true });
             w.restore();

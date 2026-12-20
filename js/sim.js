@@ -2505,7 +2505,8 @@
           s.joyTotal += 50;
           s.stats.joyDay += 50;
           shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
-          emit(s, 'alarm', 'Scorecarder landed on B2. +50 joy! Call the coroner!', { floor: C.MIN_FLOOR, x: p.x });
+          emit(s, 'alarm', 'Scorecarder landed on B2. +50 joy! Call the coroner!',
+            { floor: C.MIN_FLOOR, x: p.x, scorecarderFallLanded: p.id });
         }
       } else {
         const carrier = s.crew.find((c) => c.id === p.scorecarderCarrier);
@@ -8199,7 +8200,8 @@
         target.scorecarderShaft = { t: 0 };
         target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
         clearCrewGoal(c);
-        emit(s, 'alarm', c.name + ' drops Scorecarder down the service shaft!', { floor: target.floor, x: target.x });
+        emit(s, 'alarm', c.name + ' drops Scorecarder down the service shaft!',
+          { floor: target.floor, x: target.x, scorecarderFallFocus: target.id });
       } else if (target && !target.scorecarderCarrier && target.floor === c.floor && Math.abs(target.x - c.x) <= 2) {
         target.scorecarderCarrier = c.id;
         commandCrew(s, c.id, C.FLOORS - 1, doorX(C.ELEVATORS.findIndex((e) => e.service)), g.intent);
