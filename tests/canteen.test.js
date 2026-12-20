@@ -123,11 +123,13 @@ test('staff carry an unconscious Scorecarder to the shaft for exactly 50 joy', (
   p = s.people.find((person) => person.scorecarder);
   manager = s.crew.find((c) => c.id === manager.id);
   until(s, () => !!p.scorecarderShaft, 300);
+  assert.ok(s.events.some((event) => event.scorecarderFallFocus === p.id));
   s = sim.deserialize(sim.serialize(s));
   p = s.people.find((person) => person.scorecarder);
   const joy = s.joyTotal;
   until(s, () => !s.people.includes(p), 6);
   assert.equal(s.joyTotal, joy + 50);
+  assert.ok(s.events.some((event) => event.scorecarderFallLanded === p.id && event.floor === config.MIN_FLOOR));
   assert.ok(s.incidents.some((inc) => inc.type === 'corpse' && inc.victim === 'Scorecarder' && inc.floor === config.MIN_FLOOR));
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });

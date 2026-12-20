@@ -12,6 +12,7 @@ const chrome = process.env.CHROME_BIN || '/usr/bin/google-chrome';
 function installFixture() {
   const sim = KOE.sim;
   const createState = sim.createState;
+  window.fixture.createState = createState;
   const advance = sim.advance;
   window.fixture.advance = advance;
   sim.createState = () => {
@@ -830,7 +831,7 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
     if (name === '/') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
     const file = path.join(root, name);
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
-    res.setHeader('content-type', name.endsWith('.js') ? 'text/javascript' : 'text/css');
+    res.setHeader('content-type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.png') ? 'image/png' : 'text/css');
     fs.createReadStream(file).pipe(res);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -846,8 +847,77 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   }
 }
 
+async function exerciseScorecarderFall() {
+  const { state, renderer, createState } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const shaftX = sim.doorX(state.elevators.findIndex((e) => e.service));
+  const p = sim.spawnPerson(state, 14, 0, 'regular');
+  Object.assign(p, { name: 'Scorecarder', scorecarder: true, hp: 45, x: shaftX,
+    state: 'knockedOut', knockoutT: 25, knockoutState: 'walkIn', knockoutCause: 'manager',
+    scorecarderShaft: { t: 1.5 } });
+  state.upgrades.cctv = false;
+  const photo = new Image();
+  photo.src = 'assets/scorecarder.png';
+  await photo.decode();
+  const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+  let photoMatrix;
+  CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+    if (image instanceof HTMLImageElement && image.src.includes('scorecarder.png')) photoMatrix = this.getTransform();
+    return originalDrawImage.call(this, image, ...args);
+  };
+  try {
+    state.events = [{ kind: 'alarm', floor: 29, x: shaftX, scorecarderFallFocus: p.id }];
+    window.fixture.frame(performance.now());
+    for (const t of [0, 0.2, 0.5, 1.5, 2.1, 3.8]) {
+      p.scorecarderShaft.t = t;
+      photoMatrix = null;
+      renderer.focusFloor(5, shaftX);
+      window.fixture.frame(performance.now() + 16);
+      const actualY = renderer.view.cy;
+      renderer.focusFloor(sim.porkShaftFloor(t), shaftX);
+      check(Math.abs(actualY - renderer.view.cy) < 1e-6, 'camera did not follow Scorecarder smoothly without CCTV');
+      check(photoMatrix, 'falling Scorecarder photo was not drawn');
+      for (const x of [-8, 8]) for (const y of [-14, 6]) {
+        const worldX = photoMatrix.a * x + photoMatrix.c * y + photoMatrix.e;
+        check(worldX >= shaftX - (KOE.config.SHAFT_W / 2 - 2) &&
+          worldX <= shaftX + (KOE.config.SHAFT_W / 2 - 2), 'falling sprite extends outside the shaft');
+      }
+    }
+    check(document.querySelector('#canvas-hint').textContent.includes('Scorecarder'), 'fall tracking hint missing');
+    state.people.splice(state.people.indexOf(p), 1);
+    state.events = [{ kind: 'alarm', floor: KOE.config.MIN_FLOOR, x: shaftX, scorecarderFallLanded: p.id }];
+    window.fixture.frame(performance.now() + 32);
+    const landingY = renderer.view.cy;
+    renderer.focusFloor(KOE.config.MIN_FLOOR, shaftX);
+    check(renderer.view.cy === landingY, 'camera did not stop at the impact');
+
+    const saved = createState(72, { scorecarder: true });
+    const savedPerson = saved.people.find((person) => person.scorecarder);
+    Object.assign(savedPerson, { floor: 14, x: shaftX, state: 'knockedOut', knockoutT: 25,
+      knockoutState: 'walkIn', knockoutCause: 'manager', scorecarderShaft: { t: 1.75 } });
+    const input = document.querySelector('#load-file');
+    const files = new DataTransfer();
+    files.items.add(new File([sim.serialize(saved)], 'scorecarder.json', { type: 'application/json' }));
+    input.files = files.files;
+    window.confirm = () => true;
+    input.dispatchEvent(new Event('change'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const loadedY = renderer.view.cy;
+    renderer.focusFloor(sim.porkShaftFloor(1.75), shaftX);
+    check(Math.abs(loadedY - renderer.view.cy) < 1e-6, 'loaded fall did not restore camera focus');
+    check(document.querySelector('#canvas-hint').textContent.includes('Scorecarder'), 'loaded fall hint missing');
+  } finally {
+    CanvasRenderingContext2D.prototype.drawImage = originalDrawImage;
+  }
+}
+
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseUi, 'uiTest');
+});
+
+test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseScorecarderFall, 'scorecarderFallTest');
 });
 
 test('mobile double-taps issue crew and patrol commands without breaking single taps', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

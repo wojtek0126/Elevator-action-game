@@ -3,6 +3,7 @@
   const K = (G.KOE = G.KOE || {});
   let language = 'en';
   const pl = {
+    'Following Scorecarder down the service shaft.': 'Kamera śledzi Scorecardera spadającego szybem windy towarowej.',
     'Drop Scorecarder down the service shaft': 'Zrzuć Scorecardera do szybu windy towarowej',
     'Scorecarder is no longer available for the shaft.': 'Scorecarder nie jest już dostępny do zrzucenia.',
     'Scorecarder is no longer available for knockout.': 'Scorecarder nie jest już dostępny do nokautu.',
