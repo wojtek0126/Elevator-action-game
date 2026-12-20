@@ -82,7 +82,7 @@
   function pooPotionMess(s, inc, kind = 'poo skidmarks') {
     if (kind === 'poo burst') {
       addIncident(s, 'mess', inc.floor, inc.x, { kind, foul: true, seenPeople: [] });
-      emit(s, 'alarm', C.INCIDENTS[inc.type].name + ' burst with poo! Nearby visitors are disgusted.',
+      emit(s, 'alarm', (C.INCIDENTS[inc.type]?.name || inc.name) + ' burst with poo! Nearby visitors are disgusted.',
         { floor: inc.floor, x: inc.x });
     } else if (!s.incidents.some((item) => item.type === 'mess' && item.kind === kind &&
         item.floor === inc.floor && Math.abs(item.x - inc.x) < 12)) {
@@ -165,6 +165,17 @@
     if (person && person.dining?.phase === 'eating' && canteenSeated(person) && person.state === 'dining' &&
         !person.escortedBy && !person.frozenBy && !person.terror && !person.abandoned &&
         !policeHoldingPerson(s, person) && !heldHostage(s, person.id) && !s.over && !s.won && !s.dayEnded) {
+      if (person.scorecarder) {
+        const target = pooPotionTarget(s, { ...person, type: 'santa' });
+        person.scorecarderPotion = { phase: 'toilet', burst: rnd(s) < 0.25, trailT: 0 };
+        person.dining.toilet = target.floor;
+        diningTrip(s, person, 'toilet', target.floor);
+        if (person.scorecarderPotion.burst) pooPotionMess(s, person, 'poo burst');
+        s.joyTotal += 250;
+        s.stats.joyDay += 250;
+        emit(s, 'alarm', 'Scorecarder bolts for the WC after the Poo-tion!', { floor: person.floor, x: person.x });
+        return { ok: true, msg: 'Poo-tion activated on Scorecarder.' };
+      }
       const returnDest = person.dining.returnDest;
       person.dining = null;
       person.dest = returnDest;
@@ -829,6 +840,7 @@
       staffScheduleMinute: -1,
       furniture: C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false })),
       holidayRollDay: 0,
+      scorecarderSpawned: false,
       porkArrivalDay: 0,
       porkLunchDay: 0,
       pooPotionShopVersion: 1,
@@ -1801,7 +1813,7 @@
         emit(s, 'good', p.name + ' washed off the mess at the WC.', { floor: p.floor, x: p.x });
       }
     }
-    if (p.dining.sick) {
+    if (p.dining.sick || p.scorecarder) {
       diningTrip(s, p, 'leaving', 0);
     } else {
       const dest = p.dining.returnDest;
@@ -1904,6 +1916,14 @@
   function updateDining(s, p, dt) {
     const d = p.dining;
     if (!d || p.frozenBy || p.abandoned) return false;
+    if (p.scorecarderPotion?.phase === 'toilet' && p.scorecarderPotion.burst &&
+        !['riding', 'trapped', 'stairs', 'dining'].includes(p.state)) {
+      p.scorecarderPotion.trailT = Math.max(0, p.scorecarderPotion.trailT - dt);
+      if (!p.scorecarderPotion.trailT) {
+        pooPotionMess(s, p);
+        p.scorecarderPotion.trailT = 1.2;
+      }
+    }
     if (d.sick) {
       d.messT -= dt;
       if (d.messT <= 0) {
@@ -1983,7 +2003,7 @@
       if (d.timer === 0) seekToilet(s, p);
     } else if (d.phase === 'queue') {
       if (d.queueOrder === undefined) d.queueOrder = s.nextId++;
-      if (!d.washing && !d.triedToilets.includes(p.floor)) d.triedToilets.push(p.floor);
+      if (!d.washing && !p.scorecarderPotion && !d.triedToilets.includes(p.floor)) d.triedToilets.push(p.floor);
       const blocked = !toiletLocations(s).some((spot) => spot.floor === p.floor && !spot.lockedBy) ||
         toiletJammed(s, p.floor) || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === p.floor);
       if (!blocked) {
@@ -1994,9 +2014,16 @@
           const target = index === 0 && toiletAvailable(s, p.floor) ? toilet.x : toiletQueueX(s, p.floor, index);
           if (walk(p, target, T.walkSpeed, dt, s) && target === toilet.x) {
             d.phase = 'using';
-            d.timer = C.WC.seconds;
+            d.timer = p.scorecarderPotion ? 3 : C.WC.seconds;
             delete d.queueOrder;
           }
+        }
+      } else if (p.scorecarderPotion) {
+        const next = toiletLocations(s).filter((spot) => spot.floor !== p.floor && toiletAvailable(s, spot.floor))
+          .sort((a, b) => Math.abs(a.floor - p.floor) - Math.abs(b.floor - p.floor))[0];
+        if (next) {
+          d.toilet = next.floor;
+          diningTrip(s, p, 'toilet', next.floor);
         }
       } else if (d.washing) {
         const next = toiletLocations(s).filter((spot) => spot.floor !== p.floor && !toiletJammed(s, spot.floor) &&
@@ -2022,6 +2049,17 @@
     } else if (d.phase === 'using') {
       d.timer = Math.max(0, d.timer - dt);
       if (d.timer === 0) {
+        if (p.scorecarderPotion) {
+          pooPotionToilet(s, p.floor);
+          pooPotionMess(s, p, 'poo burst');
+          p.scorecarderPotion.phase = 'fall';
+          d.phase = 'potionFall';
+          d.timer = 1.2;
+          s.joyTotal += 500;
+          s.stats.joyDay += 500;
+          emit(s, 'good', 'Scorecarder made a poo explosion! +500 joy.', { floor: p.floor, x: p.x });
+          return true;
+        }
         if (!d.washing && dirtyToilet(s, p.floor)) {
           p.mood = Math.max(0, p.mood - 25);
           shitHappens(s, 3, 'a visitor used a dirty toilet');
@@ -2035,6 +2073,12 @@
             addIncident(s, 'toiletjam', p.floor, toiletLocations(s).find((spot) => spot.floor === p.floor).x);
           }
         }
+        finishToilet(s, p);
+      }
+    } else if (d.phase === 'potionFall') {
+      d.timer = Math.max(0, d.timer - dt);
+      if (d.timer <= 1e-7) {
+        delete p.scorecarderPotion;
         finishToilet(s, p);
       }
     } else if (d.phase === 'cab') {
@@ -2443,10 +2487,37 @@
 
   function updatePeople(s, dt) {
     const walkSpeed = T.walkSpeed;
+    for (const p of s.people.filter((person) => person.scorecarderCarrier || person.scorecarderShaft)) {
+      if (p.scorecarderShaft) {
+        p.scorecarderShaft.t = Math.min(4, p.scorecarderShaft.t + dt);
+        p.floor = Math.round(porkShaftFloor(p.scorecarderShaft.t));
+        if (p.scorecarderShaft.t >= 4) {
+          s.people.splice(s.people.indexOf(p), 1);
+          addIncident(s, 'corpse', C.MIN_FLOOR, p.x, {
+            victim: p.name, crewVictim: null, sceneVictim: true, timer: null,
+          });
+          s.joyTotal += 50;
+          s.stats.joyDay += 50;
+          shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
+          emit(s, 'alarm', 'Scorecarder landed on B2. +50 joy! Call the coroner!', { floor: C.MIN_FLOOR, x: p.x });
+        }
+      } else {
+        const carrier = s.crew.find((c) => c.id === p.scorecarderCarrier);
+        if (carrier && carrier.hp > 0 && !carrier.exhausted &&
+            !['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(carrier.state) &&
+            carrier.goal?.intent?.type === 'scorecarderShaft' && carrier.goal.intent.id === p.id &&
+            !p.escortedBy && !policeHoldingPerson(s, p)) {
+          p.floor = carrier.floor;
+          p.x = carrier.x;
+        } else delete p.scorecarderCarrier;
+      }
+    }
     dogServiceTrip(s, dt);
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
+      if (p.scorecarderCarrier || p.scorecarderShaft) continue;
+      if (p.scorecarderPotion && !p.dining) delete p.scorecarderPotion;
       if (p.dining && ['showerQueue', 'showering'].includes(p.dining.phase) && p.state !== 'dining') {
         p.dining.phase = 'shower';
         p.dining.timer = 0;
@@ -2508,6 +2579,7 @@
     }
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
+      if (p.scorecarderCarrier || p.scorecarderShaft) continue;
       if (p.ratFleeT > 0 && (p.terror || p.escortedBy || p.abandoned || p.frozenBy || p.blastDead ||
           p.blastKoT > 0 || p.dining || heldHostage(s, p.id) ||
           !['walkIn', 'waiting', 'walkOut', 'sitting', 'chatting'].includes(p.state))) {
@@ -2541,6 +2613,7 @@
           emit(s, 'info', p.knockoutCause === 'darkness' ? p.name + ' recovered after panicking in the dark.' :
             ['furious', 'toiletBrawl'].includes(p.knockoutCause) ? p.name + ' recovered after the scuffle.' :
             p.knockoutCause === 'patrol' ? p.name + ' recovered from the Star Patrol knockout.' :
+            p.knockoutCause === 'manager' ? p.name + ' recovered from the manager’s knockout.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.name + ' recovered after the encounter with Daniel S.');
           delete p.knockoutCause;
@@ -3752,7 +3825,7 @@
 
   function danielKnockoutTarget(s, kind, id) {
     if (kind === 'person') return s.people.find((p) => p.id === id && p.state === 'knockedOut' &&
-      !p.escortedBy && !policeHoldingPerson(s, p));
+      !p.scorecarderCarrier && !p.scorecarderShaft && !p.escortedBy && !policeHoldingPerson(s, p));
     if (kind === 'incident') return s.incidents.find((inc) => inc.id === id && inc.knockoutT > 0 &&
       inc.knockoutCause === undefined && !inc.hidden && !inc.escortedBy && !inc.detained && !policeHolding(s, inc));
     return null;
@@ -3919,7 +3992,7 @@
         if (injurySeverity(inc) === 'serious' && !reviveInPlace && !(inc.furnitureAttack && ['ceo', 'bigot', 'drunk', 'drugvisitor'].includes(p.kind))) {
           s.people.splice(s.people.indexOf(p), 1);
         } else {
-          if (inc.furnitureAttack) p.hp = 70;
+          if (inc.furnitureAttack) p.hp = p.scorecarder ? 45 : 70;
           p.injury = null;
           p.patience = Math.max(p.patience, 60);
           p.waited = 0;
@@ -5072,6 +5145,14 @@
     p.knockoutCause = cause;
     p.knockoutT = T.danielKnockoutSeconds;
     p.state = 'knockedOut';
+  }
+
+  function scorecarderTarget(s, id) {
+    return s.people.find((p) => p.id === id && p.scorecarder && p.hp > 0 && !p.blastDead &&
+      !(p.blastKoT > 0) && !p.frozenBy && !p.escortedBy && !p.abandoned && !p.terror &&
+      !heldHostage(s, p.id) && !policeHoldingPerson(s, p) &&
+      !['injured', 'knockedOut'].includes(p.state) &&
+      !(p.state === 'dining' && ['using', 'showering', 'cab', 'potionFall'].includes(p.dining?.phase)));
   }
 
   // A furious passenger may start a scuffle with anyone they bump into (one roll per contact).
@@ -8104,6 +8185,24 @@
   function crewArrived(s, c) {
     const g = c.goal;
     if (g?.intent?.type === 'bodySnatch') return;
+    if (g?.intent?.type === 'scorecarderShaft') {
+      const target = s.people.find((p) => p.id === g.intent.id && p.scorecarder && p.state === 'knockedOut' &&
+        !p.scorecarderShaft && !p.escortedBy && !policeHoldingPerson(s, p));
+      if (target?.scorecarderCarrier === c.id) {
+        delete target.scorecarderCarrier;
+        target.scorecarderShaft = { t: 0 };
+        target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
+        clearCrewGoal(c);
+        emit(s, 'alarm', c.name + ' drops Scorecarder down the service shaft!', { floor: target.floor, x: target.x });
+      } else if (target && !target.scorecarderCarrier && target.floor === c.floor && Math.abs(target.x - c.x) <= 2) {
+        target.scorecarderCarrier = c.id;
+        commandCrew(s, c.id, C.FLOORS - 1, doorX(C.ELEVATORS.findIndex((e) => e.service)), g.intent);
+      } else {
+        clearCrewGoal(c);
+        emit(s, 'alarm', 'Scorecarder is no longer available for the shaft.');
+      }
+      return;
+    }
     if (['porkBin', 'porkShaft'].includes(g?.intent?.type)) {
       const target = s.incidents.find((inc) => inc.id === g.intent.id &&
         (inc.type === 'porkhead' || g.intent.type === 'porkShaft' && isPorkCorpse(inc)));
@@ -8238,6 +8337,21 @@
       if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18 || target.mode === 'stairs')) {
         commandCrew(s, c.id, target.floor, target.x, g.intent);
       } else finishKnockout(s, c, target);
+      return;
+    }
+    if (g?.intent?.type === 'knockoutPerson') {
+      const target = scorecarderTarget(s, g.intent.id);
+      if (target && awaitRidingTarget(s, c, g, target)) return;
+      if (target && (target.floor !== c.floor || Math.abs(target.x - c.x) > 18 || target.state === 'stairs')) {
+        commandCrew(s, c.id, target.floor, target.x, g.intent);
+      } else if (target && c.role === 'manager' && c.stamina >= T.knockoutStamina && !(c.terrified > 0)) {
+        c.stamina -= T.knockoutStamina;
+        c.strikeT = 0.8;
+        c.strikeFace = Math.sign(target.x - c.x) || c.face || 1;
+        knockOutPerson(s, target, 'manager');
+        awardCrewXp(s, c);
+        emit(s, 'good', c.name + ' knocked out Scorecarder for 30 seconds!', { floor: target.floor, x: target.x });
+      } else emit(s, 'alarm', 'Knockout unavailable: check target, stamina and distance.');
       return;
     }
     if (g?.intent?.type === 'toilet') {
@@ -8904,6 +9018,12 @@
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
     floor = clamp(Math.round(floor), C.MIN_FLOOR, C.FLOORS - 1);
     const out = itemActions(s, c, floor, x).concat(restockActions(s, floor, x));
+    s.people.filter((p) => p.scorecarder && p.state === 'knockedOut' && !p.scorecarderCarrier &&
+      !p.scorecarderShaft && !p.escortedBy && !policeHoldingPerson(s, p) &&
+      p.floor === floor && Math.abs(p.x - x) < 24).forEach((p) => out.push({
+      icon: '⬇️', label: 'Drop Scorecarder down the service shaft', floor, x: Math.max(6, p.x),
+      intent: { type: 'scorecarderShaft', id: p.id }, useful: true,
+    }));
     if (c.role === 'manager' || c.role === 'janitor') {
       s.people.filter((p) => C.PERSON_KINDS[p.kind]?.animal && !p.blastDead && !(p.blastKoT > 0) && p.floor === floor && Math.abs(p.x - x) < 28)
         .forEach((animal) => out.unshift({
@@ -8931,6 +9051,12 @@
       });
     }
     if (c.role === 'manager') {
+      s.people.filter((p) => p.floor === floor && Math.abs(p.x - x) < 24 &&
+        !['riding', 'trapped', 'stairs'].includes(p.state) && scorecarderTarget(s, p.id))
+        .forEach((p) => out.push({
+          icon: '🥊', label: 'Knock out Scorecarder (-25 stamina)', floor, x: Math.max(6, p.x),
+          intent: { type: 'knockoutPerson', id: p.id }, useful: c.stamina >= T.knockoutStamina && !(c.terrified > 0),
+        }));
       s.celebrityBags.filter((bag) => bag.floor === floor && Math.abs(bag.x - x) < 24).forEach((bag) => {
         out.push({ icon: '👜', label: 'Collect celebrity bag', floor, x: bag.x,
           intent: { type: 'collectCelebrityBag', id: bag.id }, useful: true });
@@ -9230,6 +9356,17 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'scorecarderShaft') {
+      const target = s.people.find((p) => p.id === action.intent.id && p.scorecarder &&
+        p.state === 'knockedOut' && !p.scorecarderCarrier && !p.scorecarderShaft &&
+        !p.escortedBy && !policeHoldingPerson(s, p));
+      if (s.over || s.won || s.dayEnded || !target) {
+        emit(s, 'alarm', 'Scorecarder is no longer available for the shaft.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, target.floor, target.x, { type: 'scorecarderShaft', id: target.id });
+    }
     if (['porkBin', 'porkShaft'].includes(action.intent?.type)) {
       const inc = s.incidents.find((target) => target.id === action.intent.id &&
         (target.type === 'porkhead' || action.intent.type === 'porkShaft' && isPorkCorpse(target)));
@@ -9286,6 +9423,17 @@
       }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, inc.floor, inc.x, { type: 'knockout', id: inc.id });
+    }
+    if (action.intent?.type === 'knockoutPerson') {
+      const target = scorecarderTarget(s, action.intent.id);
+      if (s.over || s.won || s.dayEnded || c.role !== 'manager' || !target ||
+          c.stamina < T.knockoutStamina || c.terrified > 0 ||
+          ['riding', 'trapped', 'stairs'].includes(target.state)) {
+        emit(s, 'alarm', 'Knockout unavailable: check target, stamina and distance.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, target.floor, target.x, { type: 'knockoutPerson', id: target.id });
     }
     if (action.intent?.type === 'collectCelebrityBag') {
       const bag = s.celebrityBags.find((item) => item.id === action.intent.id);
@@ -9448,7 +9596,7 @@
   }
 
   const queueIntentFields = {
-    incident: ['id'], knockout: ['id'], porkBin: ['id'], porkShaft: ['id'], use: ['inc', 'crew', 'elev'],
+    incident: ['id'], knockout: ['id'], knockoutPerson: ['id'], scorecarderShaft: ['id'], porkBin: ['id'], porkShaft: ['id'], use: ['inc', 'crew', 'elev'],
     catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
@@ -9504,6 +9652,8 @@
       target = s.incidents.find((inc) => inc.id === (intent.id || intent.inc) && !inc.hidden);
       if (!target) return null;
     } else if (intent.type === 'catchAnimal') target = s.people.find((p) => p.id === intent.person);
+    else if (intent.type === 'knockoutPerson') target = scorecarderTarget(s, intent.id);
+    else if (intent.type === 'scorecarderShaft') target = s.people.find((p) => p.id === intent.id && p.scorecarder);
     else if (intent.type === 'calmNpc') target = calmingTarget(s, intent);
     else if (intent.type === 'collectTip') target = s.cashTips.find((p) => p.id === intent.id);
     else if (intent.type === 'collectCelebrityBag') target = s.celebrityBags.find((p) => p.id === intent.id);
@@ -9512,7 +9662,7 @@
     else if (intent.type === 'heal' || (intent.type === 'use' && intent.crew)) target = s.crew.find((p) => p.id === intent.crew);
     else if (intent.type === 'reviveDaniel') target = danielKnockoutTarget(s, intent.kind, intent.id);
     else if (intent.type === 'reviveChildren') target = s.cryingChildren.find((p) => p.koId === intent.id && p.state === 'knockedOut');
-    const movingTypes = ['incident', 'knockout', 'porkBin', 'porkShaft', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
+    const movingTypes = ['incident', 'knockout', 'knockoutPerson', 'scorecarderShaft', 'porkBin', 'porkShaft', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
       'openGift', 'openTreeGift', 'heal', 'reviveDaniel', 'reviveChildren'];
     if ((movingTypes.includes(intent.type) || (intent.type === 'use' && (intent.inc || intent.crew))) && !target) return null;
     const floor = target ? target.floor : action.floor;
@@ -9951,6 +10101,13 @@
           c.state = 'walk';
           c.wx = inc.x;
         }
+      }
+      if (c.goal?.intent?.type === 'knockoutPerson') {
+        const target = scorecarderTarget(s, c.goal.intent.id);
+        if (!target || (c.survivalInstinct && target.floor === C.MIN_FLOOR)) {
+          clearCrewGoal(c);
+          emit(s, 'info', 'Scorecarder is no longer available for knockout.');
+        } else steerChase(s, c, chaseSpot(s, target));
       }
       const healIntent = c.goal?.intent && (c.goal.intent.type === 'heal' ||
         (c.goal.intent.type === 'use' && c.goal.intent.crew !== undefined)) ? c.goal.intent : null;
@@ -11015,13 +11172,14 @@
 
   function spawnPeople(s, dt) {
     let ambient = s.people.reduce((count, p) => count + !p.staffId, 0);
-    if (ambient >= C.MAX_AMBIENT_PEOPLE) {
+    const limit = C.MAX_AMBIENT_PEOPLE - (s.day === 1 && !s.scorecarderSpawned ? 1 : 0);
+    if (ambient >= limit) {
       s.spawnAcc = 0;
       return;
     }
     const perSec = (population(s.day) * T.tripsPerPersonPerDay) / (T.shiftMinutes / T.gameMinutesPerSecond);
     s.spawnAcc += perSec * HOUR_W[clockHour(s)] * dt;
-    while (s.spawnAcc >= 1 && ambient < C.MAX_AMBIENT_PEOPLE) {
+    while (s.spawnAcc >= 1 && ambient < limit) {
       s.spawnAcc -= 1;
       ambient++;
       const t = chooseTrip(s);
@@ -14363,6 +14521,13 @@
       if (s.loversDay !== s.day && rnd(s) < dt / T.loversSpawnSeconds) spawnLovers(s);
       else if (s.shp >= T.loveReliefShp && isCooling(s) && rnd(s) < dt / T.loveReliefSeconds) spawnLovers(s, true);
     }
+    if (!opts.noPeople && s.day === 1 && !s.scorecarderSpawned &&
+        s.people.filter((p) => !p.staffId).length < C.MAX_AMBIENT_PEOPLE) {
+      const p = spawnPerson(s, 0, 0, 'regular');
+      Object.assign(p, { name: 'Scorecarder', scorecarder: true, hp: 45, x: 6 });
+      visitCanteen(s, p);
+      s.scorecarderSpawned = true;
+    }
     updateCashTips(s, dt);
     updateCelebrityBags(s, dt);
     updateLovers(s, dt);
@@ -14404,6 +14569,7 @@
     updateLootLust(s);
     updateBodySnatches(s, 0);
     cleanupCanteenSeats(s);
+    for (const p of s.people) if (p.scorecarderPotion && !p.dining) delete p.scorecarderPotion;
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
       endShift(s);
@@ -14585,6 +14751,7 @@
         if (object(f) && f.stolen === undefined) f.stolen = false;
       });
       if (s.holidayRollDay === undefined) s.holidayRollDay = s.day;
+      if (s.scorecarderSpawned === undefined) s.scorecarderSpawned = s.day > 1;
       if (s.reindeerGifts === undefined) s.reindeerGifts = [];
       if (s.cashTips === undefined) s.cashTips = [];
       if (s.celebrityBags === undefined) s.celebrityBags = [];
@@ -14870,7 +15037,7 @@
             c.item?.type === 'extinguisher' && c.goal.intent.progress < C.EXTINGUISH_SECONDS))) &&
       validRestock(c) &&
       (c.item === null || (object(c.item) && known(C.ITEMS, c.item.type) && Number.isFinite(c.item.uses)));
-    const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'cab', 'cabRide', 'leaving',
+    const validDining = (d) => object(d) && ['canteen', 'eating', 'toilet', 'queue', 'using', 'potionFall', 'cab', 'cabRide', 'leaving',
       'shower', 'showerQueue', 'showering'].includes(d.phase) &&
       Number.isInteger(d.returnDest) && d.returnDest >= 0 && d.returnDest < C.FLOORS &&
       Array.isArray(d.triedToilets) && d.triedToilets.length <= 2 && new Set(d.triedToilets).size === d.triedToilets.length &&
@@ -14968,19 +15135,32 @@
         Number.isFinite(p.animalAction.timer) && p.animalAction.timer > 0 && p.animalAction.timer <= 6 &&
         (p.animalAction.kind !== 'chase' || Number.isInteger(p.animalAction.target)))) &&
       Number.isFinite(p.hp) && p.hp >= 0 && p.hp <= 100 &&
+      (p.scorecarder === undefined || (p.scorecarder === true && p.kind === 'regular' && p.hp <= 45)) &&
+      (p.scorecarderCarrier === undefined || (p.scorecarder && p.state === 'knockedOut' && !p.scorecarderShaft &&
+        Number.isInteger(p.scorecarderCarrier) && s.crew.some((c) => c.id === p.scorecarderCarrier))) &&
+      (p.scorecarderShaft === undefined || (p.scorecarder && p.state === 'knockedOut' && !p.scorecarderCarrier &&
+        object(p.scorecarderShaft) && Number.isFinite(p.scorecarderShaft.t) &&
+        p.scorecarderShaft.t >= 0 && p.scorecarderShaft.t < 4)) &&
+      (p.scorecarderPotion === undefined || (p.scorecarder && object(p.scorecarderPotion) && p.dining &&
+        ['toilet', 'fall'].includes(p.scorecarderPotion.phase) && typeof p.scorecarderPotion.burst === 'boolean' &&
+        Number.isFinite(p.scorecarderPotion.trailT) && p.scorecarderPotion.trailT >= 0 && p.scorecarderPotion.trailT <= 1.2 &&
+        (p.scorecarderPotion.phase !== 'fall' || p.dining.phase === 'potionFall'))) &&
       (p.hitT === undefined || (Number.isFinite(p.hitT) && p.hitT > 0 && p.hitT <= 0.6)) &&
       (p.vomitT === undefined || (Number.isFinite(p.vomitT) && p.vomitT > 0 && p.vomitT <= T.vomitAnimationSeconds)) &&
       (p.burned === undefined || typeof p.burned === 'boolean') &&
       (p.fireExposure === undefined || (Number.isFinite(p.fireExposure) && p.fireExposure >= 0 && p.fireExposure <= 5)) &&
       (p.state !== 'escorted' || p.escortedBy !== undefined) &&
       (p.state !== 'knockedOut' || (Number.isFinite(p.knockoutT) && p.knockoutT > 0 && p.knockoutT <= T.danielKnockoutSeconds &&
-        ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.knockoutState) &&
+        (['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.knockoutState) ||
+          p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
-      (p.knockoutCause === undefined || (p.state === 'knockedOut' && ['santa', 'darkness', 'furious', 'patrol', 'toiletBrawl'].includes(p.knockoutCause))) &&
+      (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
+        (['santa', 'darkness', 'furious', 'patrol', 'toiletBrawl'].includes(p.knockoutCause) ||
+          p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
         !s.lovers?.ids?.includes(p.id))) &&
-      (p.state !== 'dining' || (p.dining && ['eating', 'queue', 'using', 'cab', 'showerQueue', 'showering'].includes(p.dining.phase) &&
+      (p.state !== 'dining' || (p.dining && ['eating', 'queue', 'using', 'potionFall', 'cab', 'showerQueue', 'showering'].includes(p.dining.phase) &&
         (p.dining.phase === 'eating' ? p.floor === C.CANTEEN.floor :
           ['showerQueue', 'showering'].includes(p.dining.phase) ? p.floor === p.dining.shower : p.floor === p.dining.toilet))) &&
       (p.state !== 'stairs' || ((p.dining || p.blackoutEvac) && Number.isFinite(p.stairsT) && p.stairsT >= 0 &&
@@ -15220,7 +15400,7 @@
       (i.staffId === undefined || (validStaff && i.type === 'corpse' && i.sceneVictim === true &&
         s.staff.some((m) => m.id === i.staffId && m.dead && m.name === i.victim))) &&
       (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null &&
-        (i.staffId !== undefined || i.policeVictim === true || ['Silas Voss', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
+        (i.staffId !== undefined || i.policeVictim === true || ['Silas Voss', 'Scorecarder', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
       (i.type !== 'dispenserfault' || (Number.isInteger(i.dispenser) && s.dispensers?.[i.dispenser]?.broken === true &&
         s.dispensers[i.dispenser].floor === i.floor && s.dispensers[i.dispenser].x === i.x)) &&
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
@@ -15492,6 +15672,7 @@
         !Object.entries(s.achievements.unlocked).every(([id, value]) => Object.prototype.hasOwnProperty.call(ACHIEVEMENT_BY_ID, id) && value === true) ||
         !Number.isInteger(s.achievements.toilets) || s.achievements.toilets < 0 || s.achievements.toilets > 10 ||
         !Number.isInteger(s.achievements.presents) || s.achievements.presents < 0 || s.achievements.presents > 50 ||
+        typeof s.scorecarderSpawned !== 'boolean' ||
         typeof s.engineOverrideActive !== 'boolean' || (s.engineOverrideActive && (!s.upgrades || !s.upgrades.engineRoom || !s.upgrades.engineOverride1)) ||
         !Number.isInteger(s.loversDay) || s.loversDay < 0 || s.loversDay > s.day ||
         (s.lovers !== null && (!object(s.lovers) || !Array.isArray(s.lovers.ids) || s.lovers.ids.length !== 2 ||
@@ -15789,6 +15970,9 @@
       const maintGoal = intent && (intent.type === 'maint' || (intent.type === 'use' && c.item && c.item.type === 'toolbox'));
       const healGoal = intent && (intent.type === 'heal' || (intent.type === 'use' && c.item && c.item.type === 'medkit'));
       if (intent && ((['incident', 'revive', 'knockout'].includes(intent.type) && !activeIncident(intent.id)) ||
+          (intent.type === 'knockoutPerson' && !scorecarderTarget(s, intent.id)) ||
+          (intent.type === 'scorecarderShaft' && !s.people.some((p) => p.id === intent.id && p.scorecarder &&
+            p.state === 'knockedOut' && !p.scorecarderShaft)) ||
           (intent.type === 'reviveDaniel' && !danielKnockoutTarget(s, intent.kind, intent.id)) ||
           (intent.type === 'reviveChildren' && !s.cryingChildren.some((group) => group.state === 'knockedOut' && group.koId === intent.id)) ||
           (intent.type === 'openGift' && !s.reindeerGifts.some((gift) => gift.id === intent.id)) ||

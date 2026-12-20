@@ -36,6 +36,7 @@ test('morning and evening peaks predominantly travel in the correct office direc
     const all = [];
     for (let seed = 230; seed < 240; seed++) {
       const s = atHour(hour);
+      s.scorecarderSpawned = true;
       s.seed = seed;
       s.spawnAcc = 100;
       sim.advance(s, 0.05, { noIncidents: true });

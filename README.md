@@ -9,6 +9,7 @@ Open `index.html` in a modern browser. The game uses classic browser scripts and
 Dining, expanded Poo-tion and showers are still in progress; see
 [`FEATURE_CONTINUATION.md`](FEATURE_CONTINUATION.md) for the remaining work.
 
+- On shift 1, Scorecarder enters the lobby with 45 HP, visits the canteen and a toilet, then leaves the building. The manager can knock him out for 25 stamina, with guaranteed success on reaching him; staff can carry him to the service shaft like Porkhead (+50 joy on impact). Poo-tion affects him like Santa during his meal (+500 joy at the WC finale).
 - Click a location or object in the tower to see available actions for each capable staff member; choose the named worker to issue that order. Select staff from the roster, by clicking their head, or through their **Select** action. Personal item actions remain available for the selected or clicked worker.
 - **Right-click** a spot in the tower to send selected available staff there at once (no menu). Ctrl/Shift+click roster cards or staff heads to toggle additional selections; right-click then sends the selected group. A normal click selects one worker.
 - With a janitor selected, right-click a jammed or dirty toilet to send them to unblock and then clean it. With a technician selected, right-click a broken elevator, dispenser, server or lights-out incident to repair it; trapped passengers must be rescued first. These jobs queue when multitasking is enabled.
