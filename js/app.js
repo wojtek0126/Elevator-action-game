@@ -10,7 +10,7 @@
   const domLocale = locale.createDomLocalizer(document.documentElement);
   const canvas = document.getElementById('world');
   const renderer = K.render.create(canvas);
-  let state = sim.createState();
+  let state = sim.createState(undefined, { scorecarder: true });
   let selectedCrew = state.crew[0].id;
   const extraSelected = new Set();
   const selectedPatrol = new Set();
@@ -1262,7 +1262,7 @@
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
-        state = sim.createState();
+        state = sim.createState(undefined, { scorecarder: true });
         tenantFocus = null;
         trackedCctv = null;
         trackedCrew = null;
@@ -1284,7 +1284,7 @@
       card.innerHTML = '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
-        state = sim.createState();
+        state = sim.createState(undefined, { scorecarder: true });
         trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
