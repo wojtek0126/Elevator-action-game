@@ -70,7 +70,7 @@ test('falling elevator game over records the crash location', () => {
   assert.deepEqual(state.over.location, { x: sim.doorX(elevator.idx), floor: config.MIN_FLOOR - 2 });
 });
 
-test('trapped passenger game over records the exact cabin position', () => {
+test('a trapped visitor death leaves a body and dispatches emergency services', () => {
   const state = sim.createState(1);
   const elevator = state.elevators[0];
   const person = sim.spawnPerson(state, 4, 0, 'claustro');
@@ -78,22 +78,24 @@ test('trapped passenger game over records the exact cabin position', () => {
   Object.assign(elevator, { broken: true, pos: 4.4, riders: [person.id] });
   sim.addIncident(state, 'trapped', 4, sim.doorX(elevator.idx), { elev: elevator.id });
   advance(state);
-  assert.equal(state.over.reason, 'death');
-  assert.deepEqual(state.over.location, { x: sim.doorX(elevator.idx), floor: 4.4 });
+  assert.equal(state.over, null);
+  assert.ok(!elevator.riders.includes(person.id));
+  const body = state.incidents.find((inc) => inc.visitorDeath);
+  assert.deepEqual({ x: body.x, floor: body.floor }, { x: sim.doorX(elevator.idx), floor: 4 });
+  assert.equal(state.responders.filter((r) => r.visitorResponse).length, 2);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
 });
 
-for (const crewVictim of [false, true]) {
-  test((crewVictim ? 'crew' : 'tenant') + ' injury game over preserves the incident and its location', () => {
-    const state = sim.createState(1);
-    const incident = sim.addIncident(state, 'injury', 12, 340, {
-      victim: 'Injured person',
-      crewVictim: crewVictim ? state.crew[0].id : null,
-      timer: 0.01,
-    });
-    advance(state);
-    assert.equal(state.over.reason, 'death');
-    assert.deepEqual(state.over.location, { x: 340, floor: 12 });
-    assert.ok(state.incidents.includes(incident));
-    assert.deepEqual(sim.deserialize(sim.serialize(state)).over.location, state.over.location);
+test('manager injury game over preserves the incident and its location', () => {
+  const state = sim.createState(1);
+  const incident = sim.addIncident(state, 'injury', 12, 340, {
+    victim: 'Injured person',
+    crewVictim: state.crew[0].id,
+    timer: 0.01,
   });
-}
+  advance(state);
+  assert.equal(state.over.reason, 'death');
+  assert.deepEqual(state.over.location, { x: 340, floor: 12 });
+  assert.ok(state.incidents.includes(incident));
+  assert.deepEqual(sim.deserialize(sim.serialize(state)).over.location, state.over.location);
+});

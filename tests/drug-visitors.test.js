@@ -190,8 +190,9 @@ test('untreated overdose has the same fatal deadline as other serious injuries',
   overdose(s, p, inc);
   assert.equal(s.over, null);
   advance(s, 91);
-  assert.equal(s.over.reason, 'death');
-  assert.ok(s.over.text.includes('overdose'));
+  assert.equal(s.over, null);
+  assert.ok(s.incidents.some((body) => body.visitorDeath && body.victim === p.name));
+  assert.ok(s.events.some((event) => event.text && event.text.includes(p.name + ' died')));
 });
 
 test('sitting, seeking and overdose progress remain deterministic across saves and shifts', () => {
