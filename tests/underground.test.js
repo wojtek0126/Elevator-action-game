@@ -68,6 +68,108 @@ test('ambulance responders choose the quickest nearby customer or service elevat
   assert.ok(incident.responder);
 });
 
+function waitingEmergency(kind, upgrade) {
+  const s = setup();
+  if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true);
+  const inc = sim.addIncident(s, kind === 'ambulance' ? 'injury' : 'trapped', 10, 200,
+    kind === 'ambulance' ? { severity: 'serious', stabilized: true, victim: 'Patient' } : { elev: 'B' });
+  assert.ok(sim.callService(s, kind).ok);
+  const r = s.responders[0];
+  const e = s.elevators[0];
+  Object.assign(e, { pos: 5, phase: 'idle', dir: -1, stops: [2], riders: [] });
+  Object.assign(r, { phase: 'travel', floor: 8, x: sim.doorX(e.idx), state: 'waitLift',
+    goal: { floor: inc.floor, x: inc.x }, liftId: e.id, liftTarget: 10, waitT: 0 });
+  return { s, inc, r, e };
+}
+
+test('emergency elevator upgrades independently prioritize only their own called service', () => {
+  for (const kind of ['ambulance', 'rescue']) {
+    const own = kind === 'ambulance' ? 'medicalLiftPriority' : 'rescueLiftPriority';
+    const other = kind === 'ambulance' ? 'rescueLiftPriority' : 'medicalLiftPriority';
+    for (const upgrade of [null, other, own]) {
+      const { s, e } = waitingEmergency(kind, upgrade);
+      advance(s, 0.05);
+      assert.equal(e.dir, upgrade === own ? 1 : -1, kind + ' with ' + upgrade);
+      assert.ok(e.stops.includes(2));
+    }
+  }
+});
+
+test('rescue priority keeps queued stops during pickup and delivery, even over manager priority', () => {
+  const { s, r, e } = waitingEmergency('rescue', 'rescueLiftPriority');
+  Object.assign(e, { pos: 7, dir: -1 });
+  const manager = s.crew[0];
+  assert.ok(sim.buyUpgrade(s, 'managerOverride1').ok);
+  Object.assign(manager, { state: 'idle', floor: 1, x: sim.doorX(e.idx) });
+  assert.ok(sim.requestManagerOverride(s, manager.id, e.id).ok);
+  until(s, () => r.state === 'riding');
+  assert.equal(e.pos, 8);
+  assert.ok(e.managerOverride);
+  assert.ok(e.stops.includes(2));
+  until(s, () => r.floor === 10 && r.state !== 'riding');
+  assert.ok(e.stops.includes(2));
+  until(s, () => manager.state === 'riding');
+});
+
+test('cancelled emergency calls stop preempting other elevator requests', () => {
+  const { s, inc, r, e } = waitingEmergency('ambulance', 'medicalLiftPriority');
+  advance(s, 0.05);
+  assert.equal(e.dir, 1);
+  s.incidents.splice(s.incidents.indexOf(inc), 1);
+  advance(s, 0.1);
+  assert.equal(r.phase, 'leaving');
+  assert.notEqual(r.state, 'riding');
+  until(s, () => e.pos === 2);
+});
+
+test('priority responders can wait longer for a distant elevator and resume after loading', () => {
+  const speed = config.TUNING.elevatorSpeed;
+  config.TUNING.elevatorSpeed = 0.5;
+  try {
+    const { s, inc, r, e } = waitingEmergency('ambulance', 'medicalLiftPriority');
+    Object.assign(e, { pos: 0, dir: 1, stops: [] });
+    Object.assign(inc, { floor: 12 });
+    Object.assign(r, { floor: 11, goal: { floor: 12, x: inc.x }, liftTarget: 12 });
+    advance(s, 13);
+    assert.equal(r.state, 'waitLift');
+    assert.ok(r.waitT > config.TUNING.responderLiftWaitSeconds);
+    const loaded = sim.deserialize(sim.serialize(s));
+    advance(s, 1);
+    advance(loaded, 1);
+    assert.equal(sim.serialize(s), sim.serialize(loaded));
+    until(s, () => r.state === 'riding', 45);
+  } finally {
+    config.TUNING.elevatorSpeed = speed;
+  }
+});
+
+test('ambulance priority reserves two spaces and safely delivers the patient underground', () => {
+  const { s, inc, r, e } = waitingEmergency('ambulance', 'medicalLiftPriority');
+  Object.assign(e, { pos: 4, dir: 1, stops: [5, 6, 10] });
+  const passengers = Array.from({ length: 5 }, (_, i) => {
+    const p = sim.spawnPerson(s, 0, i === 0 ? 5 : 6, 'regular');
+    Object.assign(p, { floor: 4, state: 'riding', elev: e.id, leg: i === 0 ? 5 : 6, dest: i === 0 ? 5 : 6 });
+    e.riders.push(p.id);
+    return p;
+  });
+  Object.assign(inc, { floor: 8, escortedBy: r.id });
+  Object.assign(r, { phase: 'escort', goal: { floor: -2, x: 0 }, liftTarget: -2 });
+  until(s, () => r.state === 'riding');
+  assert.ok(!e.riders.includes(passengers[0].id));
+  assert.ok(e.riders.includes(inc.id));
+  assert.equal(e.riders.length, 6);
+  const loaded = sim.deserialize(sim.serialize(s));
+  advance(s, 1);
+  advance(loaded, 1);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  until(s, () => {
+    assert.ok(e.pos >= 0);
+    return !e.riders.includes(passengers[1].id);
+  });
+  until(s, () => r.floor === -2 && r.state !== 'riding');
+  assert.ok(e.stops.includes(10));
+});
+
 test('staff can be directed to both underground floors and save during their journey', () => {
   const s = setup();
   const manager = s.crew[0];

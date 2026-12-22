@@ -135,7 +135,8 @@ test('staff carry an unconscious Scorecarder to the shaft for exactly 50 joy', (
   assert.deepEqual(blood.map((event) => event.dir), [-1, 1]);
   assert.ok(blood.every((event) => event.big));
   assert.equal(blood[0].impact, true);
-  assert.ok(s.incidents.some((inc) => inc.type === 'corpse' && inc.victim === 'Scorecarder' && inc.floor === config.MIN_FLOOR));
+  assert.ok(s.incidents.some((inc) => inc.type === 'corpse' && inc.victim === 'Scorecarder' &&
+    inc.floor === config.MIN_FLOOR && inc.shaftDropper === manager.id));
   advance(s, 0.1);
   assert.equal(s.events.filter((event) => event.kind === 'blood' && event.floor === config.MIN_FLOOR && event.x === shaftX).length, 2);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));

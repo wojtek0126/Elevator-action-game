@@ -912,12 +912,72 @@ async function exerciseScorecarderFall() {
   }
 }
 
+async function exerciseDumpFall() {
+  const { state, renderer, createState } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const shaftX = sim.doorX(state.elevators.findIndex((e) => e.service));
+  const body = sim.addIncident(state, 'corpse', KOE.config.MIN_FLOOR, shaftX, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
+    shaftDropper: state.crew[0].id,
+  });
+  state.crew[0].dumpAPoo = true;
+  renderer.focusFloor(body.floor, shaftX);
+  const point = renderer.worldToScreen(shaftX, renderer.feetY(body.floor) - 4);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', {
+    bubbles: true, button: 0, clientX: rect.left + point.x, clientY: rect.top + point.y,
+  }));
+  check([...document.querySelectorAll('#context-menu button')].some((button) => button.textContent.includes('Load a dump')),
+    'corpse menu does not offer Dump-a-poo');
+  document.querySelector('#context-menu').hidden = true;
+  body.dumpFlight = { t: 1.5 };
+  state.upgrades.cctv = false;
+  state.events = [{ kind: 'info', floor: 29, x: shaftX, dumpFocus: body.id }];
+  window.fixture.frame(performance.now());
+  for (const t of [0.2, 1.5, 2.8]) {
+    body.dumpFlight.t = t;
+    renderer.focusFloor(5, shaftX);
+    window.fixture.frame(performance.now() + 16);
+    const actualY = renderer.view.cy;
+    renderer.focusFloor(sim.porkShaftFloor(t), shaftX);
+    check(Math.abs(actualY - renderer.view.cy) < 1e-6, 'camera did not follow the falling poo');
+  }
+  check(document.querySelector('#canvas-hint').textContent.includes('poo'), 'poo tracking hint missing');
+  delete body.dumpFlight;
+  state.events = [{ kind: 'good', floor: KOE.config.MIN_FLOOR, x: shaftX, dumpLanded: body.id }];
+  window.fixture.frame(performance.now() + 32);
+  const landingY = renderer.view.cy;
+  renderer.focusFloor(KOE.config.MIN_FLOOR, shaftX);
+  check(renderer.view.cy === landingY, 'camera did not stop at the impact');
+
+  const saved = createState(72);
+  sim.addIncident(saved, 'corpse', KOE.config.MIN_FLOOR, shaftX, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
+    shaftDropper: saved.crew[0].id, dumpFlight: { t: 1.75 },
+  });
+  const input = document.querySelector('#load-file');
+  const files = new DataTransfer();
+  files.items.add(new File([sim.serialize(saved)], 'dump.json', { type: 'application/json' }));
+  input.files = files.files;
+  window.confirm = () => true;
+  input.dispatchEvent(new Event('change'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const loadedY = renderer.view.cy;
+  renderer.focusFloor(sim.porkShaftFloor(1.75), shaftX);
+  check(Math.abs(loadedY - renderer.view.cy) < 1e-6, 'loaded poo flight did not restore camera focus');
+}
+
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseUi, 'uiTest');
 });
 
 test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseScorecarderFall, 'scorecarderFallTest');
+});
+
+test('Dump-a-poo flight is followed, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseDumpFall, 'dumpFallTest');
 });
 
 test('mobile double-taps issue crew and patrol commands without breaking single taps', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

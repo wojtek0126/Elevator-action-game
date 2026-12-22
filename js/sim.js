@@ -51,6 +51,7 @@
     { id: 'event:tower', group: 'Events', label: 'Tower blackout encounter', reward: 500 },
     { id: 'event:bullies', group: 'Events', label: 'Blobfish and Dick arrive together', reward: 500 },
     { id: 'event:porkDrop', group: 'Events', label: 'Porkhead shaft drop', reward: 100 },
+    { id: 'event:dumpAPoo', group: 'Events', label: 'Dump-a-poo', reward: 100 },
     { id: 'event:children', group: 'Events', label: 'Children fight the Grinch', reward: 100 },
     { id: 'event:furniture', group: 'Events', label: 'Ghost throws furniture', reward: 100 },
     { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
@@ -960,6 +961,7 @@
       emit(s, 'info', (manager?.role === 'manager' ? 'Manager' : 'Staff') + ' priority for elevator ' + e.id + ' ended.');
       return undefined;
     }
+
     const target = order.stage === 'ride' ? manager.liftTarget ?? order.destination : order.pickup;
     if (target !== null && target < 0) {
       const passengers = e.riders.map((id) => s.people.find((p) => p.id === id && !p.escortedBy)).filter(Boolean);
@@ -970,6 +972,7 @@
         emit(s, 'alarm', manager.role === 'manager' ? 'Manager priority ended: passengers cannot travel underground.' : 'Staff priority ended: passengers cannot travel underground.');
         return undefined;
       }
+
     }
     if (order.stage === 'ride') return target;
     if (e.riders.length < capacity(e)) return order.pickup;
@@ -980,6 +983,35 @@
     delete e.managerOverride;
     emit(s, 'alarm', manager.role === 'manager' ? 'Manager priority ended: the full elevator has no passenger destination to free a space.' : 'Staff priority ended: the full elevator has no passenger destination to free a space.');
     return undefined;
+  }
+  function priorityResponder(s, r) {
+    return ((r.kind === 'ambulance' && s.upgrades.medicalLiftPriority && ['travel', 'escort'].includes(r.phase)) ||
+      (r.kind === 'rescue' && s.upgrades.rescueLiftPriority && r.phase === 'travel')) &&
+      s.incidents.some((inc) => inc.id === r.inc && C.SERVICES[r.kind].handles.includes(inc.type));
+  }
+
+  function emergencyPriority(s, e) {
+    if ((!s.upgrades.medicalLiftPriority && !s.upgrades.rescueLiftPriority) ||
+        fireActive(s) || s.fireLockdown || powerOut(s) || !usable(e) || e.manualStop || e.held ||
+        (s.lovers?.lift === e.id && s.lovers.phase !== 'seeking')) return null;
+    const candidates = s.responders.filter((r) =>
+      priorityResponder(s, r) && r.liftId === e.id &&
+      (r.state === 'waitLift' || (r.state === 'riding' && e.riders.includes(r.id))) &&
+      Number.isInteger(r.liftTarget) && serves(e, r.liftTarget));
+    candidates.sort((a, b) => Number(b.state === 'riding') - Number(a.state === 'riding') || a.id - b.id);
+    const responder = candidates[0];
+    if (!responder) return null;
+    let target = responder.state === 'riding' ? responder.liftTarget : responder.floor;
+    const regularRiders = e.riders.some((id) => s.people.some((p) => p.id === id && !p.escortedBy));
+    const needsRoom = responder.state === 'waitLift' &&
+      e.riders.length + (responderPrisoner(s, responder) ? 2 : 1) > capacity(e);
+    if (needsRoom || (target < 0 && regularRiders)) {
+      const exits = e.riders.map((id) => overrideRiderDestination(s, e, id))
+        .filter((floor) => floor !== null && (!regularRiders || floor >= 0));
+      if (!exits.length) return null;
+      target = exits.reduce((best, floor) => Math.abs(floor - e.pos) < Math.abs(best - e.pos) ? floor : best);
+    }
+    return { responder, target };
   }
   function minPart(e) {
     return Math.min.apply(null, C.PARTS.map((p) => e.parts[p]));
@@ -2502,6 +2534,7 @@
           s.people.splice(s.people.indexOf(p), 1);
           addIncident(s, 'corpse', C.MIN_FLOOR, p.x, {
             victim: p.name, crewVictim: null, sceneVictim: true, timer: null,
+            shaftDropper: p.scorecarderShaft.dropper,
           });
           s.joyTotal += 50;
           s.stats.joyDay += 50;
@@ -3330,10 +3363,12 @@
     moved = moved || waitingToAlight;
     if (e.oos || e.possessed) return moved;
     const cap = capacity(e);
-    const priorityManager = e.managerOverride && s.crew.find((c) => c.id === e.managerOverride.manager);
+    const emergency = emergencyPriority(s, e);
+    const priorityManager = !emergency && e.managerOverride && s.crew.find((c) => c.id === e.managerOverride.manager);
     const boardingCrew = priorityManager ? [priorityManager, ...s.crew.filter((c) => c !== priorityManager)] : s.crew;
     for (const c of boardingCrew) {
       if (e.riders.length >= cap) break;
+      if (emergency) continue;
       if (e.managerOverride && (e.managerOverride.stage !== 'pickup' || c.id !== e.managerOverride.manager)) continue;
       if (!fireActive(s) && c.state === 'waitLift' && c.liftFloor === f && c.liftId === e.id) {
         if ((f === 0 || f === 1) && c.liftTarget === C.FLOORS - 1 && c.goal && c.goal.floor === C.FLOORS - 1) {
@@ -3357,8 +3392,9 @@
         if (s.upgrades.scales && e.riders.length === cap) emit(s, 'sfx', null, { sfx: 'overload' });
       }
     }
-    if (e.managerOverride) return moved;
-    for (const r of s.responders) {
+    if (e.managerOverride && !emergency) return moved;
+    const boardingResponders = emergency ? [emergency.responder] : s.responders;
+    for (const r of boardingResponders) {
       if (r.state !== 'waitLift' || r.floor !== f || r.liftId !== e.id || fireActive(s)) continue;
       const prisoner = responderPrisoner(s, r);
       if (e.riders.length + (prisoner ? 2 : 1) > cap) continue;
@@ -3371,6 +3407,7 @@
       addStop(e, r.liftTarget);
       moved = true;
     }
+    if (emergency) return moved;
     if (!e.service) {
       if (date && date.phase === 'seeking' && date.lift === e.id && f === 0 && !e.riders.length &&
           !fireActive(s) && !e.manualStop && date.ids.every((id) => {
@@ -3536,9 +3573,10 @@
       return;
     }
 
-    const managerPriority = fireActive(s) ? undefined : managerPriorityTarget(s, e);
     const privateRide = s.lovers?.lift === e.id && s.lovers.phase === 'riding';
-    const priority = privateRide ? s.lovers.destination : managerPriority;
+    const emergency = privateRide ? null : emergencyPriority(s, e);
+    const managerPriority = fireActive(s) || emergency ? undefined : managerPriorityTarget(s, e);
+    const priority = privateRide ? s.lovers.destination : emergency ? emergency.target : managerPriority;
     if (priority !== undefined && priority !== null) addStop(e, priority);
     if (priority !== undefined && priority !== null && e.phase === 'moving') {
       e.dir = Math.sign(priority - e.pos);
@@ -3552,7 +3590,7 @@
       if (e.held && e.riders.length === 0) return;
       if (priority === null) return;
       if (priority !== undefined) {
-        if (!privateRide && Math.round(e.pos) === priority && e.managerOverride.stage === 'pickup' &&
+        if (!privateRide && !emergency && Math.round(e.pos) === priority && e.managerOverride.stage === 'pickup' &&
             e.riders.length < capacity(e)) {
           const manager = s.crew.find((c) => c.id === e.managerOverride.manager);
           if (manager.state !== 'waitLift') return;
@@ -3566,7 +3604,7 @@
       e.pos = f;
       if (e.stops.indexOf(f) !== -1 && (priority === undefined || priority === f)) {
         if (priority === undefined || privateRide) e.stops.splice(e.stops.indexOf(f), 1);
-        if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === f) e.managerOverride.destination = null;
+        if (!emergency && e.managerOverride?.stage === 'ride' && e.managerOverride.destination === f) e.managerOverride.destination = null;
         if (e.summon === f) e.summon = null;
         // a full cab with nobody getting out here would just reopen forever
         const full = e.riders.length >= capacity(e);
@@ -3647,7 +3685,7 @@
         if (onFloorPassed(s, e, nf)) return;
         if (e.stops.indexOf(nf) !== -1 && (priority === undefined || priority === nf)) {
           if (priority === undefined || privateRide) e.stops.splice(e.stops.indexOf(nf), 1);
-          if (e.managerOverride?.stage === 'ride' && e.managerOverride.destination === nf) e.managerOverride.destination = null;
+          if (!emergency && e.managerOverride?.stage === 'ride' && e.managerOverride.destination === nf) e.managerOverride.destination = null;
           if (e.summon === nf) e.summon = null;
           e.parts.brakes = Math.max(0, e.parts.brakes - 0.12 * wearMult(s, e) * (1 - 0.12 * e.tuning.brakes));
           e.phase = 'opening';
@@ -6312,6 +6350,27 @@
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
       if (TOWER_ACTORS.includes(inc.type)) continue;
+      if (inc.dumpSplashT > 0) {
+        inc.dumpSplashT = Math.max(0, inc.dumpSplashT - dt);
+        if (!inc.dumpSplashT) delete inc.dumpSplashT;
+      }
+      if (inc.dumpFlight) {
+        if (inc.floor !== C.MIN_FLOOR || Math.abs(inc.x - doorX(C.ELEVATORS.findIndex((e) => e.service))) > 2 || inc.escortedBy) {
+          delete inc.dumpFlight;
+          emit(s, 'alarm', 'Dump-a-poo missed because the corpse moved.', { floor: inc.floor, x: inc.x, dumpLanded: inc.id });
+          continue;
+        }
+        inc.dumpFlight.t = Math.min(4, inc.dumpFlight.t + dt);
+        if (inc.dumpFlight.t >= 4) {
+          delete inc.dumpFlight;
+          inc.dumpDone = true;
+          inc.dumpSplashT = 1;
+          s.joyTotal += 1000;
+          s.stats.joyDay += 1000;
+          unlockAchievement(s, 'event:dumpAPoo');
+          emit(s, 'good', 'Dump-a-poo landed on the corpse: +1000 joy!', { floor: inc.floor, x: inc.x, dumpLanded: inc.id });
+        }
+      }
       if (inc.type === 'bum' && inc.bumShower && inc.knockoutT > 0) {
         Object.assign(inc.bumShower, { phase: 'done', timer: 0, queueOrder: null });
       }
@@ -6358,6 +6417,7 @@
           const x = inc.x;
           porkShaftImpact(s, x, inc.id);
           if (isPorkCorpse(inc)) {
+            inc.shaftDropper = inc.porkShaft.dropper;
             delete inc.porkShaft;
             inc.porkShaftDropped = true;
             s.joyTotal += 50;
@@ -6369,6 +6429,7 @@
           resolveIncident(s, inc, 'fell down the service shaft');
           const corpse = addIncident(s, 'corpse', C.MIN_FLOOR, x, {
             victim: C.INCIDENTS.porkhead.name, crewVictim: null, sceneVictim: true, timer: null, porkShaftDropped: true,
+            shaftDropper: inc.porkShaft.dropper,
           });
           retargetAttachedDynamite(s, inc, corpse);
           shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
@@ -7026,7 +7087,7 @@
       if (!status.ok) return status;
     }
     const needs = s.incidents
-      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && !i.porkShaft &&
+      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && !i.porkShaft && !i.dumpFlight &&
         !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
@@ -7304,9 +7365,10 @@
     if (changedFloor || r.state === 'idle') routeResponder(s, r);
     if (r.state === 'waitLift') {
       const e = elevById(s, r.liftId);
-      r.waitT = Math.min(T.responderLiftWaitSeconds, r.waitT + dt);
+      const waitLimit = priorityResponder(s, r) ? T.priorityResponderLiftWaitSeconds : T.responderLiftWaitSeconds;
+      r.waitT = Math.min(waitLimit, r.waitT + dt);
       if (!e || !usable(e) || e.held || e.manualStop || fireActive(s) || s.fireLockdown || powerOut(s) ||
-          r.waitT >= T.responderLiftWaitSeconds) {
+          r.waitT >= waitLimit) {
         Object.assign(r, { state: 'walk', via: 'stairs', wx: STAIRS_CX, liftId: null, liftTarget: null });
       } else crewHallCall(e, r.floor);
       return false;
@@ -8197,12 +8259,25 @@
   function crewArrived(s, c) {
     const g = c.goal;
     if (g?.intent?.type === 'bodySnatch') return;
+    if (g?.intent?.type === 'dumpAPoo') {
+      const target = s.incidents.find((inc) => inc.id === g.intent.id);
+      if (!dumpTarget(c, target)) {
+        clearCrewGoal(c);
+        emit(s, 'alarm', 'That corpse is no longer available for Dump-a-poo.');
+        return;
+      }
+      target.dumpFlight = { t: 0 };
+      c.dumpSitT = 1.5;
+      clearCrewGoal(c);
+      emit(s, 'info', c.name + ' drops a load down the shaft!', { floor: c.floor, x: c.x, dumpFocus: target.id });
+      return;
+    }
     if (g?.intent?.type === 'scorecarderShaft') {
       const target = s.people.find((p) => p.id === g.intent.id && p.scorecarder && p.state === 'knockedOut' &&
         !p.scorecarderShaft && !p.escortedBy && !policeHoldingPerson(s, p));
       if (target?.scorecarderCarrier === c.id) {
         delete target.scorecarderCarrier;
-        target.scorecarderShaft = { t: 0 };
+        target.scorecarderShaft = { t: 0, dropper: c.id };
         target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
         clearCrewGoal(c);
         emit(s, 'alarm', c.name + ' drops Scorecarder down the service shaft!',
@@ -8228,7 +8303,7 @@
       if (target.porkCarrier === c.id) {
         if (g.intent.type === 'porkShaft') {
           delete target.porkCarrier;
-          target.porkShaft = { t: 0 };
+          target.porkShaft = { t: 0, dropper: c.id };
           target.x = doorX(C.ELEVATORS.findIndex((e) => e.service));
           clearCrewGoal(c);
           emit(s, 'alarm', c.name + ' drops Porkhead down the service shaft!', { floor: target.floor, x: target.x, porkFallFocus: target.id });
@@ -9026,6 +9101,13 @@
   }
 
   // Context options for a tap/click at (floor, x) with crew member selected.
+  function dumpTarget(c, inc) {
+    return c.dumpAPoo && inc && inc.type === 'corpse' && inc.shaftDropper === c.id &&
+      inc.floor === C.MIN_FLOOR && Math.abs(inc.x - doorX(C.ELEVATORS.findIndex((e) => e.service))) <= 2 &&
+      !inc.dumpDone && !inc.dumpFlight && !inc.escortedBy &&
+      inc.responder === null && !inc.porkCarrier && !inc.porkShaft;
+  }
+
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
@@ -9135,6 +9217,8 @@
       .forEach((inc) => {
         const def = C.INCIDENTS[inc.type];
         const ok = canHelp(c, inc);
+        if (dumpTarget(c, inc)) out.push({ icon: '💩', label: 'Load a dump', floor, x: inc.x,
+          intent: { type: 'dumpAPoo', id: inc.id }, useful: true });
         if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion &&
             (HARASSER_TYPES.includes(inc.type) && inc.routine === 'eating' ||
               inc.type === 'bum' && inc.bumShower?.phase === 'eating' ||
@@ -9369,6 +9453,16 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'dumpAPoo') {
+      const inc = s.incidents.find((target) => target.id === action.intent.id);
+      if (s.over || s.won || s.dayEnded || !dumpTarget(c, inc)) {
+        emit(s, 'alarm', 'That corpse is no longer available for Dump-a-poo.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      return commandCrew(s, c.id, C.FLOORS - 1, doorX(C.ELEVATORS.findIndex((e) => e.service)),
+        { type: 'dumpAPoo', id: inc.id });
+    }
     if (action.intent?.type === 'scorecarderShaft') {
       const target = s.people.find((p) => p.id === action.intent.id && p.scorecarder &&
         p.state === 'knockedOut' && !p.scorecarderCarrier && !p.scorecarderShaft &&
@@ -9609,7 +9703,7 @@
   }
 
   const queueIntentFields = {
-    incident: ['id'], knockout: ['id'], knockoutPerson: ['id'], scorecarderShaft: ['id'], porkBin: ['id'], porkShaft: ['id'], use: ['inc', 'crew', 'elev'],
+    incident: ['id'], knockout: ['id'], knockoutPerson: ['id'], scorecarderShaft: ['id'], porkBin: ['id'], porkShaft: ['id'], dumpAPoo: ['id'], use: ['inc', 'crew', 'elev'],
     catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
@@ -9657,11 +9751,11 @@
   }
 
   function queuedActionAvailable(s, c, action) {
-    if (!validQueuedAction(action) || (c.survivalInstinct && action.floor === C.MIN_FLOOR)) return null;
+    if (!validQueuedAction(action) || (c.survivalInstinct && action.floor === C.MIN_FLOOR && action.intent?.type !== 'dumpAPoo')) return null;
     if (!action.intent) return action;
     const intent = action.intent;
     let target;
-    if (['incident', 'knockout', 'porkBin', 'porkShaft'].includes(intent.type) || (intent.type === 'use' && intent.inc)) {
+    if (['incident', 'knockout', 'porkBin', 'porkShaft', 'dumpAPoo'].includes(intent.type) || (intent.type === 'use' && intent.inc)) {
       target = s.incidents.find((inc) => inc.id === (intent.id || intent.inc) && !inc.hidden);
       if (!target) return null;
     } else if (intent.type === 'catchAnimal') target = s.people.find((p) => p.id === intent.person);
@@ -9675,12 +9769,12 @@
     else if (intent.type === 'heal' || (intent.type === 'use' && intent.crew)) target = s.crew.find((p) => p.id === intent.crew);
     else if (intent.type === 'reviveDaniel') target = danielKnockoutTarget(s, intent.kind, intent.id);
     else if (intent.type === 'reviveChildren') target = s.cryingChildren.find((p) => p.koId === intent.id && p.state === 'knockedOut');
-    const movingTypes = ['incident', 'knockout', 'knockoutPerson', 'scorecarderShaft', 'porkBin', 'porkShaft', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
+    const movingTypes = ['incident', 'knockout', 'knockoutPerson', 'scorecarderShaft', 'porkBin', 'porkShaft', 'dumpAPoo', 'catchAnimal', 'calmNpc', 'collectTip', 'collectCelebrityBag',
       'openGift', 'openTreeGift', 'heal', 'reviveDaniel', 'reviveChildren'];
     if ((movingTypes.includes(intent.type) || (intent.type === 'use' && (intent.inc || intent.crew))) && !target) return null;
     const floor = target ? target.floor : action.floor;
     const x = target ? target.x : action.x;
-    if (c.survivalInstinct && floor === C.MIN_FLOOR) return null;
+    if (c.survivalInstinct && floor === C.MIN_FLOOR && intent.type !== 'dumpAPoo') return null;
     const match = crewActions(s, c.id, floor, x).find((candidate) =>
       candidate.useful !== false && sameQueueIntent(intent, candidate.intent));
     if (!match) return null;
@@ -9817,6 +9911,10 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (c.dumpSitT > 0) {
+        c.dumpSitT = Math.max(0, c.dumpSitT - dt);
+        if (!c.dumpSitT) delete c.dumpSitT;
+      }
       if (c.showerVisit && c.showerVisit.phase !== 'travel' &&
           (c.state !== 'idle' || c.goal || c.exhausted || c.terror || c.hp <= 0 || heldHostage(s, c.id))) {
         delete c.showerVisit;
@@ -10814,6 +10912,17 @@
       s.money -= cost;
       c.multitasking = tier;
       if (tier === 1) c.multitaskingOn = true;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
+    if (key === 'dumpAPoo') {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      if (c.dumpAPoo) return { ok: false, msg: 'Already owned' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.dumpAPoo = true;
       unlockAchievement(s, 'upgrade:' + key);
       return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
     }
@@ -14970,6 +15079,8 @@
       (c.multitaskingOn || c.goalQueue.length === 0) && c.goalQueue.every(validQueuedAction) &&
       (c.blastRagT === undefined || (Number.isFinite(c.blastRagT) && c.blastRagT >= 0 && c.blastRagT <= 0.6)) &&
       (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
+      (c.dumpAPoo === undefined || typeof c.dumpAPoo === 'boolean') &&
+      (c.dumpSitT === undefined || Number.isFinite(c.dumpSitT) && c.dumpSitT > 0 && c.dumpSitT <= 1.5) &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
       (c.lootLustOn === undefined || (c.lootLust === true && typeof c.lootLustOn === 'boolean')) &&
       (c.carRespect === undefined || (c.role === 'manager' && [1, 2].includes(c.carRespect))) &&
@@ -15153,7 +15264,9 @@
         Number.isInteger(p.scorecarderCarrier) && s.crew.some((c) => c.id === p.scorecarderCarrier))) &&
       (p.scorecarderShaft === undefined || (p.scorecarder && p.state === 'knockedOut' && !p.scorecarderCarrier &&
         object(p.scorecarderShaft) && Number.isFinite(p.scorecarderShaft.t) &&
-        p.scorecarderShaft.t >= 0 && p.scorecarderShaft.t < 4)) &&
+        p.scorecarderShaft.t >= 0 && p.scorecarderShaft.t < 4 &&
+        (p.scorecarderShaft.dropper === undefined || Number.isInteger(p.scorecarderShaft.dropper) &&
+          p.scorecarderShaft.dropper > 0 && p.scorecarderShaft.dropper < s.nextId))) &&
       (p.scorecarderPotion === undefined || (p.scorecarder && object(p.scorecarderPotion) && p.dining &&
         ['toilet', 'fall'].includes(p.scorecarderPotion.phase) && typeof p.scorecarderPotion.burst === 'boolean' &&
         Number.isFinite(p.scorecarderPotion.trailT) && p.scorecarderPotion.trailT >= 0 && p.scorecarderPotion.trailT <= 1.2 &&
@@ -15327,9 +15440,16 @@
       (i.porkCarrier === undefined || ((i.type === 'porkhead' && i.knockoutT > 0 || isPorkCorpse(i)) &&
         Number.isInteger(i.porkCarrier) && s.crew.some((c) => c.id === i.porkCarrier))) &&
       (i.porkShaft === undefined || ((i.type === 'porkhead' && i.knockoutT > 0 || isPorkCorpse(i)) && !i.porkCarrier &&
-        object(i.porkShaft) && Number.isFinite(i.porkShaft.t) && i.porkShaft.t >= 0 && i.porkShaft.t < 4)) &&
+        object(i.porkShaft) && Number.isFinite(i.porkShaft.t) && i.porkShaft.t >= 0 && i.porkShaft.t < 4 &&
+        (i.porkShaft.dropper === undefined || Number.isInteger(i.porkShaft.dropper) &&
+          i.porkShaft.dropper > 0 && i.porkShaft.dropper < s.nextId))) &&
       (i.porkShaftDropped === undefined || (i.porkShaftDropped === true && i.type === 'corpse' &&
         i.sceneVictim && i.victim === C.INCIDENTS.porkhead.name)) &&
+      (i.shaftDropper === undefined || (i.type === 'corpse' && Number.isInteger(i.shaftDropper) && i.shaftDropper > 0 && i.shaftDropper < s.nextId)) &&
+      (i.dumpDone === undefined || (i.type === 'corpse' && i.shaftDropper && i.dumpDone === true)) &&
+      (i.dumpFlight === undefined || (i.type === 'corpse' && i.shaftDropper && !i.dumpDone &&
+        object(i.dumpFlight) && Number.isFinite(i.dumpFlight.t) && i.dumpFlight.t >= 0 && i.dumpFlight.t < 4)) &&
+      (i.dumpSplashT === undefined || (i.dumpDone && Number.isFinite(i.dumpSplashT) && i.dumpSplashT > 0 && i.dumpSplashT <= 1)) &&
       (i.porkInspect === undefined || (i.type === 'porkhead' && object(i.porkInspect) &&
         Object.keys(i.porkInspect).length === 3 && Number.isInteger(i.porkInspect.id) && i.porkInspect.id > 0 &&
         i.porkInspect.id < s.nextId && typeof i.porkInspect.vegan === 'boolean' &&
@@ -15474,7 +15594,7 @@
         (!r.scared || ['leaving', 'standby', 'departing'].includes(r.phase)))) &&
       (r.ghostFight === undefined || (r.kind === 'ghostbusters' && Number.isInteger(r.ghostFight) && r.ghostFight > 0)) &&
       ['idle', 'walk', 'waitLift', 'riding', 'stairs'].includes(r.state) &&
-      r.t >= 0 && r.work >= 0 && r.work <= (r.kind === 'vending' ? 5 : 4) + 1e-7 && r.waitT >= 0 && r.waitT <= T.responderLiftWaitSeconds + 1e-7 &&
+      r.t >= 0 && r.work >= 0 && r.work <= (r.kind === 'vending' ? 5 : 4) + 1e-7 && r.waitT >= 0 && r.waitT <= T.priorityResponderLiftWaitSeconds + 1e-7 &&
       Number.isInteger(r.floor) && r.floor >= C.MIN_FLOOR && r.stairsT >= 0 && r.stairsT < T.stairsSecondsPerFloor &&
       [-1, 0, 1].includes(r.stairsDir) &&
       (r.goal === null || (position(r.goal) && Number.isInteger(r.goal.floor) && r.goal.floor >= C.MIN_FLOOR &&

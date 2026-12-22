@@ -227,6 +227,21 @@
         renderer.focusFloor(ev.floor, ev.x);
         updateCctv();
       }
+      if (ev.dumpFocus && !state.over) {
+        tenantFocus = null;
+        trackedCrew = null;
+        trackedElevator = null;
+        trackedCctv = 'incident:' + ev.dumpFocus;
+        updateCrew();
+        updateElevators();
+        $('canvas-hint').textContent = locale.t('Following the falling poo down the service shaft.');
+        canvas.scrollIntoView({ block: 'nearest' });
+      }
+      if (ev.dumpLanded && trackedCctv === 'incident:' + ev.dumpLanded && !state.over) {
+        trackedCctv = null;
+        renderer.focusFloor(ev.floor, ev.x);
+        updateCctv();
+      }
       if (ev.scorecarderFallFocus && !state.over) {
         tenantFocus = null;
         trackedCrew = null;
@@ -1108,11 +1123,11 @@
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
-      const individual = key === 'survivalInstinct' || respect || key === 'lootLust' || !!multitaskingTier;
+      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || !!multitaskingTier;
       const patrolTraining = key === 'patrolSelfPreservation';
       const owned = patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
-        key === 'lootLust' ? trainee?.lootLust : individual ? trainee?.survivalInstinct : state.upgrades[key];
+        key === 'lootLust' ? trainee?.lootLust : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
@@ -1441,6 +1456,10 @@
   }
 
   function focusCctv(target) {
+    if (target.agent.dumpFlight) {
+      renderer.focusFloor(sim.porkShaftFloor(target.agent.dumpFlight.t), target.agent.x);
+      return true;
+    }
     if (target.agent.scorecarderShaft) {
       renderer.focusFloor(sim.porkShaftFloor(target.agent.scorecarderShaft.t), target.agent.x);
       return true;
@@ -2526,7 +2545,11 @@
       }
       const fallingPork = state.incidents.find((inc) => porkFallTime(inc) !== null);
       const fallingScorecarder = state.people.find((p) => p.scorecarderShaft);
-      if (fallingPork) {
+      const fallingDump = state.incidents.find((inc) => inc.dumpFlight);
+      if (fallingDump) {
+        trackedCctv = 'incident:' + fallingDump.id;
+        focusCctv({ agent: fallingDump, person: false });
+      } else if (fallingPork) {
         trackedCctv = 'incident:' + fallingPork.id;
         focusCctv({ agent: fallingPork, person: false });
       } else if (fallingScorecarder) {
@@ -2536,7 +2559,8 @@
       if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
       $('context-menu').hidden = true;
       $('event-log').innerHTML = '';
-      $('canvas-hint').textContent = fallingPork ? locale.t('Following Porkhead down the service shaft.') :
+      $('canvas-hint').textContent = fallingDump ? locale.t('Following the falling poo down the service shaft.') :
+        fallingPork ? locale.t('Following Porkhead down the service shaft.') :
         fallingScorecarder ? locale.t('Following Scorecarder down the service shaft.') :
         trackedCctv ? 'Following Silas Voss down the service shaft.' :
         'Save loaded and paused. Select a crew member, then click a floor to send them there.';

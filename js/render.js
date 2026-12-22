@@ -1213,7 +1213,7 @@
       face: c.face, profile: c.state === 'walk' || c.state === 'stairs',
       stairs: c.state === 'stairs',
       walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
-      lying: c.state === 'down', sitting: c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
+      lying: c.state === 'down', sitting: c.dumpSitT > 0 && c.state === 'idle' || c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     if (c.state === 'down') {
       drawFalling(ctx, c.x, y, knockoutAge,
@@ -2256,6 +2256,11 @@
       // incidents (ground layer)
       s.incidents.forEach((inc) => {
         if (inc.lift?.phase === 'riding') return;
+        if (inc.dumpFlight) {
+          const y = feetY(KOE.sim.porkShaftFloor(inc.dumpFlight.t)) - 5;
+          px(w, inc.x - 3, y - 3, 6, 5, '#704328');
+          px(w, inc.x - 2, y - 5, 4, 2, '#986038');
+        }
         const fighting = KOE.sim.battleWorkers(s, inc).length > 0;
         if (fighting) {
           w.save();
@@ -4450,6 +4455,15 @@
       }
       if (!(inc.type === 'towerSaboteur' && s.towerEncounter?.elapsed >= 42)) {
         drawStains(g, x, y, inc.stains, inc.type === 'cat', inc.type === 'corpse');
+      }
+      if (inc.dumpDone) {
+        px(g, x - 5, y - 5, 10, 4, '#704328');
+        px(g, x - 3, y - 7, 5, 3, '#986038');
+        for (let i = 0; i < 3; i++) px(g, x - 7 + i * 6, y - 10 - (Math.floor(t * 4) + i * 3) % 8, 2, 3, '#9aaf58');
+        if (inc.dumpSplashT > 0) {
+          const spread = Math.round((1 - inc.dumpSplashT) * 12);
+          for (let i = 0; i < 4; i++) px(g, x + (i % 2 ? spread : -spread), y - 4 - i * 2, 2, 2, '#986038');
+        }
       }
     }
 

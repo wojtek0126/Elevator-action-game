@@ -400,6 +400,7 @@ test('staff carry an unconscious Porkhead to the shaft, drop him, and the corone
   assert.ok(sawFall && corpse);
   assert.equal(corpse.floor, config.MIN_FLOOR);
   assert.equal(corpse.porkShaftDropped, true);
+  assert.equal(corpse.shaftDropper, worker.id);
   assert.equal(s.achievements.unlocked['event:porkDrop'], true);
   assert.ok(focus && landed, 'camera receives fall and impact events');
   assert.ok(blood >= 2);
