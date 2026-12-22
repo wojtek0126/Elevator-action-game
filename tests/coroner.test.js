@@ -13,6 +13,85 @@ function seriousInjury(s, role = 'janitor') {
   return { c, inc };
 }
 
+test('a visitor death adds 3000 SHP once and automatically secures and collects the body', () => {
+  let s = sim.createState(67);
+  s.money = 0;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  const p = sim.spawnPerson(s, 12, 0, 'regular');
+  Object.assign(p, { floor: 12, x: 320, state: 'injured' });
+  const injury = sim.addIncident(s, 'injury', 12, 320, {
+    victim: p.name, personVictim: p.id, severity: 'serious', timer: 0.01,
+  });
+  p.injury = injury.id;
+  const shp = s.shp;
+  advance(s, 0.05);
+  assert.equal(s.over, null);
+  assert.equal(s.shp, shp + 3000);
+  assert.ok(!s.people.includes(p));
+  let body = s.incidents.find((inc) => inc.visitorDeath);
+  assert.ok(body);
+  let police = s.responders.find((r) => r.kind === 'police');
+  let coroner = s.responders.find((r) => r.kind === 'coroner');
+  assert.equal(body.responder, coroner.id);
+  assert.ok(police.t <= 180 && coroner.t <= 180);
+  Object.assign(coroner, { phase: 'work', floor: body.floor, x: body.x });
+  advance(s, 5);
+  assert.equal(coroner.phase, 'work', 'coroner waits for police to secure the scene');
+  Object.assign(police, { phase: 'work', floor: body.floor, x: body.x });
+  advance(s, 3.1);
+  assert.equal(body.sceneSecured, true);
+  s = sim.deserialize(sim.serialize(s));
+  body = s.incidents.find((inc) => inc.visitorDeath);
+  coroner = s.responders.find((r) => r.kind === 'coroner');
+  advance(s, 4.1);
+  assert.equal(coroner.phase, 'escort');
+  assert.equal(body.escortedBy, coroner.id);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  Object.assign(coroner, { floor: config.MIN_FLOOR, x: pickupX(coroner), state: 'idle', goal: null });
+  advance(s, 0.05);
+  assert.ok(!s.incidents.includes(body));
+  assert.equal(s.over, null);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('automatic responders reach the top-floor scene within three minutes without lifts or money', () => {
+  const s = sim.createState(68);
+  s.money = 0;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  s.elevators.forEach((e) => { e.oos = true; });
+  sim.addIncident(s, 'injury', 29, 320, { victim: 'Visitor', severity: 'serious', timer: 0.01 });
+  advance(s, 0.05);
+  const responders = s.responders.filter((r) => r.visitorResponse);
+  let elapsed = 0;
+  for (; elapsed < 180 && responders.some((r) => r.phase === 'arriving'); elapsed += 0.25) advance(s, 0.25);
+  assert.ok(responders.every((r) => r.phase !== 'arriving'));
+  for (; elapsed < 180 && !(s.incidents.some((inc) => inc.sceneSecured) &&
+      responders.find((r) => r.kind === 'coroner').phase === 'work'); elapsed += 0.25) advance(s, 0.25);
+  assert.ok(s.incidents.some((inc) => inc.sceneSecured));
+  assert.equal(responders.find((r) => r.kind === 'coroner').phase, 'work');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  for (let t = 0; t < 180 && s.incidents.some((inc) => inc.visitorDeath); t += 0.25) advance(s, 0.25);
+  assert.ok(!s.incidents.some((inc) => inc.visitorDeath), 'body is transported to the vehicle');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('simultaneous visitor deaths each get an independent response and penalty', () => {
+  const s = sim.createState(69);
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  for (const [floor, victim] of [[4, 'Visitor A'], [5, 'Visitor B']]) {
+    sim.addIncident(s, 'injury', floor, 200, { victim, severity: 'serious', timer: 0.01 });
+  }
+  const shp = s.shp;
+  advance(s, 0.05);
+  assert.equal(s.shp, shp + 6000);
+  const bodies = s.incidents.filter((inc) => inc.visitorDeath);
+  assert.equal(bodies.length, 2);
+  for (const body of bodies) {
+    assert.deepEqual(s.responders.filter((r) => r.inc === body.id).map((r) => r.kind).sort(), ['coroner', 'police']);
+  }
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('manager death ends the game, but zero HP alone remains revivable', () => {
   const s = sim.createState(1);
   const { c, inc } = seriousInjury(s, 'manager');

@@ -1256,6 +1256,38 @@
     return true;
   }
 
+  function visitorDeath(s, person, victim, floor, x, injury) {
+    if (injury) {
+      releaseSnatchForIncident(s, injury);
+      clearIncidentAssignments(s, injury);
+      s.incidents.splice(s.incidents.indexOf(injury), 1);
+    }
+    if (person) {
+      if (s.lovers?.ids.includes(person.id)) releaseLovers(s);
+      for (const inc of s.incidents.filter((other) => other.person === person.id)) {
+        clearIncidentAssignments(s, inc);
+        s.incidents.splice(s.incidents.indexOf(inc), 1);
+      }
+      s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== person.id); });
+      s.people.splice(s.people.indexOf(person), 1);
+    }
+    const body = addIncident(s, 'corpse', floor, x, {
+      victim, sceneVictim: true, visitorDeath: true, timer: null,
+    });
+    for (const kind of ['police', 'coroner']) {
+      const r = {
+        id: s.nextId++, kind, inc: body.id, visitorResponse: true, phase: 'arriving',
+        t: C.SERVICES[kind].delay, floor: C.MIN_FLOOR, x: 0, work: 0,
+        state: 'idle', goal: null, liftId: null, liftTarget: null,
+        stairsT: 0, stairsDir: 0, waitT: 0,
+      };
+      r.x = responderVehicleX(r);
+      if (kind === 'coroner') body.responder = r.id;
+      s.responders.push(r);
+    }
+    emit(s, 'alarm', victim + ' died. Police and the coroner are on their way.', { floor, x });
+  }
+
   function randomFloorOfType(s, types) {
     const key = types.join(',');
     if (!tripFloorCache.has(key)) {
@@ -3843,7 +3875,7 @@
     unlockAchievement(s, 'incident:' + type);
     if (type === 'fire') syncFireLockdown(s);
     s.stats.incidentsDay++;
-    shitHappens(s, def.shp || 0, def.name);
+    shitHappens(s, inc.visitorDeath ? 3000 : def.shp || 0, inc.visitorDeath ? inc.victim + ' died' : def.name);
     let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
     if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
     if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' has a ' + inc.severity + ' injury on floor ' + floorLabel(floor) + '!';
@@ -3981,7 +4013,7 @@
     }
     if (inc.type === 'corpse') {
       s.crew = s.crew.filter((c) => c.id !== inc.crewVictim);
-      if (inc.sceneVictim && ['collected by the coroner', 'loaded into the Morgue Patrol pickup'].includes(how)) {
+      if (inc.sceneVictim && !inc.visitorDeath && ['collected by the coroner', 'loaded into the Morgue Patrol pickup'].includes(how)) {
         const rewards = { [C.INCIDENTS.santa.name]: 100, [C.INCIDENTS.grinch.name]: 500,
           [C.INCIDENTS.blobfish.name]: 250, [C.INCIDENTS.dick.name]: 250, [C.INCIDENTS.porkhead.name]: 1500 };
         const reward = rewards[inc.victim] ?? (Object.values(ALIEN_NAMES).includes(inc.victim) ? 200 : 0);
@@ -4108,7 +4140,7 @@
   }
 
   function isPorkCorpse(inc) {
-    return inc.type === 'corpse' && inc.sceneVictim && inc.victim === C.INCIDENTS.porkhead.name;
+    return inc.type === 'corpse' && inc.sceneVictim && !inc.visitorDeath && inc.victim === C.INCIDENTS.porkhead.name;
   }
 
   function porkShaftFloor(t) {
@@ -6863,8 +6895,10 @@
             if (p.kind === 'claustro') {
               p.trappedT = (p.trappedT || 0) + dt;
               if (p.trappedT >= C.PERSON_KINDS.claustro.trappedDeath) {
-                gameOver(s, 'death', p.name + ' (claustrophobic) died of a panic attack, trapped in elevator ' + e.id + '. Nobody came in time...', { x: doorX(e.idx), floor: e.pos });
-                return;
+                const location = { x: doorX(e.idx), floor: Math.round(e.pos) };
+                const text = p.name + ' died of a panic attack in elevator ' + e.id + '.';
+                if (!staffDeath(s, p, text, location)) visitorDeath(s, p, p.name, location.floor, location.x);
+                if (s.over) return;
               }
             }
           }
@@ -6946,7 +6980,7 @@
           if (victim?.staffId) {
             s.incidents.splice(s.incidents.indexOf(inc), 1);
             staffDeath(s, victim, text, { x: inc.x, floor: inc.floor });
-          } else gameOver(s, 'death', text + ' The police seal the building.', { x: inc.x, floor: inc.floor });
+          } else visitorDeath(s, victim, victim?.name || inc.victim, inc.floor, inc.x, inc);
         }
         break;
       case 'overheat':
@@ -7575,7 +7609,7 @@
     for (let i = s.responders.length - 1; i >= 0; i--) {
       const r = s.responders[i];
       if (r.loadT > 0) r.loadT = Math.max(0, r.loadT - dt);
-      if (['arriving', 'departing'].includes(r.phase)) {
+      if (['arriving', 'departing'].includes(r.phase) && !r.visitorResponse) {
         const manager = trafficManager(s, r);
         if (manager) r.trafficHold = manager.id;
         else delete r.trafficHold;
@@ -7681,7 +7715,8 @@
         continue;
       }
       let inc = s.incidents.find((other) => other.id === r.inc &&
-        (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained)));
+        (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained) ||
+          (r.visitorResponse && r.kind === 'police' && other.visitorDeath)));
       if (!inc && ['ghostbusters', 'firebrigade', 'bugpatrol', 'rodentcontrol', 'morguepatrol'].includes(r.kind) && !['leaving', 'box', 'escort'].includes(r.phase)) {
         inc = r.kind === 'ghostbusters' ? spectralTarget(s, r) :
           s.incidents.find((other) => C.SERVICES[r.kind].handles.includes(other.type) && other.responder === null &&
@@ -7790,6 +7825,7 @@
       r.phase = 'work';
       r.state = 'idle';
       r.goal = null;
+      if (r.visitorResponse && r.kind === 'coroner' && !inc.sceneSecured) continue;
       if (r.kind === 'police' && inc.type === 'santa') inc.santaWcT = 0;
       if (r.kind === 'police' && inc.detained) {
         capturePoliceTarget(s, r, inc);
@@ -7838,6 +7874,12 @@
       }
       const need = r.kind === 'police' ? T.policeCatchSeconds : inc.type === 'injury' ? 2 : 4;
       if (r.work < need - 1e-7) continue;
+      if (r.visitorResponse && r.kind === 'police') {
+        inc.sceneSecured = true;
+        Object.assign(r, { phase: 'leaving', work: 0 });
+        emit(s, 'info', 'Police secured the scene with yellow tape.', { floor: inc.floor, x: inc.x });
+        continue;
+      }
       if (r.kind === 'police') {
         if (inc.type === 'grinch') {
           if (rnd(s) >= 0.5) {
@@ -7859,11 +7901,12 @@
         continue;
       }
       if (['ambulance', 'coroner', 'morguepatrol'].includes(r.kind)) {
+        if (inc.visitorDeath) delete inc.sceneSecured;
         inc.escortedBy = r.id;
         inc.timer = null;
         clearIncidentAssignments(s, inc);
         Object.assign(r, { phase: 'escort', state: 'idle', goal: null, work: 0 });
-        if (r.kind === 'coroner' && inc.sceneVictim && inc.victim === C.INCIDENTS.porkhead.name && !inc.porkShaftDropped) {
+        if (r.kind === 'coroner' && inc.sceneVictim && !inc.visitorDeath && inc.victim === C.INCIDENTS.porkhead.name && !inc.porkShaftDropped) {
           r.porkDrop = { stage: 'roof', t: 0 };
         }
         syncPoliceEscort(s, r);
@@ -11560,10 +11603,7 @@
       if (fatal) {
         if (staffDeath(s, person, person.name + ' died during the police rescue.',
           { floor: person.floor, x: person.x })) return;
-        addIncident(s, 'corpse', person.floor, person.x,
-          { victim: person.name, sceneVictim: true, policeVictim: true, timer: null });
-        s.people.splice(s.people.indexOf(person), 1);
-        gameOver(s, 'death', person.name + ' died during the police rescue.', { floor: person.floor, x: person.x });
+        visitorDeath(s, person, person.name, person.floor, person.x);
         return;
       }
       Object.assign(person, { dining: null, seat: null, socialRemaining: 0, frozenBy: null, freezeT: 0 });
@@ -15530,10 +15570,12 @@
       (i.carAccident === undefined || (i.carAccident === true && i.type === 'injury' && i.floor === C.MIN_FLOOR &&
         i.severity === 'serious' && Number.isInteger(i.crewVictim) && !i.stabilized && Number.isFinite(i.timer))) &&
       (i.policeVictim === undefined || (i.policeVictim === true && i.sceneVictim === true && i.type === 'corpse')) &&
+      (i.visitorDeath === undefined || (i.visitorDeath === true && i.sceneVictim === true && i.type === 'corpse')) &&
+      (i.sceneSecured === undefined || (i.visitorDeath === true && i.sceneSecured === true && i.escortedBy === undefined)) &&
       (i.staffId === undefined || (validStaff && i.type === 'corpse' && i.sceneVictim === true &&
         s.staff.some((m) => m.id === i.staffId && m.dead && m.name === i.victim))) &&
       (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null &&
-        (i.staffId !== undefined || i.policeVictim === true || ['Silas Voss', 'Scorecarder', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
+        (i.staffId !== undefined || i.policeVictim === true || i.visitorDeath === true || ['Silas Voss', 'Scorecarder', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
       (i.type !== 'dispenserfault' || (Number.isInteger(i.dispenser) && s.dispensers?.[i.dispenser]?.broken === true &&
         s.dispensers[i.dispenser].floor === i.floor && s.dispensers[i.dispenser].x === i.x)) &&
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
@@ -15554,6 +15596,7 @@
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) &&
+      (r.visitorResponse === undefined || (r.visitorResponse === true && ['police', 'coroner'].includes(r.kind))) &&
       (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
       numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
       (Number.isFinite(r.inc) || (['vending', 'cleaning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&

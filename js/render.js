@@ -4089,7 +4089,13 @@
           text(g, 'PET', x - 5, y - 16, '#b7dfd8');
           break;
         case 'corpse':
-          if (inc.victim === 'Perveesaurus') {
+          if (inc.visitorDeath && inc.escortedBy) {
+            px(g, x - 9, y - 5, 18, 5, '#c7ced0');
+            px(g, x - 7, y - 6, 14, 1, '#e8eded');
+            px(g, x - 6, y - 3, 12, 1, '#858f92');
+          } else if (inc.visitorDeath) {
+            drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
+          } else if (inc.victim === 'Perveesaurus') {
             drawPerveesaurus(g, { state: 'dead', fallen: true }, t, x, y, 1);
           } else if (inc.victim === 'Doodlosaur') {
             drawDoodlosaur(g, { state: 'dead', fallen: true }, t, x, y, 1);
@@ -4101,7 +4107,13 @@
             px(g, x + 7, y - 4, 1, 1, '#000');
             px(g, x - 3, y - 2, 1, 1, '#000');
           } else drawHuman(g, x, y, [1, 1, 2], 'm', { lying: true, shirt: '#555866', pants: '#383844' });
-          if (inc.age >= T.corpseRotSeconds) {
+          if (inc.sceneSecured) {
+            px(g, x - 20, y - 12, 2, 12, '#5e6060');
+            px(g, x + 19, y - 12, 2, 12, '#5e6060');
+            px(g, x - 19, y - 11, 38, 3, '#ffdc33');
+            for (let stripe = 0; stripe < 6; stripe++) px(g, x - 17 + stripe * 6, y - 11, 2, 3, '#292929');
+          }
+          if (inc.age >= T.corpseRotSeconds && !inc.escortedBy) {
             for (let i = 0; i < 3; i++) {
               const flyX = x + Math.round(Math.sin(t * 9 + i * 2) * 9);
               const flyY = y - 6 - i * 3 + Math.round(Math.cos(t * 7 + i) * 2);

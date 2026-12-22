@@ -264,8 +264,9 @@ test('police breach rolls independently for each hostage, including fatal injury
     sim.step(s, 0.05, opts);
     const injured = [first, second].map((p) => p.state === 'injured');
     outcomes.add(injured.join(','));
-    if (s.over) {
+    if (s.incidents.some((inc) => inc.visitorDeath)) {
       outcomes.add('fatal');
+      assert.equal(s.over, null);
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     }
     assert.equal(a.hostage.hostageIds.length, 0);
