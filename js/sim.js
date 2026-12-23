@@ -423,6 +423,7 @@
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const SLIPPERY_NPCS = ['daniel', ...DANIEL_SPECIAL_INCIDENTS];
   const STAINABLE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', ...TOWER_ACTORS];
+  const FIRE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum'];
   const STAIN_TILE_WIDTH = 16;
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
   const crewBonusXpRequired = (c) => T.crewXpThresholds[crewLevelCap(c) - 1] - T.crewXpThresholds[crewLevelCap(c) - 2];
@@ -1424,7 +1425,7 @@
   }
 
   function walk(a, tx, speed, dt, s) {
-    if (s && a.kind !== 'firebrigade') {
+    if (s) {
       const fires = s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === a.floor);
       const inside = fires.find((inc) => Math.abs(a.x - inc.x) <= fireRadius(inc));
       if (inside) {
@@ -2638,7 +2639,7 @@
         if (p.vomitT < 1e-7) delete p.vomitT;
       }
       if (p.stains && !p.dining) startNPCWash(s, p);
-      if (p.terror || p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.state === 'injured' || p.state === 'knockedOut' || p.abandoned) continue;
+      if (p.burning || p.terror || p.escortedBy || policeHoldingPerson(s, p) || p.frozenBy || p.state === 'injured' || p.state === 'knockedOut' || p.abandoned) continue;
       if (p.dining?.washing) continue;
       if (!kd.animal && !p.dining && !p.litterT && ['walkIn', 'walkOut'].includes(p.state) &&
           Math.abs(p.x - C.BIN_X) < 55 && rnd(s) < dt / 10) {
@@ -2658,6 +2659,7 @@
     }
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
+      if (p.burning) continue;
       if (p.scorecarderCarrier || p.scorecarderShaft) continue;
       if (p.ratFleeT > 0 && (p.terror || p.escortedBy || p.abandoned || p.frozenBy || p.blastDead ||
           p.blastKoT > 0 || p.dining || heldHostage(s, p.id) ||
@@ -3981,6 +3983,20 @@
   function resolveIncident(s, inc, how, reviveInPlace = false) {
     const i = s.incidents.indexOf(inc);
     if (i === -1) return;
+    if (inc.type === 'injury' && inc.burnVictim) {
+      const victim = burnVictim(s, inc.burnVictim);
+      if (victim) {
+        delete victim.burnInjury;
+        victim.hp = Math.max(victim.hp, burnHealth(victim) * 0.7);
+        if (inc.burnVictim.kind === 'alien') {
+          victim.state = injurySeverity(inc) === 'serious' && !reviveInPlace ? 'hospital' : 'active';
+          victim.koT = 0;
+        }
+        if (inc.burnVictim.kind === 'incident' && injurySeverity(inc) === 'serious' && !reviveInPlace) {
+          resolveIncident(s, victim, 'taken to hospital');
+        }
+      }
+    }
     if (inc.type === 'roaches') {
       positiveTask(s, 50);
       unlockAchievement(s, 'roach:clear');
@@ -3999,7 +4015,7 @@
       const e = elevById(s, inc.lift.id);
       if (e) e.riders = e.riders.filter((id) => id !== inc.id);
     }
-    s.incidents.splice(i, 1);
+    s.incidents.splice(s.incidents.indexOf(inc), 1);
     if (inc.type === 'mess' && inc.kind === 'dirty shower') {
       const shower = s.showers.find((item) => item.floor === inc.floor);
       if (shower) shower.dirt = {};
@@ -4537,23 +4553,274 @@
     return inc.x + side * distance;
   }
 
-  function fightFire(s, crewId, incidentId) {
+  function firstBlockingFire(s, actor, x) {
+    return s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === actor.floor &&
+      Math.max(actor.x, x) >= inc.x - fireRadius(inc) && Math.min(actor.x, x) <= inc.x + fireRadius(inc))
+      .sort((a, b) => Math.abs(a.x - actor.x) - fireRadius(a) - Math.abs(b.x - actor.x) + fireRadius(b))[0];
+  }
+
+  function fireHeroLevel(actor) {
+    return actor?.rank ? 4 : actor?.fireHero || 0;
+  }
+
+  function startFireHero(s, id, incidentId) {
+    const actor = s.crew.find((c) => c.id === id) || patrolMember(s, id);
+    if (!actor || fireHeroLevel(actor) < 1) return { ok: false, msg: 'Train Fire Hero IQ Zero I first.' };
+    if (s.over || s.won || s.dayEnded || actor.hp <= 0 || actor.exhausted ||
+        ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(actor.state) ||
+        actor.rank && s.invasion?.patrol?.phase !== 'hunt' || actor.burning && fireHeroLevel(actor) < 4 ||
+        !actor.rank && heldHostage(s, actor.id)) {
+      return { ok: false, msg: 'That fire hero is unavailable.' };
+    }
+    if (actor.item && actor.item.type !== 'extinguisher') {
+      return { ok: false, msg: 'Drop or use the carried item before picking up an extinguisher.' };
+    }
+    const target = s.incidents.filter((inc) => inc.type === 'fire' && (incidentId === undefined || inc.id === incidentId))
+      .sort((a, b) => Math.abs(a.floor - actor.floor) * C.WORLD_W + Math.abs(a.x - actor.x) -
+        Math.abs(b.floor - actor.floor) * C.WORLD_W - Math.abs(b.x - actor.x))[0];
+    if (!target) return { ok: false, msg: 'No fire to extinguish.' };
+    if (actor.survivalInstinct && target.floor === C.MIN_FLOOR) return { ok: false, msg: 'Survival Instinct: this staff member avoids B2.' };
+    if (!actor.item && !actor.foamCharges && !s.fireExtinguishers.some((cabinet) => cabinet.stock)) {
+      return { ok: false, msg: 'That extinguisher cabinet is empty. Cabinets refill next shift.' };
+    }
+    if (actor.rank) {
+      releasePatrolCarrier(s, actor.id);
+      patrolDropHeld(s, actor);
+      actor.order = null;
+    } else {
+      releaseCrewService(s, actor, actor.task);
+      clearCrewGoal(actor);
+      actor.goalQueue = [];
+      actor.follow = null;
+    }
+    actor.fireJob = { floor: target.floor, x: target.x, progress: 0 };
+    return { ok: true, msg: 'Fire Hero ordered to fetch foam and tackle the selected fire area.' };
+  }
+
+  function updateFireHero(s, actor, dt) {
+    const job = actor.fireJob;
+    if (!job) return;
+    const stop = (message) => { delete actor.fireJob; emit(s, 'info', actor.name + ': ' + message); };
+    if (actor.hp <= 0 || actor.exhausted || actor.burning && fireHeroLevel(actor) < 4) {
+      stop('Fire Hero order stopped.');
+      return;
+    }
+    const targets = s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === job.floor && Math.abs(inc.x - job.x) <= 64)
+      .sort((a, b) => Math.abs(a.x - actor.x) - Math.abs(b.x - actor.x));
+    if (!targets.length) { stop('Selected fire area is clear.'); return; }
+    if (!actor.rank) {
+      if (actor.goal || !['idle', 'walk'].includes(actor.state)) return;
+      const result = actor.item?.type === 'extinguisher' ? fightFire(s, actor.id, targets[0].id, true) :
+        pickFireExtinguisher(s, actor.id);
+      if (result.ok) actor.fireJob = job;
+      else stop(result.msg);
+      return;
+    }
+    if (!actor.foamCharges) {
+      const cabinet = s.fireExtinguishers.filter((c) => c.stock)
+        .sort((a, b) => Math.abs(a.floor - actor.floor) * C.WORLD_W + Math.abs(a.x - actor.x) -
+          Math.abs(b.floor - actor.floor) * C.WORLD_W - Math.abs(b.x - actor.x))[0];
+      if (!cabinet) { stop('No stocked extinguisher cabinet remains.'); return; }
+      if (patrolMoveTo(s, actor, cabinet.floor, cabinet.x, dt)) {
+        cabinet.stock = 0;
+        actor.foamCharges = C.ITEMS.extinguisher.uses;
+      }
+      return;
+    }
+    let target = targets[0];
+    if (actor.floor === target.floor) target = firstBlockingFire(s, actor, target.x) || target;
+    if (job.target !== target.id) { job.target = target.id; job.progress = 0; }
+    if (!patrolMoveTo(s, actor, target.floor, fireAttackX(actor, target), dt)) return;
+    actor.face = Math.sign(target.x - actor.x) || 1;
+    job.progress += dt;
+    if (job.progress < C.EXTINGUISH_SECONDS - 1e-7) return;
+    actor.foamCharges--;
+    target.intensity--;
+    target.growT = target.spreadT = 0;
+    target.foamT = 3;
+    job.progress = 0;
+    if (target.intensity <= 0) resolveIncident(s, target, 'foamed out by ' + actor.name);
+  }
+
+  function fightFire(s, crewId, incidentId, singleCharge = false) {
     const c = s.crew.find((person) => person.id === crewId);
+    if (fireHeroLevel(c) >= 1 && !singleCharge) return startFireHero(s, crewId, incidentId);
     if (!c || !c.item || c.item.type !== 'extinguisher') return { ok: false, msg: 'Pick up a fire extinguisher first.' };
     if (s.over || s.won || s.dayEnded || c.exhausted ||
         ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) return { ok: false, msg: 'That staff member is unavailable.' };
     const fires = s.incidents.filter((inc) => inc.type === 'fire' && (incidentId === undefined || inc.id === incidentId));
     fires.sort((a, b) => Math.abs(a.floor - c.floor) - Math.abs(b.floor - c.floor) || Math.abs(a.x - c.x) - Math.abs(b.x - c.x));
-    const fire = fires[0];
+    let fire = fires[0];
     if (!fire) return { ok: false, msg: 'No fire to extinguish.' };
+    if (fire.floor === c.floor) fire = firstBlockingFire(s, c, fire.x) || fire;
     releaseCrewService(s, c, c.task);
     commandCrew(s, c.id, fire.floor, fireAttackX(c, fire), { type: 'use', inc: fire.id });
     return { ok: true, msg: 'Approaching the fire from foam-spraying distance.' };
   }
 
+  function burnVictim(s, ref) {
+    if (!ref) return null;
+    return (ref.kind === 'person' ? s.people : ref.kind === 'alien' ? s.invasion?.aliens :
+      ref.kind === 'incident' ? s.incidents : ref.kind === 'crew' ? s.crew :
+        ref.kind === 'patrol' ? s.invasion?.patrol?.members : [])?.find((a) => a.id === ref.id) || null;
+  }
+
+  function fireCasualties(s) {
+    return s.people.filter((p) => !p.blastDead && !p.escortedBy && !heldHostage(s, p.id) &&
+      !['riding', 'trapped', 'stairs', 'done'].includes(p.state))
+      .map((actor) => ({ actor, ref: { kind: 'person', id: actor.id } }))
+      .concat((s.invasion?.aliens || []).filter((a) => aliveAlien(a) && !a.heldBy && !a.inBin && !a.shaftDrop &&
+        a.lift?.phase !== 'riding' && !['drop', 'surrender'].includes(a.mode))
+        .map((actor) => ({ actor, ref: { kind: 'alien', id: actor.id } })))
+      .concat(s.incidents.filter((inc) => FIRE_NPCS.includes(inc.type) && !inc.hidden && !inc.escortedBy &&
+        !inc.detained && inc.lift?.phase !== 'riding' && !(inc.mode === 'stairs' && inc.stairsT > 0))
+        .map((actor) => ({ actor, ref: { kind: 'incident', id: actor.id } })))
+      .concat(s.crew.filter((c) => !c.escortedBy && !['dead', 'hidden', 'hospital', 'riding', 'stairs', 'sleeping', 'trapped'].includes(c.state) &&
+        !heldHostage(s, c.id)).map((actor) => ({ actor, ref: { kind: 'crew', id: actor.id } })))
+      .concat((s.invasion?.patrol?.members || []).filter((m) => m.state === 'active' && !m.aboard &&
+        !m.draggedBy && m.lift?.phase !== 'riding').map((actor) => ({ actor, ref: { kind: 'patrol', id: actor.id } })));
+  }
+
+  function burnName(actor) {
+    return actor.name || ALIEN_NAMES[actor.type] || C.INCIDENTS[actor.type]?.name || 'Casualty';
+  }
+
+  function burnHealth(actor) {
+    if (actor.role) return crewMax(actor);
+    if (actor.rank) return actor.maxHp;
+    return C.PERSON_KINDS[actor.kind] ? (actor.scorecarder ? 45 : 100) :
+      SHOOTABLE_NPC_HP[actor.type] || (actor.type === 'doodlosaur' ? T.curiousHp :
+        actor.type === 'perveesaurus' ? T.perveesaurusHp : actor.type === 'suckodoodler' ? 70 :
+          Object.hasOwn(ALIEN_NAMES, actor.type) ? T.alienHp : 100);
+  }
+
+  function damageBurnVictim(actor, amount) {
+    actor.hp = Math.max(0, (actor.hp ?? burnHealth(actor)) - amount);
+    if (actor.hp < 1e-7) actor.hp = 0;
+  }
+
+  function igniteActor(s, kind, id) {
+    const ref = { kind, id };
+    const match = fireCasualties(s).find((entry) => entry.ref.kind === kind && entry.ref.id === id);
+    if (!match) return null;
+    const a = match.actor;
+    const existing = s.incidents.find((inc) => inc.type === 'burning' && inc.burnVictim.kind === kind && inc.burnVictim.id === id);
+    if (existing) return existing;
+    if (s.lovers?.ids.includes(id)) releaseLovers(s);
+    a.hp = a.hp ?? burnHealth(a);
+    a.burning = true;
+    a.burned = true;
+    delete a.terror;
+    a.seat = null;
+    a.socialRemaining = 0;
+    a.frozenBy = null;
+    a.freezeT = 0;
+    if (kind === 'person') {
+      a.dining = null;
+      delete a.ratFleeT;
+      delete a.ratFleeX;
+    }
+    if (kind === 'alien') {
+      releaseHostages(s, a, 'freed');
+      a.beam = null;
+      delete a.pervConversation;
+    }
+    if (kind === 'crew' && fireHeroLevel(a) < 4) {
+      releaseCrewService(s, a, a.task);
+      clearCrewGoal(a);
+      a.goalQueue = [];
+      a.follow = null;
+      delete a.fireJob;
+    }
+    const inc = addIncident(s, 'burning', a.floor, a.x, {
+      burnVictim: ref, victim: burnName(a), panicX: clamp(a.x + (rnd(s) < 0.5 ? -70 : 70), 4, C.WORLD_W - 4),
+      contactT: 0, spreadT: 0, rollElapsed: 0,
+    });
+    emit(s, 'alarm', inc.victim + ' is on fire! Use an extinguisher or call the Fire Brigade.', { floor: a.floor, x: a.x });
+    return inc;
+  }
+
+  function burnInjury(s, a, ref) {
+    let injury = s.incidents.find((inc) => inc.type === 'injury' &&
+      (inc.id === a.burnInjury || ref.kind === 'person' && inc.personVictim === a.id ||
+        ref.kind === 'crew' && inc.crewVictim === a.id));
+    const severity = a.hp <= 0 ? 'serious' : a.hp < burnHealth(a) * 0.7 ? 'medium' : 'light';
+    if (!injury) {
+      injury = addIncident(s, 'injury', a.floor, a.x, {
+        severity, victim: burnName(a) + ' (burns)', burnVictim: { ...ref },
+        ...(ref.kind === 'person' ? { personVictim: a.id } : {}),
+        ...(ref.kind === 'crew' ? { crewVictim: a.id } : {}),
+      });
+    } else {
+      injury.burnVictim = { ...ref };
+      if (severity === 'medium' && injurySeverity(injury) === 'light') injury.severity = 'medium';
+      if (severity === 'serious') {
+        injury.severity = 'serious';
+        injury.stabilized = false;
+        injury.timer = C.INCIDENTS.injury.deadline;
+        injury.progress = 0;
+      }
+    }
+    if (a.burning && severity === 'serious') injury.timer = Math.min(injury.timer, T.burningDeathSeconds);
+    a.burnInjury = injury.id;
+    if (ref.kind === 'person') {
+      delete a.knockoutT;
+      delete a.knockoutState;
+      delete a.knockoutCause;
+      a.state = 'injured';
+      a.injury = injury.id;
+    } else if (ref.kind === 'alien' && a.state !== 'ko') {
+      knockOutAlien(s, a, burnName(a) + ' collapsed from burns. Send medical help.');
+    } else if (ref.kind === 'crew' && a.hp <= 0) {
+      releaseCrewService(s, a, a.task);
+      clearCrewGoal(a);
+      Object.assign(a, { state: 'down', task: null, follow: null, exhausted: false, sleepRemaining: 0, seat: null });
+      delete a.fireJob;
+    }
+    return injury;
+  }
+
+  function collapseBurnVictim(s, a, ref) {
+    if (a.hp <= 0 && !s.incidents.some((inc) => inc.id === a.burnInjury && injurySeverity(inc) === 'serious')) {
+      burnInjury(s, a, ref);
+    }
+  }
+
+  function extinguishCasualty(s, inc) {
+    const a = burnVictim(s, inc.burnVictim);
+    if (a) {
+      delete a.burning;
+      a.burned = false;
+      a.fireExposure = 0;
+      const injury = burnInjury(s, a, inc.burnVictim);
+      if (injury.severity === 'serious') injury.timer = C.INCIDENTS.injury.deadline;
+    }
+    resolveIncident(s, inc, 'extinguished with foam');
+  }
+
+  function clearBurning(s, actor) {
+    delete actor.burning;
+    actor.burned = false;
+    for (const inc of s.incidents.filter((inc) => inc.type === 'burning' && burnVictim(s, inc.burnVictim) === actor)) {
+      resolveIncident(s, inc);
+    }
+  }
+
+  function cleanupBurnCasualties(s) {
+    for (const inc of s.incidents.filter((inc) => inc.type === 'burning' || inc.burnVictim)) {
+      const a = burnVictim(s, inc.burnVictim);
+      if (a && !a.blastDead && !['dead', 'arrested', 'departed', 'hospital'].includes(a.state)) continue;
+      if (a) {
+        delete a.burning;
+        delete a.burnInjury;
+      }
+      resolveIncident(s, inc);
+    }
+  }
+
   function burnCrossingAgents(s, dt, before) {
     const fires = s.incidents.filter((inc) => inc.type === 'fire');
-    for (const a of s.crew.concat(s.people)) {
+    for (const a of s.crew) {
       if (a.blastDead || heldHostage(s, a.id)) continue;
       const protectedState = a.escortedBy || ['riding', 'trapped', 'stairs', 'dead', 'hidden', 'hospital', 'sleeping', 'done'].includes(a.state);
       const old = before.get(a.id);
@@ -4562,40 +4829,94 @@
         Math.max(x0, a.x) >= inc.x - fireRadius(inc) && Math.min(x0, a.x) <= inc.x + fireRadius(inc));
       if (!fire) {
         a.burned = false;
-        if (!a.role) a.fireExposure = 0;
         continue;
       }
-      if (a.role) {
-        if (a.state === 'down') continue;
-        a.hp = Math.max(0, a.hp - T.fireCrewDamagePerSecond * dt);
-        a.hurt = 1;
-        if (!a.burned) emit(s, 'alarm', a.name + ' crossed the flames! Move away or use foam.');
-        a.burned = true;
-      } else {
-        a.burned = true;
-        if (a.state === 'injured') continue;
+      if (!a.burned) emit(s, 'alarm', a.name + ' crossed the flames! Move away or use foam.');
+      a.burned = true;
+    }
+    const casualties = fireCasualties(s);
+    for (const { actor: a, ref } of casualties) {
+      if (a.fireRollT > 0) a.fireRollT = Math.max(0, a.fireRollT - dt);
+      const old = before.get(a.id);
+      const x0 = old && old.floor === a.floor && !['riding', 'stairs', 'trapped'].includes(old.state) ? old.x : a.x;
+      const exposed = fires.some((fire) => fire.floor === a.floor &&
+        Math.max(x0, a.x) >= fire.x - fireRadius(fire) && Math.min(x0, a.x) <= fire.x + fireRadius(fire));
+      a.burned = exposed || !!a.burning;
+      if (exposed) {
         a.fireExposure = Math.min(5, (a.fireExposure || 0) + dt);
-        if (a.fireExposure < 5 - 1e-7) continue;
-        if (C.PERSON_KINDS[a.kind]?.animal) {
-          killAnimal(s, a);
-          continue;
+        const damage = a.role || a.rank ? T.fireCrewDamagePerSecond : T.fireNpcDamagePerSecond;
+        damageBurnVictim(a, damage * dt);
+        if (a.role) a.hurt = 1;
+        if (!a.burning && rnd(s) < 1 - Math.exp(-T.fireIgnitionRate * dt)) igniteActor(s, ref.kind, a.id);
+        if (C.PERSON_KINDS[a.kind]?.animal && a.hp <= 0) killAnimal(s, a);
+        else collapseBurnVictim(s, a, ref);
+      } else if (!a.burning && a.fireExposure > 0) {
+        a.fireExposure = 0;
+        if (!C.PERSON_KINDS[a.kind]?.animal) burnInjury(s, a, ref);
+      }
+    }
+    for (const inc of s.incidents.filter((inc) => inc.type === 'burning')) {
+      const a = burnVictim(s, inc.burnVictim);
+      if (!a || a.blastDead || ['dead', 'arrested', 'departed', 'hospital'].includes(a.state)) {
+        if (a) delete a.burning;
+        resolveIncident(s, inc);
+        continue;
+      }
+      const exposed = fires.some((fire) => fire.floor === a.floor && Math.abs(a.x - fire.x) <= fireRadius(fire));
+      if (!exposed) damageBurnVictim(a, T.burningDamagePerSecond * dt);
+      if (C.PERSON_KINDS[a.kind]?.animal && a.hp <= 0) {
+        clearBurning(s, a);
+        killAnimal(s, a);
+        continue;
+      }
+      collapseBurnVictim(s, a, inc.burnVictim);
+      const hero = fireHeroLevel(a);
+      if (hero >= 2 && a.hp > 0 && a.state !== 'knockedOut' && a.state !== 'ko') {
+        inc.rollElapsed = (inc.rollElapsed || 0) + dt;
+        if (inc.rollElapsed >= 3 - 1e-7) {
+          inc.rollElapsed = 0;
+          a.fireRollT = 0.6;
+          if (rnd(s) < [0, 0, 0.2, 0.4, 0.65][hero]) {
+            extinguishCasualty(s, inc);
+            continue;
+          }
         }
-        delete a.knockoutT;
-        delete a.knockoutState;
-        delete a.knockoutCause;
-        const visitor = s.incidents.find((inc) => ['drunk', 'drugvisitor', 'furious'].includes(inc.type) && inc.person === a.id);
-        if (visitor && visitor.type === 'drugvisitor') {
-          visitor.mode = 'roaming';
-          visitor.sitT = 0;
+      }
+      const foamed = s.crew.some((c) => c.item?.type === 'extinguisher' && c.state === 'idle' &&
+        c.goal?.intent?.type === 'use' && c.goal.intent.inc === inc.id && c.goal.intent.progress !== undefined &&
+        c.floor === a.floor && Math.abs(c.x - a.x) <= 64) ||
+        s.responders.some((r) => r.kind === 'firebrigade' && r.inc === inc.id && r.phase === 'work' &&
+          r.floor === a.floor && Math.abs(r.x - a.x) <= 64);
+      if (hero < 4 && a.hp > 0 && !a.burnInjury && a.state !== 'knockedOut' && a.state !== 'ko' &&
+          !(a.knockoutT > 0) && !foamed) {
+        if (walk(a, inc.panicX, T.walkSpeed * 1.8, dt, s)) {
+          inc.panicX = clamp(a.x + (a.x < C.WORLD_W / 2 ? 80 : -80), 4, C.WORLD_W - 4);
         }
-        a.frozenBy = null;
-        a.freezeT = 0;
-        a.scared = 1;
-        const inc = addIncident(s, 'injury', a.floor, a.x, {
-          severity: 'serious', personVictim: a.id, victim: a.name + ' (serious burns)',
-        });
-        a.state = 'injured';
-        a.injury = inc.id;
+      }
+      inc.floor = a.floor;
+      inc.x = a.x;
+      inc.contactT += dt;
+      if (inc.contactT >= T.burningContactSeconds - 1e-7) {
+        inc.contactT = 0;
+        for (const other of casualties) {
+          const b = other.actor;
+          if (b === a || b.blastDead || b.floor !== a.floor || Math.abs(b.x - a.x) > 12) continue;
+          damageBurnVictim(b, T.burningDamagePerSecond);
+          if (rnd(s) < 0.25) igniteActor(s, other.ref.kind, b.id);
+          if (C.PERSON_KINDS[b.kind]?.animal && b.hp <= 0) {
+            clearBurning(s, b);
+            killAnimal(s, b);
+          } else collapseBurnVictim(s, b, other.ref);
+        }
+      }
+      inc.spreadT += dt;
+      if (inc.spreadT >= T.burningSpreadSeconds - 1e-7) {
+        inc.spreadT = 0;
+        if (rnd(s) < 0.35 && !s.incidents.some((fire) => fire.type === 'fire' &&
+            fire.floor === a.floor && Math.abs(fire.x - a.x) < 48)) {
+          addIncident(s, 'fire', a.floor, clamp(Math.round(a.x / 24) * 24, 4, C.WORLD_W - 4),
+            { source: 'burning', cause: 'A burning casualty ignited the floor.' });
+        }
       }
     }
   }
@@ -6387,6 +6708,8 @@
     }
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
+      if (inc.type === 'burning' || FIRE_NPCS.includes(inc.type) && (inc.burning || inc.burnInjury)) continue;
+      if (inc.person !== undefined && s.people.some((p) => p.id === inc.person && (p.burning || p.burnInjury))) continue;
       if (TOWER_ACTORS.includes(inc.type)) continue;
       if (inc.dumpSplashT > 0) {
         inc.dumpSplashT = Math.max(0, inc.dumpSplashT - dt);
@@ -6424,6 +6747,13 @@
             continue;
           }
         } else delete inc.fireExposure;
+      }
+      if (STAINABLE_NPCS.includes(inc.type) && !inc.hidden && !inc.escortedBy &&
+          !(inc.knockoutT > 0) && inc.lift?.phase !== 'riding' &&
+          s.incidents.some((fire) => fire.type === 'fire' && fire.floor === inc.floor &&
+            Math.abs(inc.x - fire.x) <= fireRadius(fire))) {
+        walk(inc, inc.x, T.walkSpeed, dt, s);
+        continue;
       }
       if (inc.blastRagT > 0) inc.blastRagT = Math.max(0, inc.blastRagT - dt);
       if (inc.blastKoT > 0) {
@@ -6812,6 +7142,13 @@
         }
       }
       if (inc.type === 'injury') {
+        if (inc.burnVictim && burnVictim(s, inc.burnVictim)?.burning) {
+          if (inc.timer !== null) {
+            inc.timer = Math.max(0, inc.timer - dt);
+            if (inc.timer <= 0) deadline(s, inc);
+          }
+          continue;
+        }
         if (injurySeverity(inc) === 'light' && Math.floor((inc.age - dt) / 20) < Math.floor(inc.age / 20)) {
           shitHappens(s, 1, inc.victim + ' is still waiting for help');
         }
@@ -6963,6 +7300,32 @@
     switch (inc.type) {
       case 'injury':
         clearIncidentAssignments(s, inc);
+        if (inc.burnVictim && !['person', 'crew'].includes(inc.burnVictim.kind)) {
+          const victim = burnVictim(s, inc.burnVictim);
+          if (victim) {
+            delete victim.burnInjury;
+            clearBurning(s, victim);
+            if (inc.burnVictim.kind === 'alien') {
+              killAlien(s, victim, 'died from burns');
+              s.incidents.splice(s.incidents.indexOf(inc), 1);
+            } else if (inc.burnVictim.kind === 'patrol') {
+              killPatrolMember(s, victim);
+              s.incidents.splice(s.incidents.indexOf(inc), 1);
+            } else {
+              clearIncidentAssignments(s, victim);
+              s.incidents.splice(s.incidents.indexOf(victim), 1);
+              visitorDeath(s, null, burnName(victim), inc.floor, inc.x, inc);
+            }
+          }
+          break;
+        }
+        if (inc.burnVictim) {
+          const victim = burnVictim(s, inc.burnVictim);
+          if (victim) {
+            clearBurning(s, victim);
+            delete victim.burnInjury;
+          }
+        }
         if (inc.crewVictim !== null) {
           const c = s.crew.find((x) => x.id === inc.crewVictim);
           if (!c) {
@@ -7129,7 +7492,7 @@
     const needs = s.incidents
       .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && !i.porkShaft && !i.dumpFlight &&
         !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
-        (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
+        (kind !== 'ambulance' || injurySeverity(i) === 'serious' && !burnVictim(s, i.burnVictim)?.burning))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
     if (targetId !== undefined && ['bugpatrol', 'rodentcontrol'].includes(kind)) {
       const selected = needs.findIndex((inc) => inc.id === targetId);
@@ -7268,7 +7631,8 @@
   }
 
   function revivableCrew(s, c, inc) {
-    return inc.type === 'injury' && !inc.carAccident && !inc.stabilized && inc.crewVictim !== c.id &&
+    return inc.type === 'injury' && !burnVictim(s, inc.burnVictim)?.burning &&
+      !inc.carAccident && !inc.stabilized && inc.crewVictim !== c.id &&
       s.crew.some((victim) => victim.id === inc.crewVictim && !['dead', 'hidden', 'hospital', 'sleeping'].includes(victim.state));
   }
 
@@ -7368,7 +7732,7 @@
     }
     if (['ambulance', 'coroner', 'morguepatrol'].includes(r.kind)) {
       const victim = s.people.find((p) => p.id === inc.personVictim) ||
-        s.crew.find((c) => c.id === inc.crewVictim);
+        s.crew.find((c) => c.id === inc.crewVictim) || burnVictim(s, inc.burnVictim);
       if (victim) {
         victim.floor = r.floor;
         victim.x = inc.x;
@@ -7615,6 +7979,70 @@
     return ['arriving', 'departing'].includes(r.phase) && (patrolBlocksTraffic(s) || !!trafficManager(s, r));
   }
 
+  function updateFirefighter(s, r, dt) {
+    if (r.phase === 'arriving') {
+      r.t = Math.max(0, r.t - dt);
+      if (r.t === 0) r.phase = 'travel';
+      return;
+    }
+    let target = s.incidents.find((inc) => inc.id === r.inc && ['fire', 'burning'].includes(inc.type));
+    if (!['leaving', 'departing'].includes(r.phase)) {
+      const available = s.incidents.filter((inc) => ['fire', 'burning'].includes(inc.type) &&
+        (inc.responder === null || inc.responder === r.id));
+      available.sort((a, b) => (a.type === 'burning' ? 0 : 1) - (b.type === 'burning' ? 0 : 1) ||
+        Math.abs(a.floor - r.floor) * C.WORLD_W + Math.abs(a.x - r.x) -
+        Math.abs(b.floor - r.floor) * C.WORLD_W - Math.abs(b.x - r.x));
+      let next = available.find((inc) => inc.type === 'burning') || target || available[0];
+      if (next && r.floor === next.floor) {
+        const barrier = firstBlockingFire(s, r, next.type === 'fire' ? next.x : fireRescueX(r, next));
+        if (barrier) next = barrier;
+      }
+      if (next !== target) {
+        if (target?.responder === r.id) target.responder = null;
+        r.work = 0;
+        r.phase = 'travel';
+        target = next;
+      }
+      if (target) {
+        r.inc = target.id;
+        if (target.responder === null) target.responder = r.id;
+      } else {
+        Object.assign(r, { phase: 'leaving', work: 0 });
+      }
+    }
+    if (r.phase === 'leaving') {
+      if (travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt)) {
+        Object.assign(r, { phase: 'departing', t: 2, goal: null });
+      }
+      return;
+    }
+    const x = target.type === 'fire' ? fireAttackX(r, target) : fireRescueX(r, target);
+    const inRange = target.type === 'burning' ? Math.abs(r.x - target.x) <= 56 : Math.abs(r.x - x) <= 1;
+    if (r.floor !== target.floor || !inRange || ['riding', 'stairs', 'waitLift'].includes(r.state)) {
+      r.phase = 'travel';
+      r.work = 0;
+      travelResponder(s, r, target.floor, x, dt);
+      return;
+    }
+    Object.assign(r, { phase: 'work', state: 'idle', goal: null, face: Math.sign(target.x - r.x) || 1 });
+    r.work += dt;
+    if (r.work < C.EXTINGUISH_SECONDS - 1e-7) return;
+    if (target.type === 'burning') extinguishCasualty(s, target);
+    else {
+      target.intensity--;
+      target.foamT = 3;
+      target.growT = 0;
+      target.spreadT = 0;
+      if (target.intensity <= 0) resolveIncident(s, target, 'foamed out by the Fire Brigade');
+    }
+    r.work = 0;
+    r.phase = 'travel';
+  }
+
+  function fireRescueX(actor, target) {
+    return clamp(target.x + (actor.x < target.x ? -32 : 32), 0, C.WORLD_W);
+  }
+
   function updateResponders(s, dt) {
     const trafficBlocked = patrolBlocksTraffic(s);
     for (let i = s.responders.length - 1; i >= 0; i--) {
@@ -7639,6 +8067,10 @@
       if (r.phase === 'departing') {
         r.t = Math.max(0, r.t - dt);
         if (r.t === 0) s.responders.splice(i, 1);
+        continue;
+      }
+      if (r.kind === 'firebrigade') {
+        updateFirefighter(s, r, dt);
         continue;
       }
       if (r.pestVisit && !['leaving', 'departing'].includes(r.phase)) {
@@ -8129,6 +8561,7 @@
       return false;
     }
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    delete c.fireJob;
     if (c.showerVisit && intent?.type !== 'showerVisit') delete c.showerVisit;
     if (c.goal?.intent?.type === 'bodySnatch' && (intent?.type !== 'bodySnatch' ||
         intent.id !== c.goal.intent.id || intent.kind !== c.goal.intent.kind)) releasePatrolCarrier(s, c.id);
@@ -8800,6 +9233,7 @@
 
   // Can this crew member contribute to the incident directly?
   function canHelp(c, inc) {
+    if (inc.burning || inc.burnInjury || inc.type === 'injury' && inc.burnVictim && c.id === inc.burnVictim.id) return false;
     if (c.survivalInstinct && inc.floor === C.MIN_FLOOR) return false;
     if (inc.escortedBy || inc.detained) return false;
     if (c.state === 'dead' || c.state === 'hidden' || c.exhausted || c.state === 'sleeping' || c.state === 'down' || c.state === 'hospital') return false;
@@ -8907,7 +9341,7 @@
 
   // Which incidents can a carried item be used on?
   const ITEM_TARGETS = {
-    extinguisher: ['fire'],
+    extinguisher: ['fire', 'burning'],
     medkit: ['injury'],
     advancedMedkit: ['injury'],
     toolbox: ['malfunction', 'overheat'],
@@ -8919,7 +9353,7 @@
   };
 
   function advancedMedkitTarget(s, inc) {
-    return inc.type === 'injury' && (inc.danielKnockoutT > 0 || s.crew.some((victim) =>
+    return inc.type === 'injury' && !burnVictim(s, inc.burnVictim)?.burning && (inc.danielKnockoutT > 0 || s.crew.some((victim) =>
       victim.id === inc.crewVictim && victim.state === 'down' && victim.hp <= 0));
   }
 
@@ -8982,7 +9416,7 @@
           if (k === 'holywater' && inc.type === 'ghost' && inc.calmT > 0) return;
           if (['bugspray', 'rattrap'].includes(k) && inc.elev) return;
           const def = C.INCIDENTS[inc.type];
-          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
+          out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? inc.type === 'burning' ? fireRescueX(c, inc) : fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
     });
     if (k === 'medkit') {
@@ -9064,14 +9498,21 @@
           return true;
         }
         if (spraying.progress < C.EXTINGUISH_SECONDS - 1e-7) return true;
-        inc.intensity--;
-        inc.growT = 0;
-        inc.spreadT = 0;
-        inc.foamT = 3;
-        if (inc.intensity <= 0) resolveIncident(s, inc, 'foamed out by ' + c.name);
-        else emit(s, 'good', c.name + ' reduced the fire. Another foam charge is needed.');
+        if (inc.type === 'burning') extinguishCasualty(s, inc);
+        else {
+          inc.intensity--;
+          inc.growT = 0;
+          inc.spreadT = 0;
+          inc.foamT = 3;
+          if (inc.intensity <= 0) resolveIncident(s, inc, 'foamed out by ' + c.name);
+          else emit(s, 'good', c.name + ' reduced the fire. Another foam charge is needed.');
+        }
         ok = true;
       } else if (c.item.type === 'medkit') {
+        if (burnVictim(s, inc.burnVictim)?.burning) {
+          emit(s, 'info', 'Extinguish the casualty before medical treatment.');
+          return false;
+        }
         if (inc.carAccident) {
           emit(s, 'info', 'A car park accident needs a medic, ambulance or Advanced Medikit.');
           return false;
@@ -9091,6 +9532,10 @@
         }
         ok = true;
       } else if (c.item.type === 'advancedMedkit') {
+        if (burnVictim(s, inc.burnVictim)?.burning) {
+          emit(s, 'info', 'Extinguish the casualty before medical treatment.');
+          return false;
+        }
         if (!advancedMedkitTarget(s, inc)) {
           emit(s, 'info', 'The Advanced Medikit is for knocked-down staff or Daniel S. knockout victims.');
           return false;
@@ -9129,6 +9574,10 @@
       }
     } else if (intent.crew !== undefined) {
       const m = s.crew.find((k) => k.id === intent.crew);
+      if (m?.burning && c.item.type === 'medkit') {
+        emit(s, 'info', 'Extinguish the casualty before medical treatment.');
+        return false;
+      }
       if (c.item.type === 'medkit' && m && near(m.floor, m.x) && m.state !== 'dead' && m.state !== 'hidden' && m.state !== 'hospital' && m.state !== 'down' && m.hp < crewMax(m)) {
         m.hp = Math.min(crewMax(m), m.hp + 60);
         if (m.hp === crewMax(m)) {
@@ -9523,6 +9972,7 @@
     const c = s.crew.find((member) => member.id === crewId);
     const previousGoal = c?.goal;
     const result = performActionImpl(s, crewId, action);
+    if (result && c) delete c.fireJob;
     if (result && !preserveQueue && c && c.goal !== previousGoal) c.goalQueue = [];
     return result;
   }
@@ -9997,6 +10447,8 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4) continue;
+      if (c.fireJob) updateFireHero(s, c, dt);
       if (c.dumpSitT > 0) {
         c.dumpSitT = Math.max(0, c.dumpSitT - dt);
         if (!c.dumpSitT) delete c.dumpSitT;
@@ -10182,6 +10634,15 @@
           c.patrolTimer = T.patrolPauseSeconds;
         }
       }
+      const foamIntent = c.goal?.intent;
+      if (foamIntent?.type === 'use' && foamIntent.progress === undefined && c.item?.type === 'extinguisher') {
+        const target = s.incidents.find((inc) => inc.id === foamIntent.inc && inc.type === 'burning');
+        if (target && !['riding', 'stairs', 'waitLift'].includes(c.state)) {
+          if (c.floor === target.floor && Math.abs(c.x - target.x) <= 64 && !firstBlockingFire(s, c, target.x)) {
+            applyItem(s, c, foamIntent);
+          } else steerChase(s, c, { floor: target.floor, x: fireRescueX(c, target), riding: false });
+        }
+      }
       const spraying = c.goal?.intent;
       if (spraying?.type === 'use' && spraying.revival && c.state === 'idle' && !c.exhausted) {
         const target = s.incidents.find((inc) => inc.id === spraying.inc && inc.type === 'injury');
@@ -10221,7 +10682,7 @@
         }
       }
       if (spraying?.type === 'use' && spraying.progress !== undefined && c.item?.type === 'extinguisher') {
-        const target = s.incidents.find((inc) => inc.id === spraying.inc && inc.type === 'fire');
+        const target = s.incidents.find((inc) => inc.id === spraying.inc && ['fire', 'burning'].includes(inc.type));
         if (!target || c.state !== 'idle' || c.floor !== target.floor || Math.abs(c.x - target.x) > 64) {
           emit(s, 'info', c.name + ' stopped spraying: the fire is gone or out of reach.');
           clearCrewGoal(c);
@@ -10369,7 +10830,7 @@
       }
       const speed = T.walkSpeed * C.ROLES[c.role].speed * (c.buff > 0 ? 1.5 : 1) * (c.fleeing ? 2 : 1) * 1.2 * crewSpeed(s, c);
       if (c.state === 'walk') {
-        if (walk(c, c.wx, speed, dt)) {
+        if (walk(c, c.wx, speed, dt, s)) {
           if (c.goal && c.floor !== c.goal.floor) {
             const se = elevById(s, c.liftId);
             if (c.via === 'lift' && se && usable(se) && !se.manualStop && !fireActive(s) &&
@@ -10461,9 +10922,10 @@
     }
     // medics heal hurt crew mates standing next to them
     for (const m of s.crew) {
-      if (m.role !== 'medic' || m.state !== 'idle' || m.exhausted || m.awaitingOrders) continue;
+      if (m.role !== 'medic' || m.state !== 'idle' || m.exhausted || m.awaitingOrders ||
+          m.fireRollT > 0 || m.burning && fireHeroLevel(m) < 4) continue;
       for (const k of s.crew) {
-        if (k === m || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= crewMax(k)) continue;
+        if (k === m || k.burning || k.floor !== m.floor || Math.abs(k.x - m.x) > 24 || k.hp >= crewMax(k)) continue;
         if (k.state === 'dead' || k.state === 'hidden' || k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
         k.hp = Math.min(crewMax(k), k.hp + 15 * dt * crewWork(s, m));
         if (k.hp === crewMax(k)) {
@@ -10475,7 +10937,8 @@
     }
     // Technicians maintain stopped elevators they stand next to.
     for (const c of s.crew) {
-      if (c.role !== 'technician' || c.state !== 'idle' || c.exhausted || c.awaitingOrders) continue;
+      if (c.role !== 'technician' || c.state !== 'idle' || c.exhausted || c.awaitingOrders ||
+          c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
@@ -10529,6 +10992,7 @@
     // Janitors scrub stopped cabs they stand next to.
     for (const c of s.crew) {
       if (c.role !== 'janitor' || c.state !== 'idle' || c.exhausted || c.task || c.awaitingOrders ||
+          c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4 ||
           ['restockDispenser', 'litter'].includes(c.goal?.intent?.type)) continue;
       for (const e of s.elevators) {
         if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
@@ -10984,6 +11448,21 @@
     if (!u) return { ok: false, msg: 'Invalid' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
+    if (/^fireHero[1-4]$/.test(key)) {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      }
+      const tier = Number(key.slice(-1));
+      if (fireHeroLevel(c) >= tier) return { ok: false, msg: 'Already owned' };
+      if (fireHeroLevel(c) !== tier - 1) return { ok: false, msg: 'Train the previous Fire Hero tier first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.fireHero = tier;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (/^multitasking[123]$/.test(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || !['manager', 'janitor', 'technician', 'medic', 'security'].includes(c.role) ||
@@ -11128,6 +11607,11 @@
       emit(s, 'alarm', 'The builders need help. Replacement builders have been called.');
       return;
     }
+    if (s.fireLockdown || s.incidents.some((inc) => inc.type === 'fire' &&
+        (inc.floor === job.floor || job.builders.some((builder) => builder.floor === inc.floor)))) {
+      job.builders.forEach((builder) => { if (builder.hp > 0) walk(builder, builder.x, T.walkSpeed, dt, s); });
+      return;
+    }
     if (job.phase === 'arriving') {
       job.progress = Math.min(C.CONSTRUCTION.arrival, job.progress + dt);
       const progress = job.progress / C.CONSTRUCTION.arrival;
@@ -11149,7 +11633,6 @@
       }
       return;
     }
-    if (s.fireLockdown || s.incidents.some((inc) => inc.type === 'fire' && inc.floor === job.floor)) return;
     job.progress += dt;
     if (job.phase === 'setup' && job.progress >= C.CONSTRUCTION.setup) {
       job.phase = 'working';
@@ -11622,7 +12105,7 @@
   const INVASION_SHIP_X = 250;
   const EAGLE_X = 305;
   const TOP_FLOOR = C.FLOORS - 1;
-  const aliveAlien = (a) => !['dead', 'arrested', 'departed'].includes(a.state);
+  const aliveAlien = (a) => !['dead', 'arrested', 'departed', 'hospital'].includes(a.state);
   const liveAliens = (s) => s.invasion ? s.invasion.aliens.filter(aliveAlien) : [];
   const heldHostage = (s, id) => !!s.invasion?.aliens.some((a) =>
     a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && a.hostage?.hostageIds.includes(id));
@@ -11944,7 +12427,7 @@
     delete a.lift;
     a.state = 'dead';
     unlockAchievement(s, 'alienDefeat:' + a.type);
-    unlockAchievement(s, 'alienKill:' + method);
+    if (method) unlockAchievement(s, 'alienKill:' + method);
     positiveTask(s, 0);
     awardPatrolXp(s, memberId);
     a.hp = 0;
@@ -12111,7 +12594,7 @@
     if (a.floor === floor) {
       a.stairsOnly = false;
       a.busyWait = 0;
-      return walk(a, x, speed, dt);
+      return walk(a, x, speed, dt, s);
     }
     if (a.lift?.phase === 'riding') return false;
     if (a.liftCool > 0) a.liftCool = Math.max(0, a.liftCool - dt);
@@ -12157,7 +12640,7 @@
           patrolStairsSay(s, a);
         }
       } else {
-        if (a.lift.phase === 'walking' && walk(a, doorX(e.idx), speed, dt)) {
+        if (a.lift.phase === 'walking' && walk(a, doorX(e.idx), speed, dt, s)) {
           a.lift.phase = 'waiting';
           crewHallCall(e, a.floor);
         } else if (a.lift.phase === 'waiting') {
@@ -12167,7 +12650,7 @@
         return false;
       }
     }
-    if (walk(a, STAIRS_CX, speed, dt)) {
+    if (walk(a, STAIRS_CX, speed, dt, s)) {
       a.stairsT = (a.stairsT || 0) + dt;
       if (a.stairsT >= stairsSecs) {
         a.stairsT = 0;
@@ -12493,6 +12976,13 @@
 
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
+    if (a.burning || a.burnInjury) return;
+    if (a.state === 'active' && !a.heldBy && !a.inBin && !a.shaftDrop && a.lift?.phase !== 'riding' &&
+        s.incidents.some((fire) => fire.type === 'fire' && fire.floor === a.floor &&
+          Math.abs(a.x - fire.x) <= fireRadius(fire))) {
+      walk(a, a.x, T.walkSpeed, dt, s);
+      return;
+    }
     updateBodilyAnimation(a, dt);
     if (a.state !== 'active' || a.fallen || a.heldBy || ['drop', 'surrender', 'flee'].includes(a.mode)) {
       if (a.showerVisit && a.showerVisit.phase !== 'travel') {
@@ -13181,9 +13671,7 @@
       m.face = Math.sign(a.x - m.x) || -dir;
     });
     if (f.stage === 'back') {
-      const step = T.walkSpeed * 1.2 * dt;
-      const d = f.tx - a.x;
-      a.x += Math.abs(d) <= step ? d : Math.sign(d) * step;
+      walk(a, f.tx, T.walkSpeed * 1.2, dt, s);
       a.face = Math.sign(cap.x - a.x) || 1;
       if (Math.abs(f.tx - a.x) < 0.5 || f.t > 4) go('plead');
     } else if (f.stage === 'plead') {
@@ -13324,6 +13812,8 @@
     p.members.forEach((m) => {
       m.firing = false;
       if (m.state !== 'active' || m.hp <= 0) { m.order = null; return; }
+      if (m.fireRollT > 0) return;
+      if (m.fireJob) { updateFireHero(s, m, dt); return; }
       if (m.blastRagT > 0) return;
       if (m.eatT > 0) {
         m.eatT = Math.max(0, m.eatT - dt);
@@ -13353,7 +13843,7 @@
       if (attacker && Math.abs(attacker.x - m.x) <= T.patrolRange && o.type === 'shoot' && o.target === attacker.id && !m.lift) {
         const away = m.x < attacker.x ? -1 : 1;
         const dodge = clamp(attacker.x + away * (26 + 8 * Math.sin(s.minutes * 0.5 + m.id)), 6, C.WORLD_W - 6);
-        walk(m, dodge, T.walkSpeed * 1.1, dt);
+        walk(m, dodge, T.walkSpeed * 1.1, dt, s);
         if (!(m.rollCooldown > 0) && rnd(s) < dt * 0.4) {
           m.rollT = 0.6;
           m.rollCooldown = 3;
@@ -13652,6 +14142,7 @@
     if (!m || !cmd) return { ok: false, msg: 'Select a Star Patrol member.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The Star Patrol requires an active shift.' };
     if (m.state !== 'active' || m.hp <= 0) return { ok: false, msg: 'That Star Patrol member is not alive.' };
+    delete m.fireJob;
     if (cmd.type === 'autoAttack') {
       if (typeof cmd.enabled !== 'boolean') return { ok: false, msg: 'Choose whether auto attack is enabled.' };
       m.autoAttack = cmd.enabled;
@@ -13881,7 +14372,11 @@
         return;
       }
       if (!liveAliens(s).length) {
-        if (p.members.some((m) => m.state !== 'active' || ['drag', 'bodySnatch'].includes(m.order?.type))) return;
+        if (p.members.some((m) => m.state !== 'active' || m.burning || m.burnInjury || m.fireJob ||
+            ['drag', 'bodySnatch'].includes(m.order?.type))) {
+          updatePatrolOrders(s, p, dt);
+          return;
+        }
         p.members.forEach((m) => { m.order = null; m.firing = false; m.grouped = true; m.eatT = 0; patrolDropHeld(s, m); });
         p.phase = 'leaving';
         p.t = 0;
@@ -14380,7 +14875,7 @@
         actorMove(s, o, target.floor, target.x, dt, T.walkSpeed * 1.3, T.stairsSecondsPerFloor * 0.6);
         ready = false;
       } else if (Math.abs(target.x - o.x) > 22) {
-        walk(o, target.x - Math.sign(target.x - o.x) * (14 + i * 6), T.walkSpeed * 1.3, dt);
+        walk(o, target.x - Math.sign(target.x - o.x) * (14 + i * 6), T.walkSpeed * 1.3, dt, s);
         ready = false;
       } else o.face = Math.sign(target.x - o.x) || o.face;
     });
@@ -14680,7 +15175,7 @@
     if (s.over || s.won || s.dayEnded) return;
     cleanupCanteenSeats(s);
     updateMultitasking(s);
-    const before = new Map(s.crew.concat(s.people, s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
+    const before = new Map(s.crew.concat(s.people, s.invasion?.aliens || [], s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
       .map((a) => [a.id, { floor: a.floor, x: a.x, state: a.state, mode: a.mode, roomSide: a.roomSide }]));
     s.cryingChildren.forEach((a) => before.set(a, { floor: a.floor, x: a.x, state: a.state,
       stairsDir: a.stairsDir, scuffleGrinch: a.scuffleGrinch }));
@@ -14772,6 +15267,7 @@
     updateAnimalWatch(s);
     updateFloorCare(s);
     updatePatrol(s, dt);
+    cleanupBurnCasualties(s);
     updateLootLust(s);
     updateBodySnatches(s, 0);
     cleanupCanteenSeats(s);
@@ -15157,7 +15653,24 @@
       Object.keys(seat).length === 3 && Number.isInteger(seat.order) && seat.order > 0 &&
       seat.order < s.nextId && (seat.seat === null || C.CANTEEN.seats.includes(seat.seat)) &&
       ['left', 'right'].includes(seat.side);
-    const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) &&
+    const validBurnRef = (ref) => object(ref) && ['person', 'alien', 'incident', 'crew', 'patrol'].includes(ref.kind) &&
+      Number.isInteger(ref.id) && ref.id > 0 && ref.id < s.nextId &&
+      (ref.kind === 'person' ? Array.isArray(s.people) && s.people.some((a) => a.id === ref.id) :
+        ref.kind === 'alien' ? Array.isArray(s.invasion?.aliens) && s.invasion.aliens.some((a) => a.id === ref.id && aliveAlien(a)) :
+          ref.kind === 'crew' ? s.crew.some((a) => a.id === ref.id && !['dead', 'hospital'].includes(a.state)) :
+            ref.kind === 'patrol' ? s.invasion?.patrol?.members.some((a) => a.id === ref.id && a.state === 'active') :
+          Array.isArray(s.incidents) && s.incidents.some((a) => a.id === ref.id && FIRE_NPCS.includes(a.type)));
+    const validBurnFields = (a) => (a.fireRollT === undefined || Number.isFinite(a.fireRollT) && a.fireRollT >= 0 && a.fireRollT <= 0.6) &&
+      (a.burning === undefined || a.burning === true &&
+      s.incidents.some((inc) => inc.type === 'burning' && inc.burnVictim?.id === a.id)) &&
+      (a.burnInjury === undefined || Number.isInteger(a.burnInjury) &&
+        s.incidents.some((inc) => inc.id === a.burnInjury && inc.type === 'injury' && inc.burnVictim?.id === a.id));
+    const validFireJob = (job) => job === undefined || position(job) &&
+      Number.isFinite(job.progress) && job.progress >= 0 && job.progress < C.EXTINGUISH_SECONDS &&
+      (job.target === undefined || Number.isInteger(job.target) && job.target > 0 && job.target < s.nextId);
+    const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && validBurnFields(c) &&
+      (c.fireHero === undefined || Number.isInteger(c.fireHero) && c.fireHero >= 0 && c.fireHero <= 4) &&
+      validFireJob(c.fireJob) && (c.fireJob === undefined || fireHeroLevel(c) >= 1) &&
       validShowerVisit(c.showerVisit) && validStains(c.stains) && validCanteenSeat(c.canteenSeat) &&
       Number.isInteger(c.multitasking) && c.multitasking >= 0 && c.multitasking <= 3 &&
       typeof c.multitaskingOn === 'boolean' && (!c.multitaskingOn || c.multitasking > 0) &&
@@ -15296,7 +15809,7 @@
         Number.isInteger(member.attendedDay) && member.attendedDay >= 0 && member.attendedDay <= s.day) &&
       Number.isInteger(s.staffScheduleMinute) && s.staffScheduleMinute >= -1 &&
       s.staffScheduleMinute <= (s.day - 1) * T.shiftMinutes + Math.floor(s.minutes);
-    const validPerson = (p) => position(p) && validCanteenSeat(p.canteenSeat) &&
+    const validPerson = (p) => position(p) && validBurnFields(p) && validCanteenSeat(p.canteenSeat) &&
       numbers(p, ['id', 'dest', 'patience', 'mood', 'waited', 'replan']) &&
       (p.staffId === undefined || validStaff &&
         s.staff.some((m) => m.id === p.staffId && !m.dead && m.attendedDay > 0 && m.attendedDay <= s.day &&
@@ -15393,8 +15906,16 @@
       (p.disgustedT === undefined || Number.isFinite(p.disgustedT) && p.disgustedT > 0 && p.disgustedT <= 3) &&
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
-    const validIncident = (i) => position(i) && validCanteenSeat(i.canteenSeat) && numbers(i, ['id', 'age', 'progress']) &&
-      (!Object.hasOwn(SHOOTABLE_NPC_HP, i.type) || Number.isFinite(i.hp) && i.hp > 0 && i.hp <= SHOOTABLE_NPC_HP[i.type]) &&
+    const validIncident = (i) => position(i) && validBurnFields(i) && validCanteenSeat(i.canteenSeat) && numbers(i, ['id', 'age', 'progress']) &&
+      (i.burnVictim === undefined || ['burning', 'injury'].includes(i.type) && validBurnRef(i.burnVictim)) &&
+      (i.type !== 'burning' || validBurnRef(i.burnVictim) &&
+        (i.rollElapsed === undefined || Number.isFinite(i.rollElapsed) && i.rollElapsed >= 0 && i.rollElapsed < 3) &&
+        Number.isFinite(i.panicX) && i.panicX >= 0 && i.panicX <= C.WORLD_W &&
+        Number.isFinite(i.contactT) && i.contactT >= 0 && i.contactT < T.burningContactSeconds &&
+        Number.isFinite(i.spreadT) && i.spreadT >= 0 && i.spreadT < T.burningSpreadSeconds &&
+        burnVictim(s, i.burnVictim)?.burning === true) &&
+      (!Object.hasOwn(SHOOTABLE_NPC_HP, i.type) || Number.isFinite(i.hp) &&
+        (i.hp > 0 || i.hp === 0 && i.burnInjury !== undefined) && i.hp <= SHOOTABLE_NPC_HP[i.type]) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
         Number.isInteger(i.patrolFlee.from) && i.patrolFlee.from === i.floor &&
         Number.isFinite(i.patrolFlee.stairs) && i.patrolFlee.stairs >= 0 && i.patrolFlee.stairs < T.stairsSecondsPerFloor)) &&
@@ -15420,7 +15941,7 @@
         new Set(i.seenPeople).size === i.seenPeople.length)) &&
       (i.blastKoT === undefined || (i.type === 'cat' && Number.isFinite(i.blastKoT) && i.blastKoT > 0 && i.blastKoT <= 3)) &&
       (i.blastRagT === undefined || (['cat', 'injury', ...DANIEL_SPECIAL_INCIDENTS].includes(i.type) && Number.isFinite(i.blastRagT) && i.blastRagT >= 0 && i.blastRagT <= 0.6)) &&
-      (i.fireExposure === undefined || (i.type === 'cat' && Number.isFinite(i.fireExposure) && i.fireExposure >= 0 && i.fireExposure < 5)) &&
+      (i.fireExposure === undefined || (['cat', ...FIRE_NPCS].includes(i.type) && Number.isFinite(i.fireExposure) && i.fireExposure >= 0 && i.fireExposure <= 5)) &&
       (i.type !== 'petcorpse' || (['dog', 'chicken', 'duck', 'goose', 'reindeer', 'cat'].includes(i.animal) &&
         (i.animal === 'cat' ? i.animalId === null : Number.isInteger(i.animalId) &&
           s.people.some((p) => p.id === i.animalId && p.kind === i.animal && p.blastDead === true)))) &&
@@ -15718,7 +16239,7 @@
       (machine.service === null ? !machine.broken : machine.broken && object(machine.service) &&
         ['arriving', 'working'].includes(machine.service.phase) && Number.isFinite(machine.service.progress) &&
         machine.service.progress >= 0 && machine.service.progress < (machine.service.phase === 'arriving' ? 15 : 10));
-    const validAlien = (a) => position(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
+    const validAlien = (a) => position(a) && validBurnFields(a) && Object.hasOwn(ALIEN_NAMES, a.type) && Number.isInteger(a.id) && a.id > 0 && a.id < s.nextId &&
       validShowerVisit(a.showerVisit) && validStains(a.stains) && validBodilyAnimation(a) && validCanteenSeat(a.canteenSeat) &&
       (a.alienMeal === undefined || object(a.alienMeal) &&
         ['waiting', 'travel', 'eating'].includes(a.alienMeal.phase) &&
@@ -15746,7 +16267,7 @@
       Number.isInteger(a.floor) && a.x >= 0 && a.x <= C.WORLD_W &&
       Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
       (a.retaliationT === undefined || Number.isFinite(a.retaliationT) && a.retaliationT >= 0) &&
-      ['active', 'ko', 'dead', 'arrested', 'departed'].includes(a.state) && Array.isArray(a.seen) &&
+      ['active', 'ko', 'dead', 'arrested', 'departed', 'hospital'].includes(a.state) && Array.isArray(a.seen) &&
       (a.state !== 'departed' || a.type === 'suckodoodler' && a.cards?.phase === 'pickup') &&
       (a.type !== 'suckodoodler' || (object(a.cards) &&
         ['toilet', 'using', 'canteen', 'cards', 'roof', 'pickup'].includes(a.cards.phase) &&
@@ -15787,7 +16308,9 @@
         s.invasion.patrol?.members.some((m) => m.id === a.dynamite.owner))) &&
       (a.accidentT === undefined || (Number.isFinite(a.accidentT) && a.accidentT >= 0 && a.accidentT <= 1 &&
         ['shock', 'burn', 'bump', 'dirty'].includes(a.accidentKind)));
-    const validPatrolMember = (m) => position(m) && Number.isInteger(m.floor) && ['captain', 'slim', 'fat'].includes(m.rank) &&
+    const validPatrolMember = (m) => position(m) && validBurnFields(m) && validFireJob(m.fireJob) &&
+      (m.foamCharges === undefined || Number.isInteger(m.foamCharges) && m.foamCharges >= 0 && m.foamCharges <= C.ITEMS.extinguisher.uses) &&
+      Number.isInteger(m.floor) && ['captain', 'slim', 'fat'].includes(m.rank) &&
       ['active', 'dead', 'reviving'].includes(m.state) && typeof m.autoAttack === 'boolean' &&
       (m.highFiveT === undefined || Number.isFinite(m.highFiveT) && m.highFiveT >= 0 && m.highFiveT <= 0.8) &&
       (m.highFiveFace === undefined || [-1, 1].includes(m.highFiveFace)) &&
@@ -15819,7 +16342,8 @@
           Number.isInteger(m.order.shots) && m.order.shots >= 1 && m.order.shots < 9 &&
           Number.isFinite(m.order.shotTimer) && m.order.shotTimer > 0 && m.order.shotTimer <= T.patrolFireInterval + 1e-7 &&
           s.invasion.aliens.some((a) => a.id === m.order.target && a.heldBy === m.id)))) &&
-      (m.state === 'active' ? m.hp > 0 && m.draggedBy === null && m.rescueCarrier === null : m.hp === 0) &&
+      (m.state === 'active' ? (m.hp > 0 || m.hp === 0 && m.burnInjury !== undefined) &&
+        m.draggedBy === null && m.rescueCarrier === null : m.hp === 0) &&
       (m.draggedBy === null || Number.isInteger(m.draggedBy) && m.draggedBy === m.rescueCarrier) &&
       (m.rescueCarrier === null || Number.isInteger(m.rescueCarrier) &&
         (s.crew.some((c) => c.id === m.rescueCarrier && c.goal?.intent?.type === 'dragPatrol' && c.goal.intent.id === m.id) ||
@@ -16305,7 +16829,7 @@
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
-    useFireSystems, pickFireExtinguisher, fightFire, fireRadius, controlOccupiedElevator, spectralChance,
+    useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor, controlOccupiedElevator, spectralChance,
     engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,

@@ -382,7 +382,7 @@ test('animal killed by fire leaves a pet corpse collected by the distinct pet co
   const s = sim.createState(77);
   s.money = 100000;
   const dog = sim.spawnPerson(s, 4, 8, 'dog');
-  Object.assign(dog, { x: 200, state: 'waiting', replan: 100, fireExposure: 4.99 });
+  Object.assign(dog, { x: 200, state: 'waiting', replan: 100, hp: 0.1 });
   sim.startFire(s, 'alien', 4, 200);
   sim.step(s, 0.05, opts);
   const corpse = s.incidents.find((inc) => inc.type === 'petcorpse');

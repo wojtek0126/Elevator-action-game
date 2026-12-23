@@ -185,7 +185,7 @@
     morguepatrol: { name: 'Morgue Patrol', icon: '🛻', price: 450, delay: 20, handles: ['corpse', 'petcorpse'], desc: 'Three collectors load all human, alien and animal corpses into one pickup before leaving.' },
     petCoroner: { name: 'Pet Coroner', icon: '🐾', price: 150, delay: 20, handles: ['petcorpse'] },
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
-    firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
+    firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire', 'burning'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
     bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 150, delay: 15, handles: ['roaches'], desc: 'Treats infestations on the same floor within 48 pixels of the first target for 30 seconds; upgrades extend the visit.' },
@@ -210,6 +210,10 @@
   const MAX_PER_ROLE = 3;
 
   const UPGRADES = {
+    fireHero1: { name: 'Fire Hero IQ Zero I', price: 75, icon: '🧯', desc: 'Train selected staff: on an explicit fire order, fetch an extinguisher and tackle nearby fire tiles.' },
+    fireHero2: { name: 'Fire Hero IQ Zero II', price: 100, icon: '🧯', desc: 'Train selected staff: Dumb-a-roll every 3 seconds while burning, with a 20% chance to extinguish themselves.' },
+    fireHero3: { name: 'Fire Hero IQ Zero III', price: 125, icon: '🧯', desc: 'Train selected staff: Dumb-a-roll has a 40% chance to extinguish them.' },
+    fireHero4: { name: 'Fire Hero IQ Zero IV', price: 150, icon: '🧯', desc: 'Train selected staff: no fire panic and a 65% Dumb-a-roll chance. Star Patrol has this tier by default.' },
     bugPatrol2: { name: 'Bug Patrol II', price: 150, icon: '🪳', desc: 'Future Bug Patrol visits last 60 seconds.' },
     bugPatrol3: { name: 'Bug Patrol III', price: 250, requires: 'bugPatrol2', icon: '🪳', desc: 'Future Bug Patrol visits last 90 seconds.' },
     rodentControl2: { name: 'Rodent Control II', price: 150, icon: '🐀', desc: 'Future Rodent Control visits last 60 seconds.' },
@@ -357,6 +361,7 @@
     malfunction: { shp: 10, name: 'Elevator failure', icon: '⚙️', role: 'technician', work: 5, desc: 'Elevator broke down. Send a technician.' },
     dispenserfault: { shp: 8, name: 'Broken dispenser', icon: '🔧', role: 'technician', work: 6, desc: 'Alien curiosity broke a dispenser. A technician must repair it before purchases or restocking.' },
     injury: { shp: 20, name: 'Injured person', icon: '🩹', role: 'medic', work: 5, deadline: 90, desc: 'Light and medium injuries need a medic. Serious injuries need stabilization and an ambulance.' },
+    burning: { shp: 5, name: 'Burning casualty', icon: '🔥', role: null, work: 0, desc: 'A panicking casualty is on fire! Use a staff extinguisher or call the Fire Brigade, then treat the burns.' },
     corpse: { shp: 25, name: 'Deceased person', icon: '⚰️', role: null, work: 0, desc: 'Call the coroner. Uncollected bodies rot, attract flies and generate SHP.' },
     petcorpse: { shp: 10, name: 'Deceased animal', icon: '🐾', role: null, work: 0, desc: 'Call the pet coroner to collect the animal.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
@@ -463,6 +468,12 @@
     fireGrowSeconds: 20,
     fireSpreadSeconds: 30,
     fireCrewDamagePerSecond: 1,
+    fireNpcDamagePerSecond: 8,
+    burningDamagePerSecond: 5,
+    fireIgnitionRate: 0.3,
+    burningContactSeconds: 1,
+    burningSpreadSeconds: 4,
+    burningDeathSeconds: 20,
     fireSpraySeconds: 6,
     roofFireChance: 0.6,
     walkSpeed: 22, // px per second
@@ -636,6 +647,7 @@
     },
   };
   const FIRE_CAUSES = {
+    burning: ['A burning casualty ignited the floor.'],
     spread: ['Flames took the stairs. Apparently they have no patience for elevators.'],
     missile: ['A hot missile fragment has started an unsolicited office barbecue.'],
     meteorite: ['A glowing space pebble set the carpet alight. The universe refuses to pay the cleaning bill.'],
