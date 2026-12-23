@@ -964,6 +964,67 @@ async function exerciseAndroidPatrolSelection() {
   check(!renderer.view.selectedPatrol.length, 'tapping the body of an isolated member did not deselect them');
 }
 
+async function exercisePatrolStaffSwitch() {
+  const { state, renderer, commands } = window.fixture;
+  const members = state.invasion.patrol.members;
+  const worker = state.crew.find((c) => c.role === 'janitor');
+  const canvas = renderer.canvas;
+  const cards = () => document.querySelectorAll('.patrol-card');
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const tapCard = async (card) => {
+    for (const type of ['pointerdown', 'pointerup']) card.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 11, pointerType: 'touch', button: 0,
+    }));
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  const selectCrew = () => tapCard(document.querySelector('[data-crew-focus="crew-' + worker.id + '"]'));
+  const tap = (member) => {
+    renderer.focusFloor(member.floor, member.x);
+    const point = renderer.worldToScreen(member.x, renderer.feetY(member.floor) - 12);
+    const rect = canvas.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 7, pointerType: 'touch', button: 0,
+      clientX: rect.left + point.x, clientY: rect.top + point.y,
+    }));
+  };
+  for (const [index, phase] of ['walking', 'waiting'].entries()) {
+    const member = members[index];
+    Object.assign(member, { floor: 5 + index, x: 200, aboard: false, state: 'active',
+      lift: { id: state.elevators[0].id, leg: 10, phase, wait: 0 } });
+    await tapCard(cards()[0]);
+    await selectCrew();
+    check(renderer.view.selectedPatrol.length === 0 && renderer.view.selected === worker.id,
+      'staff selection should clear Patrol selection');
+    tap(member);
+    check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === member.id,
+      'visible Patrol member ' + phase + ' for an elevator could not be selected after staff');
+    check(renderer.view.selected === null && cards()[index + 1].classList.contains('selected'),
+      'the tower and roster should show Patrol, not staff, as selected');
+    const prior = commands.length;
+    const target = renderer.worldToScreen(300, renderer.feetY(member.floor) - 4);
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, button: 2, clientX: rect.left + target.x, clientY: rect.top + target.y,
+    }));
+    check(commands.length === prior + 1 && commands.at(-1).id === member.id,
+      'movement should target the reselected Patrol member, not staff');
+  }
+  await selectCrew();
+  await tapCard(cards()[0]);
+  check(renderer.view.selectedPatrol.length === 3 && renderer.view.selected === null,
+    'whole Patrol must remain selectable after selecting staff');
+  await selectCrew();
+  await tapCard(cards()[2]);
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[1].id,
+    'individual Patrol roster cards must remain selectable after selecting staff');
+  members[1].hp = 0;
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(!renderer.view.selectedPatrol.length && renderer.view.selected === worker.id &&
+    document.querySelector('[data-crew-focus="crew-' + worker.id + '"]').classList.contains('selected'),
+    'losing the final selected Patrol member should restore the staff selection in both views');
+}
+
 async function exerciseScorecarderFall() {
   const { state, renderer, createState } = window.fixture;
   const sim = KOE.sim;
@@ -1095,6 +1156,10 @@ test('Star Patrol members can be deselected by roster, tower and keyboard', { sk
 
 test('Android tower taps separate overlapping patrol members and issue independent real orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseAndroidPatrolSelection, 'androidPatrolSelectionTest', '390,844');
+});
+
+test('Android can reselect visible Patrol members travelling to elevators after selecting staff', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolStaffSwitch, 'patrolStaffSwitchTest', '390,844');
 });
 
 test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
