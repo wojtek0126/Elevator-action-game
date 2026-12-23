@@ -351,7 +351,7 @@
     malfunction: { shp: 10, name: 'Elevator failure', icon: '⚙️', role: 'technician', work: 5, desc: 'Elevator broke down. Send a technician.' },
     dispenserfault: { shp: 8, name: 'Broken dispenser', icon: '🔧', role: 'technician', work: 6, desc: 'Alien curiosity broke a dispenser. A technician must repair it before purchases or restocking.' },
     injury: { shp: 20, name: 'Injured person', icon: '🩹', role: 'medic', work: 5, deadline: 90, desc: 'Light and medium injuries need a medic. Serious injuries need stabilization and an ambulance.' },
-    corpse: { shp: 25, name: 'Deceased staff', icon: '⚰️', role: null, work: 0, desc: 'Call the coroner. Uncollected bodies rot, attract flies and generate SHP.' },
+    corpse: { shp: 25, name: 'Deceased person', icon: '⚰️', role: null, work: 0, desc: 'Call the coroner. Uncollected bodies rot, attract flies and generate SHP.' },
     petcorpse: { shp: 10, name: 'Deceased animal', icon: '🐾', role: null, work: 0, desc: 'Call the pet coroner to collect the animal.' },
     mess: { shp: 3, name: 'Mess', icon: '💩', role: 'janitor', work: 4, desc: 'Something slippery on the floor. Janitor!' },
     toiletjam: { shp: 8, name: 'Jammed toilet', icon: '🚽', role: 'janitor', work: 6, desc: 'The toilet is blocked. Send a janitor before desperate visitors use an elevator instead.' },

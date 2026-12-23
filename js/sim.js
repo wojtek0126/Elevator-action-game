@@ -8,6 +8,12 @@
   const T = C.TUNING;
   const tripFloorCache = new Map();
   const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler' };
+  function incidentName(inc) {
+    if (inc.type !== 'corpse') return C.INCIDENTS[inc.type].name;
+    if (inc.sceneVictim && Object.values(ALIEN_NAMES).includes(inc.victim)) return 'Deceased alien';
+    if (Number.isInteger(inc.crewVictim) || inc.staffId !== undefined) return 'Deceased staff';
+    return C.INCIDENTS.corpse.name;
+  }
   const CABIN_ABILITY_NAMES = {
     oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',
@@ -3875,8 +3881,8 @@
     unlockAchievement(s, 'incident:' + type);
     if (type === 'fire') syncFireLockdown(s);
     s.stats.incidentsDay++;
-    shitHappens(s, inc.visitorDeath ? 3000 : def.shp || 0, inc.visitorDeath ? inc.victim + ' died' : def.name);
-    let text = def.icon + ' ' + def.name + ' on floor ' + floorLabel(floor);
+    shitHappens(s, inc.visitorDeath ? 3000 : def.shp || 0, inc.visitorDeath ? inc.victim + ' died' : incidentName(inc));
+    let text = def.icon + ' ' + incidentName(inc) + ' on floor ' + floorLabel(floor);
     if (type === 'mess' && inc.kind) text = def.icon + ' ' + inc.kind + ' on floor ' + floorLabel(floor);
     if (type === 'injury' && inc.victim) text = def.icon + ' ' + inc.victim + ' has a ' + inc.severity + ' injury on floor ' + floorLabel(floor) + '!';
     if (type === 'drunk') text = '🥴 A drunk passenger is roaming floor ' + floorLabel(floor) + '. Call the police!';
@@ -4102,7 +4108,7 @@
       emit(s, 'float', '+' + joy + ' joy', { floor: inc.floor, x: inc.x, color: '#ffe066' });
       chargeSuper(s, 25);
     }
-    if (how) emit(s, 'good', '✔ ' + def.name + ' on floor ' + floorLabel(inc.floor) + ' ' + how);
+    if (how) emit(s, 'good', '✔ ' + incidentName(inc) + ' on floor ' + floorLabel(inc.floor) + ' ' + how);
     emit(s, 'sfx', null, { sfx: 'resolve' });
   }
 
@@ -16242,7 +16248,7 @@
   }
 
   KOE.sim = {
-    ACHIEVEMENTS, porkShaftFloor,
+    ACHIEVEMENTS, porkShaftFloor, incidentName,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
     commandCrew: (s, id, floor, x, intent) => {
