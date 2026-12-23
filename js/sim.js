@@ -7107,7 +7107,7 @@
     return s.upgrades.spectralCrew4 ? 4 : s.upgrades.spectralCrew3 ? 3 : s.upgrades.spectralCrew2 ? 2 : 1;
   }
 
-  function callService(s, kind, freeCrewId) {
+  function callService(s, kind, freeCrewId, targetId) {
     const svc = C.SERVICES[kind];
     if (!svc) return { ok: false, msg: 'Unknown service' };
     if (kind === 'police' && freeCrewId === undefined && liveAliens(s).some((a) =>
@@ -7131,6 +7131,11 @@
         !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious'))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
+    if (targetId !== undefined && ['bugpatrol', 'rodentcontrol'].includes(kind)) {
+      const selected = needs.findIndex((inc) => inc.id === targetId);
+      if (selected === -1) return { ok: false, msg: 'That infestation is no longer available.' };
+      needs.unshift(needs.splice(selected, 1)[0]);
+    }
     if (!needs.length) {
       const alienCall = kind === 'police' && freeCrewId === undefined ? callAlienPolice(s) : null;
       if (alienCall) return alienCall;
@@ -7636,6 +7641,15 @@
         if (r.t === 0) s.responders.splice(i, 1);
         continue;
       }
+      if (r.pestVisit && !['leaving', 'departing'].includes(r.phase)) {
+        r.pestVisit.remaining = Math.max(0, r.pestVisit.remaining - dt);
+        if (r.pestVisit.remaining < 1e-7) {
+          const target = s.incidents.find((inc) => inc.id === r.inc && inc.responder === r.id);
+          if (target) target.responder = null;
+          delete r.pestVisit;
+          Object.assign(r, { phase: 'leaving', work: 0 });
+        }
+      }
       if (r.kind === 'vending' && r.phase !== 'arriving') {
         updateBodilyAnimation(r, dt);
         if (r.vomitT > 0) {
@@ -7723,16 +7737,27 @@
       let inc = s.incidents.find((other) => other.id === r.inc &&
         (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained) ||
           (r.visitorResponse && r.kind === 'police' && other.visitorDeath)));
+      if (inc && r.pestVisit && (inc.floor !== r.pestVisit.floor || Math.abs(inc.x - r.pestVisit.x) > 48)) {
+        if (inc.responder === r.id) inc.responder = null;
+        inc = null;
+      }
       if (!inc && ['ghostbusters', 'firebrigade', 'bugpatrol', 'rodentcontrol', 'morguepatrol'].includes(r.kind) && !['leaving', 'box', 'escort'].includes(r.phase)) {
         inc = r.kind === 'ghostbusters' ? spectralTarget(s, r) :
           s.incidents.find((other) => C.SERVICES[r.kind].handles.includes(other.type) && other.responder === null &&
-            !other.porkShaft && !other.porkCarrier);
+            !other.porkShaft && !other.porkCarrier &&
+            (!r.pestVisit || (other.floor === r.pestVisit.floor && Math.abs(other.x - r.pestVisit.x) <= 48)));
         if (inc) {
           r.inc = inc.id;
           if (inc.responder === null) { releaseSnatchForIncident(s, inc); inc.responder = r.id; }
           if (inc.type === 'ghost') Object.assign(inc, { hidden: false, mode: 'idle', moveT: 30 });
           r.work = 0;
           if (r.phase === 'work') r.phase = 'travel';
+        }
+        if (!inc && r.pestVisit && !['leaving', 'box'].includes(r.phase)) {
+          r.work = 0;
+          r.phase = 'travel';
+          if (travelResponder(s, r, r.pestVisit.floor, r.pestVisit.x, dt)) r.phase = 'work';
+          continue;
         }
       }
       if (!inc && !['leaving', 'box'].includes(r.phase)) {
@@ -7831,6 +7856,11 @@
       r.phase = 'work';
       r.state = 'idle';
       r.goal = null;
+      if (['bugpatrol', 'rodentcontrol'].includes(r.kind) && !r.pestVisit) {
+        const prefix = r.kind === 'bugpatrol' ? 'bugPatrol' : 'rodentControl';
+        const duration = s.upgrades[prefix + '3'] ? 90 : s.upgrades[prefix + '2'] ? 60 : 30;
+        r.pestVisit = { floor: inc.floor, x: inc.x, remaining: duration };
+      }
       if (r.visitorResponse && r.kind === 'coroner' && !inc.sceneSecured) continue;
       if (r.kind === 'police' && inc.type === 'santa') inc.santaWcT = 0;
       if (r.kind === 'police' && inc.detained) {
@@ -8884,6 +8914,8 @@
     mop: ['mess'],
     holywater: ['ghost', 'shadow', 'possessed'],
     ghosttrap: ['ghost'],
+    bugspray: ['roaches'],
+    rattrap: ['ratinfestation'],
   };
 
   function advancedMedkitTarget(s, inc) {
@@ -8948,6 +8980,7 @@
           if (k === 'advancedMedkit' && !advancedMedkitTarget(s, inc)) return;
           if (k === 'ghosttrap' && !(inc.calmT > 0)) return;
           if (k === 'holywater' && inc.type === 'ghost' && inc.calmT > 0) return;
+          if (['bugspray', 'rattrap'].includes(k) && inc.elev) return;
           const def = C.INCIDENTS[inc.type];
           out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
@@ -8994,6 +9027,10 @@
       const inc = s.incidents.find((i) => i.id === intent.inc);
       if (!inc || inc.hidden || inc.escortedBy || inc.detained || !near(inc.floor, inc.x) || (ITEM_TARGETS[c.item.type] || []).indexOf(inc.type) === -1) {
         emit(s, 'info', c.name + ': too late, nothing to use the ' + it.name + ' on here.');
+        return false;
+      }
+      if (['bugspray', 'rattrap'].includes(c.item.type) && inc.elev) {
+        emit(s, 'info', 'This item cannot be used inside an elevator.');
         return false;
       }
       if (inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
@@ -9086,7 +9123,7 @@
         resolveIncident(s, inc, 'banished with holy water by ' + c.name + '!');
         ok = true;
       } else {
-        const how = { toolbox: 'fixed in a flash with the Pro Toolbox by ', mop: 'wiped out with the Turbo Mop by ', holywater: 'banished with holy water by ' }[c.item.type];
+        const how = { toolbox: 'fixed in a flash with the Pro Toolbox by ', mop: 'wiped out with the Turbo Mop by ', holywater: 'banished with holy water by ', bugspray: 'sprayed with Bug Spray by ', rattrap: 'humanely trapped by ' }[c.item.type];
         resolveIncident(s, inc, how + c.name + '!');
         ok = true;
       }
@@ -14988,6 +15025,8 @@
         if (object(d) && object(d.stock) && d.stock.advancedMedkit === undefined) d.stock.advancedMedkit = C.ITEMS.advancedMedkit.stock;
         if (object(d) && object(d.stock) && d.stock.torch === undefined) d.stock.torch = C.ITEMS.torch.stock;
         if (object(d) && object(d.stock) && d.stock.ghosttrap === undefined) d.stock.ghosttrap = C.ITEMS.ghosttrap.stock;
+        if (object(d) && object(d.stock) && d.stock.bugspray === undefined) d.stock.bugspray = C.ITEMS.bugspray.stock;
+        if (object(d) && object(d.stock) && d.stock.rattrap === undefined) d.stock.rattrap = C.ITEMS.rattrap.stock;
         if (object(d) && object(d.stock)) Object.keys(C.ITEMS).forEach((key) => {
           if (Number.isFinite(d.stock[key]) && d.stock[key] >= 0) d.stock[key] = Math.min(d.stock[key], dispenserCapacity(s, key));
         });
@@ -15603,6 +15642,11 @@
         ['roaming', 'sitting', 'seeking'].includes(i.mode) && i.shpT >= 0 && i.sitT >= 0 &&
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) &&
+      (r.pestVisit === undefined || (['bugpatrol', 'rodentcontrol'].includes(r.kind) &&
+        ['travel', 'work'].includes(r.phase) && object(r.pestVisit) &&
+        Number.isInteger(r.pestVisit.floor) && r.pestVisit.floor >= C.MIN_FLOOR && r.pestVisit.floor < C.FLOORS &&
+        Number.isFinite(r.pestVisit.x) && r.pestVisit.x >= 0 && r.pestVisit.x <= C.WORLD_W &&
+        Number.isFinite(r.pestVisit.remaining) && r.pestVisit.remaining > 0 && r.pestVisit.remaining <= 90)) &&
       (r.visitorResponse === undefined || (r.visitorResponse === true && ['police', 'coroner'].includes(r.kind))) &&
       (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
       numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&

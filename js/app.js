@@ -749,7 +749,8 @@
   function respondTo(inc) {
     const service = emergencyServiceFor(inc);
     if (service) {
-      const result = sim.callService(state, service);
+      const result = sim.callService(state, service, undefined,
+        ['bugpatrol', 'rodentcontrol'].includes(service) ? inc.id : undefined);
       showToast(result.msg);
       updateUi();
       return;
@@ -893,6 +894,7 @@
           responder.phase === 'escort' ? 'Transport to car park · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'travel' ? 'Responder travelling · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
+        if (responder.pestVisit) status += ' · ' + Math.ceil(responder.pestVisit.remaining) + 's ' + locale.t('visit remaining');
       } else if (assigned.length) {
         status = 'Assigned: ' + assigned.map((c) => c.name).join(', ');
         if (progress !== null) status += ' · ' + progress + '% complete';

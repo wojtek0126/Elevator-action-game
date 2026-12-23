@@ -170,6 +170,8 @@
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 1, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Calm a ghost for 3 minutes (100% on tiers 1-2, 75% on tier 3, 55% on tier 4), banish the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
     ghosttrap: { name: 'Ghost Trap', price: 50, icon: '🪤', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Catch a calmed ghost without a fight. It only works on ghosts that were calmed first.' },
+    bugspray: { name: 'Bug Spray', price: 20, icon: '🪳', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Clears one floor roach infestation. Does not work inside elevators.' },
+    rattrap: { name: 'Humane Rat Trap', price: 20, icon: '🐀', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Humanely clears one floor rat infestation and its rats.' },
   };
 
   // Emergency services on the phone.
@@ -186,8 +188,8 @@
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
-    bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 300, delay: 15, handles: ['roaches'], desc: 'Sprays green insecticide and clears infested areas one by one. Each cleared area removes 50 base SHP plus normal relief, clamped at zero.' },
-    rodentcontrol: { name: 'Rodent Control', icon: '🐀', price: 350, delay: 15, handles: ['ratinfestation', 'rat'], desc: 'Humanely catches rats and clears infested areas one by one.' },
+    bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 150, delay: 15, handles: ['roaches'], desc: 'Treats infestations on the same floor within 48 pixels of the first target for 30 seconds; upgrades extend the visit.' },
+    rodentcontrol: { name: 'Rodent Control', icon: '🐀', price: 150, delay: 15, handles: ['ratinfestation', 'rat'], desc: 'Humanely clears rats and infestations on the same floor within 48 pixels of the first target for 30 seconds; upgrades extend the visit.' },
   };
 
   const GHOST_TIERS = {
@@ -208,6 +210,10 @@
   const MAX_PER_ROLE = 3;
 
   const UPGRADES = {
+    bugPatrol2: { name: 'Bug Patrol II', price: 150, icon: '🪳', desc: 'Future Bug Patrol visits last 60 seconds.' },
+    bugPatrol3: { name: 'Bug Patrol III', price: 250, requires: 'bugPatrol2', icon: '🪳', desc: 'Future Bug Patrol visits last 90 seconds.' },
+    rodentControl2: { name: 'Rodent Control II', price: 150, icon: '🐀', desc: 'Future Rodent Control visits last 60 seconds.' },
+    rodentControl3: { name: 'Rodent Control III', price: 250, requires: 'rodentControl2', icon: '🐀', desc: 'Future Rodent Control visits last 90 seconds.' },
     engineRoom: { name: 'Engine Modifications', price: 6000, icon: '⚙️', desc: 'Unlock the engine-room panel on B1. Technicians can inspect stuck elevators and trapped occupants.' },
     engineOverride1: { name: 'Engine Override Tier 1', price: 4500, requires: 'engineRoom', icon: '🚀', desc: 'Unlock a technician-operated override: elevators move 15% faster and normal wear per operation increases by 15%.' },
     cabinHeaters: { name: 'Cabin Heaters', price: 3000, icon: '🔥', desc: 'Unlock technician-controlled heating at the B1 storeroom panel for 15 seconds.' },
