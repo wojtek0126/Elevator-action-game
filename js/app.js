@@ -476,7 +476,7 @@
         card.tabIndex = 0;
         card.setAttribute('role', 'group');
         card.setAttribute('aria-label', m.name + ' · Star Patrol');
-        card.title = locale.t('Double-tap to select this member alone.');
+        card.title = locale.t('Click or tap to select or deselect. Double-click or double-tap to select only this member.');
         card.dataset.crewFocus = 'patrol-card-' + m.id;
         card.addEventListener('click', (event) => {
           const act = event.target.dataset && event.target.dataset.act;
@@ -494,11 +494,9 @@
               focusPatrol([m]);
             } else {
               handlePatrolSelection(m.id, event);
-              $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
             }
           } else {
             handlePatrolSelection(m.id, event);
-            $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
           }
           updateCrew();
         });
@@ -509,8 +507,7 @@
             if (!reviving) openPatrolRescueMenu(event.clientX || 20, event.clientY || 100, m);
             return;
           }
-          selectPatrol(m.id);
-          $('canvas-hint').textContent = m.name + ' selected · click to move, or click an alien or NPC for actions.';
+          handlePatrolSelection(m.id, event);
           updateCrew();
         });
         list.appendChild(card);
@@ -1619,14 +1616,18 @@
 
   function handlePatrolSelection(id, event) {
     const modified = event.ctrlKey || event.shiftKey || event.metaKey;
-    const doubleTap = !modified && lastPatrolClick?.id === id &&
+    const keyboard = event.type === 'keydown';
+    const doubleTap = !keyboard && !modified && lastPatrolClick?.id === id &&
       event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500;
     if (doubleTap) {
       selectPatrol(id);
     } else {
-      if (modified || !selectedPatrol.has(id)) selectPatrol(id, modified);
-      lastPatrolClick = modified ? null : { id, time: event.timeStamp };
+      selectPatrol(id, modified || selectedPatrol.has(id));
+      lastPatrolClick = modified || keyboard ? null : { id, time: event.timeStamp };
     }
+    $('canvas-hint').textContent = selectedPatrol.size ?
+      locale.t('Star Patrol selected · click to move, or click an alien or NPC for actions.') :
+      locale.t('Star Patrol selection cleared.');
     updateCrew();
   }
 
@@ -2184,7 +2185,6 @@
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
-      $('canvas-hint').textContent = patrolHead.name + ' selected · click to move, or click an alien or NPC for actions.';
       updateCrew();
       return;
     }

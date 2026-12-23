@@ -847,6 +847,73 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   }
 }
 
+async function exercisePatrolDeselection() {
+  const { state, renderer, commands } = window.fixture;
+  const members = state.invasion.patrol.members;
+  const cards = () => document.querySelectorAll('.patrol-card');
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  let time = 1000;
+  const click = (node, options = {}, delay = 700) => {
+    time += delay;
+    const event = new MouseEvent('click', { bubbles: true, detail: 1, ...options });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    node.dispatchEvent(event);
+  };
+  const selected = (...indices) => {
+    const ids = renderer.view.selectedPatrol;
+    return ids.length === indices.length && indices.every((index) => ids.includes(members[index].id));
+  };
+  click(cards()[0]);
+  click(cards()[2]);
+  check(selected(0, 2), 'clicking a selected roster member should remove only that member');
+  check(!cards()[2].classList.contains('selected') && cards()[1].classList.contains('selected'),
+    'roster did not reflect the updated selection');
+  const target = renderer.worldToScreen(300, renderer.feetY(3) - 5);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, button: 2, clientX: rect.left + target.x, clientY: rect.top + target.y,
+  }));
+  check(commands.length === 2 && commands.every((command) => command.id !== members[1].id),
+    'deselected member received a group order');
+  click(cards()[2], { ctrlKey: true });
+  check(selected(0, 1, 2), 'Ctrl-click did not add the member back');
+  click(cards()[1], { shiftKey: true });
+  check(selected(1, 2), 'Shift-click did not remove the member');
+  click(cards()[1]);
+  check(selected(0), 'clicking an unselected member should select them alone');
+  click(cards()[1]);
+  check(selected(), 'clicking the final selected member should clear the patrol selection');
+  click(cards()[0]);
+  click(cards()[1]);
+  click(cards()[1], {}, 100);
+  check(selected(0), 'double-click should still select that member alone');
+
+  click(cards()[0]);
+  renderer.focusFloor(members[1].floor, members[1].x);
+  const head = renderer.worldToScreen(members[1].x, renderer.feetY(members[1].floor) - 12);
+  const canvasRect = renderer.canvas.getBoundingClientRect();
+  const tap = (delay) => {
+    time += delay;
+    const event = new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'touch',
+      clientX: canvasRect.left + head.x, clientY: canvasRect.top + head.y });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    renderer.canvas.dispatchEvent(event);
+  };
+  tap(700);
+  check(selected(0, 2), 'tapping a selected member in the tower should deselect them');
+  tap(100);
+  check(selected(1), 'double-tapping a tower member should select them alone');
+
+  click(cards()[0]);
+  const card = cards()[3];
+  card.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  check(selected(0, 1), 'keyboard activation should deselect a selected member');
+  cards()[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', ctrlKey: true }));
+  check(selected(0, 1, 2), 'keyboard Ctrl+Enter should add a member');
+  cards()[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  check(selected(0, 1), 'rapid keyboard activation should not be treated as a double-tap');
+}
+
 async function exerciseScorecarderFall() {
   const { state, renderer, createState } = window.fixture;
   const sim = KOE.sim;
@@ -970,6 +1037,10 @@ async function exerciseDumpFall() {
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseUi, 'uiTest');
+});
+
+test('Star Patrol members can be deselected by roster, tower and keyboard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolDeselection, 'patrolSelectionTest');
 });
 
 test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
