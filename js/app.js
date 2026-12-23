@@ -2150,10 +2150,13 @@
     });
   }
 
-  function patrolHeadAt(point, floor) {
-    return (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).find((m) =>
-      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && Math.abs(m.x - point.x) <= 7 &&
-      point.y >= renderer.feetY(m.floor) - 22 && point.y <= renderer.feetY(m.floor) - 6);
+  function patrolMembersAt(point, floor, touch) {
+    const radius = touch ? Math.max(7, 18 * (renderer.view.dpr || 1) / renderer.view.zoom) : 7;
+    return (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).filter((m) =>
+      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && !m.aboard &&
+      Math.abs(m.x - point.x) <= radius && point.y >= renderer.feetY(m.floor) - 22 &&
+      point.y <= renderer.feetY(m.floor) - (touch ? 0 : 6))
+      .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x));
   }
 
   function handleCanvasClick(event) {
@@ -2181,7 +2184,16 @@
       openHostageMenu(event.clientX, event.clientY, hostageAlien);
       return;
     }
-    const patrolHead = patrolHeadAt(point, floor);
+    const patrolHits = patrolMembersAt(point, floor, event.pointerType === 'touch');
+    if (event.pointerType === 'touch' && patrolHits.length > 1) {
+      lastPatrolClick = null;
+      openMenu(event.clientX, event.clientY, patrolHits.map((member) => ({
+        label: locale.t(selectedPatrol.has(member.id) ? 'Deselect' : 'Select') + ' ' + member.name,
+        run: () => handlePatrolSelection(member.id, { ctrlKey: true }),
+      })));
+      return;
+    }
+    const patrolHead = patrolHits[0];
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
       $('context-menu').hidden = true;
@@ -2264,7 +2276,7 @@
       sim.crewActions(state, healer.id, floor, point.x).some((action) =>
         (action.intent?.type === 'heal' || action.intent?.type === 'use') &&
         action.intent.crew === head.id && action.useful !== false);
-    if (patrolHeadAt(point, floor) || (head && !healingHead) || bodySnatchSelection) {
+    if (patrolMembersAt(point, floor, true).length || (head && !healingHead) || bodySnatchSelection) {
       cancelPendingCanvasTap();
       handleCanvasClick(event);
       return;

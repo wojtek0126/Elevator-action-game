@@ -357,6 +357,33 @@ test('a selected patrol team only boards an elevator when all of them fit and bo
   assert.ok(together > 0);
 });
 
+test('ordering one member separately releases the remaining patrol team to board without them', () => {
+  const { s, manager } = setup();
+  run(s, 65);
+  s.upgrades.starPatrol = true;
+  assert.ok(sim.callStarPatrol(s, manager.id).ok);
+  const p = s.invasion.patrol;
+  p.phase = 'hunt';
+  const [solo, ...pair] = p.members;
+  const team = p.members.map((m) => m.id);
+  for (const m of p.members) {
+    Object.assign(m, { state: 'active', aboard: false, grouped: false, floor: 0, x: 100 });
+    assert.ok(sim.patrolCommand(s, m.id, { type: 'move', floor: 8, x: 200, team }).ok);
+  }
+  assert.ok(sim.patrolCommand(s, solo.id, { type: 'move', floor: 5, x: 300 }).ok);
+  Object.assign(solo, { floor: 4, x: 300, lift: null });
+  const cab = s.elevators[0];
+  Object.assign(cab, { pos: 0, phase: 'open', doorT: 1, timer: 50, riders: [] });
+  for (const m of pair) Object.assign(m, {
+    x: sim.doorX(cab.idx), lift: { id: cab.id, leg: 8, phase: 'waiting', wait: 0 },
+  });
+  sim.advance(s, 0.05, { noPeople: true, noIncidents: true });
+  assert.ok(pair.every((m) => cab.riders.includes(m.id)), 'the remaining pair must not wait for the separated member');
+  assert.ok(!cab.riders.includes(solo.id));
+  assert.equal(solo.order.floor, 5);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('an alien standing on the captain steps away before the trick script starts', () => {
   const { s, manager } = setup();
   run(s, 65);
