@@ -2041,15 +2041,16 @@
         text(w, '✦', x - 3, y + 7, '#ffe378');
       }
       if (s.upgrades.securityBooth) {
+        const x = 28;
         const y = feetY(0);
-        px(w, 260, y - 22, 27, 21, '#17232b');
-        px(w, 262, y - 20, 23, 17, '#35515c');
-        px(w, 263, y - 19, 9, 12, '#a8d7dc');
-        px(w, 274, y - 19, 9, 12, '#263a42');
-        px(w, 275, y - 17, 7, 5, '#67d8e8');
-        px(w, 278, y - 11, 3, 3, '#4caf50');
-        px(w, 261, y - 3, 25, 2, '#c6a45a');
-        text(w, KOE.locale.getLanguage() === 'pl' ? 'OCHR' : 'SEC', 266, y - 24, '#ffe082');
+        px(w, x, y - 22, 27, 21, '#17232b');
+        px(w, x + 2, y - 20, 23, 17, '#35515c');
+        px(w, x + 3, y - 19, 9, 12, '#a8d7dc');
+        px(w, x + 14, y - 19, 9, 12, '#263a42');
+        px(w, x + 15, y - 17, 7, 5, '#67d8e8');
+        px(w, x + 18, y - 11, 3, 3, '#4caf50');
+        px(w, x + 1, y - 3, 25, 2, '#c6a45a');
+        text(w, KOE.locale.getLanguage() === 'pl' ? 'OCHR' : 'SEC', x + 6, y - 24, '#ffe082');
       }
       s.fireExtinguishers.forEach((cabinet) => {
         const y = feetY(cabinet.floor);
