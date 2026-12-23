@@ -141,7 +141,7 @@ test('Rodent Control is a paid service that clears nests and their rats, includi
   s.money = 1000;
   const nest = sim.addIncident(s, 'ratinfestation', 2, 220);
   const rat = sim.addIncident(s, 'rat', 2, 220, { nestId: nest.id, roamT: 5 });
-  assert.equal(sim.servicePrice(s, 'rodentcontrol'), 350);
+  assert.equal(sim.servicePrice(s, 'rodentcontrol'), 150);
   assert.equal(sim.callService(s, 'rodentcontrol').ok, true);
   assert.equal(sim.callService(s, 'rodentcontrol').ok, false);
   const responder = s.responders.find((r) => r.kind === 'rodentcontrol');

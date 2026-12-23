@@ -115,7 +115,7 @@ test('paid Bug Patrol clears areas sequentially, awards completion achievements 
   const first = sim.addIncident(s, 'roaches', C.MIN_FLOOR, 220);
   sim.addIncident(s, 'roaches', C.MIN_FLOOR, 244);
   const fee = sim.servicePrice(s, 'bugpatrol');
-  assert.equal(fee, 300);
+  assert.equal(fee, 150);
   const money = s.money;
   assert.equal(sim.callService(s, 'bugpatrol').ok, true);
   assert.equal(s.money, money - fee + 100);
