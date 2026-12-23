@@ -4,7 +4,56 @@ require('../js/config.js');
 require('../js/sim.js');
 require('../js/locale.js');
 require('../js/render.js');
-const { sim, render } = globalThis.KOE;
+const { sim, render, config } = globalThis.KOE;
+
+test('security booth remains visible without covering lobby elevators or fixtures', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  function context() {
+    return new Proxy({
+      fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const renderer = render.create({ width: 800, height: 600, getContext: () => context() });
+    const s = sim.createState(20);
+    s.upgrades.restEquipment = true;
+    const draw = () => {
+      rectangles.length = 0;
+      const before = sim.serialize(s);
+      renderer.draw(s, 0, 0);
+      assert.equal(sim.serialize(s), before);
+      return rectangles.slice();
+    };
+    const booth = (items) => items.find((r) =>
+      r.color === '#17232b' && r.width === 27 && r.height === 21 && r.y === renderer.feetY(0) - 22);
+    assert.equal(booth(draw()), undefined, 'booth must be hidden until purchased');
+    s.upgrades.securityBooth = true;
+    const items = draw();
+    const post = booth(items);
+    assert.ok(post, 'purchased booth must be drawn in the lobby');
+    const occupied = [
+      [18, 28], [config.STAFF_QUARTERS_X - 6, config.STAFF_QUARTERS_X + 6],
+      ...s.elevators.map((e) => [config.SHAFT_X0 + e.idx * config.SHAFT_W,
+        config.SHAFT_X0 + (e.idx + 1) * config.SHAFT_W]),
+      ...s.fireExtinguishers.filter((c) => c.floor === 0).map((c) => [c.x - 4, c.x + 4]),
+      ...s.dispensers.filter((d) => d.floor === 0).map((d) => [d.x - 5, d.x + 5]),
+      ...s.coffeeMachines.filter((m) => m.floor === 0).map((m) => [m.x - 5, m.x + 5]),
+      [config.REST_CHAIRS[0].x - 4, config.REST_CHAIRS[0].x + 4],
+      [config.TOILETS[0].x - 9, config.TOILETS[0].x + 10],
+    ];
+    for (const [left, right] of occupied) {
+      assert.ok(post.x + post.width <= left || post.x >= right,
+        `booth overlaps lobby fixture at ${left}–${right}`);
+    }
+    assert.ok(items.some((r) => r.color === '#67d8e8' && r.x >= post.x && r.x + r.width <= post.x + post.width),
+      'the booth monitor must remain within the booth');
+  } finally {
+    globalThis.document = previous;
+  }
+});
 
 function withGuardSprite(run) {
   const previous = globalThis.document;
