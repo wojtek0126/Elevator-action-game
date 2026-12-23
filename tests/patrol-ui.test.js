@@ -822,6 +822,52 @@ async function exerciseMobileCommands() {
   check(menu.hidden, 'pinch opened a menu');
 }
 
+async function exerciseFireHeroUi() {
+  const { state, renderer } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const select = (crew) => document.querySelector('[data-crew-focus="crew-' + crew.id + '"]').click();
+  const row = (tier) => [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((node) => node.querySelector('strong').textContent.endsWith('Fire Hero IQ Zero ' + tier));
+  const worker = state.crew.find((c) => c.role === 'manager');
+  select(worker);
+  check(!row('I').querySelector('button').disabled, 'tier one unavailable for selected staff');
+  check(row('II').querySelector('button').disabled, 'tier two did not require tier one');
+  row('I').querySelector('button').click();
+  check(worker.fireHero === 1, 'training was not individual');
+  check(!row('II').querySelector('button').disabled, 'tier two stayed locked after training');
+  const fire = sim.addIncident(state, 'fire', 5, 250);
+  select(worker);
+  check(!document.querySelector('#fight-fire').disabled, 'trained empty-handed staff cannot get foam');
+  renderer.focusFloor(fire.floor, fire.x);
+  const tap = renderer.worldToScreen(fire.x, renderer.feetY(fire.floor) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  for (let i = 0; i < 2; i++) {
+    for (const type of ['pointerdown', 'pointerup']) {
+      renderer.canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 7,
+        clientX: rect.left + tap.x, clientY: rect.top + tap.y, pointerType: 'touch' }));
+    }
+  }
+  const action = [...document.querySelectorAll('#context-menu button')]
+    .find((node) => node.textContent === 'Fire Hero: tackle selected fire area');
+  check(action && !document.querySelector('#context-menu').hidden, 'Android fire tap did not offer Fire Hero');
+  action.click();
+  check(worker.fireJob?.floor === fire.floor && worker.fireJob.x === fire.x, 'selected fire area was not ordered');
+  const other = state.crew.find((c) => c.role === 'janitor');
+  select(other);
+  check(!row('I').querySelector('button').disabled, 'another staff member incorrectly shares training');
+  const member = state.invasion.patrol.members[0];
+  document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]').click();
+  check(['I', 'II', 'III', 'IV'].every((tier) => row(tier).querySelector('button').textContent === 'OWNED'),
+    'Star Patrol does not show inherent tier four');
+  Object.assign(worker, { floor: 5, x: 180, fireRollT: 0.3 });
+  Object.assign(member, { floor: 5, x: 200, fireRollT: 0.3, burning: true });
+  window.fixture.frame(performance.now());
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('Fire Hero: tackle selected fire area') !== 'Fire Hero: tackle selected fire area', 'missing Polish fire action');
+  check(KOE.locale.t('Burning casualty') !== 'Burning casualty', 'missing Polish casualty label');
+}
+
 async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
@@ -1380,4 +1426,8 @@ test('Dump-a-poo flight is followed, including after loading', { skip: !fs.exist
 
 test('mobile double-taps issue crew and patrol commands without breaking single taps', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseMobileCommands, 'mobileCommandsTest', '390,844');
+});
+
+test('Android Fire Hero UI trains individuals, targets fire and shows Patrol defaults', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseFireHeroUi, 'fireHeroUi', '412,915');
 });

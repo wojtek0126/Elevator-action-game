@@ -231,28 +231,29 @@ test('spraying resumes from saved progress, reduces one fire stage, and cancelle
   assert.equal(c.goal, null);
 });
 
-test('staff obey orders to an inner fire and lose 1 HP per second while spraying inside adjacent flames', () => {
+test('staff extinguish blocking flames before approaching an inner fire', () => {
   const s = sim.createState(122);
   const c = s.crew[1];
   const edge = fire(s, 5, 230);
   const inner = fire(s, 5, 270);
   Object.assign(c, { floor: 5, x: 180, item: { type: 'extinguisher', uses: 5 } });
   assert.equal(sim.fightFire(s, c.id, inner.id).ok, true);
-  assert.ok(c.goal.x > edge.x && c.goal.x < inner.x - sim.fireRadius(inner));
+  assert.ok(c.goal.x < edge.x - sim.fireRadius(edge));
+  assert.equal(c.goal.intent.inc, edge.id);
   for (let t = 0; t < 10 && c.goal?.intent?.progress === undefined; t += 0.05) advance(s, 0.05);
   assert.equal(c.goal.intent.progress, 0);
-  assert.ok(Math.abs(c.x - edge.x) < sim.fireRadius(edge));
+  assert.ok(Math.abs(c.x - edge.x) > sim.fireRadius(edge));
   const hp = c.hp;
   advance(s, 1);
-  assert.ok(Math.abs(hp - c.hp - 1) < 1e-8);
-  assert.equal(c.burned, true);
+  assert.equal(c.hp, hp);
+  assert.equal(c.burned, false);
   advance(s, 2);
-  assert.ok(!s.incidents.includes(inner));
-  assert.ok(s.incidents.includes(edge));
+  assert.ok(s.incidents.includes(inner));
+  assert.ok(!s.incidents.includes(edge));
   assert.equal(c.item.uses, 4);
 });
 
-test('NPCs develop serious burns exactly after five continuous seconds and exposure survives saves', () => {
+test('NPC fire exposure drains HP gradually and survives saves before a serious injury', () => {
   const s = sim.createState(123);
   const p = sim.spawnPerson(s, 5, 0, 'regular');
   Object.assign(p, { x: 300, state: 'knockedOut', knockoutT: 10, knockoutState: 'walkOut' });
@@ -265,30 +266,33 @@ test('NPCs develop serious burns exactly after five continuous seconds and expos
   advance(restored, 0.05);
   const victim = restored.people.find((person) => person.id === p.id);
   const injury = restored.incidents.find((inc) => inc.personVictim === p.id);
+  assert.equal(victim.state, 'knockedOut');
+  assert.ok(Math.abs(victim.hp - 60) < 1e-7);
+  assert.equal(injury, undefined);
+  advance(restored, 8);
+  const serious = restored.incidents.find((inc) => inc.personVictim === p.id);
   assert.equal(victim.state, 'injured');
-  assert.equal(injury.severity, 'serious');
-  assert.match(injury.victim, /serious burns/);
-  advance(restored, 1);
+  assert.equal(serious.severity, 'serious');
   assert.equal(restored.incidents.filter((inc) => inc.personVictim === p.id).length, 1);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(restored)));
 });
 
-test('NPCs retreat from new flames and clear their flames and exposure once safe', () => {
+test('NPCs retreat from new flames but an ignited casualty still needs foam after escaping', () => {
   const s = sim.createState(124);
   const p = sim.spawnPerson(s, 5, 0, 'regular');
   Object.assign(p, { x: 300, state: 'waiting' });
   fire(s, 5, 300);
+  sim.igniteActor(s, 'person', p.id);
   advance(s, 0.5);
-  assert.ok(p.x < 300);
+  assert.notEqual(p.x, 300);
   assert.equal(p.burned, true);
-  assert.ok(p.fireExposure > 0);
+  assert.ok(p.hp < 100);
   advance(s, 1.5);
-  assert.equal(p.burned, false);
-  assert.equal(p.fireExposure, 0);
+  assert.equal(p.burning, true);
   assert.notEqual(p.state, 'injured');
 });
 
-test('every external service avoids a flame barrier except the Fire Brigade', () => {
+test('every external service avoids a flame barrier; firefighters spray from outside it', () => {
   for (const kind of Object.keys(C.SERVICES)) {
     if (kind === 'vending' || kind === 'cleaning') continue;
     const s = sim.createState(125);
@@ -303,7 +307,11 @@ test('every external service avoids a flame barrier except the Fire Brigade', ()
     const r = s.responders[0];
     Object.assign(r, { phase: 'travel', floor: 5, x: 180, state: 'idle', goal: null });
     advance(s, 3);
-    if (kind === 'firebrigade') assert.ok(r.x > barrier.x - sim.fireRadius(barrier));
+    if (kind === 'firebrigade') {
+      assert.ok(r.x < barrier.x - sim.fireRadius(barrier));
+      assert.equal(r.phase, 'work');
+      assert.ok(r.work > 0);
+    }
     else {
       assert.ok(r.x < barrier.x - sim.fireRadius(barrier), kind);
       assert.equal(r.work, 0, kind);

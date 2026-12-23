@@ -62,6 +62,18 @@
     return c;
   }
 
+  function drawFoamSpray(ctx, x, targetX, y, t) {
+    const face = Math.sign(targetX - x) || 1;
+    px(ctx, x - face * 5, y - 10, 4, 8, '#d83d38');
+    px(ctx, x + face * 5, y - 10, 5, 2, '#cfd8dc');
+    for (let i = 0; i < 16; i++) {
+      const progress = (t * 2 + i / 16) % 1;
+      const sprayX = x + face * 9 + (targetX - x - face * 9) * progress;
+      const sprayY = y - 9 + Math.sin(t * 18 + i * 2) * (1 + progress * 4);
+      px(ctx, sprayX, sprayY, 2 + progress * 3, 2, i % 3 ? '#f5fcff' : '#9ddce8');
+    }
+  }
+
   function px(ctx, x, y, w, h, color) {
     ctx.fillStyle = color;
     ctx.fillRect(Math.round(x), Math.round(y), w, h);
@@ -991,7 +1003,7 @@
       if (p.burned) drawBurningPerson(ctx, p.x, y, t);
       return;
     }
-    const moving = p.ratFleeT > 0 || p.terror?.fleeing ||
+    const moving = p.burning && !p.burnInjury || p.ratFleeT > 0 || p.terror?.fleeing ||
       ['walkIn', 'walkOut', 'visitorSpot', 'walkToSeat', 'fleeLobby', 'loverWalk', 'stairs'].includes(p.state);
     const o = { time: t, seed: p.id, face: p.face, profile: moving, stairs: p.state === 'stairs',
       walk: moving ? p.state === 'stairs' || p.state === 'fleeLobby' && p.floor > 0 ? t * 20 + p.id : p.x : 0,
@@ -1072,7 +1084,7 @@
       px(ctx, litterX - 1, litterY, 3, 2, '#f2e8c8');
       px(ctx, litterX, litterY + 1, 1, 1, '#a99572');
     }
-    if (p.terror?.kind === 'panic') drawPanicArms(ctx, p.x, y, t, p.id);
+    if (p.terror?.kind === 'panic' || p.burning && !p.burnInjury) drawPanicArms(ctx, p.x, y, t, p.id);
     if (harasser) {
       const recoil = Math.floor(t * 6) % 2;
       px(ctx, p.x - 5 + flinch, y - 12 - recoil, 2, 4, '#efc39a');
@@ -1200,6 +1212,15 @@
   }
 
   function drawCrew(ctx, c, y, t, knockoutAge) {
+    if (c.fireRollT > 0) {
+      ctx.save();
+      ctx.translate(c.x, y - 4);
+      ctx.rotate((c.face || 1) * (1 - c.fireRollT / 0.6) * Math.PI * 2);
+      ctx.translate(-c.x, -(y - 4));
+      const headY = drawCrew(ctx, { ...c, fireRollT: 0 }, y, t, knockoutAge);
+      ctx.restore();
+      return headY;
+    }
     if (c.blastRagT > 0) {
       ctx.save();
       ctx.translate(c.x, y - 4);
@@ -1210,9 +1231,9 @@
       return headY;
     }
     const o = Object.assign({ big: true, time: t, seed: c.id, working: !!c.task,
-      face: c.face, profile: c.state === 'walk' || c.state === 'stairs',
+      face: c.face, profile: c.state === 'walk' || c.state === 'stairs' || c.burning,
       stairs: c.state === 'stairs',
-      walk: c.state === 'stairs' ? t * 20 + c.id : c.state === 'walk' ? c.x : 0,
+      walk: c.state === 'stairs' ? t * 20 + c.id : c.burning && (c.fireHero || 0) < 4 ? t * 32 + c.id : c.state === 'walk' ? c.x : 0,
       lying: c.state === 'down', sitting: c.dumpSitT > 0 && c.state === 'idle' || c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     if (c.state === 'down') {
@@ -2575,6 +2596,12 @@
       drawSpaceAmbulance(w, s, t);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
+      s.incidents.filter((inc) => inc.type === 'burning' && inc.burnVictim?.kind === 'incident')
+        .forEach((inc) => {
+          drawBurningPerson(w, inc.x, feetY(inc.floor), t);
+          const victim = s.incidents.find((a) => a.id === inc.burnVictim.id);
+          if (victim?.hp > 0 && !victim.burnInjury) drawPanicArms(w, inc.x, feetY(inc.floor), t, victim.id);
+        });
       // thought clouds
       for (const p of s.people) if (p.state === 'waiting' || p.staffId && p.state === 'visitorSpot') drawThought(w, s, p, t);
       // crew overlays (hotkeys, hp, items, selection)
@@ -3309,6 +3336,16 @@
       const x0 = Math.round(m.x);
       const y = feetY(m.floor);
       if (m.state === 'reviving') return;
+      if (m.fireRollT > 0) {
+        g.save();
+        g.translate(x0, y - 4);
+        g.rotate((m.face || 1) * (1 - m.fireRollT / 0.6) * Math.PI * 2);
+        g.translate(-x0, -(y - 4));
+        drawPatrolMember(g, s, { ...m, fireRollT: 0 }, t);
+        g.restore();
+        return;
+      }
+      if (m.burning) drawBurningPerson(g, x0, y, t);
       if (m.blastRagT > 0) {
         g.save();
         g.translate(x0, y - 4);
@@ -3340,7 +3377,7 @@
       const dark = captain ? '#9aa0ad' : '#2f5f26';
       const face = captain ? '#e8b894' : wide ? '#c98f6a' : '#d9a07a';
       const walking = !m.firing && !(m.eatT > 0) && m.lift?.phase !== 'waiting' &&
-        (!!m.order || ['deploy', 'leaving'].includes(s.invasion.patrol.phase));
+        (!!m.order || !!m.fireJob && !m.fireJob.progress || ['deploy', 'leaving'].includes(s.invasion.patrol.phase));
       const profile = walking || !!m.firing;
       if (m.rollT > 0) {
         g.save();
@@ -3452,6 +3489,10 @@
         px(g, x - 3, headY - 5, 6, 1, '#c68642');
       }
       if (m.rollT > 0) g.restore();
+      if (m.fireJob?.progress > 0) {
+        const target = s.incidents.find((inc) => inc.id === m.fireJob.target);
+        if (target) drawFoamSpray(g, m.x, target.x, y, t);
+      }
       if (view.selectedPatrol && view.selectedPatrol.includes(m.id)) {
         const bob = Math.floor(t * 4) % 2;
         px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
@@ -3567,7 +3608,7 @@
           px(g, a.x - 6, feetY(a.floor) - 3, 12, 3, '#9eaccb');
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
-        if (['arrested', 'departed'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
+        if (['arrested', 'departed', 'hospital'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
         if (a.cards?.phase === 'using' || a.inBin) continue;
         if (a.shaftDrop) {
           const drop = a.shaftDrop;
@@ -3601,6 +3642,10 @@
         }
         if (a.mode === 'drop' && a.dropT > 1 || a.showerVisit?.phase === 'washing' && a.state === 'active' && !a.heldBy) continue;
         drawAlien(g, a, t, s);
+        if (a.burning) {
+          drawBurningPerson(g, a.x, feetY(a.floor), t);
+          if (a.hp > 0 && !a.burnInjury) drawPanicArms(g, a.x, feetY(a.floor), t, a.id);
+        }
         const heldCharge = inv.explosives?.find((ex) => ex.carrier === a.id);
         if (heldCharge) drawPatrolCharge(g, heldCharge, t, a);
         if (a.beam && a.beam.floor === a.floor) {
@@ -4638,6 +4683,11 @@
       if (r.kind === 'firebrigade') {
         px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
         px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');
+        const target = s.incidents.find((inc) => inc.id === r.inc);
+        if (r.phase === 'work' && target) {
+          drawFoamSpray(g, r.x, target.x, y, t);
+          bar(g, r.x - 8, y - 26, 16, r.work / C.EXTINGUISH_SECONDS, '#50c8df');
+        }
       }
       if (r.kind === 'petCoroner') {
         px(g, r.x + 5, y - 8, 7, 6, '#accbc7');
@@ -4724,6 +4774,8 @@
       }
       if (restocking?.type === 'use' && restocking.progress !== undefined && c.item?.type === 'extinguisher') {
         bar(g, x - 8, y - 32, 16, restocking.progress / C.EXTINGUISH_SECONDS, '#50c8df');
+        const target = s.incidents.find((inc) => inc.id === restocking.inc);
+        if (target) drawFoamSpray(g, x, target.x, y, t);
       }
       if (c.item) g.drawImage(emoji(C.ITEMS[c.item.type].icon, 7), x + 3, y - 17);
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');

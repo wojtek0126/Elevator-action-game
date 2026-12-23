@@ -636,9 +636,10 @@
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
       !state.fireExtinguishers.some((cabinet) => cabinet.stock);
     $('pick-extinguisher').title = 'Free red cabinets on floors L, 3, 5, 10, 13, 19, 25 and 29. Five foam charges; 3 seconds per fire unit; cabinets refill each shift.';
-    $('fight-fire').disabled = unavailable || !c.item || c.item.type !== 'extinguisher' || !state.incidents.some((inc) => inc.type === 'fire') ||
+    $('fight-fire').disabled = unavailable || !(c.item?.type === 'extinguisher' || sim.fireHeroLevel(c) >= 1) || !state.incidents.some((inc) => inc.type === 'fire') ||
       !!state.over || state.dayEnded || state.won;
-    $('fight-fire').textContent = c && c.item && c.item.type === 'extinguisher' ? 'USE FOAM · ' + c.item.uses + ' CHARGES' : 'USE FOAM';
+    $('fight-fire').textContent = c && c.item && c.item.type === 'extinguisher' ? 'USE FOAM · ' + c.item.uses + ' CHARGES' :
+      sim.fireHeroLevel(c) >= 1 ? 'FIRE HERO · FETCH FOAM' : 'USE FOAM';
     $('sit-crew').title = 'Safe chairs on floors L, 5, 10, 19 and 25 restore a net 10 stamina per game hour. New orders make crew stand up.';
     const abilities = $('crew-abilities');
     abilities.innerHTML = '';
@@ -691,6 +692,8 @@
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
   }
   function incidentCandidates(inc) {
+    if (inc.type === 'burning') return state.crew.filter((c) => c.item?.type === 'extinguisher' &&
+      c.hp > 0 && !c.exhausted && !['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state));
     if (securityFirstTypes.includes(inc.type)) {
       const guards = availableSecurity(inc);
       if (guards.length) return guards;
@@ -699,6 +702,7 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'burning') return incidentCandidates(inc).length ? null : 'firebrigade';
     if (inc.type === 'roaches') return 'bugpatrol';
     if (inc.type === 'ratinfestation' || inc.type === 'rat' && inc.elev) return 'rodentcontrol';
     if (inc.type === 'petcorpse') return 'petCoroner';
@@ -710,6 +714,7 @@
     return null;
   }
   function incidentActionLabel(inc) {
+    if (inc.type === 'burning') return incidentCandidates(inc).length ? 'EXTINGUISH' : 'FIRE BRIGADE';
     if (inc.type === 'roaches') return 'BUG PATROL';
     if (inc.type === 'ratinfestation') return 'RODENT CONTROL';
     if (inc.type === 'rat' && inc.elev) return 'RODENT CONTROL';
@@ -747,6 +752,21 @@
   }
 
   function respondTo(inc) {
+    if (inc.type === 'burning') {
+      const helpers = incidentCandidates(inc);
+      helpers.sort((a, b) => Math.abs(a.floor - inc.floor) * C.WORLD_W + Math.abs(a.x - inc.x) -
+        Math.abs(b.floor - inc.floor) * C.WORLD_W - Math.abs(b.x - inc.x));
+      const helper = helpers[0];
+      if (helper) {
+        const action = sim.crewActions(state, helper.id, inc.floor, inc.x)
+          .find((a) => a.intent?.type === 'use' && a.intent.inc === inc.id);
+        if (action && sim.performAction(state, helper.id, action)) {
+          showToast(helper.name + ' dispatched to extinguish the casualty.');
+          updateUi();
+          return;
+        }
+      }
+    }
     const service = emergencyServiceFor(inc);
     if (service) {
       const result = sim.callService(state, service, undefined,
@@ -825,7 +845,7 @@
       state.money < cleaningPrice || !!state.over || state.won || state.dayEnded ||
       state.responders.some((r) => r.kind === 'cleaning');
     list.innerHTML = '';
-    const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => a.state !== 'dead' && a.state !== 'arrested') : [];
+    const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => !['dead', 'arrested', 'hospital'].includes(a.state)) : [];
     if (!state.incidents.length && !aliens.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
       return;
@@ -833,7 +853,9 @@
     aliens.forEach((a) => {
       const name = ({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler' })[a.type] || 'Alien';
       const hostage = a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) ? a.hostage : null;
-      const status = a.state === 'ko' ? 'Knocked out · ' + Math.ceil(a.koT) + 's · arrest it!' :
+      const status = a.burning ? 'On fire · HP ' + Math.ceil(a.hp) :
+        a.burnInjury ? 'Burns · needs medical help' :
+        a.state === 'ko' ? 'Knocked out · ' + Math.ceil(a.koT) + 's · arrest it!' :
         hostage ? 'Locked WC · hostages: ' + hostage.hostageIds.length + ' · ' + Math.ceil(hostage.remaining) + 's left' +
           (hostage.phase === 'negotiating' ? ' · Negotiating' : hostage.phase === 'breach' ? ' · Bomb breach in progress' : '') :
         a.hostage?.phase === 'wait' ? 'Waiting for an available WC' :
@@ -1146,20 +1168,24 @@
       const item = C.UPGRADES[key];
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
-      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || !!multitaskingTier;
+      const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
+      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || !!multitaskingTier || !!fireHeroTier;
       const patrolTraining = key === 'patrolSelfPreservation';
-      const owned = patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
+      const owned = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
+        patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
+      const prerequisiteLocked = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
+        (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
+      const requiredLabel = fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
+        multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
         key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
@@ -1816,6 +1842,24 @@
   }
 
   // Orders for the selected Star Patrol members: move (right click) or, on left click, move to the clicked spot.
+  function fireHeroMenu(event, point, floor) {
+    const fire = state.incidents.find((inc) => inc.type === 'fire' && inc.floor === floor && Math.abs(inc.x - point.x) <= 24);
+    if (!fire) return false;
+    const actors = selectedPatrol.size ? (state.invasion?.patrol?.members || []).filter((m) => selectedPatrol.has(m.id)) :
+      state.crew.filter((c) => c.id === selectedCrew || extraSelected.has(c.id));
+    const heroes = actors.filter((a) => a.hp > 0 && sim.fireHeroLevel(a) >= 1);
+    if (!heroes.length) return false;
+    openMenu(event.clientX, event.clientY, [{
+      label: 'Fire Hero: tackle selected fire area', icon: C.ITEMS.extinguisher.icon, useful: true,
+      run: () => {
+        const results = heroes.map((a) => sim.startFireHero(state, a.id, fire.id));
+        showToast((results.find((r) => !r.ok) || results[0]).msg);
+        updateUi();
+      },
+    }]);
+    return true;
+  }
+
   function patrolOrderAt(point, floor, stairs) {
     const p = state.invasion?.patrol;
     const members = (p?.members || []).filter((member) =>
@@ -1978,6 +2022,7 @@
       openHostageMenu(event.clientX, event.clientY, hostageAlien);
       return;
     }
+    if (fireHeroMenu(event, point, floor)) return;
     if ((!touchQuick || selectedPatrol.size) && patrolAlienMenu(event, point, floor, true)) return;
     if (selectedPatrol.size && patrolOrderAt(point, floor)) {
       $('context-menu').hidden = true;
@@ -2254,6 +2299,7 @@
       return;
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
+    if (fireHeroMenu(event, point, floor)) return;
     if (patrolAlienMenu(event, point, floor)) return;
     if (patrolNpcMenu(event, point, floor)) return;
     const bodyTarget = bodySnatchAt(point, floor);
