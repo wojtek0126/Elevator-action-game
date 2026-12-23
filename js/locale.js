@@ -82,6 +82,8 @@
     'Star Patrol is approaching the NPC.': 'Gwiezdny Patrol zbliża się do postaci.',
     'Star Patrol selected · click to move, or click an alien or NPC for actions.': 'Wybrano Gwiezdny Patrol · kliknij cel ruchu albo kosmitę lub postać, aby wybrać działanie.',
     'Star Patrol selection cleared.': 'Wybór Gwiezdnego Patrolu został wyczyszczony.',
+    'Deselect': 'Odznacz',
+    'Select': 'Wybierz',
     'Star Patrol knocked out an NPC.': 'Gwiezdny Patrol znokautował postać.',
     'An NPC fled from Tytus.': 'Postać uciekła przed Tytusem.',
     'Star Patrol shot a holiday visitor. Call the coroner!': 'Gwiezdny Patrol zastrzelił świątecznego gościa. Wezwij koronera!',

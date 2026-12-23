@@ -41,6 +41,7 @@ function installFixture() {
   const createRenderer = KOE.render.create;
   KOE.render.create = (canvas) => (window.fixture.renderer = createRenderer(canvas));
   const patrolCommand = sim.patrolCommand;
+  window.fixture.patrolCommand = patrolCommand;
   sim.patrolCommand = (state, id, command) => {
     window.fixture.commands.push({ id, ...command });
     if (['negotiate', 'doorBomb', 'autoAttack'].includes(command.type)) return patrolCommand(state, id, command);
@@ -914,6 +915,55 @@ async function exercisePatrolDeselection() {
   check(selected(0, 1), 'rapid keyboard activation should not be treated as a double-tap');
 }
 
+async function exerciseAndroidPatrolSelection() {
+  const { state, renderer, patrolCommand } = window.fixture;
+  const members = state.invasion.patrol.members;
+  const cards = () => document.querySelectorAll('.patrol-card');
+  const menu = document.querySelector('#context-menu');
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  KOE.sim.patrolCommand = patrolCommand;
+  state.incidents = [];
+  members.forEach((m) => Object.assign(m, { floor: 5, x: 200, lift: null, aboard: false, state: 'active' }));
+  cards()[0].click();
+  renderer.focusFloor(5, 200);
+  const tap = (x, height = 4) => {
+    const point = renderer.worldToScreen(x, renderer.feetY(5) - height);
+    const rect = renderer.canvas.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) renderer.canvas.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, button: 0, pointerType: 'touch', pointerId: 7,
+      clientX: rect.left + point.x, clientY: rect.top + point.y,
+    }));
+  };
+  tap(200);
+  check(!menu.hidden, 'overlapping patrol sprites need a touch-friendly member chooser');
+  const choice = [...menu.querySelectorAll('button')].find((button) => button.textContent.includes(members[1].name));
+  check(choice?.textContent.startsWith('Deselect'), 'chooser should offer to deselect the chosen member');
+  choice.click();
+  check(!renderer.view.selectedPatrol.includes(members[1].id) && renderer.view.selectedPatrol.length === 2,
+    'tower chooser did not remove the intended member');
+  check(!cards()[2].classList.contains('selected'), 'tower selection was not reflected in the roster');
+  tap(300);
+  tap(300);
+  check(members[0].order?.type === 'move' && members[2].order?.type === 'move' && !members[1].order,
+    'Android double-tap movement did not honor the separated selection');
+  cards()[2].click();
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[1].id,
+    'roster did not select the separated member alone');
+  tap(80);
+  tap(80);
+  check(members[1].order?.x === 80 && members[0].order.x > 250 && members[2].order.x > 250,
+    'individual Android order replaced the previous team orders');
+  const before = members.map((m) => m.x);
+  window.fixture.advance(state, 0.25, { noPeople: true, noIncidents: true });
+  check(members[1].x < before[1] && members[0].x > before[0] && members[2].x > before[2],
+    'the members did not physically separate in the tower');
+  members[1].x = 80;
+  renderer.focusFloor(5, 80);
+  await new Promise((resolve) => setTimeout(resolve, 550));
+  tap(80);
+  check(!renderer.view.selectedPatrol.length, 'tapping the body of an isolated member did not deselect them');
+}
+
 async function exerciseScorecarderFall() {
   const { state, renderer, createState } = window.fixture;
   const sim = KOE.sim;
@@ -1041,6 +1091,10 @@ test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip:
 
 test('Star Patrol members can be deselected by roster, tower and keyboard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exercisePatrolDeselection, 'patrolSelectionTest');
+});
+
+test('Android tower taps separate overlapping patrol members and issue independent real orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseAndroidPatrolSelection, 'androidPatrolSelectionTest', '390,844');
 });
 
 test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

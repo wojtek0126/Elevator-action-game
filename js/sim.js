@@ -12031,7 +12031,8 @@
     if (!p || !p.members.includes(a)) return [a];
     if (a.grouped) return p.members.filter((m) => m.state === 'active');
     if (a.team && a.team.length > 1) {
-      const team = p.members.filter((m) => m.state === 'active' && a.team.includes(m.id));
+      const team = p.members.filter((m) => m.state === 'active' && a.team.includes(m.id) &&
+        m.team?.includes(a.id));
       if (team.includes(a)) return team;
     }
     return [a];
