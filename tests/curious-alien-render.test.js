@@ -49,6 +49,20 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('Suckodoodler corpses retain the elephant alien sprite instead of a human body', () => {
+  const h = harness();
+  try {
+    h.state.incidents = [];
+    sim.addIncident(h.state, 'corpse', 2, 200, {
+      victim: 'Suckodoodler', sceneVictim: true, crewVictim: null, timer: null,
+    });
+    const shapes = h.draw();
+    assert.ok(shapes.some((r) => r.color === '#9eaccb'), 'alien skin must be rendered');
+    assert.ok(shapes.some((r) => r.color === '#6b517b'), 'alien sweater must be rendered');
+    assert.ok(h.rotations.some((angle) => Math.abs(angle - Math.PI / 2) < 1e-8), 'corpse must be lying down');
+  } finally { h.close(); }
+});
+
 test('rubbish collector picks up, carries and throws each bag', () => {
   const h = harness();
   try {

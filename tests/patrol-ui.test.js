@@ -866,7 +866,10 @@ async function exercisePatrolDeselection() {
   };
   click(cards()[0]);
   click(cards()[2]);
-  check(selected(0, 2), 'clicking a selected roster member should remove only that member');
+  check(selected(1), 'clicking a grouped member should select them alone, like staff');
+  click(cards()[0]);
+  click(cards()[2].querySelector('[data-act="group"]'));
+  check(selected(0, 2), 'Remove from group should remove only that member');
   check(!cards()[2].classList.contains('selected') && cards()[1].classList.contains('selected'),
     'roster did not reflect the updated selection');
   const target = renderer.worldToScreen(300, renderer.feetY(3) - 5);
@@ -883,11 +886,15 @@ async function exercisePatrolDeselection() {
   click(cards()[1]);
   check(selected(0), 'clicking an unselected member should select them alone');
   click(cards()[1]);
-  check(selected(), 'clicking the final selected member should clear the patrol selection');
+  check(selected(0), 'clicking a selected member should keep them selected, like staff');
+  click(cards()[1].querySelector('[data-act="group"]'));
+  check(selected(), 'Remove from group should clear the last selected member');
   click(cards()[0]);
   click(cards()[1]);
   click(cards()[1], {}, 100);
   check(selected(0), 'double-click should still select that member alone');
+  check(document.querySelector('#canvas-hint').textContent.includes('Focused on ' + members[0].name),
+    'double-clicking the card must also focus the selected member');
 
   click(cards()[0]);
   renderer.focusFloor(members[1].floor, members[1].x);
@@ -901,18 +908,23 @@ async function exercisePatrolDeselection() {
     renderer.canvas.dispatchEvent(event);
   };
   tap(700);
-  check(selected(0, 2), 'tapping a selected member in the tower should deselect them');
+  check(selected(1), 'tapping a grouped member in the tower should select them alone, like staff');
   tap(100);
   check(selected(1), 'double-tapping a tower member should select them alone');
+  check(renderer.view.zoom >= 3 * (renderer.view.dpr || 1) &&
+    document.querySelector('#canvas-hint').textContent.includes('Focused on ' + members[1].name),
+    'double-tapping a tower member must focus and zoom in on them');
 
   click(cards()[0]);
   const card = cards()[3];
   card.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
-  check(selected(0, 1), 'keyboard activation should deselect a selected member');
+  check(selected(2), 'keyboard activation should select one member, like staff');
   cards()[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', ctrlKey: true }));
-  check(selected(0, 1, 2), 'keyboard Ctrl+Enter should add a member');
+  check(selected(), 'keyboard Ctrl+Enter should remove a selected member');
+  cards()[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', ctrlKey: true }));
+  check(selected(2), 'keyboard Ctrl+Enter should add a member');
   cards()[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
-  check(selected(0, 1), 'rapid keyboard activation should not be treated as a double-tap');
+  check(selected(2), 'rapid keyboard activation should not be treated as a double-tap');
 }
 
 async function exerciseAndroidPatrolSelection() {
@@ -961,7 +973,100 @@ async function exerciseAndroidPatrolSelection() {
   renderer.focusFloor(5, 80);
   await new Promise((resolve) => setTimeout(resolve, 550));
   tap(80);
-  check(!renderer.view.selectedPatrol.length, 'tapping the body of an isolated member did not deselect them');
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[1].id,
+    'tapping an isolated member should keep them selected');
+  cards()[2].querySelector('[data-act="group"]').click();
+  check(!renderer.view.selectedPatrol.length, 'Remove from group did not detach the final member');
+  cards()[1].querySelector('[data-act="group"]').click();
+  cards()[3].querySelector('[data-act="group"]').click();
+  check(renderer.view.selectedPatrol.length === 2 && !renderer.view.selectedPatrol.includes(members[1].id),
+    'touch group buttons must allow regrouping arbitrary members');
+  members.forEach((m, i) => Object.assign(m, {
+    x: 100 + i * 100, floor: 5, order: null, lift: null, stairsT: 0,
+  }));
+  cards()[0].click();
+  renderer.focusFloor(5, 200);
+  tap(200);
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === members[1].id,
+    'ordinary tower tap must detach a member from a whole-squad selection');
+  tap(50);
+  tap(50);
+  const soloX = members[1].x;
+  window.fixture.advance(state, 0.25, { noPeople: true, noIncidents: true });
+  check(members[1].x < soloX && members[0].x === 100 && members[2].x === 300,
+    'ordinary selection followed by an Android order must move only the detached member');
+}
+
+async function exerciseAndroidPatrolFocus() {
+  const { state, renderer } = window.fixture;
+  const members = state.invasion.patrol.members;
+  const canvas = renderer.canvas;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  let time = 1000;
+  const dispatch = (node, type, options, delay = 700) => {
+    time += delay;
+    const event = type === 'click' ? new MouseEvent(type, { bubbles: true, detail: 1, ...options }) :
+      new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'touch', ...options });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    node.dispatchEvent(event);
+  };
+  const focused = (member) => {
+    check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === member.id,
+      'focusing a member must isolate their selection');
+    check(renderer.view.zoom >= 3 * (renderer.view.dpr || 1), 'member focus must zoom in');
+    check(document.querySelector('#canvas-hint').textContent.includes('Focused on ' + member.name),
+      'member focus feedback missing');
+    const point = renderer.worldToScreen(member.x, renderer.feetY(member.floor) - 8);
+    check(point.x >= 0 && point.x <= canvas.clientWidth && point.y >= 0 && point.y <= canvas.clientHeight,
+      'focused member is outside the visible tower');
+  };
+  for (const selector of ['.crew-copy', '.crew-icon']) {
+    document.querySelector('[data-crew-focus="patrol-all"]').click();
+    const card = () => document.querySelector('[data-crew-focus="patrol-card-' + members[1].id + '"]');
+    dispatch(card().querySelector(selector), 'click', { clientX: 42, clientY: 100 });
+    dispatch(card().querySelector(selector), 'click', { clientX: 42, clientY: 100 }, 100);
+    focused(members[1]);
+  }
+  document.querySelector('[data-crew-focus="patrol-all"]').click();
+  const member = members[2];
+  renderer.view.zoom = 1;
+  renderer.focusFloor(member.floor, member.x);
+  const point = renderer.worldToScreen(member.x, renderer.feetY(member.floor) - 12);
+  const rect = canvas.getBoundingClientRect();
+  const coords = { clientX: rect.left + point.x, clientY: rect.top + point.y };
+  dispatch(canvas, 'pointerup', coords);
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.zoom === 1,
+    'single tower tap must select without moving the camera');
+  dispatch(canvas, 'pointerup', coords, 100);
+  focused(member);
+  members.forEach((m) => Object.assign(m, { floor: 5, x: 200, lift: null, aboard: false }));
+  renderer.focusFloor(5, 200);
+  const overlap = renderer.worldToScreen(200, renderer.feetY(5) - 12);
+  dispatch(canvas, 'pointerup', { clientX: rect.left + overlap.x, clientY: rect.top + overlap.y });
+  const focusChoice = [...document.querySelectorAll('#context-menu button')]
+    .find((button) => button.textContent === 'FOCUS ' + members[0].name);
+  check(focusChoice, 'overlapping members need a named single-member focus action');
+  focusChoice.click();
+  focused(members[0]);
+}
+
+async function exerciseCorpseLabels() {
+  const { state } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  state.incidents = [];
+  const body = KOE.sim.addIncident(state, 'corpse', 5, 200, {
+    victim: 'Suckodoodler', sceneVictim: true, crewVictim: null, timer: null,
+  });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const row = [...document.querySelectorAll('#incident-list .incident-card')]
+    .find((card) => card.textContent.includes(body.victim));
+  check(row?.textContent.includes('Deceased alien') && !row.textContent.includes('Deceased staff'),
+    'alien corpse is labelled as deceased staff');
+  row.querySelector('.focus-incident').click();
+  check(document.querySelector('#canvas-hint').textContent.startsWith('Deceased alien'),
+    'alien corpse focus still identifies deceased staff');
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('Deceased alien') === 'Martwy kosmita', 'alien corpse translation missing');
 }
 
 async function exercisePatrolStaffSwitch() {
@@ -1150,12 +1255,20 @@ test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip:
   await runUiTest(exerciseUi, 'uiTest');
 });
 
-test('Star Patrol members can be deselected by roster, tower and keyboard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+test('Star Patrol selects like staff and supports explicit grouping by roster, tower and keyboard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exercisePatrolDeselection, 'patrolSelectionTest');
 });
 
 test('Android tower taps separate overlapping patrol members and issue independent real orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseAndroidPatrolSelection, 'androidPatrolSelectionTest', '390,844');
+});
+
+test('Android double-taps focus individual Patrol cards, icons and tower sprites', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseAndroidPatrolFocus, 'androidPatrolFocusTest', '390,844');
+});
+
+test('alien corpses have distinct incident labels and focus feedback', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseCorpseLabels, 'corpseLabelsTest');
 });
 
 test('Android can reselect visible Patrol members travelling to elevators after selecting staff', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

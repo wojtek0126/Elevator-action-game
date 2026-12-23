@@ -4099,6 +4099,8 @@
             drawPerveesaurus(g, { state: 'dead', fallen: true }, t, x, y, 1);
           } else if (inc.victim === 'Doodlosaur') {
             drawDoodlosaur(g, { state: 'dead', fallen: true }, t, x, y, 1);
+          } else if (inc.victim === 'Suckodoodler') {
+            drawAlien(g, { type: 'suckodoodler', state: 'dead', fallen: true, x, floor: inc.floor }, t, s);
           } else if (inc.victim === 'Curvinox' || inc.victim === 'Scoorvol') {
             const furry = inc.victim === 'Scoorvol';
             px(g, x - 9, y - 4, 16, 4, furry ? '#4a2f66' : '#1f4a2a');

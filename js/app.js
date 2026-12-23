@@ -472,6 +472,9 @@
         const xp = maxLevel ? 'MAX LEVEL · ' + (m.xp || 0) + ' XP' : earned + '/' + needed + ' XP TO LV ' + (level + 1);
         card.innerHTML = '<button type="button" class="crew-icon" data-focus-icon="true" data-crew-focus="patrol-icon-' + m.id + '" aria-label="' + escapeHtml(locale.t('Double-click to focus') + ' ' + m.name) + '" title="' + escapeHtml(locale.t('Double-click to focus')) + '">🪖</button><span class="crew-copy"><strong>' + escapeHtml(m.name) + ' · LV ' + level + '</strong><small>Star Patrol ' + (m.rank === 'captain' ? 'captain' : 'recruit') + ' · ' + escapeHtml(order) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + (maxLevel ? 1 : earned) + '" max="' + needed + '" aria-label="' + escapeHtml(m.name + ' level progress: ' + xp) + '"></progress>' +
           '<span class="crew-conditions">' + (fallen && !reviving && !assignedCarrier && !awaitingAmbulance ? '<button type="button" data-act="drag">SPACE AMBULANCE</button>' : '') +
+          (!fallen && !reviving ? '<button type="button" data-act="group" data-crew-focus="patrol-group-' + m.id +
+            '" aria-pressed="' + selectedPatrol.has(m.id) + '"' + (patrol.phase !== 'hunt' ? ' disabled' : '') + '>' +
+            locale.t(selectedPatrol.has(m.id) ? 'REMOVE FROM GROUP' : 'ADD TO GROUP') + '</button>' : '') +
           (!fallen && !reviving ? '<button type="button" data-act="autoAttack" data-crew-focus="patrol-auto-' + m.id +
             '" aria-pressed="' + !!m.autoAttack + '" title="' +
             escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
@@ -482,12 +485,14 @@
         card.tabIndex = 0;
         card.setAttribute('role', 'group');
         card.setAttribute('aria-label', m.name + ' · Star Patrol');
-        card.title = locale.t('Click or tap to select or deselect. Double-click or double-tap to select only this member.');
+        card.title = locale.t('Click or tap to select only this member. Double-click or double-tap to focus. Use group buttons to add or remove members.');
         card.dataset.crewFocus = 'patrol-card-' + m.id;
         card.addEventListener('click', (event) => {
           const act = event.target.dataset && event.target.dataset.act;
           if (act === 'drag') {
             openPatrolRescueMenu(event.clientX, event.clientY, m);
+          } else if (act === 'group') {
+            handlePatrolSelection(m.id, { ctrlKey: true });
           } else if (act === 'autoAttack') {
             showToast(sim.patrolCommand(state, m.id, { type: 'autoAttack', enabled: !m.autoAttack }).msg);
           } else if (act) {
@@ -495,7 +500,7 @@
           } else if (fallen || reviving) {
             if (!reviving) focusPatrol([m]);
           } else if (event.target.closest('[data-focus-icon]')) {
-            if (event.detail === 0 || patrolFocusDoubleClick('member-' + m.id, event)) {
+            if (event.detail === 0) {
               selectPatrol(m.id);
               focusPatrol([m]);
             } else {
@@ -859,7 +864,7 @@
       const floorName = sim.floorLabel(Math.round(inc.floor));
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
-        inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : def.name;
+        inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
       const assigned = state.crew.filter((c) =>
         (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
           (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
@@ -961,7 +966,7 @@
         if (state.over) return;
         const elevator = inc.elev && state.elevators.find((e) => e.id === inc.elev);
         renderer.focusFloor(elevator ? elevator.pos : inc.floor, inc.x);
-        $('canvas-hint').textContent = def.name + ' on ' + floorName;
+        $('canvas-hint').textContent = name + ' on ' + floorName;
         canvas.scrollIntoView({ block: 'nearest' });
       };
       row.querySelector('.focus-incident').addEventListener('click', focus);
@@ -1623,16 +1628,20 @@
     const modified = event.ctrlKey || event.shiftKey || event.metaKey;
     const keyboard = event.type === 'keydown';
     const doubleTap = !keyboard && !modified && lastPatrolClick?.id === id &&
-      event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500;
+      event.type === lastPatrolClick.type &&
+      event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500 &&
+      Math.hypot(event.clientX - lastPatrolClick.x, event.clientY - lastPatrolClick.y) <= 24;
     if (doubleTap) {
       selectPatrol(id);
     } else {
-      selectPatrol(id, modified || selectedPatrol.has(id));
-      lastPatrolClick = modified || keyboard ? null : { id, time: event.timeStamp };
+      selectPatrol(id, modified);
+      lastPatrolClick = modified || keyboard ? null :
+        { id, time: event.timeStamp, type: event.type, x: event.clientX, y: event.clientY };
     }
     $('canvas-hint').textContent = selectedPatrol.size ?
       locale.t('Star Patrol selected · click to move, or click an alien or NPC for actions.') :
       locale.t('Star Patrol selection cleared.');
+    if (doubleTap) focusPatrol(state.invasion.patrol.members.filter((m) => m.id === id));
     updateCrew();
   }
 
@@ -2192,10 +2201,13 @@
     const patrolHits = patrolMembersAt(point, floor, event.pointerType === 'touch');
     if (event.pointerType === 'touch' && patrolHits.length > 1) {
       lastPatrolClick = null;
-      openMenu(event.clientX, event.clientY, patrolHits.map((member) => ({
+      openMenu(event.clientX, event.clientY, patrolHits.flatMap((member) => [{
         label: locale.t(selectedPatrol.has(member.id) ? 'Deselect' : 'Select') + ' ' + member.name,
         run: () => handlePatrolSelection(member.id, { ctrlKey: true }),
-      })));
+      }, {
+        label: locale.t('FOCUS') + ' ' + member.name,
+        run: () => { selectPatrol(member.id); focusPatrol([member]); updateCrew(); },
+      }]));
       return;
     }
     const patrolHead = patrolHits[0];

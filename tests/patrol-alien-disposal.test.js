@@ -100,6 +100,40 @@ test('shaft disposal and impact bomb survive saves and award their respective ac
   }
 });
 
+test('dead aliens remain alien corpses in messages and saves without changing staff or visitor death rules', () => {
+  const { s, member, alien } = setup();
+  const crewIds = s.crew.map((c) => c.id);
+  assert.equal(sim.patrolCommand(s, member.id, { type: 'finish', target: alien.id }).ok, true);
+  until(s, () => alien.state === 'dead');
+  const body = s.incidents.find((inc) => inc.type === 'corpse');
+  assert.ok(body);
+  assert.equal(sim.incidentName(body), 'Deceased alien');
+  assert.equal(body.crewVictim, null);
+  assert.equal(body.visitorDeath, undefined);
+  assert.equal(s.over, null);
+  assert.deepEqual(s.crew.map((c) => c.id), crewIds);
+  assert.ok(s.events.some((event) => event.text?.includes('Deceased alien')));
+  assert.ok(!s.events.some((event) => event.text?.includes('Deceased staff')));
+  assert.equal(sim.incidentName(save(s).incidents.find((inc) => inc.id === body.id)), 'Deceased alien');
+  for (const victim of ['Curvinox', 'Scoorvol', 'Doodlosaur', 'Perveesaurus', 'Suckodoodler']) {
+    assert.equal(sim.incidentName({ ...body, victim }), 'Deceased alien');
+  }
+  assert.equal(sim.incidentName({ ...body, victim: 'Visitor', visitorDeath: true }), 'Deceased person');
+  assert.equal(sim.incidentName({ ...body, sceneVictim: false, crewVictim: crewIds[0] }), 'Deceased staff');
+  s.money = 1000;
+  assert.equal(sim.callService(s, 'coroner').ok, true);
+  const coroner = s.responders.find((r) => r.kind === 'coroner');
+  Object.assign(coroner, { phase: 'work', floor: body.floor, x: body.x, work: 0 });
+  until(s, () => coroner.phase === 'escort');
+  const money = s.money;
+  Object.assign(coroner, { floor: C.MIN_FLOOR, x: [32, 68, 308, 346][coroner.id % 4], state: 'idle', goal: null });
+  tick(s);
+  assert.ok(!s.incidents.includes(body));
+  assert.equal(s.money, money + 200);
+  assert.deepEqual(s.crew.map((c) => c.id), crewIds);
+  assert.ok(s.events.some((event) => event.text?.includes('Deceased alien') && event.text.includes('collected by the coroner')));
+});
+
 test('body snatch and disposal reserve targets and replacement orders release immediately', () => {
   const { s, member, alien } = setup();
   s.upgrades.bodySnatch = true;
