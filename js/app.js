@@ -368,6 +368,17 @@
     crewUpdatePending = false;
     const wasTracking = trackedCrew !== null;
     if (trackedCrew !== selectedCrew) trackedCrew = null;
+    const patrol = state.invasion?.patrol;
+    if (patrol && (patrol.phase === 'hunt' || patrol.members.some((m) => m.hp <= 0))) {
+      const hadPatrolSelection = selectedPatrol.size > 0;
+      for (const id of selectedPatrol) {
+        if (!patrol.members.some((m) => m.id === id && m.hp > 0 && m.state !== 'reviving')) selectedPatrol.delete(id);
+      }
+      renderer.view.selectedPatrol = [...selectedPatrol];
+      if (hadPatrolSelection && !selectedPatrol.size) renderer.view.selected = selectedCrew;
+    } else if (selectedPatrol.size) {
+      selectPatrol(null);
+    }
     const list = $('crew-list');
     const focusKey = list.contains(document.activeElement) ? document.activeElement.dataset.crewFocus : null;
     list.innerHTML = '';
@@ -420,12 +431,7 @@
       });
       list.appendChild(button);
     });
-    const patrol = state.invasion?.patrol;
     if (patrol && (patrol.phase === 'hunt' || patrol.members.some((m) => m.hp <= 0))) {
-      for (const id of selectedPatrol) {
-        if (!patrol.members.some((m) => m.id === id && m.hp > 0 && m.state !== 'reviving')) selectedPatrol.delete(id);
-      }
-      renderer.view.selectedPatrol = [...selectedPatrol];
       const activeMembers = patrol.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
       const all = document.createElement('button');
       all.type = 'button';
@@ -512,8 +518,6 @@
         });
         list.appendChild(card);
       });
-    } else if (selectedPatrol.size) {
-      selectPatrol(null);
     }
     if (focusKey) Array.from(list.querySelectorAll('[data-crew-focus]')).find((el) => el.dataset.crewFocus === focusKey)?.focus({ preventScroll: true });
     $('patrol-mine').hidden = !(patrol?.phase === 'hunt' && state.upgrades.patrolPooMine && selectedPatrol.size);
@@ -1608,6 +1612,7 @@
     }
 
     renderer.view.selectedPatrol = [...selectedPatrol];
+    renderer.view.selected = selectedPatrol.size ? null : selectedCrew;
     if (selectedPatrol.size) {
       extraSelected.clear();
       renderer.view.selectedExtra = [];
@@ -2153,7 +2158,7 @@
   function patrolMembersAt(point, floor, touch) {
     const radius = touch ? Math.max(7, 18 * (renderer.view.dpr || 1) / renderer.view.zoom) : 7;
     return (state.invasion?.patrol?.phase === 'hunt' ? state.invasion.patrol.members : []).filter((m) =>
-      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && !m.lift && !m.aboard &&
+      m.hp > 0 && m.state !== 'reviving' && m.floor === floor && m.lift?.phase !== 'riding' && !m.aboard &&
       Math.abs(m.x - point.x) <= radius && point.y >= renderer.feetY(m.floor) - 22 &&
       point.y <= renderer.feetY(m.floor) - (touch ? 0 : 6))
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x));
