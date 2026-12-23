@@ -431,7 +431,7 @@
       });
       list.appendChild(button);
     });
-    if (patrol && (patrol.phase === 'hunt' || patrol.members.some((m) => m.hp <= 0))) {
+    if (patrol) {
       const activeMembers = patrol.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
       const all = document.createElement('button');
       all.type = 'button';
@@ -455,27 +455,36 @@
         const ambulance = state.spaceAmbulance;
         const awaitingAmbulance = ambulance?.patientId === m.id || ambulance?.queue.includes(m.id);
         const assignedCarrier = m.rescueCarrier != null;
+        const canFocus = !reviving && !m.aboard && (fallen || !['landing', 'takeoff', 'gone'].includes(patrol.phase));
+        const phaseStatus = {
+          landing: 'Arriving in Eagle 5',
+          deploy: 'Deploying in the tower',
+          leaving: m.aboard ? 'Aboard Eagle 5' : 'Returning to Eagle 5',
+          takeoff: 'Aboard Eagle 5',
+          gone: 'Departed in Eagle 5',
+        }[patrol.phase];
         const order = reviving ? 'In space ambulance · ' +
           Math.ceil(Math.max(0, C.TUNING.spaceAmbulanceTreatment - ambulance.timer)) + 's' :
           fallen ? awaitingAmbulance ? 'Awaiting space ambulance' : m.draggedBy ? 'Being dragged to rubbish collection' :
           assignedCarrier ? 'Carrier on the way' : 'Fallen: drag to rubbish collection' :
+          phaseStatus ? locale.t(phaseStatus) :
           m.eatT > 0 ? 'eating a hamburger' : m.order ?
             ({ npcKnockout: locale.t('Knock out NPC'), npcIntimidate: locale.t('Intimidate NPC · 20 stamina'),
               npcShoot: locale.t('Shoot holiday visitor') }[m.order.type] || m.order.type) : 'idle';
-        const burger = !fallen && !reviving && m.stamina <= 0 && !(m.eatT > 0);
-        const trick = !fallen && !reviving && m.rank === 'captain' && patrol.holdFire && !patrol.finale;
+        const burger = patrol.phase === 'hunt' && !fallen && !reviving && m.stamina <= 0 && !(m.eatT > 0);
+        const trick = patrol.phase === 'hunt' && !fallen && !reviving && m.rank === 'captain' && patrol.holdFire && !patrol.finale;
         const level = Math.max(1, Math.min(9, m.level || 1));
         const thresholds = C.TUNING.patrolXpThresholds || [0, 10, 25, 45, 70, 100, 140, 190, 250];
         const maxLevel = level === 9;
         const earned = Math.max(0, (m.xp || 0) - thresholds[level - 1]);
         const needed = maxLevel ? 1 : thresholds[level] - thresholds[level - 1];
         const xp = maxLevel ? 'MAX LEVEL · ' + (m.xp || 0) + ' XP' : earned + '/' + needed + ' XP TO LV ' + (level + 1);
-        card.innerHTML = '<button type="button" class="crew-icon" data-focus-icon="true" data-crew-focus="patrol-icon-' + m.id + '" aria-label="' + escapeHtml(locale.t('Double-click to focus') + ' ' + m.name) + '" title="' + escapeHtml(locale.t('Double-click to focus')) + '">🪖</button><span class="crew-copy"><strong>' + escapeHtml(m.name) + ' · LV ' + level + '</strong><small>Star Patrol ' + (m.rank === 'captain' ? 'captain' : 'recruit') + ' · ' + escapeHtml(order) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + (maxLevel ? 1 : earned) + '" max="' + needed + '" aria-label="' + escapeHtml(m.name + ' level progress: ' + xp) + '"></progress>' +
+        card.innerHTML = '<button type="button" class="crew-icon" data-focus-icon="true" data-crew-focus="patrol-icon-' + m.id + '" aria-label="' + escapeHtml(locale.t('Double-click to focus') + ' ' + m.name) + '" title="' + escapeHtml(locale.t('Double-click to focus')) + '"' + (canFocus ? '' : ' disabled') + '>🪖</button><span class="crew-copy"><strong>' + escapeHtml(m.name) + ' · LV ' + level + '</strong><small>Star Patrol ' + (m.rank === 'captain' ? 'captain' : 'recruit') + ' · ' + escapeHtml(order) + '</small><span class="crew-xp">' + xp + '</span><progress class="crew-progress" value="' + (maxLevel ? 1 : earned) + '" max="' + needed + '" aria-label="' + escapeHtml(m.name + ' level progress: ' + xp) + '"></progress>' +
           '<span class="crew-conditions">' + (fallen && !reviving && !assignedCarrier && !awaitingAmbulance ? '<button type="button" data-act="drag">SPACE AMBULANCE</button>' : '') +
-          (!fallen && !reviving ? '<button type="button" data-act="group" data-crew-focus="patrol-group-' + m.id +
-            '" aria-pressed="' + selectedPatrol.has(m.id) + '"' + (patrol.phase !== 'hunt' ? ' disabled' : '') + '>' +
+          (!fallen && !reviving && patrol.phase === 'hunt' ? '<button type="button" data-act="group" data-crew-focus="patrol-group-' + m.id +
+            '" aria-pressed="' + selectedPatrol.has(m.id) + '">' +
             locale.t(selectedPatrol.has(m.id) ? 'REMOVE FROM GROUP' : 'ADD TO GROUP') + '</button>' : '') +
-          (!fallen && !reviving ? '<button type="button" data-act="autoAttack" data-crew-focus="patrol-auto-' + m.id +
+          (!fallen && !reviving && patrol.phase === 'hunt' ? '<button type="button" data-act="autoAttack" data-crew-focus="patrol-auto-' + m.id +
             '" aria-pressed="' + !!m.autoAttack + '" title="' +
             escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
             '"' + (patrol.phase !== 'hunt' || state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
@@ -498,7 +507,9 @@
           } else if (act) {
             showToast(sim.patrolCommand(state, m.id, { type: act }).msg);
           } else if (fallen || reviving) {
-            if (!reviving) focusPatrol([m]);
+            if (canFocus) focusPatrol([m]);
+          } else if (patrol.phase !== 'hunt') {
+            if (canFocus) focusPatrol([m]);
           } else if (event.target.closest('[data-focus-icon]')) {
             if (event.detail === 0) {
               selectPatrol(m.id);
@@ -516,6 +527,10 @@
           event.preventDefault();
           if (fallen || reviving) {
             if (!reviving) openPatrolRescueMenu(event.clientX || 20, event.clientY || 100, m);
+            return;
+          }
+          if (patrol.phase !== 'hunt') {
+            if (canFocus) focusPatrol([m]);
             return;
           }
           handlePatrolSelection(m.id, event);
