@@ -1130,6 +1130,93 @@ async function exercisePatrolStaffSwitch() {
     'losing the final selected Patrol member should restore the staff selection in both views');
 }
 
+async function exercisePatrolShiftRoster() {
+  const { state, renderer, commands } = window.fixture;
+  const patrol = state.invasion.patrol;
+  const members = patrol.members;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const card = (member) => document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
+  const verifyCards = (status) => {
+    for (const member of members) {
+      check(card(member)?.textContent.includes(status), member.name + ' missing or incorrect status: ' + status);
+    }
+  };
+  state.minutes = KOE.config.TUNING.shiftMinutes - 0.1;
+  window.fixture.advance(state, 0.1, { noPeople: true, noIncidents: true });
+  check(state.dayEnded && patrol.phase === 'hunt', 'active patrol did not reach shift end');
+  refresh();
+  for (const member of members) check(card(member), 'active member disappeared at shift end');
+  document.querySelector('#next-shift').click();
+  check(!state.dayEnded && state.day === 3 && patrol.phase === 'hunt', 'next shift did not retain the active patrol');
+  for (const member of members) check(card(member), 'active member disappeared in the next shift');
+  card(members[0]).click();
+  check(renderer.view.selectedPatrol.includes(members[0].id), 'active member no longer selectable after next shift');
+  const before = commands.length;
+  const point = renderer.worldToScreen(310, renderer.feetY(members[0].floor) - 5);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, button: 2, clientX: rect.left + point.x, clientY: rect.top + point.y,
+  }));
+  check(commands.length === before + 1 && commands.at(-1).id === members[0].id,
+    'next-shift order did not reach the selected patrol member');
+  patrol.phase = 'leaving';
+  patrol.t = 0;
+  members.forEach((m) => { m.aboard = false; m.grouped = true; m.order = null; });
+  state.minutes = KOE.config.TUNING.shiftMinutes - 0.1;
+  window.fixture.advance(state, 0.1, { noPeople: true, noIncidents: true });
+  check(state.dayEnded && patrol.phase === 'leaving', 'returning patrol did not reach shift end');
+  refresh();
+  verifyCards('Returning to Eagle 5');
+  check(!renderer.view.selectedPatrol.length && document.querySelector('[data-crew-focus="patrol-all"]').disabled,
+    'returning members must not remain command-selected');
+  check(!card(members[0]).querySelector('[data-act="group"]') &&
+    !card(members[0]).querySelector('[data-act="autoAttack"]'), 'returning patrol offered combat controls');
+  card(members[0]).click();
+  check(!renderer.view.selectedPatrol.length && document.querySelector('#canvas-hint').textContent.includes('Focused on ' + members[0].name),
+    'returning member should be focusable, not selectable for orders');
+  const files = new DataTransfer();
+  files.items.add(new File([KOE.sim.serialize(state)], 'patrol-shift.json', { type: 'application/json' }));
+  const input = document.querySelector('#load-file');
+  input.files = files.files;
+  window.confirm = () => true;
+  input.dispatchEvent(new Event('change'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  verifyCards('Returning to Eagle 5');
+  document.querySelector('#next-shift').click();
+  verifyCards('Returning to Eagle 5');
+}
+
+async function exercisePatrolRosterPhases() {
+  const { state, renderer } = window.fixture;
+  const patrol = state.invasion.patrol;
+  const members = patrol.members;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const card = (member) => document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
+  for (const [phase, status] of [
+    ['landing', 'Arriving in Eagle 5'], ['deploy', 'Deploying in the tower'],
+    ['leaving', 'Returning to Eagle 5'], ['takeoff', 'Aboard Eagle 5'], ['gone', 'Departed in Eagle 5'],
+  ]) {
+    patrol.phase = phase;
+    members.forEach((m) => { m.aboard = phase === 'takeoff' || phase === 'gone'; });
+    refresh();
+    check(document.querySelector('[data-crew-focus="patrol-all"]').disabled, phase + ' permits group orders');
+    for (const member of members) {
+      check(card(member)?.textContent.includes(status), phase + ' lost a member or status');
+      check(!card(member).querySelector('[data-act="group"]') && !card(member).querySelector('[data-act="autoAttack"]'),
+        phase + ' shows an unavailable combat action');
+    }
+    if (phase === 'gone') {
+      check(card(members[0]).querySelector('[data-focus-icon]').disabled, 'departed member cannot be focused');
+      card(members[0]).click();
+      check(!renderer.view.selectedPatrol.length, 'departed member cannot be selected');
+    }
+  }
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('Departed in Eagle 5') === 'Odleciał na pokładzie Eagle 5', 'Polish departure status missing');
+}
+
 async function exerciseScorecarderFall() {
   const { state, renderer, createState } = window.fixture;
   const sim = KOE.sim;
@@ -1273,6 +1360,14 @@ test('alien corpses have distinct incident labels and focus feedback', { skip: !
 
 test('Android can reselect visible Patrol members travelling to elevators after selecting staff', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exercisePatrolStaffSwitch, 'patrolStaffSwitchTest', '390,844');
+});
+
+test('Patrol roster survives shift transitions and loading while members return', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolShiftRoster, 'patrolShiftRosterTest', '390,844');
+});
+
+test('Patrol roster shows availability during arrival, departure and after leaving', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolRosterPhases, 'patrolRosterPhasesTest', '390,844');
 });
 
 test('Scorecarder fall is followed and fits inside the shaft, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
