@@ -723,6 +723,7 @@
       loveT: 0,
       dateT: 0,
       manualStop: false,
+      buildingStop: false,
       broken: false,
       oos: false,
       summon: null,
@@ -897,6 +898,8 @@
       divineResetDay: 0,
       divineShpOffset: 0,
       cleaningCallDay: 0,
+      elevatorServiceCallDay: 0,
+      elevatorServiceCrewCallDay: 0,
       engineOverrideActive: false,
       blackout: 0,
       emergencyLightsActive: false,
@@ -3566,7 +3569,7 @@
       return;
     }
     if (e.manualStop) {
-      if (!e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
+      if (!e.buildingStop && !e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
         e.manualStop = false;
         if (e.phase === 'open' || e.phase === 'opening') e.phase = 'closing';
       } else {
@@ -4431,6 +4434,53 @@
     }
   }
 
+  function controlAllElevators(s, action) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Elevator controls require an active shift.' };
+    if (s.fireLockdown || powerOut(s)) return { ok: false, msg: 'Elevator controls are unavailable during a blackout or fire lockdown.' };
+
+    if (action === 'stop') {
+      let stopped = 0;
+      s.elevators.forEach((e) => {
+        if (e.broken || e.falling || e.possessed || e.oos) return;
+        e.manualStop = true;
+        e.buildingStop = true;
+        if (e.phase === 'moving') e.phase = 'idle';
+        stopped++;
+      });
+      return stopped ?
+        { ok: true, msg: 'Emergency stop engaged for all available elevators.' } :
+        { ok: false, msg: 'No elevators are available for an emergency stop.' };
+    }
+
+    if (action === 'release') {
+      let released = 0;
+      s.elevators.forEach((e) => {
+        if (!e.buildingStop) return;
+        e.buildingStop = false;
+        e.manualStop = false;
+        const atFloor = Math.abs(e.pos - Math.round(e.pos)) < 1e-6;
+        if (!atFloor) {
+          if (!e.stops.length) {
+            const nearest = e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]);
+            addStop(e, nearest);
+          }
+          const ahead = e.stops.filter((f) => (f - e.pos) * e.dir > 0);
+          const choices = ahead.length ? ahead : e.stops;
+          if (choices.length) {
+            const target = choices.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best);
+            e.dir = Math.sign(target - e.pos);
+            e.phase = 'moving';
+          }
+        }
+        released++;
+      });
+      return released ?
+        { ok: true, msg: 'Emergency stop released for all elevators.' } :
+        { ok: false, msg: 'No building-wide emergency stop is engaged.' };
+    }
+    return { ok: false, msg: 'Unknown elevator stop control.' };
+  }
+
   function controlOccupiedElevator(s, idx, action, floor) {
     const e = s.elevators[idx];
     if (!e || !e.riders.some((id) => { const a = getAgent(s, id); return a && a.role && a.state === 'riding' && a.hp > 0; })) {
@@ -4443,6 +4493,7 @@
     if (action === 'stop') {
       if (e.manualStop) return { ok: false, msg: 'Emergency stop is already engaged.' };
       e.manualStop = true;
+      e.buildingStop = false;
       if (e.phase === 'moving') e.phase = 'idle';
       if (!atFloor) {
         const crew = e.riders.map((id) => getAgent(s, id)).filter((a) => a && a.role && a.state === 'riding');
@@ -4475,6 +4526,7 @@
       }
       if (e.managerOverride?.stage === 'ride') e.managerOverride.destination = floor;
       e.manualStop = false;
+      e.buildingStop = false;
       addStop(e, floor);
       if (floor !== e.pos) e.dir = Math.sign(floor - e.pos);
       if (e.doorT > 0) e.phase = 'closing';
@@ -4488,6 +4540,7 @@
     if (action === 'release') {
       if (!e.manualStop) return { ok: false, msg: 'Emergency stop is not engaged.' };
       e.manualStop = false;
+      e.buildingStop = false;
       if (!atFloor) {
         if (!e.stops.length) {
           const nearest = e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]);
@@ -4505,6 +4558,7 @@
       if (!atFloor || !serves(e, Math.round(e.pos))) return { ok: false, msg: 'Doors cannot open between served floors.' };
       if (e.phase === 'moving') return { ok: false, msg: 'Stop the elevator before operating its doors.' };
       e.manualStop = true;
+      e.buildingStop = false;
       e.phase = action === 'open' ? 'opening' : 'closing';
       return { ok: true, msg: action === 'open' ? 'Doors opening; select a floor to resume.' : 'Doors closing; select a floor to resume.' };
     }
@@ -7608,6 +7662,63 @@
     return { ok: true, msg: 'Cleaning crew called.' };
   }
 
+  function elevatorServiceManager(s, managerId) {
+    const manager = managerId === undefined ? s.crew.find((c) => c.role === 'manager' &&
+      c.state === 'idle' && c.hp > 0 && !c.exhausted) : s.crew.find((c) => c.id === managerId);
+    if (!manager || manager.role !== 'manager') return null;
+    if (['dead', 'hidden', 'hospital', 'down', 'sleeping', 'riding'].includes(manager.state) || manager.hp <= 0 || manager.exhausted) return null;
+    return manager;
+  }
+
+  function dirtyElevators(s) {
+    return s.elevators.filter((e) => (e.dirt > 0 || e.soiled) &&
+      !e.broken && !e.possessed && !e.falling && !e.oos && !e.autoReturn && !e.riders.length);
+  }
+
+  function callElevatorService(s, managerId) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Elevator cleaning service requires an active shift.' };
+    if (!s.upgrades.elevatorService) return { ok: false, msg: 'Purchase Elevator Cleaning Service first.' };
+    if (!elevatorServiceManager(s, managerId)) return { ok: false, msg: 'An available manager must call the elevator cleaning service.' };
+    if (s.elevatorServiceCallDay === s.day) return { ok: false, msg: 'The elevator cleaning service has already been called this shift.' };
+    if (s.responders.some((r) => r.kind === 'elevatorCleaning')) return { ok: false, msg: 'The elevator cleaning service is already on site.' };
+    if (!dirtyElevators(s).length) return { ok: false, msg: 'There are no dirty elevators to clean.' };
+    const cost = price(s, C.SERVICES.elevatorService.price * (s.upgrades.contract ? 0.7 : 1));
+    if (s.money < cost) return { ok: false, msg: 'Not enough money for the elevator cleaning service.' };
+    s.money -= cost;
+    s.elevatorServiceCallDay = s.day;
+    const r = { id: s.nextId++, kind: 'elevatorCleaning', cleanerRole: 'cab', cleanTarget: null,
+      inc: null, phase: 'arriving', t: C.SERVICES.elevatorService.delay * (s.upgrades.contract ? 0.6 : 1),
+      floor: C.MIN_FLOOR, x: 0, work: 0, state: 'idle', goal: null,
+      liftId: null, liftTarget: null, stairsT: 0, stairsDir: 0, waitT: 0 };
+    r.x = responderVehicleX(r);
+    s.responders.push(r);
+    emit(s, 'info', 'The elevator cleaning service is on the way.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, msg: 'Elevator cleaning service called.' };
+  }
+
+  function callElevatorServiceCrew(s, managerId) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Elevator cleaning crew dispatch requires an active shift.' };
+    if (!s.upgrades.elevatorServiceCrew) return { ok: false, msg: 'Purchase Elevator Cleaning Crew first.' };
+    if (!elevatorServiceManager(s, managerId)) return { ok: false, msg: 'An available manager must dispatch the elevator cleaning crew.' };
+    if (s.elevatorServiceCrewCallDay === s.day) return { ok: false, msg: 'The elevator cleaning crew has already been dispatched this shift.' };
+    const dirty = dirtyElevators(s);
+    if (!dirty.length) return { ok: false, msg: 'There are no dirty elevators to clean.' };
+    if (s.responders.some((r) => r.kind === 'elevatorCleaning' || r.kind === 'elevatorCleaningCrew')) {
+      return { ok: false, msg: 'An elevator cleaning team is already on site.' };
+    }
+    s.elevatorServiceCrewCallDay = s.day;
+    const r = { id: s.nextId++, kind: 'elevatorCleaningCrew', cleanerRole: 'cab', cleanTarget: null,
+      inc: null, phase: 'arriving', t: C.SERVICES.cleaning.delay * (s.upgrades.contract ? 0.6 : 1),
+      floor: C.MIN_FLOOR, x: 0, work: 0, state: 'idle', goal: null,
+      liftId: null, liftTarget: null, stairsT: 0, stairsDir: 0, waitT: 0 };
+    r.x = responderVehicleX(r);
+    s.responders.push(r);
+    emit(s, 'info', 'The elevator cleaning crew is on the way.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, dispatched: dirty.length, msg: 'Elevator cleaning crew dispatched to ' + dirty.length + ' dirty elevator' + (dirty.length === 1 ? '.' : 's.') };
+  }
+
   function crewAbilityStatus(s, c, kind) {
     const def = Object.prototype.hasOwnProperty.call(C.CREW_ABILITIES, kind) && C.CREW_ABILITIES[kind];
     const level = c && def && def.levels[c.role];
@@ -8105,7 +8216,7 @@
         r.work = 0;
         continue;
       }
-      if (r.kind === 'cleaning') {
+      if (['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind)) {
         updateProfessionalCleaner(s, r, dt);
         continue;
       }
@@ -15511,6 +15622,8 @@
       if (s.divineShpOffset === undefined) s.divineShpOffset = 0;
       if (s.streetVisitorMilestone === undefined) s.streetVisitorMilestone = Math.floor((s.shp + s.divineShpOffset) / 500);
       if (s.cleaningCallDay === undefined) s.cleaningCallDay = 0;
+      if (s.elevatorServiceCallDay === undefined) s.elevatorServiceCallDay = 0;
+      if (s.elevatorServiceCrewCallDay === undefined) s.elevatorServiceCrewCallDay = 0;
       if (s.fireExtinguishers === undefined) s.fireExtinguishers = C.FIRE_EXTINGUISHERS.map((cabinet) => ({ ...cabinet, stock: 1 }));
       if (s.fireLockdown === undefined) s.fireLockdown = Array.isArray(s.incidents) && new Set(s.incidents.filter((inc) => object(inc) && inc.type === 'fire').map((inc) => inc.floor)).size >= 2;
       if (s.sprinklerDay === undefined) s.sprinklerDay = 0;
@@ -15544,6 +15657,7 @@
       if (e.loveT === undefined) e.loveT = 0;
       if (e.dateT === undefined) e.dateT = 0;
       if (e.manualStop === undefined) e.manualStop = false;
+      if (e.buildingStop === undefined) e.buildingStop = false;
       if (e.oxygen === undefined) e.oxygen = 100;
       if (e.temperature === undefined) e.temperature = 21;
       if (e.temperatureBoost === undefined) e.temperatureBoost = null;
@@ -15586,7 +15700,8 @@
           (c.role === 'manager' ? s.upgrades?.managerOverride1 && (e.managerOverride.stage !== 'ride' || s.upgrades.managerOverride2) :
             s.upgrades?.staffOverride && c.level >= 4 && e.managerOverride.stage === 'pickup')))) &&
       known(C.MODELS, e.model) && numbers(e, ['pos', 'dir', 'doorT', 'timer', 'fallV', 'odometer']) &&
-      Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.emergencyLoveSeconds && typeof e.manualStop === 'boolean' &&
+      Number.isFinite(e.loveT) && e.loveT >= 0 && e.loveT <= T.emergencyLoveSeconds &&
+      typeof e.manualStop === 'boolean' && typeof e.buildingStop === 'boolean' &&
       Array.isArray(e.lovePairs) && e.lovePairs.length <= 15 &&
       e.lovePairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) && pair[0] !== pair[1]) &&
       numbers(e.parts, C.PARTS) && Array.isArray(e.floors) && e.floors.every(Number.isFinite) &&
@@ -16171,8 +16286,8 @@
       (r.visitorResponse === undefined || (r.visitorResponse === true && ['police', 'coroner'].includes(r.kind))) &&
       (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
       numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
-      (Number.isFinite(r.inc) || (['vending', 'cleaning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
-      (r.kind !== 'cleaning' || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
+      (Number.isFinite(r.inc) || (['vending', 'cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
+      (!['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind) || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
         ['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
         (r.cleanTarget === null || (r.cleanerRole === 'cab' ? C.ELEVATORS.some((cab) => cab.id === r.cleanTarget) :
           Number.isInteger(r.cleanTarget) && r.cleanTarget > 0)))) &&
@@ -16497,6 +16612,8 @@
           typeof s.bullySchedule.arrived !== 'boolean')) ||
         !Number.isInteger(s.divineResetDay) || s.divineResetDay < 0 || s.divineResetDay > s.day ||
         !Number.isInteger(s.cleaningCallDay) || s.cleaningCallDay < 0 || s.cleaningCallDay > s.day ||
+        !Number.isInteger(s.elevatorServiceCallDay) || s.elevatorServiceCallDay < 0 || s.elevatorServiceCallDay > s.day ||
+        !Number.isInteger(s.elevatorServiceCrewCallDay) || s.elevatorServiceCrewCallDay < 0 || s.elevatorServiceCrewCallDay > s.day ||
         !object(s.joyConversion) || !numbers(s.joyConversion, ['remaining', 'tick', 'usedDay']) ||
         s.joyConversion.remaining < 0 || s.joyConversion.remaining > 600 ||
         s.joyConversion.tick < 0 || s.joyConversion.tick >= 1 ||
@@ -16824,12 +16941,15 @@
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
     }, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility,
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
-    useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor, controlOccupiedElevator, spectralChance,
+    useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor,
+    controlOccupiedElevator, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),
+    releaseAllElevators: (s) => controlAllElevators(s, 'release'), spectralChance,
     engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,

@@ -188,6 +188,9 @@
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire', 'burning'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
+    elevatorService: { name: 'Elevator Cleaning Service', icon: '🧹', price: 900, delay: 15, handles: [] },
+    elevatorCleaning: { name: 'Elevator Cleaning Service', icon: '🧹', price: 900, delay: 15, handles: [] },
+    elevatorCleaningCrew: { name: 'Elevator Cleaning Crew', icon: '🧰', price: 0, delay: 15, handles: [] },
     bugpatrol: { name: 'Bug Patrol', icon: '🪳', price: 150, delay: 15, handles: ['roaches'], desc: 'Treats infestations on the same floor within 48 pixels of the first target for 30 seconds; upgrades extend the visit.' },
     rodentcontrol: { name: 'Rodent Control', icon: '🐀', price: 150, delay: 15, handles: ['ratinfestation', 'rat'], desc: 'Humanely clears rats and infestations on the same floor within 48 pixels of the first target for 30 seconds; upgrades extend the visit.' },
   };
@@ -288,6 +291,8 @@
     canteenConnection: { name: 'Canteen Connection', price: 900, unlock: 1, icon: '🍽️', desc: 'Establish a connection to bribe canteen staff for favors. Unlocks the Poo-tion improvement.' },
     pooPotion: { name: 'Poo-tion', price: 150, requires: 'canteenConnection', icon: '🧪', desc: 'Install a shower, then click an eligible diner while they eat to add laxatives to their food.' },
     extraElevatorStop: { name: 'Extra Elevator Stop', price: 30000, unlock: 1, icon: '🚧', desc: 'Hire builders to add one passenger elevator stop on a selected floor.' },
+    elevatorService: { name: 'Elevator Cleaning Service', price: 2400, unlock: 12, icon: '🧹', desc: 'A manager can call a professional elevator service once per shift to clean every dirty elevator.' },
+    elevatorServiceCrew: { name: 'Elevator Cleaning Crew', price: 3600, unlock: 18, requires: 'elevatorService', icon: '🧰', desc: 'Maintains a dedicated elevator cleaning crew: a manager can dispatch available janitors to every dirty elevator without a call fee.' },
     divineReset: { name: 'Divine Reset', price: 6000, requires: 'engineRoom', icon: '✨', desc: 'Legacy improvement: the secret switch is now available from the first shift.' },
     cleaningCrew1: { name: 'Cleaning Crew I', price: 1200, unlock: 3, icon: '🧼', desc: 'Call one professional cleaner for floor messes and toilets once per shift.' },
     cleaningCrew2: { name: 'Cleaning Crew II', price: 2400, unlock: 9, requires: 'cleaningCrew1', icon: '🧼', desc: 'A second cleaner specializes in dirty toilets.' },

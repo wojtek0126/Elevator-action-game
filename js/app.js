@@ -1021,6 +1021,42 @@
     const list = $('elevator-list');
     if (list.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
     list.innerHTML = '';
+    const globalControls = document.createElement('div');
+    globalControls.className = 'fleet-actions building-elevator-controls';
+    const selectedManager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
+    for (const [label, upgrade, method] of [
+      ['CALL ELEVATOR SERVICE', 'elevatorService', 'callElevatorService'],
+      ['DISPATCH ELEVATOR CREW', 'elevatorServiceCrew', 'callElevatorServiceCrew']
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'small-button';
+      button.textContent = label;
+      const called = upgrade === 'elevatorService' ?
+        state.elevatorServiceCallDay === state.day || state.responders.some((r) => r.kind === 'elevatorCleaning') :
+        state.elevatorServiceCrewCallDay === state.day || state.responders.some((r) => r.kind === 'elevatorCleaning' || r.kind === 'elevatorCleaningCrew');
+      button.disabled = !state.upgrades[upgrade] || !selectedManager || called || !!state.over || !!state.won || !!state.dayEnded;
+      button.addEventListener('click', () => {
+        const result = sim[method](state, selectedCrew);
+        showToast(result.msg);
+        updateUi();
+      });
+      globalControls.appendChild(button);
+    }
+    for (const [label, action] of [['STOP ALL ELEVATORS', 'stop'], ['RELEASE ALL STOPS', 'release']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'small-button';
+      button.textContent = label;
+      button.disabled = !!state.over || !!state.won || !!state.dayEnded;
+      button.addEventListener('click', () => {
+        const result = sim.controlAllElevators(state, action);
+        showToast(result.msg);
+        updateUi();
+      });
+      globalControls.appendChild(button);
+    }
+    list.appendChild(globalControls);
     state.elevators.forEach((e, index) => {
       const status = e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.dateT > 0 ? 'LOVE · ' + Math.ceil(e.dateT) + 's' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
       const row = document.createElement('div');

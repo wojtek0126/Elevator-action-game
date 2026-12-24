@@ -22,6 +22,52 @@ function seedNear(min, max) {
   throw new Error('Unable to find test seed');
 }
 
+test('manager can call elevator cleaning service and dispatch the elevator cleaning crew', () => {
+  const s = sim.createState(213);
+  s.money = 100000;
+  s.day = 18;
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', hp: sim.crewMax(manager), exhausted: false });
+  s.elevators.forEach((e, index) => {
+    if (index < 2) Object.assign(e, { dirt: 25 + index, soiled: null, riders: [], broken: false, possessed: false, falling: false, oos: false, autoReturn: null });
+  });
+
+  assert.equal(sim.callElevatorService(s, manager.id).ok, false);
+  s.upgrades.elevatorService = true;
+  assert.equal(sim.callElevatorService(s, manager.id).ok, true);
+  assert.equal(s.responders.some((r) => r.kind === 'elevatorCleaning'), true);
+  assert.equal(sim.callElevatorService(s, manager.id).ok, false);
+  s.elevators.forEach((e) => { e.dirt = 20; e.soiled = null; });
+  s.upgrades.elevatorServiceCrew = true;
+  s.elevatorServiceCrewCallDay = 0;
+  s.responders = s.responders.filter((r) => r.kind !== 'elevatorCleaning');
+  assert.equal(sim.callElevatorServiceCrew(s, manager.id).ok, true);
+  assert.ok(s.responders.some((r) => r.kind === 'elevatorCleaningCrew'));
+});
+
+test('building-wide emergency stop freezes every available elevator and release resumes queued travel', () => {
+  const s = sim.createState(212);
+  s.elevators.forEach((e, index) => {
+    Object.assign(e, { pos: index % 2 ? 5.5 : 5, phase: index % 2 ? 'moving' : 'idle', dir: 1, stops: [7], riders: [], doorT: 0 });
+  });
+  assert.equal(sim.stopAllElevators(s).ok, true);
+  s.elevators.forEach((e) => {
+    assert.equal(e.manualStop, true);
+    assert.equal(e.buildingStop, true);
+  });
+  advance(s, 2);
+  s.elevators.forEach((e) => {
+    assert.equal(e.manualStop, true);
+    assert.equal(e.buildingStop, true);
+  });
+  assert.equal(sim.releaseAllElevators(s).ok, true);
+  s.elevators.forEach((e) => {
+    assert.equal(e.manualStop, false);
+    assert.equal(e.buildingStop, false);
+  });
+  assert.equal(sim.releaseAllElevators(s).ok, false);
+});
+
 test('emergency stop freezes between floors; controls reject opening doors there and resume without teleporting', () => {
   const { s, e } = setup();
   assert.equal(sim.controlOccupiedElevator(s, 5, 'stop').ok, true);
