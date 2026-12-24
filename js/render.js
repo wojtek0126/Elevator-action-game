@@ -1563,6 +1563,18 @@
     const dctx = dark.getContext('2d');
 
     const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], alienExplosions: [], animalCatches: [], crossovers: [], scuffles: [], slaps: [] };
+    let quality = 2;
+
+    function setQuality(value) {
+      if (value === quality) return;
+      quality = value;
+      if (quality === 0) {
+        view.gore.length = 0;
+        view.gorePop.length = 0;
+        view.splats.length = 0;
+        view.floats.length = 0;
+      }
+    }
 
     function resize() {
       const dpr = Math.min(G.devicePixelRatio || 1, 2);
@@ -1627,6 +1639,8 @@
     }
 
     function addFloat(ev) {
+      if (quality === 0) return;
+      if (quality === 1 && view.floats.length >= 12) return;
       view.floats.push({ text: ev.text, color: ev.color || '#fff', x: ev.x, y: feetY(ev.floor) - 14, age: 0 });
     }
 
@@ -1780,8 +1794,9 @@
 
     // Directional blood spray for patrol hits on aliens.
     function addBlood(ev) {
+      if (quality === 0) return;
       const y = feetY(ev.floor) - 8;
-      const n = ev.big ? 36 : 16;
+      const n = (ev.big ? 36 : 16) / (quality === 1 ? 2 : 1);
       for (let i = 0; i < n; i++) {
         const a = -Math.random() * Math.PI * 0.9 + (ev.dir > 0 ? 0.15 : -0.15);
         const v = 25 + Math.random() * 55;
@@ -1803,20 +1818,20 @@
       const y = feetY(ev.floor) - 7;
       const dir = ev.dir || 1;
       view.alienExplosions.push({ x: ev.x, y, age: 0, big: !!ev.big, dir });
-      for (let i = 0; i < (ev.big ? 28 : 14); i++) {
+      for (let i = 0; i < (quality === 0 ? 0 : (ev.big ? 28 : 14) / (quality === 1 ? 2 : 1)); i++) {
         const angle = -Math.PI * (0.12 + Math.random() * 0.76);
         const speed = 25 + Math.random() * 65;
         view.gore.push({ x: ev.x, y, vx: Math.cos(angle) * speed * dir, vy: Math.sin(angle) * speed,
           c: ['#38bb83', '#9ce887', '#6cba70'][i % 3], s: 1 + i % 2, age: 0 });
       }
-      if (ev.dismember) {
+      if (ev.dismember && quality > 0) {
         for (let i = 0; i < 5; i++) {
           view.gore.push({ x: ev.x, y, vx: (i - 2) * 23, vy: -60 - Math.random() * 45,
             c: i % 2 ? '#247e80' : '#baa0cf', s: 3, age: 0,
             part: i === 0 ? 'head' : 'limb', spin: (i % 2 ? -1 : 1) * (4 + i) });
         }
       }
-      view.splats.push({ x: ev.x, y: feetY(ev.floor), r: ev.big ? 6 : 3, age: 0, alien: true });
+      if (quality > 0) view.splats.push({ x: ev.x, y: feetY(ev.floor), r: ev.big ? 6 : 3, age: 0, alien: true });
       if (view.splats.length > 40) view.splats.shift();
       view.shake = Math.max(view.shake, ev.big ? 0.5 : 0.25);
     }
@@ -2641,10 +2656,12 @@
           }
         }
         lights.forEach((l) => {
-          const g = dctx.createRadialGradient(l[0], l[1], 2, l[0], l[1], l[2]);
-          g.addColorStop(0, 'rgba(0,0,0,1)');
-          g.addColorStop(1, 'rgba(0,0,0,0)');
-          dctx.fillStyle = g;
+          if (quality === 2) {
+            const g = dctx.createRadialGradient(l[0], l[1], 2, l[0], l[1], l[2]);
+            g.addColorStop(0, 'rgba(0,0,0,1)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            dctx.fillStyle = g;
+          } else dctx.fillStyle = 'rgba(0,0,0,0.65)';
           dctx.fillRect(l[0] - l[2], l[1] - l[2], l[2] * 2, l[2] * 2);
         });
         dctx.globalCompositeOperation = 'source-over';
@@ -4781,7 +4798,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, addAlienExplosion, clampView, feetY, alienLine, patrolLine };
+    return { canvas, view, resize, draw, setQuality, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, addAlienExplosion, clampView, feetY, alienLine, patrolLine };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };
