@@ -1141,6 +1141,16 @@
     s.staffScheduleMinute = minute;
     const time = T.shiftStartHour * 60 + s.minutes;
     const active = new Map(s.people.filter((p) => p.staffId).map((p) => [p.staffId, p]));
+    const offDuty = new Set();
+    for (let shift = 0; shift < C.STAFF_SHIFTS.length; shift++) {
+      const roster = s.staff.filter((member) => member.shift === shift);
+      const candidates = roster.filter((member) => !['receptionist', 'canteenService'].includes(member.profession));
+      const count = Math.min(candidates.length, Math.round(roster.length * 0.1));
+      for (let i = 0; i < count; i++) {
+        const index = (s.day - 1 + Math.floor(i * candidates.length / count)) % candidates.length;
+        offDuty.add(candidates[index].id);
+      }
+    }
     for (const member of s.staff) {
       if (member.dead) continue;
       const shift = C.STAFF_SHIFTS[member.shift];
@@ -1149,7 +1159,7 @@
         member.attendedDay = s.day;
         p.staffBreaks = [];
       }
-      if (!p && member.attendedDay !== s.day &&
+      if (!p && !offDuty.has(member.id) && member.attendedDay !== s.day &&
           time >= shift.start * 60 + member.arrivalOffset && time < shift.end * 60) {
         const canteenService = member.profession === 'canteenService';
         p = spawnPerson(s, canteenService ? member.workFloor : 0, member.workFloor,

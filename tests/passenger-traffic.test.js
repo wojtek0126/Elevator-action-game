@@ -31,6 +31,13 @@ test('workday passenger arrivals increase on every shift with distinct 08:00 and
   }
 });
 
+test('ordinary arrivals are 15% lower than the original rate', () => {
+  const s = atHour(8);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const original = sim.population(1) * 3 / (config.TUNING.shiftMinutes / config.TUNING.gameMinutesPerSecond) * 3 * 0.05;
+  assert.ok(Math.abs(s.spawnAcc - original * 0.85) < 1e-10);
+});
+
 test('morning and evening peaks predominantly travel in the correct office direction', () => {
   function trips(hour) {
     const all = [];
@@ -166,15 +173,42 @@ test('employees approach in two staggered shifts, without duplicating arrivals o
   const opening = s.people.filter((p) => p.staffId).length;
   assert.ok(opening > 0 && opening < 29);
   setHour(s, 9.75);
-  assert.equal(s.people.filter((p) => p.staffId).length, 29);
+  assert.equal(s.people.filter((p) => p.staffId).length, 26);
   setHour(s, 15);
   assert.ok(s.people.filter((p) => p.staffId).length < 56);
   setHour(s, 15.75);
-  assert.equal(s.people.filter((p) => p.staffId).length, 56);
+  assert.equal(s.people.filter((p) => p.staffId).length, 50);
   for (let i = 0; i < 10; i++) sim.advance(s, 0.05, { noIncidents: true });
   const ids = s.people.filter((p) => p.staffId).map((p) => p.staffId);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(!s.people.some((p) => !p.staffId && ['staff', 'ceo'].includes(p.kind)));
+});
+
+test('off-duty staff rotate between days without changing the roster or interrupting existing staff', () => {
+  let s = atHour(15.75);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const absent = () => s.staff.filter((m) => !s.people.some((p) => p.staffId === m.id));
+  const firstDay = absent().map((m) => m.id);
+  assert.equal(firstDay.length, 6);
+  assert.ok(absent().every((m) => !['receptionist', 'canteenService'].includes(m.profession)));
+  const loaded = sim.deserialize(sim.serialize(s));
+  sim.advance(s, 1, { noIncidents: true });
+  sim.advance(loaded, 1, { noIncidents: true });
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+
+  s = atHour(15.75, 2);
+  sim.advance(s, 0.05, { noIncidents: true });
+  const secondDay = absent().map((m) => m.id);
+  assert.equal(s.staff.length, 56);
+  assert.equal(secondDay.length, 6);
+  assert.notDeepEqual(secondDay, firstDay);
+
+  const existing = s.people.find((p) => firstDay.includes(p.staffId));
+  assert.ok(existing);
+  s.day = 1;
+  s.staffScheduleMinute = -1;
+  sim.advance(s, 0.05, { noIncidents: true });
+  assert.ok(s.people.includes(existing));
 });
 
 test('normal spawning cannot exceed the ambient cap even with a large saved spawn accumulator', () => {
@@ -182,9 +216,9 @@ test('normal spawning cannot exceed the ambient cap even with a large saved spaw
   s.spawnAcc = 10000;
   sim.advance(s, 0.05, { noIncidents: true });
   assert.equal(s.people.filter((p) => !p.staffId).length, 28);
-  assert.equal(s.people.filter((p) => p.staffId).length, 56);
+  assert.equal(s.people.filter((p) => p.staffId).length, 50);
   sim.advance(s, 1, { noIncidents: true });
-  assert.ok(s.people.length <= 84);
+  assert.ok(s.people.length <= 78);
   assert.ok(s.spawnAcc < 1);
 });
 
@@ -246,12 +280,13 @@ test('both shifts take scheduled canteen breaks during the requested meal window
   for (const hour of [10, 13, 17, 20]) {
     const s = atHour(hour < 15 ? 9.75 : 15.75);
     sim.advance(s, 0.05, { noIncidents: true });
-    const p = s.people.find((p) => p.staffId === (hour < 15 ? 'board:1' : 'board:2'));
+    const p = s.people.find((p) => p.staffId && s.staff.find((member) =>
+      member.id === p.staffId && member.shift === (hour < 15 ? 0 : 1) && member.profession === 'board'));
     reachWork(s, p);
     setHour(s, hour + 0.75);
     assert.equal(p.dining?.phase, 'canteen', 'meal at ' + hour);
     assert.equal(p.dest, 2);
-    assert.equal(p.dining.returnDest, 20);
+    assert.equal(p.dining.returnDest, s.staff.find((member) => member.id === p.staffId).workFloor);
     const loaded = sim.deserialize(sim.serialize(s));
     assert.equal(loaded.people.find((q) => q.staffId === p.staffId).dining.phase, 'canteen');
   }

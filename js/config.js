@@ -431,7 +431,7 @@
     basePopulation: 50,
     populationFinal: 110, // tenants on the final shift (linear growth in between)
     riskFinal: 3.6, // haunt/break multiplier on the final shift (linear from 1)
-    tripsPerPersonPerDay: 3,
+    tripsPerPersonPerDay: 2.55,
     elevatorSpeed: 2.5, // floors per second
     doorTime: 0.3,
     dwellTime: 1.0,
