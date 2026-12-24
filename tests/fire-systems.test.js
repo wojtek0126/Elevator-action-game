@@ -411,6 +411,46 @@ test('firefighters continue from the first fire to other unassigned fires and re
   assert.equal(s.fireLockdown, false);
 });
 
+test('a returning firefighter responds to a new fire on another floor without another call', () => {
+  let s = sim.createState(211);
+  s.money = 5000;
+  const first = fire(s, 3, 80);
+  assert.equal(sim.callService(s, 'firebrigade').ok, true);
+  let r = s.responders[0];
+  Object.assign(r, { phase: 'work', floor: first.floor, x: first.x });
+  for (let t = 0; t < 10 && r.phase !== 'leaving'; t += 0.1) advance(s, 0.1);
+  assert.equal(r.phase, 'leaving');
+  const balance = s.money;
+  const second = fire(s, 5, 80);
+  advance(s, 0.1);
+  assert.equal(r.phase, 'travel');
+  assert.equal(r.inc, second.id);
+  assert.equal(second.responder, r.id);
+  assert.equal(s.money, balance);
+  s = sim.deserialize(sim.serialize(s));
+  r = s.responders.find((responder) => responder.kind === 'firebrigade');
+  for (let t = 0; t < 50 && s.incidents.some((inc) => inc.id === second.id); t++) advance(s, 1);
+  assert.ok(!s.incidents.some((inc) => inc.id === second.id));
+  assert.equal(s.money, balance);
+});
+
+test('a returning firefighter does not take a fire already assigned to another responder', () => {
+  const s = sim.createState(212);
+  s.money = 5000;
+  const first = fire(s, 3, 80);
+  assert.equal(sim.callService(s, 'firebrigade').ok, true);
+  const returning = s.responders[0];
+  Object.assign(returning, { phase: 'work', floor: first.floor, x: first.x });
+  for (let t = 0; t < 10 && returning.phase !== 'leaving'; t += 0.1) advance(s, 0.1);
+  assert.equal(returning.phase, 'leaving');
+  const second = fire(s, 8, 80);
+  assert.equal(sim.callService(s, 'firebrigade').ok, true);
+  const assigned = s.responders.find((r) => r !== returning && r.kind === 'firebrigade');
+  advance(s, 0.1);
+  assert.equal(returning.phase, 'leaving');
+  assert.equal(second.responder, assigned.id);
+});
+
 test('missile and meteorite ignition obey the exact 60% threshold and choose one or two distinct upper floors', () => {
   const seedFor = (predicate) => {
     for (let seed = 0; seed < 100000; seed++) {

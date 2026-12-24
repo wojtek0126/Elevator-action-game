@@ -8179,8 +8179,9 @@
       if (r.t === 0) r.phase = 'travel';
       return;
     }
-    let target = s.incidents.find((inc) => inc.id === r.inc && ['fire', 'burning'].includes(inc.type));
-    if (!['leaving', 'departing'].includes(r.phase)) {
+    let target = s.incidents.find((inc) => inc.id === r.inc && ['fire', 'burning'].includes(inc.type) &&
+      (inc.responder === null || inc.responder === r.id));
+    if (r.phase !== 'departing') {
       const available = s.incidents.filter((inc) => ['fire', 'burning'].includes(inc.type) &&
         (inc.responder === null || inc.responder === r.id));
       available.sort((a, b) => (a.type === 'burning' ? 0 : 1) - (b.type === 'burning' ? 0 : 1) ||
@@ -8200,6 +8201,7 @@
       if (target) {
         r.inc = target.id;
         if (target.responder === null) target.responder = r.id;
+        if (r.phase === 'leaving') r.phase = 'travel';
       } else {
         Object.assign(r, { phase: 'leaving', work: 0 });
       }
