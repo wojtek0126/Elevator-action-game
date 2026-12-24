@@ -123,6 +123,82 @@ test('same genders, floor-level stops and unoccupied cabins cannot trigger emerg
   }
 });
 
+test('passengers and pets leave an open emergency-stopped elevator and replan without boarding again', () => {
+  const { s, e, a, b } = setup();
+  const passengers = ['regular', 'dog'].map((kind) => {
+    const p = sim.spawnPerson(s, 0, 10, kind);
+    Object.assign(p, { state: 'riding', floor: 5, elev: e.id, leg: 10, lastElev: e.id });
+    return p;
+  });
+  const waiting = sim.spawnPerson(s, 5, 10, 'regular');
+  Object.assign(waiting, { state: 'waiting', floor: 5, x: sim.doorX(e.idx), elev: e.id, leg: 10, replan: 100 });
+  Object.assign(e, { pos: 5, phase: 'idle', doorT: 0, riders: [a.id, b.id, ...passengers.map((p) => p.id)] });
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'stop').ok, true);
+  advance(s, 1);
+  assert.ok(passengers.every((p) => e.riders.includes(p.id)), 'closed doors must retain riders');
+  assert.equal(sim.controlOccupiedElevator(s, e.idx, 'open').ok, true);
+  for (let t = 0; t < 10 && passengers.some((p) => e.riders.includes(p.id)); t += 0.05) advance(s, 0.05);
+  assert.ok(passengers.every((p) => !e.riders.includes(p.id)));
+  assert.ok(passengers.every((p) => p.floor === 5 && p.dest === 10));
+  assert.ok(passengers.every((p) => p.avoidedElev === e.id));
+  assert.ok(!e.riders.includes(waiting.id), 'waiting passengers must not board a stopped elevator');
+  assert.ok(e.riders.includes(a.id) && e.riders.includes(b.id), 'controlled staff remain aboard');
+  assert.equal(e.pos, 5);
+  assert.equal(e.phase, 'open');
+  const saved = sim.deserialize(sim.serialize(s));
+  advance(s, 2);
+  advance(saved, 2);
+  assert.equal(sim.serialize(saved), sim.serialize(s));
+  assert.ok(passengers.every((p) => !e.riders.includes(p.id)));
+});
+
+test('building-wide emergency stop lets passengers exit at open doors even without staff aboard', () => {
+  const s = sim.createState(214);
+  const e = s.elevators[5];
+  const p = sim.spawnPerson(s, 0, 10, 'regular');
+  Object.assign(p, { state: 'riding', floor: 5, elev: e.id, leg: 10, lastElev: e.id });
+  Object.assign(e, { pos: 5, phase: 'open', doorT: 1, riders: [p.id] });
+  assert.equal(sim.stopAllElevators(s).ok, true);
+  advance(s, 0.05);
+  assert.ok(!e.riders.includes(p.id));
+  assert.equal(e.pos, 5);
+  assert.equal(e.manualStop, true);
+});
+
+test('an alien exits an open stopped cabin while controlled staff stay aboard', () => {
+  const s = sim.createState(215);
+  s.day = 2;
+  s.minutes = 180;
+  s.porkArrivalDay = 2;
+  sim.step(s, 0, { noPeople: true });
+  const alien = s.invasion.aliens[0];
+  const e = s.elevators[5];
+  const crew = s.crew[1];
+  Object.assign(crew, { state: 'riding', liftId: e.id, liftTarget: null });
+  Object.assign(alien, { state: 'active', floor: 5, lift: { id: e.id, leg: 10, phase: 'riding', wait: 0 } });
+  Object.assign(e, { pos: 5, phase: 'open', doorT: 1, manualStop: true, riders: [crew.id, alien.id] });
+  advance(s, 0.05);
+  assert.ok(!e.riders.includes(alien.id));
+  assert.equal(alien.lift, undefined);
+  assert.equal(alien.floor, 5);
+  assert.ok(alien.liftCool > 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('dogs exiting a stopped service elevator can replan and be saved', () => {
+  const s = sim.createState(216);
+  const e = s.elevators.find((lift) => lift.service);
+  const crew = s.crew[1];
+  const dog = sim.spawnPerson(s, 0, 10, 'dog');
+  Object.assign(crew, { state: 'riding', liftId: e.id, liftTarget: null });
+  Object.assign(dog, { state: 'riding', floor: 5, elev: e.id, leg: 10, serviceRide: true, lastElev: e.id });
+  Object.assign(e, { pos: 5, phase: 'open', doorT: 1, manualStop: true, riders: [crew.id, dog.id] });
+  advance(s, 0.05);
+  assert.ok(!e.riders.includes(dog.id));
+  assert.equal(dog.serviceRide, false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('staff and Star Patrol can remove people, pets and aliens from a stopped elevator', () => {
   const s = sim.createState(49);
   const e = s.elevators.find((lift) => lift.service);

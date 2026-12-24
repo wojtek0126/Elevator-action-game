@@ -3322,6 +3322,7 @@
 
   function alightAndBoard(s, e, f) {
     if (s.fireLockdown) return false;
+    const emergencyExit = e.manualStop && Math.abs(e.pos - f) < 1e-6 && serves(e, f);
     const date = s.lovers;
     if (date && date.lift === e.id && date.phase !== 'seeking') {
       if (date.phase === 'riding' && f === date.destination) {
@@ -3365,16 +3366,17 @@
       } else if (a.escortedBy) {
         continue;
       } else if (a.actor && a.lift?.phase === 'riding') {
-        if (a.lift.leg === f) {
+        if (a.lift.leg === f || emergencyExit && (s.invasion?.aliens || []).includes(a)) {
           e.riders.splice(i, 1);
           a.floor = f;
           // squad members step out spread over several tiles
           a.x = doorX(e.idx) + (a.rank ? (s.invasion.patrol.members.indexOf(a) - 1) * 12 : 0);
           delete a.lift;
+          if (emergencyExit && !a.rank) a.liftCool = 15;
           moved = true;
         }
       } else if (a.lift?.phase === 'riding') {
-        if (a.lift.leg === f) {
+        if (a.lift.leg === f || emergencyExit) {
           e.riders.splice(i, 1);
           a.floor = f;
           a.x = doorX(e.idx);
@@ -3382,6 +3384,7 @@
           a.mode = 'roaming';
           a.target = null;
           a.harassT = 0;
+          if (emergencyExit) a.liftCooldown = 20;
           moved = true;
         }
       } else if (a.role) {
@@ -3397,7 +3400,7 @@
           if (a.goal && a.goal.floor !== f) routeCrew(s, a);
           moved = true;
         }
-      } else if (a.leg === f) {
+      } else if (a.leg === f || emergencyExit && s.people.includes(a)) {
         if (exitBusy) {
           waitingToAlight = true;
           continue;
@@ -3407,6 +3410,10 @@
         a.x = doorX(e.idx);
         a.state = 'walkOut';
         a.tx = f === 0 ? (rnd(s) < 0.5 ? 6 : C.WORLD_W - 6) : roomDoorX(s);
+        if (emergencyExit && a.leg !== f) {
+          if (!e.service) a.avoidedElev = e.id;
+          if (a.serviceRide) a.serviceRide = false;
+        }
         releaseCabinExposure(s, a);
         exitBusy = true;
         moved = true;
@@ -3414,6 +3421,7 @@
     }
     // Keep the doors open while the previous passenger clears the doorway.
     moved = moved || waitingToAlight;
+    if (e.manualStop) return moved;
     if (e.oos || e.possessed) return moved;
     const cap = capacity(e);
     const emergency = emergencyPriority(s, e);
@@ -3579,7 +3587,10 @@
       return;
     }
     if (e.manualStop) {
-      if (!e.buildingStop && !e.riders.some((id) => { const a = getAgent(s, id); return a && a.role; })) {
+      if (!e.buildingStop && !e.riders.some((id) => {
+        const a = getAgent(s, id);
+        return a && (a.role || (s.invasion?.patrol?.members || []).includes(a) && a.state === 'active' && a.hp > 0);
+      })) {
         e.manualStop = false;
         if (e.phase === 'open' || e.phase === 'opening') e.phase = 'closing';
       } else {
