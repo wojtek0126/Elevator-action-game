@@ -3,6 +3,7 @@
   const K = (G.KOE = G.KOE || {});
   let language = 'en';
   const pl = {
+    'Low FPS: up to seven oldest messes removed to improve performance.': 'Niski FPS: usunięto do siedmiu najstarszych bałaganów, aby poprawić wydajność.',
     'Fire Hero IQ Zero I': 'Bohater ognia IQ zero I',
     'Fire Hero IQ Zero II': 'Bohater ognia IQ zero II',
     'Fire Hero IQ Zero III': 'Bohater ognia IQ zero III',

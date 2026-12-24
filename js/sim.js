@@ -3985,6 +3985,20 @@
     }
   }
 
+  function removeOldestMesses(s, limit = 7) {
+    const messes = s.incidents.filter((inc) => inc.type === 'mess')
+      .sort((a, b) => b.age - a.age || a.id - b.id).slice(0, limit);
+    for (const inc of messes) {
+      s.incidents.splice(s.incidents.indexOf(inc), 1);
+      clearIncidentAssignments(s, inc);
+      if (inc.kind === 'dirty shower') {
+        const shower = s.showers.find((item) => item.floor === inc.floor);
+        if (shower) shower.dirt = {};
+      }
+    }
+    return messes.length;
+  }
+
   function clearElevatorAssignments(s, e, type) {
     for (const c of s.crew) {
       if (c.task === type + ':' + e.id) c.task = null;
@@ -17033,7 +17047,7 @@
     releaseAllElevators: (s) => controlAllElevators(s, 'release'), spectralChance,
     engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
-    planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, spawnRandomIncident, breakdown, startFall,
+    planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, removeOldestMesses, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
     doorX, shaftX, responderCarX, patrolBlocksTraffic, carWaiting, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,

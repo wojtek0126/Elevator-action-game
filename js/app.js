@@ -10,6 +10,7 @@
   const domLocale = locale.createDomLocalizer(document.documentElement);
   const canvas = document.getElementById('world');
   const renderer = K.render.create(canvas);
+  const performanceControl = K.performance.create();
   let state = sim.createState(undefined, { scorecarder: true });
   let selectedCrew = state.crew[0].id;
   const extraSelected = new Set();
@@ -21,6 +22,8 @@
   let paused = false;
   let speed = 1;
   let lastFrame = 0;
+  let lastDraw = 0;
+  let drawDelta = 0;
   let elapsed = 0;
   let lastUiUpdate = 0;
   let toastTimer = 0;
@@ -3146,6 +3149,14 @@
   function frame(now) {
     const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.1) : 0;
     lastFrame = now;
+    const active = !document.hidden && !paused && !state.over && !state.won && !state.dayEnded;
+    const performance = performanceControl.sample(now, active);
+    renderer.setQuality(performance.quality);
+    if (performance.cleanup && sim.removeOldestMesses(state)) {
+      const message = 'Low FPS: up to seven oldest messes removed to improve performance.';
+      addLog({ kind: 'info', text: message });
+      showToast(locale.t(message));
+    }
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
     if (state.over && state.over !== focusedGameOver) {
@@ -3207,7 +3218,12 @@
         renderer.focusCrew(state, person);
       }
     }
-    renderer.draw(state, elapsed, dt);
+    drawDelta += dt;
+    if (performance.quality > 0 || !lastDraw || now - lastDraw >= 32) {
+      renderer.draw(state, elapsed, drawDelta);
+      drawDelta = 0;
+      lastDraw = now;
+    }
     if (now - lastUiUpdate > 350) {
       updateUi();
       lastUiUpdate = now;
@@ -3216,6 +3232,7 @@
   }
 
   setupCanvas();
+  document.addEventListener('visibilitychange', () => performanceControl.resetSample());
   setupControls();
   $('gunfire-sound').addEventListener('click', () => {
     gunfireEnabled = !gunfireEnabled;
