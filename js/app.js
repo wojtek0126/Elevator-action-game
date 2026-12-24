@@ -2603,6 +2603,11 @@
     window.addEventListener('scroll', queueSectionSync, { passive: true });
     window.addEventListener('resize', queueSectionSync);
     queueSectionSync();
+    $('toggle-incidents').addEventListener('click', () => {
+      const collapsed = $('incidents-section').classList.toggle('collapsed');
+      $('toggle-incidents').setAttribute('aria-expanded', String(!collapsed));
+      $('toggle-incidents').textContent = collapsed ? 'SHOW' : 'HIDE';
+    });
     $('tower-pan').addEventListener('click', () => {
       const enabled = canvas.classList.toggle('tower-pan-enabled');
       $('tower-pan').setAttribute('aria-pressed', String(enabled));

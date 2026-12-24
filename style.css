@@ -66,13 +66,14 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .sidebar { display: grid; gap: 12px; }
 .staff-description { margin: 0; padding: 0 13px 12px; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .crew-list, .incident-list, .elevator-list, .shop-list { display: grid; gap: 6px; padding: 0 11px 10px; }
+.crew-list { grid-template-columns: minmax(0, 1fr); }
 .crew-card { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px; border: 1px solid transparent; border-radius: 7px; background: #202a34; text-align: left; }
 .crew-card.selected { border-color: #b5a24f; background: #322f24; }
 .crew-card.resting { border-style: dashed; border-color: #7187a0; background: #252c3c; }
 .crew-card.resting .crew-copy small { color: #b4cef0; }
 .crew-card.hidden-crew { border-style: dashed; border-color: #4c8070; background: #20332f; }
 .crew-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: #121920; font-size: 16px; }
-.crew-copy { flex: 1; min-width: 0; }
+.crew-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .crew-copy strong, .crew-copy small { display: block; }
 .crew-copy strong { font-size: 11px; }
 .crew-copy small { overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
@@ -81,6 +82,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .restock-label { display: block; margin-top: 4px; color: #8bd9e8; font: 9px ui-monospace, monospace; }
 .restock-progress { display: block; width: 100%; height: 5px; margin-top: 3px; accent-color: #50c8df; }
 .crew-conditions { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.crew-conditions > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .crew-condition { padding: 2px 4px; border: 1px solid #795144; border-radius: 4px; background: #3b292b; color: #ffd0a0; font: 8px ui-monospace, monospace; text-transform: uppercase; }
 .crew-health { flex: 0 0 68px; color: var(--muted); text-align: right; font: 10px/1.5 ui-monospace, monospace; }
 .crew-health .low-stamina { color: #ffba68; font-weight: bold; }
@@ -100,6 +102,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .incident-copy .incident-status { color: var(--mint); }
 .incident-card button, .fleet-row button, .shop-row button { border: 1px solid #485764; border-radius: 5px; background: #27323c; padding: 5px 7px; font: 9px ui-monospace, monospace; }
 .incident-card button:hover:not(:disabled), .fleet-row button:hover:not(:disabled), .shop-row button:hover:not(:disabled) { border-color: var(--mint); color: var(--mint); }
+#toggle-incidents { display: none; }
 .empty-state { padding: 4px 3px 8px; color: var(--muted); font-size: 10px; }
 details > summary { list-style: none; cursor: pointer; } details > summary::-webkit-details-marker { display: none; }
 .disclosure { color: var(--muted); transition: transform .15s; } details:not([open]) .disclosure { transform: rotate(-90deg); }
@@ -231,6 +234,8 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .status-strip { gap: 5px; } .status-strip > div { min-width: 62px; padding: 7px; }
 }
 @media (max-width: 760px) {
+  #toggle-incidents { display: inline-block; }
+  .incident-panel.collapsed #incident-content { display: none; }
   .mobile-command-hint { display: block; color: var(--muted); font-size: 11px; padding: 6px 0; }
   .context-menu { z-index: 22; }
   .context-menu:not([hidden]) ~ .context-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 21; touch-action: none; }

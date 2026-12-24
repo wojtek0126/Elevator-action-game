@@ -40,11 +40,63 @@ async function checkLayout() {
         throw new Error('Roster text outside padded panel at ' + width + 'px');
       }
     }
+    const incidents = doc.importNode(document.querySelector('#incidents-section'), true);
+    incidents.classList.add('collapsed');
+    doc.querySelector('.sidebar').appendChild(incidents);
+    const toggleDisplay = frame.contentWindow.getComputedStyle(incidents.querySelector('#toggle-incidents')).display;
+    const bodyDisplay = frame.contentWindow.getComputedStyle(incidents.querySelector('#incident-content')).display;
+    const mobile = frame.contentWindow.matchMedia('(max-width: 760px)').matches;
+    if (mobile !== (toggleDisplay !== 'none') || mobile !== (bodyDisplay === 'none')) {
+      throw new Error('Incident folding incorrect at ' + width + 'px');
+    }
+    frame.remove();
+  }
+
+  const crew = document.querySelector('#crew-section').cloneNode(true);
+  const list = crew.querySelector('#crew-list');
+  if (!list.querySelector('.crew-card')) throw new Error('Crew cards not rendered');
+  list.insertAdjacentHTML('beforeend', '<div class="crew-card patrol-card">' +
+    '<button class="crew-icon">🪖</button><span class="crew-copy">' +
+    '<strong>SELECT WHOLE STAR PATROL</strong><small>Star Patrol captain</small>' +
+    '<span class="crew-xp">MAX LEVEL · BONUS +12 · 12345/123456 XP TO BONUS</span>' +
+    '<progress class="crew-progress" value="1" max="2"></progress>' +
+    '<span class="crew-conditions"><button>USUŃ Z GRUPY</button><button>STOP AUTO ATTACK</button></span>' +
+    '</span><span class="crew-health">HP 100/100<br>STA 100/100</span></div>');
+  for (const width of [320, 375, 500, 501, 600, 760, 761, 1280]) {
+    const frame = document.createElement('iframe');
+    frame.style.width = width + 'px';
+    frame.style.height = '800px';
+    frame.srcdoc = '<link rel="stylesheet" href="/style.css"><div class="game"><div class="layout"><aside class="sidebar">' +
+      crew.outerHTML + '</aside></div></div>';
+    document.body.appendChild(frame);
+    await new Promise((resolve) => { frame.onload = resolve; });
+    const doc = frame.contentDocument;
+    const panel = doc.querySelector('#crew-section').getBoundingClientRect();
+    const cards = [...doc.querySelectorAll('.crew-card')];
+    for (const card of cards) {
+      const bounds = card.getBoundingClientRect();
+      if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {
+        throw new Error('Crew card outside panel at ' + width + 'px');
+      }
+      for (const child of card.querySelectorAll('.crew-icon, .crew-copy, .crew-health, .crew-conditions button')) {
+        const rect = child.getBoundingClientRect();
+        if (rect.left < bounds.left || rect.right > bounds.right) {
+          throw new Error('Crew card content outside card at ' + width + 'px: ' + child.className);
+        }
+      }
+      for (const text of card.querySelectorAll('.crew-copy strong, .crew-xp, .crew-conditions button')) {
+        const range = doc.createRange();
+        range.selectNodeContents(text);
+        if ([...range.getClientRects()].some((rect) => rect.left < bounds.left || rect.right > bounds.right)) {
+          throw new Error('Crew card text outside card at ' + width + 'px: ' + text.className);
+        }
+      }
+    }
     frame.remove();
   }
 }
 
-test('staff description stays inside its panel on mobile and desktop', {
+test('staff description and crew cards stay inside their panels on mobile and desktop', {
   skip: !fs.existsSync(chrome), timeout: 30000,
 }, async () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

@@ -74,9 +74,42 @@ function exerciseMenu() {
   hire.click();
   backdrop.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 8, pointerType: 'touch' }));
   check(menu.hidden && getComputedStyle(backdrop).display === 'none', 'cancelled gesture left the backdrop active');
+
+  const toggle = document.querySelector('#toggle-incidents');
+  const content = document.querySelector('#incident-content');
+  const count = document.querySelector('#incident-count');
+  check(getComputedStyle(toggle).display !== 'none' && toggle.getAttribute('aria-expanded') === 'true',
+    'mobile incident fold control missing');
+  toggle.click();
+  check(toggle.getAttribute('aria-expanded') === 'false' && getComputedStyle(content).display === 'none' &&
+    count.getClientRects().length > 0, 'folded incidents should keep the count visible');
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(getComputedStyle(content).display === 'none', 'UI update reopened incidents');
+  toggle.click();
+  check(toggle.getAttribute('aria-expanded') === 'true' && getComputedStyle(content).display !== 'none',
+    'incidents did not reopen');
+
+  const shop = document.querySelector('#shop-section');
+  shop.open = true;
+  const search = document.querySelector('#shop-search');
+  const rows = [...shop.querySelectorAll('.shop-row')];
+  check(search.getClientRects().length > 0 && rows.length > 1, 'mobile improvements search missing');
+  search.value = 'inspiration';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  check(rows.some((row) => !row.hidden) && rows.some((row) => row.hidden) &&
+    rows.filter((row) => !row.hidden).every((row) => row.textContent.toLowerCase().includes('inspiration')),
+    'mobile improvements search did not return matching results');
+  search.value = 'no-such-improvement';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  check(rows.every((row) => row.hidden) && !document.querySelector('#shop-search-empty').hidden,
+    'mobile improvements search did not filter');
+  search.value = '';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  check(rows.every((row) => !row.hidden) && document.querySelector('#shop-search-empty').hidden,
+    'clearing mobile improvements search did not restore items');
 }
 
-test('mobile outside taps dismiss actions without activating underlying controls', {
+test('mobile menus, incident folding and improvements search work', {
   skip: !fs.existsSync(chrome), timeout: 30000,
 }, async () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

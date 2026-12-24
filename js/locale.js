@@ -1265,7 +1265,7 @@
     'FREE': 'ZA DARMO', 'cooldown': 'odnowienie', 'Cooldown': 'Odnowienie',
     'Carrying': 'Niesie', 'Hire': 'Zatrudnij',
     'EW! 0 joy': 'FUJ! 0 RADOŚCI', 'SQUEEZE!': 'WCISK!', 'HA!': 'HA!',
-    'HIDE': 'KRYJ', 'STAFF': 'EKIPA', 'REST': 'ODPOCZ.',
+    'HIDE': 'KRYJ', 'SHOW': 'POKAŻ', 'Toggle incidents': 'Zwiń lub rozwiń incydenty', 'STAFF': 'EKIPA', 'REST': 'ODPOCZ.',
     'ENGINE ROOM': 'MASZYNOWNIA', 'CAR PARK': 'PARKING', 'WATCH CARS': 'UWAGA AUTA', 'STAFF STORE': 'MAGAZYN EKIPY',
     'Drunken Santa': 'Pijany Mikołaj', 'Grinch': 'Grinch', 'Reindeer': 'Renifer', 'the reindeer': 'renifer',
     'MANAGER KO': 'KO KIEROWNIKA', 'Open reindeer present': 'Otwórz prezent od renifera',
