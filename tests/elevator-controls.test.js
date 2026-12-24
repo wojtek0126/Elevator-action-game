@@ -123,6 +123,43 @@ test('same genders, floor-level stops and unoccupied cabins cannot trigger emerg
   }
 });
 
+test('staff and Star Patrol can remove people, pets and aliens from a stopped elevator', () => {
+  const s = sim.createState(49);
+  const e = s.elevators.find((lift) => lift.service);
+  const staff = s.crew[1];
+  Object.assign(staff, { state: 'riding', liftId: e.id, hp: 40, stamina: 40 });
+  const person = sim.spawnPerson(s, 5, 0, 'regular');
+  const pet = sim.spawnPerson(s, 5, 0, 'dog');
+  Object.assign(person, { state: 'riding', floor: 5, x: 200 });
+  Object.assign(pet, { state: 'riding', floor: 5, x: 220 });
+  Object.assign(e, { pos: 5, phase: 'idle', manualStop: true, riders: [staff.id, person.id, pet.id] });
+
+  assert.equal(sim.controlOccupiedElevator(s, s.elevators.indexOf(e), 'remove', undefined, person.id).ok, true);
+  assert.equal(e.riders.includes(person.id), false);
+  assert.equal(person.state, 'waiting');
+  assert.equal(person.floor, 5);
+  assert.equal(sim.removeElevatorRider(s, s.elevators.indexOf(e), pet.id).ok, true);
+  assert.equal(e.riders.includes(pet.id), false);
+  assert.equal(pet.state, 'waiting');
+
+  s.invasion = { phase: 'roam', patrol: { phase: 'hunt', members: [] }, aliens: [], police: { officers: [] } };
+  const patrol = { id: 'patrol-remove-test', name: 'Patrol Tester', state: 'active', hp: 40, stamina: 40 };
+  s.invasion.patrol.members.push(patrol);
+  Object.assign(patrol, { state: 'active', hp: 40, stamina: 40, lift: { id: e.id, leg: 5, phase: 'riding' } });
+  e.riders = [patrol.id];
+  const alien = { id: 'alien-remove-test', name: 'Test Alien', type: 'doodlosaur', state: 'active', floor: 5, x: 200 };
+  s.invasion.aliens.push(alien);
+  Object.assign(alien, { state: 'active', floor: 5, x: 200, lift: { id: e.id, leg: 5, phase: 'riding' } });
+  e.riders.push(alien.id);
+  assert.equal(sim.patrolCommand(s, patrol.id, { type: 'removeElevatorRider', target: alien.id }).ok, true);
+  assert.equal(e.riders.includes(alien.id), false);
+  assert.equal(alien.lift, undefined);
+  assert.equal(alien.state, 'active');
+
+  assert.equal(sim.controlOccupiedElevator(s, s.elevators.indexOf(e), 'fixStop').ok, true);
+  assert.equal(e.manualStop, false);
+});
+
 test('door operations hold at served floors and cabin control cannot override fire lockdown or a fault', () => {
   const { s, e } = setup();
   e.pos = 5;

@@ -4481,10 +4481,52 @@
     return { ok: false, msg: 'Unknown elevator stop control.' };
   }
 
-  function controlOccupiedElevator(s, idx, action, floor) {
+  function removeElevatorRider(s, idx, riderId, actorId) {
     const e = s.elevators[idx];
-    if (!e || !e.riders.some((id) => { const a = getAgent(s, id); return a && a.role && a.state === 'riding' && a.hp > 0; })) {
-      return { ok: false, msg: 'An active staff member must be aboard to control this elevator.' };
+    if (!e) return { ok: false, msg: 'Elevator not found.' };
+    if (e.broken || e.falling || e.possessed || e.oos || s.fireLockdown || powerOut(s)) {
+      return { ok: false, msg: 'The elevator must be stopped safely before removing a rider.' };
+    }
+    if (Math.abs(e.pos - Math.round(e.pos)) >= 1e-6) {
+      return { ok: false, msg: 'Stop the elevator at a served floor before removing a rider.' };
+    }
+    if (!e.riders.includes(riderId)) return { ok: false, msg: 'Choose a rider currently inside this elevator.' };
+    const target = getAgent(s, riderId);
+    if (!target) return { ok: false, msg: 'That rider is no longer available.' };
+    if (target.role) return { ok: false, msg: 'Use the staff member’s LEAVE ELEVATOR control instead.' };
+    if (actorId !== undefined) {
+      const actor = getAgent(s, actorId);
+      if (!actor || !e.riders.includes(actor.id)) return { ok: false, msg: 'The requested rider remover must be aboard.' };
+      if (!actor.role && !actor.type && !(s.invasion?.patrol?.members || []).includes(actor)) {
+        return { ok: false, msg: 'Only staff or Star Patrol can remove elevator riders.' };
+      }
+    }
+    if (target.lift?.phase === 'riding') delete target.lift;
+    if (target.state === 'riding' || target.state === 'trapped') target.state = 'waiting';
+    if (target.mode !== undefined) target.mode = 'roaming';
+    if (target.target !== undefined) target.target = null;
+    if (target.leg !== undefined) target.leg = null;
+    e.riders = e.riders.filter((id) => id !== target.id);
+    target.floor = Math.round(e.pos);
+    target.x = doorX(e.idx);
+    const name = target.name || (target.type ? ALIEN_NAMES[target.type] : null) ||
+      (target.type ? C.INCIDENTS[target.type]?.name : null) || 'Rider';
+    return { ok: true, msg: name + ' removed from elevator ' + e.id + '.' };
+  }
+
+  function fixEmergencyStop(s, idx) {
+    return controlOccupiedElevator(s, idx, 'fix');
+  }
+
+  function controlOccupiedElevator(s, idx, action, floor, riderId) {
+    const e = s.elevators[idx];
+    const authorized = !!e && e.riders.some((id) => {
+      const a = getAgent(s, id);
+      return a && ((a.role && a.state === 'riding' && a.hp > 0) ||
+        (s.invasion?.patrol?.members || []).includes(a) && a.state === 'active' && a.hp > 0);
+    });
+    if (!authorized) {
+      return { ok: false, msg: 'An active staff member or Star Patrol member must be aboard to control this elevator.' };
     }
     if (s.over || s.won || s.dayEnded || s.fireLockdown || powerOut(s) || e.broken || e.falling || e.possessed || e.oos) {
       return { ok: false, msg: 'Elevator controls are unavailable during a fault, blackout or fire lockdown.' };
@@ -4537,7 +4579,13 @@
       }
       return { ok: true, msg: 'Floor selected. Elevator resuming.' };
     }
-    if (action === 'release') {
+    if (action === 'remove' || action === 'eject') {
+      return removeElevatorRider(s, idx, riderId, e.riders.find((id) => {
+        const rider = getAgent(s, id);
+        return rider && rider.role && rider.state === 'riding';
+      }));
+    }
+    if (action === 'release' || action === 'fix' || action === 'fixStop') {
       if (!e.manualStop) return { ok: false, msg: 'Emergency stop is not engaged.' };
       e.manualStop = false;
       e.buildingStop = false;
@@ -14254,6 +14302,17 @@
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The Star Patrol requires an active shift.' };
     if (m.state !== 'active' || m.hp <= 0) return { ok: false, msg: 'That Star Patrol member is not alive.' };
     delete m.fireJob;
+    if (cmd.type === 'removeElevatorRider') {
+      if (m.lift?.phase !== 'riding') return { ok: false, msg: 'Star Patrol must be riding the elevator to remove a rider.' };
+      const e = elevById(s, m.lift.id);
+      if (!e) return { ok: false, msg: 'That elevator is no longer available.' };
+      const result = removeElevatorRider(s, s.elevators.indexOf(e), cmd.target, m.id);
+      if (result.ok) {
+        m.order = null;
+        patrolDropHeld(s, m);
+      }
+      return result;
+    }
     if (cmd.type === 'autoAttack') {
       if (typeof cmd.enabled !== 'boolean') return { ok: false, msg: 'Choose whether auto attack is enabled.' };
       m.autoAttack = cmd.enabled;
@@ -16948,7 +17007,8 @@
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor,
-    controlOccupiedElevator, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),
+    controlOccupiedElevator, removeElevatorRider, ejectElevatorRider: removeElevatorRider,
+    fixEmergencyStop, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),
     releaseAllElevators: (s) => controlAllElevators(s, 'release'), spectralChance,
     engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
     setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,

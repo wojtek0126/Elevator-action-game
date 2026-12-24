@@ -1139,7 +1139,11 @@
         });
         row.querySelector('.fleet-actions').appendChild(priority);
       }
-      if (e.riders.some((id) => { const person = sim.getAgent(state, id); return person && person.role && person.state === 'riding' && person.hp > 0; })) {
+      if (e.riders.some((id) => {
+        const person = sim.getAgent(state, id);
+        return person && ((person.role && person.state === 'riding' && person.hp > 0) ||
+          (state.invasion?.patrol?.members || []).includes(person) && person.state === 'active' && person.hp > 0);
+      })) {
         const controls = document.createElement('div');
         controls.className = 'crew-controls';
         const picker = document.createElement('select');
@@ -1154,13 +1158,29 @@
           e.floors.reduce((best, f) => Math.abs(f - e.pos) < Math.abs(best - e.pos) ? f : best, e.floors[0]));
         picker.addEventListener('change', () => { crewFloorChoices[e.id] = Number(picker.value); });
         controls.appendChild(picker);
-        for (const [label, action] of [['GO TO FLOOR', 'floor'], ['EMERGENCY STOP', 'stop'], ['RELEASE STOP', 'release'], ['OPEN DOORS', 'open'], ['CLOSE DOORS', 'close']]) {
+        for (const [label, action] of [['GO TO FLOOR', 'floor'], ['EMERGENCY STOP', 'stop'], ['FIX EMERGENCY STOP', 'fixStop'], ['OPEN DOORS', 'open'], ['CLOSE DOORS', 'close']]) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'small-button';
           button.textContent = label;
           button.addEventListener('click', () => {
             const result = sim.controlOccupiedElevator(state, index, action, Number(picker.value));
+            showToast(result.msg);
+            updateUi();
+          });
+          controls.appendChild(button);
+        }
+        for (const riderId of e.riders) {
+          const rider = sim.getAgent(state, riderId);
+          if (!rider || rider.role) continue;
+          const name = rider.name || C.INCIDENTS[rider.type]?.name || rider.type || 'Rider';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'small-button';
+          button.textContent = 'REMOVE ' + name;
+          button.setAttribute('aria-label', 'Remove ' + name + ' from elevator ' + e.id);
+          button.addEventListener('click', () => {
+            const result = sim.controlOccupiedElevator(state, index, 'remove', undefined, riderId);
             showToast(result.msg);
             updateUi();
           });
