@@ -121,7 +121,7 @@ test('a well-maintained cabin earns more joy for the same completed trip', () =>
   assert.ok(rideWithDurability(100) > rideWithDurability(20));
 });
 
-test('models unlock through the campaign and tuning is paid, capped, and persisted', () => {
+test('models unlock through the campaign and tuning crews service upgrades at the lobby', () => {
   const unlocks = Array.from({ length: 12 }, (_, i) => config.MODELS['campaign' + (i + 1)].unlock);
   assert.ok(unlocks.every((day, i) => i === 0 || day > unlocks[i - 1]));
   assert.ok(unlocks[11] <= config.TUNING.lastDay - 6, 'best cabin must arrive well before the final shift');
@@ -131,16 +131,81 @@ test('models unlock through the campaign and tuning is paid, capped, and persist
   s.day = 3;
   assert.equal(sim.buyModel(s, 'campaign1', 0).ok, true);
   const e = s.elevators[0];
+  const waitForTuning = (tier) => {
+    for (let i = 0; i < 10000; i++) {
+      if (e.tuning.motor === tier && !s.responders.some((r) => r.kind === 'elevatorTuning')) return;
+      advance(s, 0.05);
+    }
+    assert.fail('tuning crew did not finish');
+  };
   for (let i = 1; i <= 3; i++) {
     const before = s.money;
     const cost = sim.improvementPrice(s, config.TUNING_PRICES.motor * i);
     assert.equal(sim.tuneElevator(s, 0, 'motor').ok, true);
     assert.equal(s.money, before - cost);
+    assert.equal(e.tuning.motor, i - 1, 'upgrade applies after service');
+    assert.equal(e.oos, true, 'cabin is reserved while the crew works');
+    assert.equal(sim.tuneElevator(s, 0, 'speed').ok, false, 'only one tuning crew can work at a time');
+    waitForTuning(i);
+    assert.equal(e.oos, false, 'cabin returns to service after tuning');
+    assert.ok(e.parts.motor >= sim.durabilityCap(s) - 1, 'part tuning repairs the tuned component');
   }
-  assert.equal(sim.tuneElevator(s, 0, 'motor').ok, false);
   assert.equal(sim.deserialize(sim.serialize(s)).elevators[0].tuning.motor, 3);
   passenger(s, e);
   assert.equal(sim.tuneElevator(s, 0, 'speed').ok, false);
+});
+
+test('tuning reserves an empty elevator, brings it to the lobby and blocks passenger boarding', () => {
+  const s = sim.createState(24);
+  s.money = 100000;
+  const e = s.elevators[0];
+  e.pos = 5;
+  const p = sim.spawnPerson(s, 0, 5, 'regular');
+  Object.assign(p, { floor: 0, x: sim.doorX(e.idx), state: 'waiting', elev: e.id, leg: 5, dest: 5 });
+  assert.equal(sim.tuneElevator(s, e.idx, 'speed').ok, true);
+  assert.equal(e.autoReturn, 'tuning');
+  assert.equal(e.summon, 0);
+  assert.equal(sim.summon(s, e.idx, 5), false);
+  assert.equal(sim.setOutOfService(s, e.idx, false), false);
+  assert.equal(sim.buyModel(s, 'steady', e.idx).ok, false);
+  assert.equal(sim.buyMysteryElevator(s, e.idx, 'motor').ok, false);
+  for (const [role, type] of [['janitor', 'clean'], ['technician', 'maint']]) {
+    const worker = s.crew.find((member) => member.role === role);
+    assert.equal(sim.performAction(s, worker.id, { floor: 5, x: sim.doorX(e.idx), intent: { type, elev: e.id } }), false);
+  }
+  assert.equal(e.autoReturn, 'tuning');
+  assert.equal(e.summon, 0);
+  for (let i = 0; i < 10000 && !s.responders.some((r) => r.kind === 'elevatorTuning' && r.phase === 'work'); i++) {
+    advance(s, 0.05);
+    assert.equal(e.riders.includes(p.id), false, 'passengers never board the reserved elevator');
+  }
+  const crew = s.responders.find((r) => r.kind === 'elevatorTuning');
+  assert.ok(crew && crew.phase === 'work', 'crew reaches the stopped lobby elevator');
+  assert.equal(e.pos, 0);
+  assert.equal(e.riders.includes(p.id), false);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.responders.find((r) => r.kind === 'elevatorTuning').phase, 'work');
+  assert.equal(restored.elevators[e.idx].autoReturn, 'tuning');
+  advance(restored, config.ELEVATOR_TUNING_SECONDS);
+  assert.equal(restored.elevators[e.idx].tuning.speed, 1);
+  assert.equal(restored.elevators[e.idx].oos, false);
+  assert.equal(restored.elevators[e.idx].riders.includes(p.id), false);
+});
+
+test('tuning refunds its fee if the reserved cabin breaks before service', () => {
+  const s = sim.createState(25);
+  s.money = 100000;
+  const e = s.elevators[0];
+  const before = s.money;
+  assert.equal(sim.tuneElevator(s, e.idx, 'speed').ok, true);
+  sim.breakdown(s, e, 0);
+  const afterBreakdown = s.money;
+  advance(s, 0.05);
+  assert.equal(s.money, afterBreakdown + sim.improvementPrice(s, config.TUNING_PRICES.speed));
+  assert.ok(s.money >= before, 'the tuning fee is refunded');
+  assert.equal(e.autoReturn, false);
+  assert.equal(e.oos, false);
+  assert.ok(s.events.some((event) => event.text?.includes('tuning fee has been refunded')));
 });
 
 test('mystery cabins improve the selected model and draw unique abilities at all rarities', () => {

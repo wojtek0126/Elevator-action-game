@@ -8122,15 +8122,93 @@
     emit(s, 'good', 'Police caught ' + (prisoner.name || C.INCIDENTS[inc.type].name) + ' and are escorting them to the car park.');
   }
 
+  function cancelElevatorTuning(s, r) {
+    const cab = r.cleanTarget && elevById(s, r.cleanTarget);
+    if (cab?.autoReturn === 'tuning') {
+      cab.oos = false;
+      cab.summon = null;
+      cab.autoReturn = false;
+    }
+    s.money += r.tuningCost;
+    emit(s, 'alarm', 'Tuning of elevator ' + (cab?.id || r.cleanTarget) +
+      ' was canceled. The tuning fee has been refunded.');
+    Object.assign(r, { cleanTarget: null, tuningCost: 0, phase: 'leaving', goal: null, work: 0 });
+  }
+
+  function routeTuningCrew(s, r, targetFloor, targetX, dt) {
+    if (r.floor !== targetFloor) {
+      if (r.state === 'stairs') {
+        r.stairsT += dt;
+        if (r.stairsT >= T.stairsSecondsPerFloor) {
+          r.floor += Math.sign(targetFloor - r.floor);
+          r.stairsT = 0;
+          if (r.floor === targetFloor) {
+            r.state = 'walk';
+            r.stairsDir = 0;
+            r.wx = targetX;
+          }
+        }
+      } else {
+        r.state = 'walk';
+        r.via = 'stairs';
+        r.wx = STAIRS_CX;
+        if (walk(r, STAIRS_CX, T.walkSpeed * 1.2, dt, s)) {
+          r.state = 'stairs';
+          r.stairsDir = Math.sign(targetFloor - r.floor);
+          r.stairsT = 0;
+        }
+      }
+      return false;
+    }
+    r.state = 'walk';
+    r.wx = targetX;
+    return walk(r, targetX, T.walkSpeed * 1.2, dt, s);
+  }
+
   function updateProfessionalCleaner(s, r, dt) {
+    if (r.kind === 'elevatorTuning' && r.phase !== 'leaving') {
+      const cab = r.cleanTarget && elevById(s, r.cleanTarget);
+      if (!cab || cab.autoReturn !== 'tuning' || cab.broken || cab.possessed || cab.falling) {
+        cancelElevatorTuning(s, r);
+        return;
+      }
+    }
     if (r.phase === 'arriving') {
       r.t = Math.max(0, r.t - dt);
       if (r.t === 0) r.phase = 'travel';
       return;
     }
     if (r.phase === 'leaving') {
-      if (travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt)) {
+      const reachedVehicle = r.kind === 'elevatorTuning' ?
+        routeTuningCrew(s, r, C.MIN_FLOOR, responderVehicleX(r), dt) :
+        travelResponder(s, r, C.MIN_FLOOR, responderVehicleX(r), dt);
+      if (reachedVehicle) {
         Object.assign(r, { phase: 'departing', t: 2, goal: null });
+      }
+      return;
+    }
+    if (r.kind === 'elevatorTuning') {
+      const cab = r.cleanTarget && elevById(s, r.cleanTarget);
+      if (r.floor !== 0 || Math.abs(r.x - doorX(cab.idx)) > 1 || r.state !== 'idle') {
+        r.phase = 'travel';
+        r.work = 0;
+        if (routeTuningCrew(s, r, 0, doorX(cab.idx), dt)) r.state = 'idle';
+      } else if (Math.abs(cab.pos) < 0.05 && cab.phase === 'idle' && !cab.riders.length) {
+        r.phase = 'work';
+        r.goal = null;
+        r.state = 'idle';
+        r.work += dt;
+        if (r.work >= C.ELEVATOR_TUNING_SECONDS - 1e-7) {
+          cab.tuning[r.tuningKind]++;
+          if (C.PARTS.includes(r.tuningKind)) cab.parts[r.tuningKind] = durabilityCap(s);
+          const tier = cab.tuning[r.tuningKind];
+          cab.oos = false;
+          cab.summon = null;
+          cab.autoReturn = false;
+          Object.assign(r, { cleanTarget: null, tuningCost: 0, phase: 'leaving', goal: null, work: 0 });
+          emit(s, 'good', 'Elevator ' + cab.id + ' ' + r.tuningKind +
+            ' tuning completed at tier ' + tier + '. The elevator is back in service.');
+        }
       }
       return;
     }
@@ -8361,7 +8439,7 @@
         r.work = 0;
         continue;
       }
-      if (['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind)) {
+      if (['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew', 'elevatorTuning'].includes(r.kind)) {
         updateProfessionalCleaner(s, r, dt);
         continue;
       }
@@ -10499,6 +10577,10 @@
         return false;
       }
       const e = elevById(s, action.intent.elev);
+      if (e?.autoReturn === 'tuning') {
+        emit(s, 'alarm', 'This elevator is reserved for tuning.');
+        return false;
+      }
       if (e && !e.broken && !e.possessed) {
         setOutOfService(s, e.idx, true);
         e.summon = action.floor;
@@ -11210,7 +11292,7 @@
       if (c.role !== 'technician' || c.state !== 'idle' || c.exhausted || c.awaitingOrders ||
           c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4) continue;
       for (const e of s.elevators) {
-        if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean') continue;
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean' || e.autoReturn === 'tuning') continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         const limit = durabilityCap(s);
@@ -11265,7 +11347,7 @@
           c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4 ||
           ['restockDispenser', 'litter'].includes(c.goal?.intent?.type)) continue;
       for (const e of s.elevators) {
-        if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || !(e.dirt > 0 || e.soiled)) continue;
+        if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || e.autoReturn === 'tuning' || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * crewWork(s, c));
@@ -11556,7 +11638,7 @@
 
   function setOutOfService(s, idx, oos) {
     const e = s.elevators[idx];
-    if (!e || e.falling) return false;
+    if (!e || e.falling || !oos && e.autoReturn === 'tuning') return false;
     e.oos = !!oos;
     if (e.oos) {
       const keep = [];
@@ -11588,7 +11670,7 @@
 
   function summon(s, idx, floor) {
     const e = s.elevators[idx];
-    if (!e || !e.oos || !serves(e, floor)) return false;
+    if (!e || !e.oos || e.autoReturn === 'tuning' || !serves(e, floor)) return false;
     e.summon = floor;
     return true;
   }
@@ -11660,6 +11742,7 @@
     if (!m || !e) return { ok: false, msg: 'Invalid' };
     if (m.unlock && s.day < m.unlock) return { ok: false, msg: m.name + ' unlocks on shift ' + m.unlock };
     if (e.falling) return { ok: false, msg: 'Too late...' };
+    if (e.autoReturn === 'tuning') return { ok: false, msg: 'This elevator is reserved for tuning.' };
     if (e.riders.length) return { ok: false, msg: 'Elevator ' + e.id + ' has people inside!' };
     if (e.possessed) return { ok: false, msg: 'Elevator ' + e.id + ' is possessed! Exorcise it first.' };
     if (e.model === modelKey) return { ok: false, msg: 'Already installed' };
@@ -11675,20 +11758,34 @@
     const e = s.elevators[idx];
     if (!e || !Object.prototype.hasOwnProperty.call(C.TUNING_PRICES, kind)) return { ok: false, msg: 'Invalid tuning selection.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Tuning is unavailable now.' };
-    if (e.falling || e.possessed || e.broken || e.riders.length) return { ok: false, msg: 'The elevator must be empty, repaired and unhaunted for tuning.' };
+    if (s.fireLockdown) return { ok: false, msg: 'Tuning is unavailable during a fire lockdown.' };
+    if (e.falling || e.possessed || e.broken || e.riders.length || e.oos || e.autoReturn || e.held || e.manualStop) {
+      return { ok: false, msg: 'The elevator must be empty, in service, repaired and unhaunted for tuning.' };
+    }
+    if (s.responders.some((r) => r.kind === 'elevatorTuning')) return { ok: false, msg: 'The tuning crew is already on site.' };
     if (e.tuning[kind] >= 3) return { ok: false, msg: 'This tuning is already at maximum tier.' };
     const cost = improvementPrice(s, C.TUNING_PRICES[kind] * (e.tuning[kind] + 1));
     if (s.money < cost) return { ok: false, msg: 'Not enough money.' };
     s.money -= cost;
-    e.tuning[kind]++;
-    if (C.PARTS.includes(kind)) e.parts[kind] = durabilityCap(s);
-    return { ok: true, msg: 'Elevator ' + e.id + ' ' + kind + ' tuning upgraded to tier ' + e.tuning[kind] + '.' };
+    setOutOfService(s, idx, true);
+    e.autoReturn = 'tuning';
+    e.summon = 0;
+    const r = { id: s.nextId++, kind: 'elevatorTuning', cleanerRole: 'cab', cleanTarget: e.id, tuningKind: kind,
+      tuningCost: cost,
+      inc: null, phase: 'arriving', t: C.SERVICES.cleaning.delay, floor: C.MIN_FLOOR, x: 0,
+      work: 0, state: 'idle', goal: null, liftId: null, liftTarget: null, stairsT: 0, stairsDir: 0, waitT: 0 };
+    r.x = responderVehicleX(r);
+    s.responders.push(r);
+    emit(s, 'info', 'The elevator tuning crew is on its way to elevator ' + e.id + '. The cabin is reserved and heading to the lobby.');
+    emit(s, 'sfx', null, { sfx: 'phone' });
+    return { ok: true, msg: 'Elevator tuning crew dispatched to ' + e.id + '. Service starts at the lobby and takes 4 seconds.' };
   }
 
   function buyMysteryElevator(s, idx, repairPart) {
     const e = s.elevators[idx];
     if (!e || !C.PARTS.includes(repairPart)) return { ok: false, msg: 'Select an elevator and a repair part.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The mystery seller is unavailable now.' };
+    if (e.autoReturn === 'tuning') return { ok: false, msg: 'This elevator is reserved for tuning.' };
     if (e.falling || e.possessed || e.riders.length) return { ok: false, msg: 'The elevator must be empty and safe to replace.' };
     const cost = improvementPrice(s, C.MYSTERY_PRICE);
     if (s.money < cost) return { ok: false, msg: 'Not enough money.' };
@@ -16466,18 +16563,25 @@
       (r.visitorResponse === undefined || (r.visitorResponse === true && ['police', 'coroner'].includes(r.kind))) &&
       (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
       numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
-      (Number.isFinite(r.inc) || (['vending', 'cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
+      (Number.isFinite(r.inc) || (['vending', 'cleaning', 'elevatorCleaning', 'elevatorCleaningCrew', 'elevatorTuning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
       (!['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind) || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
         ['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
         (r.cleanTarget === null || (r.cleanerRole === 'cab' ? C.ELEVATORS.some((cab) => cab.id === r.cleanTarget) :
           Number.isInteger(r.cleanTarget) && r.cleanTarget > 0)))) &&
+      (r.kind !== 'elevatorTuning' || (['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
+        Object.prototype.hasOwnProperty.call(C.TUNING_PRICES, r.tuningKind) && r.cleanerRole === 'cab' &&
+        Number.isFinite(r.tuningCost) && r.tuningCost >= 0 &&
+        (r.cleanTarget === null ? r.tuningCost === 0 : r.tuningCost > 0) &&
+        (r.cleanTarget === null || C.ELEVATORS.some((cab, index) => cab.id === r.cleanTarget &&
+          s.elevators[index]?.autoReturn === 'tuning')))) &&
       (r.kind !== 'vending' || (r.name === 'Vending technician' && Number.isInteger(r.vendingIndex) &&
         r.vendingIndex >= 0 && r.vendingIndex <= s.dispensers.length &&
         ['arriving', 'travel', 'work', 'leaving', 'departing', 'knockedOut'].includes(r.phase))) &&
       (r.vomitT === undefined || (r.kind === 'vending' && Number.isFinite(r.vomitT) && r.vomitT > 0 && r.vomitT <= T.vomitAnimationSeconds)) &&
       (r.vehicleHits === undefined || (Array.isArray(r.vehicleHits) && r.vehicleHits.every(Number.isInteger) &&
         ['arriving', 'departing'].includes(r.vehicleHitsPhase))) &&
-      known(C.SERVICES, r.kind) && ['arriving', 'travel', 'work', 'escort', 'leaving', 'box', 'standby', 'departing', 'knockedOut'].includes(r.phase) &&
+      (known(C.SERVICES, r.kind) || r.kind === 'elevatorTuning') &&
+      ['arriving', 'travel', 'work', 'escort', 'leaving', 'box', 'standby', 'departing', 'knockedOut'].includes(r.phase) &&
       (r.phase === 'knockedOut' ? ['police', 'vending'].includes(r.kind) && r.state === 'idle' && r.goal === null &&
         Number.isFinite(r.knockoutT) && r.knockoutT > 0 && r.knockoutT <= T.danielKnockoutSeconds : r.knockoutT === undefined) &&
       (r.dragging === undefined || (r.dragging === true && r.kind === 'police' && r.phase === 'escort' &&

@@ -1069,7 +1069,12 @@
     }
     list.appendChild(globalControls);
     state.elevators.forEach((e, index) => {
-      const status = e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.dateT > 0 ? 'LOVE · ' + Math.ceil(e.dateT) + 's' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING';
+      const tuningCrew = state.responders.find((r) => r.kind === 'elevatorTuning' && r.cleanTarget === e.id);
+      const tuningStatus = e.autoReturn === 'tuning' ?
+        'TUNING · ' + (tuningCrew?.phase === 'work' ?
+          Math.max(0, Math.ceil(C.ELEVATOR_TUNING_SECONDS - tuningCrew.work)) + 's' :
+          tuningCrew?.phase === 'arriving' ? 'CREW ARRIVING' : 'CREW EN ROUTE') : '';
+      const status = tuningStatus || (e.falling ? 'FALLING' : state.fireLockdown ? 'FIRE LOCKDOWN' : e.broken ? 'BROKEN' : e.possessed ? 'HAUNTED' : e.dateT > 0 ? 'LOVE · ' + Math.ceil(e.dateT) + 's' : e.manualStop ? 'EMERGENCY STOP' : e.oos ? 'SERVICE' : Math.round(e.pos) === e.pos ? 'FLOOR ' + sim.floorLabel(Math.round(e.pos)) : 'MOVING');
       const row = document.createElement('div');
       row.className = 'fleet-row' + (trackedElevator === e.id ? ' tracked' : '');
       const parts = C.PARTS.map((part) => part + ' ' + Math.floor(e.parts[part])).join(' · ');
@@ -1106,7 +1111,7 @@
         updateUi();
       });
       const service = row.querySelector('.service-elevator');
-      service.disabled = e.falling;
+      service.disabled = e.falling || e.autoReturn === 'tuning';
       service.addEventListener('click', () => {
         if (sim.setOutOfService(state, index, !e.oos)) showToast('Elevator ' + e.id + (e.oos ? ' returned to service.' : ' taken out of service.'));
         else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
@@ -1384,12 +1389,16 @@
       const tier = elevator.tuning?.[kind] || 0;
       const maxed = tier >= 3;
       const cost = sim.improvementPrice(state, C.TUNING_PRICES[kind] * (tier + 1));
+      const tuningBusy = state.responders.some((r) => r.kind === 'elevatorTuning');
       const row = document.createElement('div');
       row.className = 'shop-row';
       row.innerHTML = '<span class="shop-copy"><strong>' + escapeHtml(tuningNames[kind]) + '</strong><small>Current tier ' + tier + '/3 · ' + escapeHtml(tuningDescriptions[kind]) + '</small></span><button type="button">' + (maxed ? 'MAX' : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.setAttribute('aria-label', 'Tune ' + tuningNames[kind] + ' for elevator ' + elevator.id + ' · ' + (maxed ? 'MAX' : money(cost)));
-      button.disabled = maxed || state.money < cost;
+      button.disabled = maxed || state.money < cost || tuningBusy || elevator.oos || !!elevator.autoReturn ||
+        elevator.broken || elevator.possessed || elevator.falling || elevator.riders.length > 0 || state.fireLockdown;
+      if (tuningBusy) button.title = 'The tuning crew is already servicing an elevator.';
+      else if (elevator.autoReturn === 'tuning') button.title = 'The selected elevator is reserved for tuning.';
       button.addEventListener('click', () => {
         const result = sim.tuneElevator(state, index, kind);
         showToast(result.msg);

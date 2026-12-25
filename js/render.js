@@ -4638,6 +4638,7 @@
         cleaning: { shirt: '#63a699', pants: '#314b56', cap: '#d8efe8' },
         bugpatrol: { shirt: '#b8d5a1', pants: '#314b36', cap: '#d8efe8' },
         rodentcontrol: { shirt: '#927a5e', pants: '#493b2c', cap: '#e5d5b8' },
+        elevatorTuning: { shirt: '#ef6c00', pants: '#37474f', cap: '#ffca28' },
       }[r.kind];
       if (r.phase === 'knockedOut') {
         const age = T.danielKnockoutSeconds - r.knockoutT;
@@ -4697,6 +4698,11 @@
       if (r.bodilyT > 0) drawBodilyAction(g, r.x, y, r.face || 1, r.bodilyKind, t, false);
       if (r.kind === 'vending' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / 5, '#4caf50', '#0a2a0a');
       if (r.kind === 'cleaning' && r.phase === 'work') bar(g, r.x - 7, y - 24, 14, r.work / 4, '#4caf50', '#0a2a0a');
+      if (r.kind === 'elevatorTuning' && r.phase === 'work') {
+        px(g, r.x - 5, y - 11, 2, 5, '#b0bec5');
+        px(g, r.x + 3, y - 11, 2, 5, '#b0bec5');
+        bar(g, r.x - 7, y - 24, 14, r.work / C.ELEVATOR_TUNING_SECONDS, '#ffca28', '#3b2c12');
+      }
       if (r.kind === 'firebrigade') {
         px(g, r.x + 5, y - 10, 2, 1, '#cfd8dc');
         px(g, r.x + 7, y - 10, 2, 1, '#ffd54f');
