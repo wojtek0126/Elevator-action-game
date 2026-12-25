@@ -3979,7 +3979,7 @@
       const intent = c.goal && c.goal.intent;
       if (preserveAdvancedKit && intent?.type === 'use' && intent.inc === inc.id &&
           c.item?.type === 'advancedMedkit') continue;
-      if (!intent || !((['incident', 'revive', 'knockout'].includes(intent.type) && intent.id === inc.id) ||
+      if (!intent || !((['incident', 'revive', 'knockout', 'escortSanta'].includes(intent.type) && intent.id === inc.id) ||
           (intent.type === 'use' && intent.inc === inc.id))) continue;
       clearCrewGoal(c);
     }
@@ -6399,6 +6399,16 @@
     emit(s, 'alarm', '😴 ' + c.name + ' is exhausted and heading to the lobby staff quarters.');
   }
 
+  function releaseSantaEscort(s, inc) {
+    const guard = s.crew.find((c) => c.id === inc.securityEscort);
+    if (guard?.goal?.intent?.type === 'escortSanta' && guard.goal.intent.id === inc.id) clearCrewGoal(guard);
+    delete inc.securityEscort;
+    delete inc.detained;
+    Object.assign(inc, { mode: 'roaming', stairsT: 0, targetFloor: inc.floor, targetX: inc.x,
+      guardProgress: 0, progress: 0 });
+    emit(s, 'alarm', 'Security lost custody of Drunken Santa.', { floor: inc.floor, x: inc.x });
+  }
+
   function workSecurity(s, inc, dt) {
     if (!SECURITY_TARGETS.includes(inc.type)) return false;
     const guards = battleWorkers(s, inc);
@@ -6423,7 +6433,18 @@
     const complete = marauder ? inc.stamina <= 1e-7 : inc.guardProgress >= Math.max(4, C.INCIDENTS[inc.type].work) - 1e-7;
     if (complete) {
       for (const guard of guards) awardCrewXp(s, guard);
-      collectCaptured(s, inc);
+      const escort = inc.type === 'santa' && guards.find((guard) => guard.stamina > 1e-7);
+      if (escort) {
+        clearIncidentAssignments(s, inc);
+        delete inc.pooPotion;
+        delete inc.binVisit;
+        if (inc.santaMeal) Object.assign(inc.santaMeal, { phase: 'waiting', timer: 0 });
+        Object.assign(inc, { detained: true, securityEscort: escort.id, timer: null, responder: null,
+          santaWcT: 0, antic: null, anticT: 0, harassT: 0, mode: 'roaming', stairsT: 0,
+          targetFloor: 0, targetX: STAIRS_CX });
+        commandCrew(s, escort.id, 0, 6, { type: 'escortSanta', id: inc.id });
+        emit(s, 'info', escort.name + ' is escorting Drunken Santa out of the building.');
+      } else collectCaptured(s, inc);
     }
     for (const guard of guards) {
       if (guard.stamina <= 1e-7) {
@@ -6845,6 +6866,21 @@
     }
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
+      if (inc.securityEscort !== undefined) {
+        const guard = s.crew.find((c) => c.id === inc.securityEscort);
+        if (!guard || guard.hp <= 0 || guard.exhausted || guard.terror ||
+            !['idle', 'walk', 'stairs'].includes(guard.state) ||
+            guard.goal?.intent?.type !== 'escortSanta' || guard.goal.intent.id !== inc.id) {
+          releaseSantaEscort(s, inc);
+        } else {
+          inc.floor = guard.floor;
+          inc.x = clamp(guard.x + 8, 0, C.WORLD_W - 1);
+          inc.face = guard.face;
+          inc.mode = guard.state === 'stairs' ? 'stairs' : 'roaming';
+          inc.stairsT = guard.state === 'stairs' ? guard.stairsT : 0;
+          continue;
+        }
+      }
       if (inc.type === 'burning' || FIRE_NPCS.includes(inc.type) && (inc.burning || inc.burnInjury)) continue;
       if (inc.person !== undefined && s.people.some((p) => p.id === inc.person && (p.burning || p.burnInjury))) continue;
       if (TOWER_ACTORS.includes(inc.type)) continue;
@@ -7627,7 +7663,8 @@
       if (!status.ok) return status;
     }
     const needs = s.incidents
-      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && !i.porkShaft && !i.dumpFlight &&
+      .filter((i) => svc.handles.indexOf(i.type) !== -1 && i.responder === null && i.securityEscort === undefined &&
+        !i.porkShaft && !i.dumpFlight &&
         !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious' && !burnVictim(s, i.burnVictim)?.burning))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
@@ -8362,7 +8399,7 @@
         }
         continue;
       }
-      let inc = s.incidents.find((other) => other.id === r.inc &&
+      let inc = s.incidents.find((other) => other.id === r.inc && other.securityEscort === undefined &&
         (C.SERVICES[r.kind].handles.includes(other.type) || (r.kind === 'police' && other.detained) ||
           (r.visitorResponse && r.kind === 'police' && other.visitorDeath)));
       if (inc && r.pestVisit && (inc.floor !== r.pestVisit.floor || Math.abs(inc.x - r.pestVisit.x) > 48)) {
@@ -8757,6 +8794,11 @@
       return false;
     }
     if (c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return false;
+    if (c.goal?.intent?.type === 'escortSanta' &&
+        (intent?.type !== 'escortSanta' || intent.id !== c.goal.intent.id)) {
+      const santa = s.incidents.find((inc) => inc.id === c.goal.intent.id && inc.securityEscort === c.id);
+      if (santa) releaseSantaEscort(s, santa);
+    }
     delete c.fireJob;
     if (c.showerVisit && intent?.type !== 'showerVisit') delete c.showerVisit;
     if (c.goal?.intent?.type === 'bodySnatch' && (intent?.type !== 'bodySnatch' ||
@@ -8955,7 +8997,7 @@
       return;
     }
     const se = elevById(s, c.preferredLift);
-    const lift = !s.bodySnatches.some((job) => job.carrier === c.id && job.stage === 'carrying') &&
+    const lift = g.intent?.type !== 'escortSanta' && !s.bodySnatches.some((job) => job.carrier === c.id && job.stage === 'carrying') &&
       !s.invasion?.patrol?.members.some((m) => m.draggedBy === c.id) && se && usable(se) && !se.held && !se.manualStop && !fireActive(s) && !s.fireLockdown &&
       !powerOut(s) && serves(se, c.floor) && serves(se, g.floor);
     c.liftId = lift ? se.id : null;
@@ -8966,6 +9008,15 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g?.intent?.type === 'escortSanta') {
+      const santa = s.incidents.find((inc) => inc.id === g.intent.id && inc.securityEscort === c.id);
+      if (santa) {
+        santa.floor = c.floor;
+        santa.x = c.x;
+        resolveIncident(s, santa, 'escorted out of the building by ' + c.name);
+      } else clearCrewGoal(c);
+      return;
+    }
     if (g?.intent?.type === 'bodySnatch') return;
     if (g?.intent?.type === 'dumpAPoo') {
       const target = s.incidents.find((inc) => inc.id === g.intent.id);
@@ -16187,10 +16238,13 @@
           i.knockoutCause === 'darkness' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) && !HOLIDAY_TYPES.includes(i.type) ||
           ['children', 'police'].includes(i.knockoutCause) && i.type === 'grinch'))) &&
       (i.furnitureAttack === undefined || (i.type === 'injury' && i.furnitureAttack === true && Number.isInteger(i.personVictim))) &&
+      (i.securityEscort === undefined || (i.type === 'santa' && i.detained === true &&
+        Number.isInteger(i.securityEscort) && s.crew.some((c) => c.id === i.securityEscort && c.role === 'security'))) &&
       (i.detained === undefined || (i.detained === true && SECURITY_TARGETS.includes(i.type) && i.timer === null &&
-        Number.isInteger(i.responder) && Array.isArray(s.responders) &&
-        s.responders.some((r) => r.id === i.responder && r.kind === 'police' && r.inc === i.id &&
-          ['arriving', 'travel', 'work', 'escort'].includes(r.phase)))) &&
+        (i.securityEscort !== undefined && i.responder === null ||
+          Number.isInteger(i.responder) && Array.isArray(s.responders) &&
+          s.responders.some((r) => r.id === i.responder && r.kind === 'police' && r.inc === i.id &&
+            ['arriving', 'travel', 'work', 'escort'].includes(r.phase))))) &&
       (i.knockoutT === undefined || ((DANIEL_SPECIAL_INCIDENTS.includes(i.type) || i.type === 'ghost') &&
         Number.isFinite(i.knockoutT) && i.knockoutT > 0 &&
         i.knockoutT <= (i.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) &&
