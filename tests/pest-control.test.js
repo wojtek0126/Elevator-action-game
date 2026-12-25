@@ -23,7 +23,12 @@ for (const [service, type, prefix] of [
       if (tier >= 2) assert.equal(sim.buyUpgrade(s, prefix + '2').ok, true);
       if (tier >= 3) assert.equal(sim.buyUpgrade(s, prefix + '3').ok, true);
       const target = sim.addIncident(s, type, 2, 220);
+      s.achievements.unlocked['service:' + service] = true;
+      const before = s.money;
       assert.equal(sim.callService(s, service, undefined, target.id).ok, true);
+      assert.equal(s.responders.filter((actor) => actor.kind === service).length, tier);
+      assert.equal(s.money, before - sim.servicePrice(s, service));
+      s = sim.deserialize(sim.serialize(s));
       let r = s.responders.find((actor) => actor.kind === service);
       Object.assign(r, { floor: 2, x: 220, phase: 'work', state: 'idle', t: 0 });
       sim.step(s, 0, quiet);
@@ -37,6 +42,63 @@ for (const [service, type, prefix] of [
       assert.ok(['leaving', 'departing'].includes(r.phase));
       assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
     }
+  });
+
+  test(`${service} upgraded agents work in parallel only within the selected area`, () => {
+    let s = state();
+    assert.equal(sim.buyUpgrade(s, prefix + '2').ok, true);
+    assert.equal(sim.buyUpgrade(s, prefix + '3').ok, true);
+    const selected = sim.addIncident(s, type, 2, 220);
+    const near1 = sim.addIncident(s, type, 2, 200);
+    const near2 = sim.addIncident(s, type, 2, 244);
+    const distant = sim.addIncident(s, type, 2, 320);
+    assert.equal(sim.callService(s, service, undefined, selected.id).ok, true);
+    const agents = s.responders.filter((r) => r.kind === service);
+    assert.equal(agents.length, 3);
+    assert.deepEqual(new Set(agents.map((r) => r.inc)), new Set([selected.id, near1.id, near2.id]));
+    for (const agent of agents) {
+      const target = s.incidents.find((inc) => inc.id === agent.inc);
+      Object.assign(agent, { floor: target.floor, x: target.x, phase: 'travel', state: 'idle', t: 0 });
+    }
+    sim.advance(s, 4.1, quiet);
+    assert.ok([selected, near1, near2].every((inc) => !s.incidents.includes(inc)));
+    assert.ok(s.incidents.includes(distant));
+    s = sim.deserialize(sim.serialize(s));
+    assert.equal(s.responders.filter((r) => r.kind === service).length, 3);
+  });
+
+  test(`${service} sends spare agents to the site and saves their waiting and departure`, () => {
+    let s = state();
+    assert.equal(sim.buyUpgrade(s, prefix + '2').ok, true);
+    assert.equal(sim.buyUpgrade(s, prefix + '3').ok, true);
+    const target = sim.addIncident(s, type, 0, 220);
+    assert.equal(sim.callService(s, service, undefined, target.id).ok, true);
+    s = sim.deserialize(sim.serialize(s));
+    for (let i = 0; i < 2500 && s.responders.filter((r) => r.kind === service && r.pestVisit && !r.pestVisit.pending).length < 3; i++) {
+      sim.advance(s, 0.1, quiet);
+    }
+    const agents = s.responders.filter((r) => r.kind === service);
+    assert.equal(agents.length, 3);
+    assert.ok(agents.every((r) => r.pestVisit && !r.pestVisit.pending && r.floor === 0));
+    s = sim.deserialize(sim.serialize(s));
+    for (const r of s.responders.filter((actor) => actor.kind === service)) r.pestVisit.remaining = 0.1;
+    sim.advance(s, 0.2, quiet);
+    assert.ok(s.responders.filter((r) => r.kind === service).every((r) => ['leaving', 'departing'].includes(r.phase)));
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  });
+
+  test(`${service} tracks a moving elevator while agents are arriving`, () => {
+    let s = state();
+    assert.equal(sim.buyUpgrade(s, prefix + '2').ok, true);
+    const e = s.elevators[0];
+    const target = sim.addIncident(s, type, 0, sim.doorX(e.idx), { elev: e.id });
+    assert.equal(sim.callService(s, service, undefined, target.id).ok, true);
+    e.pos = 5;
+    sim.advance(s, 1, quiet);
+    assert.ok(s.responders.filter((r) => r.kind === service)
+      .every((r) => r.pestVisit?.pending && r.pestVisit.floor === 5));
+    s = sim.deserialize(sim.serialize(s));
+    assert.ok(s.responders.filter((r) => r.kind === service).every((r) => r.pestVisit.floor === 5));
   });
 
   test(`${service} waits for new nearby targets without treating other areas`, () => {

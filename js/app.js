@@ -937,7 +937,7 @@
           responder.phase === 'escort' ? 'Transport to car park · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'travel' ? 'Responder travelling · floor ' + sim.floorLabel(responder.floor) :
           responder.phase === 'work' ? 'Responder working' : 'Responder leaving';
-        if (responder.pestVisit) status += ' · ' + Math.ceil(responder.pestVisit.remaining) + 's ' + locale.t('visit remaining');
+        if (responder.pestVisit && !responder.pestVisit.pending) status += ' · ' + Math.ceil(responder.pestVisit.remaining) + 's ' + locale.t('visit remaining');
       } else if (assigned.length) {
         status = 'Assigned: ' + assigned.map((c) => c.name).join(', ');
         if (progress !== null) status += ' · ' + progress + '% complete';

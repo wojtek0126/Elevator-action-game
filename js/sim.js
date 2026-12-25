@@ -7693,10 +7693,14 @@
     }
     const inc = needs[0];
     unlockAchievement(s, 'service:' + kind);
-    const size = kind === 'morguepatrol' ? 3 : kind === 'ghostbusters' ? spectralTeamSize(s) : 1;
-    const team = size > 1 ? s.nextId : null;
+    const pest = ['bugpatrol', 'rodentcontrol'].includes(kind);
+    const pestPrefix = kind === 'bugpatrol' ? 'bugPatrol' : 'rodentControl';
+    const pestTier = pest ? s.upgrades[pestPrefix + '3'] ? 3 : s.upgrades[pestPrefix + '2'] ? 2 : 1 : 0;
+    const size = kind === 'morguepatrol' ? 3 : kind === 'ghostbusters' ? spectralTeamSize(s) : pest ? pestTier : 1;
+    const team = size > 1 && !pest ? s.nextId : null;
+    const pestTargets = pest ? needs.filter((target) => target.floor === inc.floor && Math.abs(target.x - inc.x) <= 48) : null;
     for (let i = 0; i < size; i++) {
-      const target = kind === 'ghostbusters' ? needs[i % needs.length] : needs[i];
+      const target = pest ? pestTargets[i] : kind === 'ghostbusters' ? needs[i % needs.length] : needs[i];
       const r = {
         id: s.nextId++,
         kind,
@@ -7715,6 +7719,7 @@
         waitT: 0,
       };
       if (team !== null) r.team = team;
+      if (pest && size > 1) r.pestVisit = { floor: inc.floor, x: inc.x, remaining: pestTier * 30, pending: true, anchorId: inc.id };
       if (kind === 'morguepatrol') r.loaded = 0;
       r.x = responderVehicleX(r);
       if (target && target.responder === null) {
@@ -8408,7 +8413,11 @@
         updateFirefighter(s, r, dt);
         continue;
       }
-      if (r.pestVisit && !['leaving', 'departing'].includes(r.phase)) {
+      if (r.pestVisit?.pending) {
+        const anchor = s.incidents.find((inc) => inc.id === r.pestVisit.anchorId);
+        if (anchor) Object.assign(r.pestVisit, { floor: anchor.floor, x: anchor.x });
+      }
+      if (r.pestVisit && !r.pestVisit.pending && !['leaving', 'departing'].includes(r.phase)) {
         r.pestVisit.remaining = Math.max(0, r.pestVisit.remaining - dt);
         if (r.pestVisit.remaining < 1e-7) {
           const target = s.incidents.find((inc) => inc.id === r.inc && inc.responder === r.id);
@@ -8520,14 +8529,18 @@
           r.work = 0;
           if (r.phase === 'work') r.phase = 'travel';
         }
-        if (!inc && r.pestVisit && !['leaving', 'box'].includes(r.phase)) {
+        if (!inc && r.pestVisit && !['arriving', 'leaving', 'box'].includes(r.phase)) {
           r.work = 0;
           r.phase = 'travel';
-          if (travelResponder(s, r, r.pestVisit.floor, r.pestVisit.x, dt)) r.phase = 'work';
+          if (travelResponder(s, r, r.pestVisit.floor, r.pestVisit.x, dt)) {
+            r.phase = 'work';
+            delete r.pestVisit.pending;
+            delete r.pestVisit.anchorId;
+          }
           continue;
         }
       }
-      if (!inc && !['leaving', 'box'].includes(r.phase)) {
+      if (!inc && !r.pestVisit && !['leaving', 'box'].includes(r.phase)) {
         const old = s.incidents.find((other) => other.id === r.inc);
         if (old && old.responder === r.id) old.responder = null;
         delete r.porkDrop;
@@ -8627,6 +8640,10 @@
         const prefix = r.kind === 'bugpatrol' ? 'bugPatrol' : 'rodentControl';
         const duration = s.upgrades[prefix + '3'] ? 90 : s.upgrades[prefix + '2'] ? 60 : 30;
         r.pestVisit = { floor: inc.floor, x: inc.x, remaining: duration };
+      }
+      if (r.pestVisit?.pending) {
+        delete r.pestVisit.pending;
+        delete r.pestVisit.anchorId;
       }
       if (r.visitorResponse && r.kind === 'coroner' && !inc.sceneSecured) continue;
       if (r.kind === 'police' && inc.type === 'santa') inc.santaWcT = 0;
@@ -16691,14 +16708,20 @@
         (i.mode !== 'seeking' || (Number.isFinite(i.spotX) && i.spotX >= 12 && i.spotX <= C.WORLD_W - 12))));
     const validResponder = (r) => position(r) && validTerror(r) && validBodilyAnimation(r) &&
       (r.pestVisit === undefined || (['bugpatrol', 'rodentcontrol'].includes(r.kind) &&
-        ['travel', 'work'].includes(r.phase) && object(r.pestVisit) &&
+        ['arriving', 'travel', 'work'].includes(r.phase) && object(r.pestVisit) &&
+        (r.pestVisit.pending === undefined || r.pestVisit.pending === true) &&
+        (r.pestVisit.pending ? Number.isInteger(r.pestVisit.anchorId) && r.pestVisit.anchorId > 0 && r.pestVisit.anchorId < s.nextId :
+          r.pestVisit.anchorId === undefined) &&
         Number.isInteger(r.pestVisit.floor) && r.pestVisit.floor >= C.MIN_FLOOR && r.pestVisit.floor < C.FLOORS &&
         Number.isFinite(r.pestVisit.x) && r.pestVisit.x >= 0 && r.pestVisit.x <= C.WORLD_W &&
         Number.isFinite(r.pestVisit.remaining) && r.pestVisit.remaining > 0 && r.pestVisit.remaining <= 90)) &&
       (r.visitorResponse === undefined || (r.visitorResponse === true && ['police', 'coroner'].includes(r.kind))) &&
       (r.trafficHold === undefined || s.crew.some((c) => c.role === 'manager' && c.id === r.trafficHold && c.carRespect > 0)) &&
       numbers(r, ['id', 't', 'work', 'stairsT', 'stairsDir', 'waitT']) &&
-      (Number.isFinite(r.inc) || (['vending', 'cleaning', 'elevatorCleaning', 'elevatorCleaningCrew', 'elevatorTuning'].includes(r.kind) && r.inc === null) || (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
+      (Number.isFinite(r.inc) || (['vending', 'cleaning', 'elevatorCleaning', 'elevatorCleaningCrew', 'elevatorTuning'].includes(r.kind) && r.inc === null) ||
+        (['bugpatrol', 'rodentcontrol'].includes(r.kind) && r.inc === null &&
+          (!!r.pestVisit || ['leaving', 'departing'].includes(r.phase))) ||
+        (r.team && r.inc === null && ['arriving', 'standby', 'departing'].includes(r.phase))) &&
       (!['cleaning', 'elevatorCleaning', 'elevatorCleaningCrew'].includes(r.kind) || (['all', 'floor', 'toilet', 'cab'].includes(r.cleanerRole) &&
         ['arriving', 'travel', 'work', 'leaving', 'departing'].includes(r.phase) &&
         (r.cleanTarget === null || (r.cleanerRole === 'cab' ? C.ELEVATORS.some((cab) => cab.id === r.cleanTarget) :
