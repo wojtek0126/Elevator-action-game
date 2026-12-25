@@ -744,6 +744,7 @@
   }
   function incidentActionDisabled(inc) {
     if (['towerEngineer', 'towerSaboteur'].includes(inc.type)) return 'This encounter plays out automatically.';
+    if (inc.securityEscort !== undefined) return 'Security is escorting Santa out.';
     if (inc.responder !== null) return 'A responder is already assigned to this incident.';
     const service = emergencyServiceFor(inc);
     if (service) {
@@ -913,7 +914,9 @@
       const progress = def.work > 0 && inc.progress > 0 ? Math.min(100, Math.floor(inc.progress / def.work * 100)) : null;
       const responder = inc.responder !== null ? state.responders.find((r) => r.id === inc.responder) : null;
       let status = 'Awaiting response';
-      if (responder) {
+      if (inc.securityEscort !== undefined) {
+        status = 'Security is escorting Santa out.';
+      } else if (responder) {
         status = responder.phase === 'arriving' ? 'Responder arriving · ' + Math.ceil(responder.t) + 's' :
           responder.phase === 'knockedOut' ? 'Officer knocked out · ' + Math.ceil(responder.knockoutT) + 's' :
           responder.phase === 'escort' ? 'Transport to car park · floor ' + sim.floorLabel(responder.floor) :

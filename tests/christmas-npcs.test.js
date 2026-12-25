@@ -992,6 +992,79 @@ test('police interrupt Santa inside the WC as soon as they make contact', () => 
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('security escorts Santa down the stairs and out of the lobby, including after saving', () => {
+  const s = sim.createState(235);
+  s.day = 3;
+  s.money = 10000;
+  Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+  const guard = sim.hire(s, 'security').crew;
+  Object.assign(guard, { floor: 4, x: 340, patrol: false });
+  const santa = sim.addIncident(s, 'santa', 4, 340);
+  assert.equal(sim.callService(s, 'police').ok, true);
+  advance(s, 5.2);
+  assert.equal(santa.securityEscort, guard.id);
+  assert.equal(santa.detained, true);
+  assert.equal(guard.goal.intent.type, 'escortSanta');
+  assert.equal(santa.responder, null);
+  assert.equal(sim.callService(s, 'police').ok, false, 'Santa does not receive a second responder');
+  const capturedAt = santa.x;
+  advance(s, 1);
+  assert.ok(santa.x < capturedAt);
+  assert.equal(santa.floor, guard.floor);
+  assert.ok(s.incidents.includes(santa));
+  for (let i = 0; i < 500 && guard.state !== 'stairs'; i++) advance(s, 0.2);
+  assert.equal(guard.state, 'stairs');
+  advance(s, 0.2);
+  assert.equal(santa.mode, 'stairs');
+  assert.equal(santa.stairsT, guard.stairsT);
+  const loaded = sim.deserialize(sim.serialize(s));
+  for (let i = 0; i < 1000 && s.incidents.includes(santa); i++) {
+    advance(s, 0.2);
+    advance(loaded, 0.2);
+  }
+  assert.ok(!s.incidents.includes(santa), 'Santa leaves only after reaching the lobby exit');
+  assert.equal(guard.floor, 0);
+  assert.equal(guard.x, 6);
+  assert.ok(!loaded.incidents.some((inc) => inc.id === santa.id));
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('a new order interrupts the guard escort and releases Santa', () => {
+  const s = sim.createState(236);
+  s.day = 3;
+  s.money = 10000;
+  Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+  const guard = sim.hire(s, 'security').crew;
+  Object.assign(guard, { floor: 4, x: 340, patrol: false });
+  const santa = sim.addIncident(s, 'santa', 4, 340);
+  advance(s, 5.2);
+  assert.equal(santa.securityEscort, guard.id);
+  assert.equal(sim.commandCrew(s, guard.id, 4, 500), true);
+  assert.equal(santa.securityEscort, undefined);
+  assert.equal(santa.detained, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  advance(s, 1);
+  assert.ok(s.incidents.includes(santa));
+});
+
+test('an incapacitated escort releases Santa instead of leaving him detained', () => {
+  const s = sim.createState(237);
+  s.day = 3;
+  s.money = 10000;
+  Object.assign(s.upgrades, { cctv: true, securityBooth: true });
+  const guard = sim.hire(s, 'security').crew;
+  Object.assign(guard, { floor: 4, x: 340, patrol: false });
+  const santa = sim.addIncident(s, 'santa', 4, 340);
+  advance(s, 5.2);
+  assert.equal(santa.securityEscort, guard.id);
+  guard.hp = 0;
+  advance(s, 0.05);
+  assert.equal(santa.securityEscort, undefined);
+  assert.equal(santa.detained, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  assert.equal(sim.callService(s, 'police').ok, true);
+});
+
 test('Santa resumes his tree mission after a knockout and old saves migrate route state', () => {
   const s = sim.createState(216);
   const santa = sim.addIncident(s, 'santa', 0, 368);
