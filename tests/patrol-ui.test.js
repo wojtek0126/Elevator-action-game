@@ -1096,6 +1096,53 @@ async function exerciseAndroidPatrolFocus() {
   focused(members[0]);
 }
 
+async function exerciseCrewRecallAndFocus() {
+  const { state, renderer } = window.fixture;
+  const manager = state.crew.find((c) => c.role === 'manager');
+  const worker = state.crew.find((c) => c.role === 'janitor');
+  const member = state.invasion.patrol.members[1];
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  let time = 1000;
+  const tap = (selector, x, delay) => {
+    time += delay;
+    const node = document.querySelector(selector);
+    check(node, 'missing roster card');
+    const event = new MouseEvent('click', { bubbles: true, detail: 1, clientX: x, clientY: 100 });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    node.dispatchEvent(event);
+  };
+  Object.assign(worker, { state: 'idle', floor: 12, x: 220 });
+  const workerCard = '[data-crew-focus="crew-' + worker.id + '"]';
+  renderer.focusFloor(0, 40);
+  tap(workerCard, 42, 700);
+  check(!document.querySelector('#canvas-hint').textContent.includes('Focused on ' + worker.name),
+    'single tap unexpectedly focused crew');
+  tap(workerCard, 62, 100);
+  check(document.querySelector('#canvas-hint').textContent.includes('Focused on ' + worker.name),
+    'crew double-tap did not focus');
+  const patrolCard = '[data-crew-focus="patrol-card-' + member.id + '"]';
+  tap(patrolCard, 42, 700);
+  tap(patrolCard, 70, 100);
+  check(renderer.view.selectedPatrol.length === 1 && renderer.view.selectedPatrol[0] === member.id &&
+    document.querySelector('#canvas-hint').textContent.includes('Focused on ' + member.name),
+    'Patrol double-tap did not focus');
+  tap('[data-crew-focus="crew-' + manager.id + '"]', 42, 700);
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const row = [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((item) => item.textContent.includes('Manager Training: Recall Crew'));
+  check(row && !row.querySelector('button').disabled, 'manager recall training unavailable');
+  row.querySelector('button').click();
+  check(manager.recallCrew, 'manager was not trained');
+  Object.assign(worker, { state: 'hidden', floor: 1, x: KOE.config.STAFF_HIDEOUT_X });
+  manager.stamina = 20;
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const button = document.querySelector('#recall-crew');
+  check(!button.hidden && !button.disabled, 'recall control not ready');
+  button.click();
+  check(worker.state === 'idle' && manager.stamina === 0, 'recall did not release worker');
+  check(document.querySelector('#recall-crew').disabled, 'recall remained available without stamina');
+}
+
 async function exerciseCorpseLabels() {
   const { state } = window.fixture;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -1398,6 +1445,10 @@ test('Android tower taps separate overlapping patrol members and issue independe
 
 test('Android double-taps focus individual Patrol cards, icons and tower sprites', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseAndroidPatrolFocus, 'androidPatrolFocusTest', '390,844');
+});
+
+test('mobile crew cards focus on double-tap and the manager recalls hidden staff', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseCrewRecallAndFocus, 'crewRecallFocusTest', '390,844');
 });
 
 test('alien corpses have distinct incident labels and focus feedback', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

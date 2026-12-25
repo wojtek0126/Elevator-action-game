@@ -12,6 +12,52 @@ function hide(s, c) {
   assert.equal(c.state, 'hidden');
 }
 
+test('manager recall training releases all hidden staff for 20 stamina and survives saving', () => {
+  const s = sim.createState(20);
+  s.money = 10000;
+  const [manager, a, b, other] = s.crew;
+  hide(s, a);
+  hide(s, b);
+  assert.equal(sim.recallCrew(s, manager.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'recallCrew', a.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'recallCrew', manager.id).ok, true);
+  assert.equal(sim.buyUpgrade(s, 'recallCrew', manager.id).ok, false);
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.crew[0].recallCrew, true);
+  manager.stamina = 19;
+  assert.equal(sim.recallCrew(s, manager.id).ok, false);
+  assert.equal(a.state, 'hidden');
+  manager.stamina = 20;
+  const oldState = other.state;
+  assert.equal(sim.recallCrew(s, manager.id).ok, true);
+  assert.equal(manager.stamina, 0);
+  assert.equal(a.state, 'idle');
+  assert.equal(b.state, 'idle');
+  assert.equal(other.state, oldState);
+  manager.stamina = 20;
+  assert.equal(sim.recallCrew(s, manager.id).ok, false);
+  assert.equal(manager.stamina, 20);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('recall requires an available trained manager and an active shift', () => {
+  const s = sim.createState(21);
+  s.money = 10000;
+  const [manager, worker] = s.crew;
+  hide(s, worker);
+  assert.equal(sim.buyUpgrade(s, 'recallCrew', manager.id).ok, true);
+  const stamina = manager.stamina;
+  for (const prop of ['dayEnded', 'won', 'over']) {
+    s[prop] = true;
+    assert.equal(sim.recallCrew(s, manager.id).ok, false, prop);
+    s[prop] = false;
+  }
+  manager.state = 'down';
+  assert.equal(sim.recallCrew(s, manager.id).ok, false);
+  assert.equal(worker.state, 'hidden');
+  assert.equal(manager.stamina, stamina);
+});
+
 test('all staff stay hidden and unavailable past four hours until explicitly released', () => {
   const s = sim.createState(1);
   for (const c of s.crew) {

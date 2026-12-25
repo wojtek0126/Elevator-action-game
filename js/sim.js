@@ -7861,6 +7861,29 @@
     return { ok: true, msg: 'Ready' };
   }
 
+  function recallCrewStatus(s, c) {
+    if (!c || c.role !== 'manager' || !c.recallCrew) return { ok: false, msg: 'Select a manager trained in Recall Crew.' };
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Recall Crew requires an active shift.' };
+    if (c.hp <= 0 || c.exhausted || heldHostage(s, c.id) || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state)) {
+      return { ok: false, msg: 'That manager is unavailable.' };
+    }
+    if (c.stamina < 20) return { ok: false, msg: 'Not enough stamina: requires 20 STA.' };
+    if (!s.crew.some((worker) => worker.state === 'hidden' && worker.hp > 0 && !worker.exhausted)) {
+      return { ok: false, msg: 'No hidden crew are available to recall.' };
+    }
+    return { ok: true, msg: 'Ready' };
+  }
+
+  function recallCrew(s, crewId) {
+    const manager = s.crew.find((c) => c.id === crewId);
+    const status = recallCrewStatus(s, manager);
+    if (!status.ok) return status;
+    const hidden = s.crew.filter((c) => c.state === 'hidden' && c.hp > 0 && !c.exhausted);
+    manager.stamina -= 20;
+    hidden.forEach((c) => performActionImpl(s, c.id, { resume: true }));
+    return { ok: true, msg: manager.name + ' recalled ' + hidden.length + ' crew to duty.' };
+  }
+
   function revivableCrew(s, c, inc) {
     return inc.type === 'injury' && !burnVictim(s, inc.burnVictim)?.burning &&
       !inc.carAccident && !inc.stabilized && inc.crewVictim !== c.id &&
@@ -11738,18 +11761,24 @@
       unlockAchievement(s, 'upgrade:' + key);
       return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
     }
-    if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2', 'lootLust'].includes(key)) {
+    if (['survivalInstinct', 'managerCarRespect1', 'managerCarRespect2', 'lootLust', 'recallCrew'].includes(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || c.state === 'dead' || s.over || s.won || s.dayEnded) return { ok: false, msg: 'Select a living staff member during an active shift.' };
       const survival = key === 'survivalInstinct';
       const loot = key === 'lootLust';
+      const recall = key === 'recallCrew';
       const tier = key === 'managerCarRespect2' ? 2 : 1;
-      if (!survival && c.role !== 'manager') return { ok: false, msg: loot ? 'Loot Lust requires a selected manager.' : 'Car Respect requires a selected manager.' };
-      if (survival ? c.survivalInstinct : loot ? c.lootLust : c.carRespect >= tier) return { ok: false, msg: 'Already owned' };
-      if (!survival && !loot && tier === 2 && c.carRespect !== 1) return { ok: false, msg: 'Train this manager in Car Respect Tier 1 first.' };
+      if (!survival && c.role !== 'manager') return { ok: false, msg: recall ? 'Recall Crew requires a selected manager.' : loot ? 'Loot Lust requires a selected manager.' : 'Car Respect requires a selected manager.' };
+      if (survival ? c.survivalInstinct : loot ? c.lootLust : recall ? c.recallCrew : c.carRespect >= tier) return { ok: false, msg: 'Already owned' };
+      if (!survival && !loot && !recall && tier === 2 && c.carRespect !== 1) return { ok: false, msg: 'Train this manager in Car Respect Tier 1 first.' };
       const cost = improvementPrice(s, u.price);
       if (s.money < cost) return { ok: false, msg: 'Not enough money' };
       s.money -= cost;
+      if (recall) {
+        c.recallCrew = true;
+        unlockAchievement(s, 'upgrade:' + key);
+        return { ok: true, msg: 'Recall Crew trained: ' + c.name + '.' };
+      }
       if (loot) {
         c.lootLust = true;
         c.lootLustOn = true;
@@ -15943,6 +15972,7 @@
       (c.dumpAPoo === undefined || typeof c.dumpAPoo === 'boolean') &&
       (c.dumpSitT === undefined || Number.isFinite(c.dumpSitT) && c.dumpSitT > 0 && c.dumpSitT <= 1.5) &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
+      (c.recallCrew === undefined || (c.role === 'manager' && typeof c.recallCrew === 'boolean')) &&
       (c.lootLustOn === undefined || (c.lootLust === true && typeof c.lootLustOn === 'boolean')) &&
       (c.carRespect === undefined || (c.role === 'manager' && [1, 2].includes(c.carRespect))) &&
       numbers(c, ['id', 'hp', 'buff', 'stairsT', 'away', 'stamina', 'sleepRemaining']) &&
@@ -17093,7 +17123,7 @@
     }, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
-    crewAbilityStatus, useCrewAbility,
+    crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
