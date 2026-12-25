@@ -273,6 +273,7 @@
     multitasking2: { name: 'Staff Training: Multitasking Tier 2', price: 300, requires: 'multitasking1', icon: '📋', desc: 'Train this staff member to queue up to 6 orders; requires their Tier 1.' },
     multitasking3: { name: 'Staff Training: Multitasking Tier 3', price: 450, requires: 'multitasking2', icon: '📋', desc: 'Train this staff member to queue up to 9 orders; requires their Tier 2.' },
     lootLust: { name: 'Staff Training: Loot Lust', price: 100, icon: '💰', desc: 'Train the selected manager to seek tips, presents and celebrity bags when idle. Manual orders and recovery take priority.' },
+    recallCrew: { name: 'Manager Training: Recall Crew', price: 100, icon: '📣', desc: 'Train the selected manager to call all hidden crew back to duty for 20 stamina.' },
     managerCarRespect1: { name: 'Staff Training: Manager Car Respect Tier 1', price: 150, icon: '🚘', desc: 'Train the selected manager to stop cars approaching from the direction they face. Cars wait until that manager leaves B2.' },
     managerCarRespect2: { name: 'Staff Training: Manager Car Respect Tier 2', price: 300, icon: '🚘', desc: 'Requires that manager’s Car Respect Tier 1. Cars also stop when approaching from behind.' },
     focusUnderPressure: { name: 'Focus Under Pressure', price: 300, icon: '🎯', desc: 'The camera no longer jumps to disappointed elevator passengers.' },

@@ -389,6 +389,7 @@
       const def = C.ROLES[c.role];
       const button = document.createElement('button');
       button.dataset.crewFocus = 'crew-' + c.id;
+      button.title = locale.t('Click or tap to select. Double-click or double-tap to focus.');
       button.className = 'crew-card' + (!selectedPatrol.size && (c.id === selectedCrew || extraSelected.has(c.id)) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
       const levelCap = sim.crewLevelCap(c);
@@ -426,7 +427,7 @@
         renderer.view.selected = c.id;
         const doubleClick = !event.altKey && event.detail > 0 && lastCrewClick && lastCrewClick.id === c.id &&
           event.timeStamp >= lastCrewClick.time && event.timeStamp - lastCrewClick.time <= 500 &&
-          Math.abs(event.clientX - lastCrewClick.x) <= 8 && Math.abs(event.clientY - lastCrewClick.y) <= 8;
+          Math.hypot(event.clientX - lastCrewClick.x, event.clientY - lastCrewClick.y) <= 32;
         lastCrewClick = !event.altKey && event.detail > 0 && !doubleClick ?
           { id: c.id, time: event.timeStamp, x: event.clientX, y: event.clientY } : null;
         if (doubleClick) focusCrewMember(c);
@@ -685,6 +686,10 @@
     $('heal-self').disabled = unavailable;
     $('hide-crew').disabled = unavailable || !!(c.goal && c.goal.intent && c.goal.intent.type === 'hide');
     $('resume-crew').hidden = !c || c.state !== 'hidden';
+    const recallStatus = sim.recallCrewStatus(state, c);
+    $('recall-crew').hidden = !c || c.role !== 'manager' || !c.recallCrew || selectedPatrol.size > 0;
+    $('recall-crew').disabled = !recallStatus.ok;
+    $('recall-crew').title = recallStatus.ok ? 'Recall all hidden crew for 20 stamina.' : recallStatus.msg;
     $('hire').disabled = state.over || state.won || !Object.keys(C.HIRE_PRICE).some((role) => sim.hireAvailability(state, role).ok);
     updateShop();
   }
@@ -1231,12 +1236,12 @@
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
-      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || !!multitaskingTier || !!fireHeroTier;
+      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier;
       const patrolTraining = key === 'patrolSelfPreservation';
       const owned = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
-        key === 'lootLust' ? trainee?.lootLust : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
+        key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
@@ -1255,7 +1260,7 @@
       button.disabled = owned || locked || state.money < cost ||
         (patrolTraining && (!patrolTrainee || patrolTrainee.state !== 'active' || state.invasion?.patrol?.phase !== 'hunt' || state.over || state.won || state.dayEnded)) ||
         (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
-        ((respect || key === 'lootLust') && trainee?.role !== 'manager');
+        ((respect || key === 'lootLust' || key === 'recallCrew') && trainee?.role !== 'manager');
       if (owned && key === 'emergencyResponse') {
         const on = state.emergencyResponseOn !== false;
         button.textContent = on ? 'ON · DISABLE' : 'OFF · ENABLE';
@@ -1732,15 +1737,16 @@
   function handlePatrolSelection(id, event) {
     const modified = event.ctrlKey || event.shiftKey || event.metaKey;
     const keyboard = event.type === 'keydown';
-    const doubleTap = !keyboard && !modified && lastPatrolClick?.id === id &&
+    const pointer = event.type !== 'click' || event.detail > 0;
+    const doubleTap = !keyboard && pointer && !modified && !event.altKey && lastPatrolClick?.id === id &&
       event.type === lastPatrolClick.type &&
       event.timeStamp - lastPatrolClick.time >= 0 && event.timeStamp - lastPatrolClick.time <= 500 &&
-      Math.hypot(event.clientX - lastPatrolClick.x, event.clientY - lastPatrolClick.y) <= 24;
+      Math.hypot(event.clientX - lastPatrolClick.x, event.clientY - lastPatrolClick.y) <= 32;
     if (doubleTap) {
       selectPatrol(id);
     } else {
       selectPatrol(id, modified);
-      lastPatrolClick = modified || keyboard ? null :
+      lastPatrolClick = modified || keyboard || event.altKey || !pointer ? null :
         { id, time: event.timeStamp, type: event.type, x: event.clientX, y: event.clientY };
     }
     $('canvas-hint').textContent = selectedPatrol.size ?
@@ -2920,6 +2926,10 @@
     $('resume-crew').addEventListener('click', () => {
       if (sim.performAction(state, selectedCrew, { resume: true })) showToast('Released from the hideout. Ready for new orders.');
       else showToast('Select a hidden crew member to resume duty.');
+      updateUi();
+    });
+    $('recall-crew').addEventListener('click', () => {
+      showToast(sim.recallCrew(state, selectedPatrol.size ? null : selectedCrew).msg);
       updateUi();
     });
     $('hire').addEventListener('click', () => {
