@@ -1,5 +1,7 @@
 # The King of Elevators
 
+For the desktop edition, live-edition safeguards and synchronization status, see [DESKTOP_SYNC.md](DESKTOP_SYNC.md).
+
 A pixel-art elevator-management game about keeping a 30-floor tower running through a 36-shift campaign. Coordinate your crew, balance elevator maintenance with tenant happiness, respond to emergencies, and survive the building's increasingly strange night shifts.
 
 ## Play
