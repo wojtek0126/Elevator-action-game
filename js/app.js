@@ -1111,7 +1111,7 @@
         updateUi();
       });
       const service = row.querySelector('.service-elevator');
-      service.disabled = e.falling || e.autoReturn === 'tuning';
+      service.disabled = e.falling || ['tuning', 'pest'].includes(e.autoReturn);
       service.addEventListener('click', () => {
         if (sim.setOutOfService(state, index, !e.oos)) showToast('Elevator ' + e.id + (e.oos ? ' returned to service.' : ' taken out of service.'));
         else showToast('Elevator ' + e.id + ' cannot be controlled right now.');
@@ -1241,14 +1241,16 @@
       const respect = key === 'managerCarRespect1' || key === 'managerCarRespect2';
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
-      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier;
+      const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
+      const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
+      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
       const patrolTraining = key === 'patrolSelfPreservation';
-      const owned = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
+      const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
+      const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
@@ -1256,7 +1258,7 @@
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
+      const requiredLabel = pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
         multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
         key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';

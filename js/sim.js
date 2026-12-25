@@ -6548,7 +6548,8 @@
 
   function useItem(c, type) {
     if (!c.item || c.item.type !== type) return false;
-    if ((c.role === 'manager' && type !== 'extinguisher') || type === 'medkit') {
+    const expertItem = type === 'bugspray' && c.bugExpert || type === 'rattrap' && c.ratExpert;
+    if ((c.role === 'manager' && type !== 'extinguisher' && !expertItem) || type === 'medkit') {
       c.item = null;
       return true;
     }
@@ -9109,6 +9110,18 @@
 
   function crewArrived(s, c) {
     const g = c.goal;
+    if (g?.intent?.type === 'pestTreat') {
+      c.state = 'idle';
+      return;
+    }
+    if (g?.intent?.type === 'pestSupply') {
+      c.goal = null;
+      c.state = 'idle';
+      if (!s.incidents.some((inc) => inc.id === g.intent.id)) return;
+      const result = buyItem(s, c.id, g.intent.index, g.intent.item);
+      if (!result.ok) emit(s, 'alarm', c.name + ': ' + result.msg);
+      return;
+    }
     if (g?.intent?.type === 'escortSanta') {
       const santa = s.incidents.find((inc) => inc.id === g.intent.id && inc.securityEscort === c.id);
       if (santa) {
@@ -9762,7 +9775,7 @@
           if (k === 'advancedMedkit' && !advancedMedkitTarget(s, inc)) return;
           if (k === 'ghosttrap' && !(inc.calmT > 0)) return;
           if (k === 'holywater' && inc.type === 'ghost' && inc.calmT > 0) return;
-          if (['bugspray', 'rattrap'].includes(k) && inc.elev) return;
+          if (inc.elev && (k === 'bugspray' && !(c.bugExpert >= 3) || k === 'rattrap' && !(c.ratExpert >= 3))) return;
           const def = C.INCIDENTS[inc.type];
           out.push({ icon: it.icon, label: 'Use ' + it.name + ' on the ' + (inc.victim || inc.kind || def.name.toLowerCase()), floor, x: k === 'extinguisher' ? inc.type === 'burning' ? fireRescueX(c, inc) : fireAttackX(c, inc) : inc.x, intent: { type: 'use', inc: inc.id }, useful: true });
         });
@@ -9812,8 +9825,13 @@
         return false;
       }
       if (['bugspray', 'rattrap'].includes(c.item.type) && inc.elev) {
-        emit(s, 'info', 'This item cannot be used inside an elevator.');
-        return false;
+        const cab = elevById(s, inc.elev);
+        const expert = c.item.type === 'bugspray' ? c.bugExpert : c.ratExpert;
+        if (!(expert >= 3) || !cab || cab.falling || cab.broken || cab.possessed || cab.riders.length ||
+            Math.abs(cab.pos - c.floor) > 0.05 || cab.phase !== 'idle') {
+          emit(s, 'info', 'An expert needs the empty, safe elevator stopped here to treat it.');
+          return false;
+        }
       }
       if (inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
           (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium') &&
@@ -10577,8 +10595,8 @@
         return false;
       }
       const e = elevById(s, action.intent.elev);
-      if (e?.autoReturn === 'tuning') {
-        emit(s, 'alarm', 'This elevator is reserved for tuning.');
+      if (e && ['tuning', 'pest'].includes(e.autoReturn)) {
+        emit(s, 'alarm', 'This elevator is reserved for service.');
         return false;
       }
       if (e && !e.broken && !e.possessed) {
@@ -11292,7 +11310,7 @@
       if (c.role !== 'technician' || c.state !== 'idle' || c.exhausted || c.awaitingOrders ||
           c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4) continue;
       for (const e of s.elevators) {
-        if (e.falling || e.possessed || e.broken || e.autoReturn === 'clean' || e.autoReturn === 'tuning') continue;
+        if (e.falling || e.possessed || e.broken || ['clean', 'tuning', 'pest'].includes(e.autoReturn)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         const limit = durabilityCap(s);
@@ -11347,7 +11365,7 @@
           c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4 ||
           ['restockDispenser', 'litter'].includes(c.goal?.intent?.type)) continue;
       for (const e of s.elevators) {
-        if (e.falling || e.possessed || e.broken || e.autoReturn === 'maint' || e.autoReturn === 'tuning' || !(e.dirt > 0 || e.soiled)) continue;
+        if (e.falling || e.possessed || e.broken || ['maint', 'tuning', 'pest'].includes(e.autoReturn) || !(e.dirt > 0 || e.soiled)) continue;
         if (Math.abs(c.x - doorX(e.idx)) > 14) continue;
         if (Math.abs(e.pos - c.floor) > 0.05 || e.phase !== 'idle' || e.riders.length) continue;
         e.dirt = Math.max(0, e.dirt - T.cleanRate * dt * crewWork(s, c));
@@ -11457,6 +11475,93 @@
     c.awaitingOrders = false;
     c.patrolTimer = 0;
     return { ok: true, msg: c.name + ' will look after floor ' + floorLabel(floor) + '. Manual orders still take priority.' };
+  }
+
+  function updatePestExperts(s) {
+    for (const e of s.elevators) {
+      if (e.autoReturn !== 'pest') continue;
+      const owner = s.crew.find((c) => c.goal?.intent?.type === 'pestTreat' && c.goal.intent.elev === e.id &&
+        c.hp > 0 && !c.exhausted && !c.fleeing && !c.terror && !c.burning);
+      if (!owner || e.broken || e.possessed || e.falling || !s.incidents.some((inc) => inc.id === owner.goal.intent.id)) {
+        e.autoReturn = false;
+        e.oos = false;
+        e.summon = null;
+        if (owner) {
+          clearCrewGoal(owner);
+          emit(s, 'alarm', owner.name + ' stopped pest treatment because the elevator or infestation is unavailable.');
+        }
+      }
+    }
+    for (const c of s.crew) {
+      const job = c.goal?.intent;
+      if (job?.type === 'pestSupply' && !s.incidents.some((inc) => inc.id === job.id)) {
+        clearCrewGoal(c);
+        continue;
+      }
+      if (job?.type === 'pestTreat') {
+        const target = s.incidents.find((inc) => inc.id === job.id);
+        const cab = job.elev && elevById(s, job.elev);
+        if (!target || !c.item || job.elev && (!cab || cab.autoReturn !== 'pest')) {
+          clearCrewGoal(c);
+          continue;
+        }
+        if (c.state === 'idle' && c.floor === c.goal.floor && Math.abs(c.x - c.goal.x) <= 2 &&
+            !s.incidents.some((fire) => fire.type === 'fire' && fire.floor === c.floor) &&
+            (!cab || !s.fireLockdown && !powerOut(s) && Math.abs(cab.pos - c.floor) < 0.05 &&
+              cab.phase === 'idle' && !cab.riders.length)) {
+          applyItem(s, c, { inc: target.id });
+          clearCrewGoal(c);
+        }
+        continue;
+      }
+      if (!(c.bugExpert || c.ratExpert) || c.hp <= 0 || c.stamina <= 0 || c.exhausted || c.fleeing ||
+          c.terror || c.burning || c.awaitingOrders || c.autoRecovery || heldHostage(s, c.id) ||
+          c.state !== 'idle' || c.goal || c.task || c.follow || c.patrol || c.careFloor !== null) continue;
+      const targets = s.incidents.filter((inc) => {
+        const field = inc.type === 'roaches' ? 'bugExpert' : inc.type === 'ratinfestation' ? 'ratExpert' : null;
+        const item = field === 'bugExpert' ? 'bugspray' : 'rattrap';
+        const cab = inc.elev && elevById(s, inc.elev);
+        return field && c[field] && (!c.item || c.item.type === item) &&
+          (!inc.elev || c[field] >= 3 && !s.fireLockdown && !powerOut(s) && cab && !cab.oos && !cab.autoReturn && !cab.riders.length &&
+            !cab.broken && !cab.possessed && !cab.falling && !cab.manualStop && !cab.held) &&
+          (!c.survivalInstinct || inc.floor !== C.MIN_FLOOR) &&
+          !s.incidents.some((fire) => fire.type === 'fire' && fire.floor === inc.floor) &&
+          !s.crew.some((other) => other !== c && ['pestTreat', 'pestSupply'].includes(other.goal?.intent?.type) && other.goal.intent.id === inc.id);
+      }).sort((a, b) => Math.abs(c.floor - a.floor) * C.FLOOR_H + Math.abs(c.x - a.x) -
+        Math.abs(c.floor - b.floor) * C.FLOOR_H - Math.abs(c.x - b.x));
+      const target = targets[0];
+      if (!target) continue;
+      const item = target.type === 'roaches' ? 'bugspray' : 'rattrap';
+      if (!c.item) {
+        const supply = s.dispensers.map((d, index) => ({ d, index })).filter(({ d }) =>
+          !d.broken && d.stock[item] > 0 && d.cooldown <= 0 && s.money >= price(s, C.ITEMS[item].price) &&
+          (!c.survivalInstinct || d.floor !== C.MIN_FLOOR) &&
+          !s.incidents.some((fire) => fire.type === 'fire' && fire.floor === d.floor))
+          .sort((a, b) => Math.abs(c.floor - a.d.floor) * C.FLOOR_H + Math.abs(c.x - a.d.x) -
+            Math.abs(c.floor - b.d.floor) * C.FLOOR_H - Math.abs(c.x - b.d.x))[0];
+        if (!supply) {
+          if (!c.pestUnavailable) emit(s, 'alarm', c.name + ' cannot find an available, affordable ' + C.ITEMS[item].name + '.');
+          c.pestUnavailable = true;
+          continue;
+        }
+        delete c.pestUnavailable;
+        commandCrew(s, c.id, supply.d.floor, supply.d.x, { type: 'pestSupply', id: target.id, index: supply.index, item });
+      } else {
+        const cab = target.elev && elevById(s, target.elev);
+        const floor = cab ? cab.floors.filter((f) => !c.survivalInstinct || f !== C.MIN_FLOOR)
+          .reduce((best, f) => Math.abs(f - c.floor) < Math.abs(best - c.floor) ? f : best) : target.floor;
+        const x = cab ? doorX(cab.idx) : target.x;
+        if (cab) {
+          setOutOfService(s, cab.idx, true);
+          cab.autoReturn = 'pest';
+          cab.summon = floor;
+        }
+        if (!commandCrew(s, c.id, floor, x, { type: 'pestTreat', id: target.id, elev: target.elev || null }) && cab) {
+          cab.autoReturn = false;
+          setOutOfService(s, cab.idx, false);
+        }
+      }
+    }
   }
 
   function updateFloorCare(s) {
@@ -11638,7 +11743,7 @@
 
   function setOutOfService(s, idx, oos) {
     const e = s.elevators[idx];
-    if (!e || e.falling || !oos && e.autoReturn === 'tuning') return false;
+    if (!e || e.falling || !oos && ['tuning', 'pest'].includes(e.autoReturn)) return false;
     e.oos = !!oos;
     if (e.oos) {
       const keep = [];
@@ -11670,7 +11775,7 @@
 
   function summon(s, idx, floor) {
     const e = s.elevators[idx];
-    if (!e || !e.oos || e.autoReturn === 'tuning' || !serves(e, floor)) return false;
+    if (!e || !e.oos || ['tuning', 'pest'].includes(e.autoReturn) || !serves(e, floor)) return false;
     e.summon = floor;
     return true;
   }
@@ -11742,7 +11847,7 @@
     if (!m || !e) return { ok: false, msg: 'Invalid' };
     if (m.unlock && s.day < m.unlock) return { ok: false, msg: m.name + ' unlocks on shift ' + m.unlock };
     if (e.falling) return { ok: false, msg: 'Too late...' };
-    if (e.autoReturn === 'tuning') return { ok: false, msg: 'This elevator is reserved for tuning.' };
+    if (['tuning', 'pest'].includes(e.autoReturn)) return { ok: false, msg: 'This elevator is reserved for service.' };
     if (e.riders.length) return { ok: false, msg: 'Elevator ' + e.id + ' has people inside!' };
     if (e.possessed) return { ok: false, msg: 'Elevator ' + e.id + ' is possessed! Exorcise it first.' };
     if (e.model === modelKey) return { ok: false, msg: 'Already installed' };
@@ -11785,7 +11890,7 @@
     const e = s.elevators[idx];
     if (!e || !C.PARTS.includes(repairPart)) return { ok: false, msg: 'Select an elevator and a repair part.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The mystery seller is unavailable now.' };
-    if (e.autoReturn === 'tuning') return { ok: false, msg: 'This elevator is reserved for tuning.' };
+    if (['tuning', 'pest'].includes(e.autoReturn)) return { ok: false, msg: 'This elevator is reserved for service.' };
     if (e.falling || e.possessed || e.riders.length) return { ok: false, msg: 'The elevator must be empty and safe to replace.' };
     const cost = improvementPrice(s, C.MYSTERY_PRICE);
     if (s.money < cost) return { ok: false, msg: 'Not enough money.' };
@@ -11815,6 +11920,22 @@
     if (!u) return { ok: false, msg: 'Invalid' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
+    if (/^(bugExpert|ratExpert)[1-3]$/.test(key)) {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      }
+      const field = key.slice(0, -1);
+      const tier = Number(key.slice(-1));
+      if ((c[field] || 0) >= tier) return { ok: false, msg: 'Already owned' };
+      if ((c[field] || 0) !== tier - 1) return { ok: false, msg: 'Train the previous tier first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c[field] = tier;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (/^fireHero[1-4]$/.test(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
@@ -12152,7 +12273,8 @@
       emit(s, 'sfx', null, { sfx: 'dispense' });
       return { ok: true, msg: item.icon + ' ' + c.name + ' put on an emergency torch. The carried item is unchanged.' };
     }
-    c.item = { type: itemKey, uses: c.role === 'manager' ? 1 : item.uses };
+    const expertTier = itemKey === 'bugspray' ? c.bugExpert : itemKey === 'rattrap' ? c.ratExpert : 0;
+    c.item = { type: itemKey, uses: expertTier ? [0, 2, 3, 5][expertTier] : c.role === 'manager' ? 1 : item.uses };
     emit(s, 'sfx', null, { sfx: 'dispense' });
     return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name + '. Tap a target to use it!' };
   }
@@ -15649,6 +15771,7 @@
     }
     updateMultitasking(s);
     updateAnimalWatch(s);
+    updatePestExperts(s);
     updateFloorCare(s);
     updatePatrol(s, dt);
     cleanupBurnCasualties(s);
@@ -16058,6 +16181,8 @@
       (job.target === undefined || Number.isInteger(job.target) && job.target > 0 && job.target < s.nextId);
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && validBurnFields(c) &&
       (c.fireHero === undefined || Number.isInteger(c.fireHero) && c.fireHero >= 0 && c.fireHero <= 4) &&
+      (c.bugExpert === undefined || Number.isInteger(c.bugExpert) && c.bugExpert >= 1 && c.bugExpert <= 3) &&
+      (c.ratExpert === undefined || Number.isInteger(c.ratExpert) && c.ratExpert >= 1 && c.ratExpert <= 3) &&
       validFireJob(c.fireJob) && (c.fireJob === undefined || fireHeroLevel(c) >= 1) &&
       validShowerVisit(c.showerVisit) && validStains(c.stains) && validCanteenSeat(c.canteenSeat) &&
       Number.isInteger(c.multitasking) && c.multitasking >= 0 && c.multitasking <= 3 &&

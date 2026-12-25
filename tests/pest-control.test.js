@@ -112,3 +112,96 @@ for (const [item, type] of [['bugspray', 'roaches'], ['rattrap', 'ratinfestation
     assert.doesNotThrow(() => sim.deserialize(sim.serialize(restored)));
   });
 }
+
+for (const [item, type, training] of [
+  ['bugspray', 'roaches', 'bugExpert'],
+  ['rattrap', 'ratinfestation', 'ratExpert'],
+]) {
+  test(`${training} trains individually, buys supplies and clears floor infestations`, () => {
+    for (const tier of [1, 2, 3]) {
+      let s = state();
+      const worker = s.crew[0];
+      Object.assign(worker, { state: 'idle', floor: 0, x: C.DISPENSER_X });
+      assert.equal(sim.buyUpgrade(s, training + '2', worker.id).ok, false);
+      for (let i = 1; i <= tier; i++) assert.equal(sim.buyUpgrade(s, training + i, worker.id).ok, true);
+      assert.equal(s.crew[1][training], undefined);
+      const target = sim.addIncident(s, type, 0, C.DISPENSER_X + 40);
+      const before = s.dispensers[0].stock[item];
+      for (let i = 0; i < 2000 && s.incidents.some((inc) => inc.id === target.id); i++) {
+        sim.advance(s, 0.1, quiet);
+      }
+      assert.ok(!s.incidents.some((inc) => inc.id === target.id));
+      assert.equal(worker.item.type, item);
+      assert.equal(worker.item.uses, [0, 2, 3, 5][tier] - 1);
+      assert.equal(s.dispensers[0].stock[item], before - 1);
+      s = sim.deserialize(sim.serialize(s));
+      assert.equal(s.crew[0][training], tier);
+    }
+  });
+
+  test(`${training} tier 3 reserves and treats an empty elevator, and releases interrupted jobs`, () => {
+    let s = state();
+    const worker = s.crew[0];
+    Object.assign(worker, { state: 'idle', floor: 0, x: C.DISPENSER_X });
+    for (let i = 1; i <= 3; i++) assert.equal(sim.buyUpgrade(s, training + i, worker.id).ok, true);
+    const e = s.elevators[0];
+    e.pos = 5;
+    const target = sim.addIncident(s, type, 5, sim.doorX(e.idx), { elev: e.id });
+    for (let i = 0; i < 2000 && e.autoReturn !== 'pest'; i++) sim.advance(s, 0.1, quiet);
+    assert.equal(e.autoReturn, 'pest');
+    assert.equal(sim.summon(s, e.idx, 5), false);
+    s = sim.deserialize(sim.serialize(s));
+    const savedCab = s.elevators[0];
+    for (let i = 0; i < 3000 && s.incidents.some((inc) => inc.id === target.id); i++) sim.advance(s, 0.1, quiet);
+    assert.ok(!s.incidents.some((inc) => inc.id === target.id));
+    sim.advance(s, 0.1, quiet);
+    assert.equal(savedCab.autoReturn, false);
+    assert.equal(savedCab.oos, false);
+    savedCab.pos = 5;
+    const another = sim.addIncident(s, type, 5, sim.doorX(savedCab.idx), { elev: savedCab.id });
+    for (let i = 0; i < 2000 && savedCab.autoReturn !== 'pest'; i++) sim.advance(s, 0.1, quiet);
+    assert.equal(savedCab.autoReturn, 'pest');
+    const restoredWorker = s.crew.find((c) => c.id === worker.id);
+    assert.equal(sim.commandCrew(s, restoredWorker.id, 0, 100, null), true);
+    sim.advance(s, 0.1, quiet);
+    assert.equal(savedCab.autoReturn, false);
+    assert.ok(s.incidents.some((inc) => inc.id === another.id));
+  });
+
+  test(`${training} waits for supplies and lower tiers leave elevator infestations alone`, () => {
+    const s = state();
+    const worker = s.crew[0];
+    Object.assign(worker, { state: 'idle', floor: 0, x: C.DISPENSER_X });
+    for (let i = 1; i <= 2; i++) assert.equal(sim.buyUpgrade(s, training + i, worker.id).ok, true);
+    const e = s.elevators[0];
+    const cabTarget = sim.addIncident(s, type, 0, sim.doorX(e.idx), { elev: e.id });
+    sim.advance(s, 2, quiet);
+    assert.ok(s.incidents.includes(cabTarget));
+    assert.equal(worker.item, null);
+    s.dispensers.forEach((d) => { d.stock[item] = 0; });
+    const floorTarget = sim.addIncident(s, type, 0, 170);
+    sim.advance(s, 2, quiet);
+    assert.equal(worker.goal, null);
+    assert.ok(s.incidents.includes(floorTarget));
+    assert.ok(s.events.some((event) => event.text?.includes('cannot find an available, affordable')));
+    s.dispensers[0].stock[item] = 1;
+    for (let i = 0; i < 1000 && s.incidents.includes(floorTarget); i++) sim.advance(s, 0.1, quiet);
+    assert.ok(!s.incidents.includes(floorTarget));
+    assert.ok(s.incidents.includes(cabTarget));
+  });
+
+  test(`${training} cancels a supply run if another service clears the target`, () => {
+    const s = state();
+    const worker = s.crew[0];
+    Object.assign(worker, { state: 'idle', floor: 0, x: 200 });
+    assert.equal(sim.buyUpgrade(s, training + '1', worker.id).ok, true);
+    const target = sim.addIncident(s, type, 0, 260);
+    sim.advance(s, 0.1, quiet);
+    assert.equal(worker.goal?.intent?.type, 'pestSupply');
+    s.incidents = s.incidents.filter((inc) => inc.id !== target.id);
+    sim.advance(s, 0.1, quiet);
+    assert.equal(worker.goal, null);
+    assert.equal(worker.item, null);
+    assert.equal(s.dispensers[0].stock[item], 1);
+  });
+}
