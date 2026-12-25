@@ -21,9 +21,12 @@ application is on `copilot/create-installable-desktop-game` at
 The same revision is backed up as `backup/pre-new-year-migration-20261225`.
 Work intended for the Christmas migration belongs on
 `feat/christmas-web-migration`, based on that desktop revision.
+The partial pixel-art renderer is recorded at desktop commit `246b136` on
+that branch.
 
-**Status:** the Christmas gameplay and pixel-art migration has not yet been
-integrated into desktop. A three-way preview using the documented earlier
+**Status:** desktop's human renderer has been adapted to Christmas-style
+pixel sprites, with finer tower detail and additional walking poses. The
+Christmas gameplay migration is not complete. A three-way preview using the documented earlier
 web source `a311cfc87c9fde5e575e9335deb0b6e61f24d80f` reports conflicts
 across simulation, rendering, UI, configuration and save validation.
 Do not overwrite desktop files with the web files: desktop has its own
@@ -33,10 +36,11 @@ lighting, armory, toilets, saves, menus and other functionality.
 
 1. Compare the live web revision above with the documented desktop upstream
    revision and the backed-up desktop code. Integrate the differences into
-   desktop `game/` while preserving desktop-specific behavior and old saves.
-2. Replace desktop's procedural character models with the web edition's
-   pixel-art characters, including the assets and animations required by the
-   imported renderer. Preserve the desktop shell, options and offline security.
+   desktop `game/` while preserving desktop-specific behavior. The owner waived
+   compatibility with existing desktop saves; new saves must work.
+2. Complete the pixel-art migration, including any remaining assets and
+   animations. Preserve desktop weapons, bulbs, extra toilets, the desktop
+   shell, options and offline security.
 3. Merge rather than overwrite tests; run the web gameplay suite and desktop
    Node and browser integration suites, including save/load and installer
    checks. Validate an actual Windows installer on Windows.
@@ -46,3 +50,5 @@ lighting, armory, toilets, saves, menus and other functionality.
 
 Web tests: `node --test tests/*.test.js`. Desktop tests: `npm test` from the
 desktop repository root. Consult the desktop README for setup and packaging.
+The desktop Node suite passed 825 tests for the partial rendering work;
+Christmas gameplay integration and Windows installer verification remain open.
