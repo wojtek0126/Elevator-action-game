@@ -1431,6 +1431,60 @@ async function exerciseDumpFall() {
   check(Math.abs(loadedY - renderer.view.cy) < 1e-6, 'loaded poo flight did not restore camera focus');
 }
 
+async function exerciseDispenserWait() {
+  const { state, advance, frame } = window.fixture;
+  const sim = KOE.sim;
+  const worker = state.crew[0];
+  const machine = state.dispensers[0];
+  const menu = document.querySelector('#context-menu');
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  state.incidents = [];
+  state.events = [];
+  worker.bugExpert = 1;
+  Object.assign(worker, { state: 'idle', floor: machine.floor, x: machine.x, goal: null, task: null, item: null, hp: 100, stamina: 100 });
+  sim.addIncident(state, 'roaches', machine.floor, machine.x + 80);
+  const arrive = () => {
+    check(sim.performAction(state, worker.id, { floor: machine.floor, x: machine.x, intent: { type: 'dispenser', index: 0 } }), 'dispenser order failed');
+    advance(state, 0.2, { noPeople: true, noIncidents: true });
+    frame(performance.now());
+    check(!menu.hidden && worker.goal?.intent?.type === 'dispenserWait', 'dispenser menu or waiting state missing');
+  };
+  arrive();
+  advance(state, 3, { noPeople: true, noIncidents: true });
+  check(worker.x === machine.x && worker.goal?.intent?.type === 'dispenserWait', 'worker left the open menu');
+  const coffee = [...menu.querySelectorAll('button')].find((button) => button.textContent.includes('Coffee'));
+  check(coffee, 'coffee option missing');
+  coffee.click();
+  check(menu.hidden && worker.item?.type === 'coffee' && !worker.goal, 'item selection did not purchase and release worker');
+  worker.item = null;
+  machine.cooldown = 0;
+  arrive();
+  document.querySelector('.context-menu-backdrop').click();
+  check(menu.hidden && !worker.goal, 'dismissing menu did not release worker');
+  arrive();
+  check(sim.moveCrewTo(state, worker.id, 3, 200), 'manual override failed');
+  frame(performance.now() + 16);
+  check(menu.hidden && worker.goal?.floor === 3, 'interrupted menu did not close or cancelled the new order');
+  const second = state.crew[1];
+  for (const actor of [worker, second]) {
+    Object.assign(actor, { state: 'idle', floor: machine.floor, x: machine.x, goal: null, task: null, item: null, hp: 100, stamina: 100 });
+    check(sim.performAction(state, actor.id, { floor: machine.floor, x: machine.x, intent: { type: 'dispenser', index: 0 } }), 'simultaneous dispenser order failed');
+  }
+  advance(state, 0.2, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 32);
+  check(!menu.hidden && worker.goal?.intent?.type === 'dispenserWait' && second.goal?.intent?.type === 'dispenserWait',
+    'simultaneous visitors did not both wait');
+  document.querySelector('.context-menu-backdrop').click();
+  frame(performance.now() + 48);
+  check(!menu.hidden && second.goal?.intent?.type === 'dispenserWait', 'second visitor menu was lost');
+  document.querySelector('.context-menu-backdrop').click();
+  check(!second.goal, 'second visitor remained stuck after dismissal');
+}
+
+test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseDispenserWait, 'dispenserWaitTest');
+});
+
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseUi, 'uiTest');
 });

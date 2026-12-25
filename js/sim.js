@@ -9359,6 +9359,7 @@
     }
     if (g && g.intent && g.intent.type === 'revive') finishCrewRevive(s, c, g.intent.id);
     if (g && g.intent && g.intent.type === 'dispenser') {
+      c.goal = { floor: c.floor, x: c.x, intent: { type: 'dispenserWait', index: g.intent.index } };
       emit(s, 'vending', null, { crew: c.id, dispenser: g.intent.index });
     }
     if (g?.intent?.type === 'coffeeMachine') {
@@ -10741,6 +10742,7 @@
 
   function updateAutomaticRecovery(s, c, dt, previousTask) {
     if (!s.upgrades.autoRecovery) return;
+    if (['dispenser', 'dispenserWait'].includes(c.goal?.intent?.type)) return;
     if (!c.autoRecovery) {
       if (c.stamina > crewMax(c) * 0.25 || c.hp <= 0 || c.exhausted || c.fleeing || c.terror ||
           !['idle', 'walk', 'waitLift'].includes(c.state) || c.goal?.intent?.type === 'flee') return;
@@ -12277,6 +12279,13 @@
     c.item = { type: itemKey, uses: expertTier ? [0, 2, 3, 5][expertTier] : c.role === 'manager' ? 1 : item.uses };
     emit(s, 'sfx', null, { sfx: 'dispense' });
     return { ok: true, msg: item.icon + ' ' + c.name + ' got ' + item.name + '. Tap a target to use it!' };
+  }
+
+  function releaseDispenser(s, crewId, index) {
+    const c = s.crew.find((member) => member.id === crewId);
+    if (c?.goal?.intent?.type !== 'dispenserWait' || c.goal.intent.index !== index) return false;
+    clearCrewGoal(c);
+    return true;
   }
 
   // ---------- day cycle ----------
@@ -15797,7 +15806,8 @@
   }
 
   function serialize(s) {
-    const copy = Object.assign({}, s, { events: [] });
+    const copy = Object.assign({}, s, { events: [], crew: s.crew.map((c) =>
+      c.goal?.intent?.type === 'dispenserWait' ? { ...c, goal: null } : c) });
     return JSON.stringify(copy);
   }
   function deserialize(json) {
@@ -17349,7 +17359,7 @@
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
-    }, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    }, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,

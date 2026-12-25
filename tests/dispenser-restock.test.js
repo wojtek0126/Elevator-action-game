@@ -20,6 +20,43 @@ function until(s, predicate, limit = 600) {
   assert.ok(predicate(), 'restocking route should complete');
 }
 
+test('dispenser visitors wait for a selection even when automatic jobs and queued orders are available', () => {
+  const { s, worker } = setup();
+  const dispenser = s.dispensers[0];
+  Object.assign(worker, { floor: dispenser.floor, x: dispenser.x - 20, patrol: true, multitasking: 1, multitaskingOn: true });
+  Object.assign(s.upgrades, { patrol: true, autoRecovery: true });
+  worker.stamina = 20;
+  worker.bugExpert = 1;
+  sim.addIncident(s, 'roaches', dispenser.floor, dispenser.x + 80);
+  assert.equal(sim.performAction(s, worker.id, { floor: dispenser.floor, x: dispenser.x, intent: { type: 'dispenser', index: 0 } }), true);
+  worker.goalQueue.push({ floor: 2, x: 200, intent: null });
+  sim.advance(s, 1, { noPeople: true, noIncidents: true });
+  sim.advance(s, 2, { noPeople: true, noIncidents: true });
+  assert.equal(worker.goal?.intent?.type, 'dispenserWait');
+  assert.equal(worker.state, 'idle');
+  assert.equal(worker.x, dispenser.x);
+  assert.ok(s.events.some((event) => event.kind === 'vending' && event.crew === worker.id));
+  assert.equal(sim.deserialize(sim.serialize(s)).crew.find((c) => c.id === worker.id).goal, null);
+  assert.equal(sim.buyItem(s, worker.id, 0, 'coffee').ok, true);
+  assert.equal(worker.item.type, 'coffee');
+  assert.equal(sim.releaseDispenser(s, worker.id, 0), true);
+  assert.equal(sim.releaseDispenser(s, worker.id, 0), false);
+  sim.advance(s, 0.1, { noPeople: true, noIncidents: true });
+  assert.notEqual(worker.goal?.intent?.type, 'dispenserWait');
+});
+
+test('a new order overrides dispenser waiting and dismissing the old menu does not cancel it', () => {
+  const { s, worker } = setup();
+  const d = s.dispensers[0];
+  Object.assign(worker, { floor: d.floor, x: d.x, state: 'idle' });
+  assert.equal(sim.performAction(s, worker.id, { floor: d.floor, x: d.x, intent: { type: 'dispenser', index: 0 } }), true);
+  sim.advance(s, 0.2, { noPeople: true, noIncidents: true });
+  assert.equal(worker.goal?.intent?.type, 'dispenserWait');
+  assert.equal(sim.moveCrewTo(s, worker.id, 3, 200), true);
+  assert.equal(sim.releaseDispenser(s, worker.id, 0), false);
+  assert.equal(worker.goal.floor, 3);
+});
+
 test('dispensers start with one of every vending item, and depleted stock stays depleted across shifts', () => {
   const { s } = setup();
   for (const d of s.dispensers) for (const [key, item] of Object.entries(config.ITEMS)) {

@@ -51,6 +51,15 @@
     brakes: '12% less normal brake wear per tier', doors: '12% less normal door wear per tier' };
 
   const $ = (id) => document.getElementById(id);
+  let dispenserMenu = null;
+  const dispenserQueue = [];
+  function closeMenu() {
+    $('context-menu').hidden = true;
+    if (dispenserMenu) {
+      sim.releaseDispenser(dispenserMenu.state, dispenserMenu.crew, dispenserMenu.index);
+      dispenserMenu = null;
+    }
+  }
   const menuBackdrop = document.createElement('div');
   menuBackdrop.className = 'context-menu-backdrop';
   menuBackdrop.setAttribute('aria-hidden', 'true');
@@ -59,11 +68,11 @@
     menuBackdrop.setPointerCapture(event.pointerId);
   });
   menuBackdrop.addEventListener('pointerup', (event) => event.stopPropagation());
-  menuBackdrop.addEventListener('pointercancel', () => { $('context-menu').hidden = true; });
+  menuBackdrop.addEventListener('pointercancel', () => { closeMenu(); });
   menuBackdrop.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    $('context-menu').hidden = true;
+    closeMenu();
   });
   const speedControls = document.querySelector('.speed-controls');
   const controlsAnchor = document.createComment('speed-controls');
@@ -285,7 +294,7 @@
       if (ev.kind === 'alienExplosion') renderer.addAlienExplosion(ev);
       if (ev.kind === 'gunfire' || (ev.kind === 'sfx' && ev.sfx === 'gunfire')) playGunfire();
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
-      if (ev.kind === 'vending') showDispenserOptions(ev);
+      if (ev.kind === 'vending') dispenserQueue.push({ state, event: ev });
       if (ev.kind === 'enginePanel') showEnginePanel(ev);
       if (ev.kind === 'temperaturePanel') showTemperaturePanel(ev);
       if (ev.kind === 'super' || ev.kind === 'alarm' || ev.kind === 'horror') {
@@ -299,7 +308,7 @@
   function showDispenserOptions(ev) {
     const crew = state.crew.find((person) => person.id === ev.crew);
     const machine = state.dispensers[ev.dispenser];
-    if (!crew || !machine) return;
+    if (!crew || !machine || crew.goal?.intent?.type !== 'dispenserWait' || crew.goal.intent.index !== ev.dispenser) return;
     const options = Object.keys(C.ITEMS).filter((key) => !C.ITEMS[key].cabinet && C.ITEMS[key].roles.includes(crew.role) &&
       (!C.ITEMS[key].requires || state.upgrades[C.ITEMS[key].requires]));
     openMenu(12, 12, options.map((key) => ({
@@ -309,6 +318,7 @@
         showToast(result.msg);
       },
     })));
+    dispenserMenu = { state, crew: crew.id, index: ev.dispenser };
   }
 
   function showEnginePanel(ev) {
@@ -1635,6 +1645,7 @@
   }
 
   function openMenu(clientX, clientY, options, context) {
+    closeMenu();
     const menu = $('context-menu');
     menu.innerHTML = '';
     if (!options.length) {
@@ -1689,7 +1700,7 @@
             else showToast('That action could not be completed.');
           }
         }
-        menu.hidden = true;
+        closeMenu();
         updateUi();
       });
       menu.appendChild(button);
@@ -1982,7 +1993,7 @@
     if (quick) {
       if (p.holdFire && alien.state === 'active') showToast('Hold fire! Ask the last alien for a trick.');
       else order(alien.state === 'ko' ? 'finish' : 'shoot')();
-      $('context-menu').hidden = true;
+      closeMenu();
       return true;
     }
     const options = [];
@@ -2104,7 +2115,7 @@
     if (fireHeroMenu(event, point, floor)) return;
     if ((!touchQuick || selectedPatrol.size) && patrolAlienMenu(event, point, floor, true)) return;
     if (selectedPatrol.size && patrolOrderAt(point, floor)) {
-      $('context-menu').hidden = true;
+      closeMenu();
       return;
     }
     const manager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
@@ -2136,7 +2147,7 @@
             (other.goal?.intent?.id === issue.id || other.follow === issue.id || other.task === issue.id)))
         .sort((a, b) => Math.abs(a.worker.floor - floor) * C.FLOOR_H + Math.abs(a.worker.x - issue.x) -
           Math.abs(b.worker.floor - floor) * C.FLOOR_H - Math.abs(b.worker.x - issue.x));
-      $('context-menu').hidden = true;
+      closeMenu();
       let message = unsafe ? 'Rescue trapped passengers and clear hazards before repairing this elevator.' :
         'No selected staff member can handle this job.';
       if (!unsafe) for (const { worker, action } of candidates) {
@@ -2162,7 +2173,7 @@
       })).filter(({ action }) => action)
         .sort((a, b) => Math.abs(a.worker.floor - floor) * C.FLOOR_H + Math.abs(a.worker.x - bin.x) -
           Math.abs(b.worker.floor - floor) * C.FLOOR_H - Math.abs(b.worker.x - bin.x));
-      $('context-menu').hidden = true;
+      closeMenu();
       let message = 'No selected janitor can empty this bin.';
       for (const { worker, action } of candidates) {
         const result = worker.multitaskingOn ? sim.queueCrewAction(state, worker.id, action) :
@@ -2181,7 +2192,7 @@
       const victim = state.crew.find((c) => c.state === 'down' && c.floor === floor &&
         Math.abs(c.x - point.x) < 12 && crewInjury(c));
       if (victim && sim.crewAidHelpers(state, victim.id).some((c) => c.id === selected.id)) {
-        $('context-menu').hidden = true;
+        closeMenu();
         showToast(sim.dispatchCrewAid(state, victim.id, selected.id).msg);
         updateUi();
         return;
@@ -2219,7 +2230,7 @@
         updateUi();
       };
       if (actions.length === 1) {
-        $('context-menu').hidden = true;
+        closeMenu();
         perform(actions[0]);
         return;
       }
@@ -2228,7 +2239,7 @@
         return;
       }
       if (candidates.length) {
-        $('context-menu').hidden = true;
+        closeMenu();
         showToast('No available action for the selected staff member.');
         return;
       }
@@ -2243,7 +2254,7 @@
       };
       if (actions.length === 1) {
         queue(actions[0]);
-        $('context-menu').hidden = true;
+        closeMenu();
         return;
       }
       if (actions.length > 1) {
@@ -2256,7 +2267,7 @@
         action.useful !== false && Math.abs(action.x - point.x) <= 10)
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
     if (targetAction) {
-      $('context-menu').hidden = true;
+      closeMenu();
       showToast(manager.multitaskingOn && targetAction.intent?.type !== 'pooPotion' ?
         sim.queueCrewAction(state, manager.id, targetAction).msg :
         sim.performAction(state, manager.id, targetAction) ? targetAction.label : 'That action could not be completed.');
@@ -2270,7 +2281,7 @@
         { ok: sim.moveCrewTo(state, id, floor, point.x) } };
     });
     const moved = results.filter(({ result }) => result.ok).map(({ id }) => id);
-    $('context-menu').hidden = true;
+    closeMenu();
     if (!moved.length) {
       showToast(results.find(({ result }) => result.msg)?.result.msg || 'Selected staff cannot move right now.');
       return;
@@ -2354,14 +2365,14 @@
     const patrolHead = patrolHits[0];
     if (patrolHead) {
       handlePatrolSelection(patrolHead.id, event);
-      $('context-menu').hidden = true;
+      closeMenu();
       updateCrew();
       return;
     }
     const headHit = crewHeadAt(point, floor);
     if (headHit && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       toggleCrewSelect(headHit.id);
-      $('context-menu').hidden = true;
+      closeMenu();
       updateCrew();
       return;
     }
@@ -2372,7 +2383,7 @@
       renderer.view.selectedExtra = [];
       selectedCrew = headHit.id;
       renderer.view.selected = headHit.id;
-      $('context-menu').hidden = true;
+      closeMenu();
       $('canvas-hint').textContent = headHit.name + ' selected · click a destination to issue an order.';
       updateCrew();
       return;
@@ -2536,7 +2547,7 @@
       const mx = (a.clientX + b.clientX) / 2 - rect.left;
       const my = (a.clientY + b.clientY) / 2 - rect.top;
       pinch = { distance: touchDistance(a, b), zoom: renderer.view.zoom, world: renderer.screenToWorld(mx, my) };
-      $('context-menu').hidden = true;
+      closeMenu();
     }, { passive: false });
     canvas.addEventListener('touchmove', (event) => {
       if (!pinch || event.touches.length !== 2) return;
@@ -2615,7 +2626,7 @@
     $('mobile-section').addEventListener('change', (event) => {
       const section = $(event.target.value);
       if (section.tagName === 'DETAILS') section.open = true;
-      $('context-menu').hidden = true;
+      closeMenu();
       section.scrollIntoView({ block: 'start' });
     });
     let sectionSyncQueued = false;
@@ -2656,7 +2667,7 @@
       $('tower-pan').setAttribute('aria-pressed', String(enabled));
       $('tower-pan').textContent = enabled ? 'SCROLL PAGE' : 'MOVE TOWER';
       $('canvas-hint').textContent = enabled ? 'Tower movement enabled · drag to explore. Choose SCROLL PAGE to exit.' : 'Page scrolling enabled · tap the tower for crew actions.';
-      $('context-menu').hidden = true;
+      closeMenu();
     });
     $('save-game').addEventListener('click', () => {
       const blob = new Blob([sim.serialize(state)], { type: 'application/json' });
@@ -2733,7 +2744,7 @@
         focusCctv({ agent: fallingScorecarder, person: true });
       }
       if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
-      $('context-menu').hidden = true;
+      closeMenu();
       $('event-log').innerHTML = '';
       $('canvas-hint').textContent = fallingDump ? locale.t('Following the falling poo down the service shaft.') :
         fallingPork ? locale.t('Following Porkhead down the service shaft.') :
@@ -2973,7 +2984,7 @@
       unlockGunfireAudio();
       if (event.target.closest('#crew-list')) crewPointers.set(event.pointerId, {});
       if (event.target.closest('#incident-list')) incidentPointers.set(event.pointerId, {});
-      if (!event.target.closest('.context-menu') && event.target.id !== 'hire') $('context-menu').hidden = true;
+      if (!event.target.closest('.context-menu') && event.target.id !== 'hire') closeMenu();
     });
     const releasePanelPointer = (pointers, event, deferred, update) => {
       const token = pointers.get(event.pointerId);
@@ -3008,7 +3019,7 @@
         updateHeader();
       }
       if (event.key === 'Escape') {
-        $('context-menu').hidden = true;
+        closeMenu();
         if (bodySnatchSelection) {
           bodySnatchSelection = null;
           $('canvas-hint').textContent = 'Body Snatch cancelled.';
@@ -3047,7 +3058,7 @@
       toggle.setAttribute('aria-expanded', 'false');
       drawer.hidden = true;
       activeSection = null;
-      $('context-menu').hidden = true;
+      closeMenu();
       if (returnFocus) toggle.focus();
     }
 
@@ -3060,7 +3071,7 @@
       hud.hidden = true;
       button.textContent = 'FULL SCREEN';
       button.setAttribute('aria-pressed', 'false');
-      $('context-menu').hidden = true;
+      closeMenu();
       contextMenuHome.appendChild(contextMenu);
       contextMenu.style.removeProperty('position');
       contextMenu.style.removeProperty('left');
@@ -3096,7 +3107,7 @@
       hud.hidden = false;
       button.textContent = 'EXIT FULL SCREEN';
       button.setAttribute('aria-pressed', 'true');
-      $('context-menu').hidden = true;
+      closeMenu();
       renderer.resize();
       renderer.view.zoom = windowedZoom * canvas.width;
       renderer.clampView();
@@ -3183,15 +3194,24 @@
     }
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
+    if (dispenserMenu) {
+      const crew = state.crew.find((person) => person.id === dispenserMenu.crew);
+      if (dispenserMenu.state !== state || crew?.goal?.intent?.type !== 'dispenserWait' ||
+          crew.goal.intent.index !== dispenserMenu.index || crew.state !== 'idle') closeMenu();
+    }
     if (state.over && state.over !== focusedGameOver) {
       trackedCrew = null;
       trackedElevator = null;
       focusedGameOver = state.over;
       if (state.over.location) renderer.focusGameOver(state.over.location);
-      $('context-menu').hidden = true;
+      closeMenu();
       updateUi();
     }
     collectEvents();
+    while (!dispenserMenu && $('context-menu').hidden && dispenserQueue.length) {
+      const next = dispenserQueue.shift();
+      if (next.state === state) showDispenserOptions(next.event);
+    }
     const fallingElevator = !state.over && state.elevators.find((e) => e.falling);
     if (fallingElevator) {
       tenantFocus = null;
