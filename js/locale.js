@@ -201,6 +201,18 @@
     'Raperozaurus': 'Raperozaur',
     'Spot Raperozaurus': 'Zauważ Raperozaura',
     'Defeat Raperozaurus': 'Pokonaj Raperozaura',
+    'Peselosaurus': 'Peselozaur',
+    'Spot Peselosaurus': 'Zauważ Peselozaura',
+    'Defeat Peselosaurus': 'Pokonaj Peselozaura',
+    'Allied visitor': 'Sojuszniczy gość',
+    'My back has its own pension plan.': 'Moje plecy mają własny plan emerytalny.',
+    'My knee predicts tax increases.': 'Moje kolano przepowiada podwyżki podatków.',
+    'In my day the soup had flavour!': 'Za moich czasów zupa miała smak!',
+    'They tax the bitcoin and the vitamins!': 'Opodatkują bitcoina i witaminy!',
+    'I remember when my joints were quiet.': 'Pamiętam, kiedy moje stawy były cicho.',
+    'The food was better before the asteroid.': 'Przed asteroidą jedzenie było lepsze.',
+    'Is this a server or my blood pressure?': 'To serwer czy moje ciśnienie?',
+    'We came for bitcoin, not a medical bill!': 'Przyszliśmy po bitcoina, nie po rachunek za lekarza!',
     'graffiti': 'graffiti',
     'Train selected staff to refuse orders inside flames and stay outside burning areas.': 'Naucz wybranego pracownika odmawiać rozkazów w płomieniach i unikać płonących miejsc.',
     'You go first moron': 'Sam se tam idź',
@@ -1971,6 +1983,7 @@
         perveesaurus: ['A Perveesaurus must land in a random wave from shift 6: each 3,000 cumulative SHP gives a 50% invasion roll.', 'Perveesaurus musi wylądować w losowej fali od zmiany 6: każde 3000 łącznych PK daje 50% szansy na inwazję.'],
         suckodoodler: ['From shift 4, each 7,777 cumulative SHP gives a 75% chance for two Suckodoodlers to land.', 'Od zmiany 4 każde 7777 łącznych PK daje 75% szansy na lądowanie dwóch ścierwioujów.'],
         raperozaurus: ['From shift 3, some random alien waves bring Raperozaurus and up to two companions.', 'Od zmiany 3 niektóre losowe fale kosmitów przywożą Raperozaura i maksymalnie dwóch kompanów.'],
+        peselosaurus: ['From shift 3, each 3,000 cumulative SHP gives a 50% alien-wave roll; after the Raperozaurus roll, 25% of successful waves bring an allied Peselosaurus pair.', 'Od zmiany 3 każde 3000 łącznych PK daje 50% szansy na falę; po losowaniu Raperozaura 25% udanych fal przywozi parę sojuszniczych Peselozaurów.'],
       };
       if (rules[key]) return choose(...rules[key]);
     }
@@ -1985,6 +1998,7 @@
         perveesaurus: ['Perveesaurus', 'Perveesaurus'],
         suckodoodler: ['Suckodoodler', 'Ścierwiouj'],
         raperozaurus: ['Raperozaurus', 'Raperozaur'],
+        peselosaurus: ['Peselosaurus', 'Peselozaur'],
       };
       if (species[key]) return choose(
         `A ${species[key][0]} must die from any cause; knockout or arrest does not count. The kill method is tracked separately.`,
