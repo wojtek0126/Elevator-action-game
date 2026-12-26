@@ -1645,9 +1645,10 @@
     const list = $('dispenser-stock-list');
     const installed = ['betterDispensers', 'dispenserBios', 'advancedMedkits', 'vendingSync']
       .filter((key) => state.upgrades[key]).map((key) => locale.t(C.UPGRADES[key].name));
-    const improvements = locale.t('Installed improvements') + ':\n' +
-      (installed.length ? installed.join('\n') : locale.t('None'));
-    if ($('dispenser-improvements').textContent !== improvements) $('dispenser-improvements').textContent = improvements;
+    const heading = locale.t('Installed improvements') + ':';
+    const improvements = installed.length ? installed.join('\n') : locale.t('None');
+    if ($('dispenser-improvements-heading').textContent !== heading) $('dispenser-improvements-heading').textContent = heading;
+    if ($('dispenser-improvements-list').textContent !== improvements) $('dispenser-improvements-list').textContent = improvements;
     const items = Object.entries(C.ITEMS)
       .filter(([, item]) => !item.cabinet && (!item.requires || state.upgrades[item.requires]));
     state.dispensers.forEach((dispenser, index) => {

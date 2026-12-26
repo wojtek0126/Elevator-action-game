@@ -1697,13 +1697,31 @@ async function exerciseDispenserStock() {
   const panelBounds = document.querySelector('#dispensers-section').getBoundingClientRect();
   const sync = document.querySelector('.dispenser-sync');
   const help = document.querySelector('#dispenser-sync-help');
+  const helpToggle = sync.querySelector('details');
+  const helpButton = helpToggle.querySelector('summary');
   check(sync.querySelector('input').getAttribute('aria-describedby') === help.id &&
     help.textContent.includes('worker who opened the menu still buys') &&
     help.textContent.includes('Turn it off'), 'manager sync instructions are missing');
+  check(!helpToggle.open && help.getClientRects().length === 0, 'manager sync help should start hidden');
+  const checked = sync.querySelector('input').checked;
+  helpButton.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const helpBounds = help.getBoundingClientRect();
+  check(helpToggle.open && helpBounds.width > 0 && helpBounds.left >= panelBounds.left &&
+    helpBounds.right <= panelBounds.right, 'manager sync help popup is not visible inside the panel');
+  check(sync.querySelector('input').checked === checked, 'opening help changed manager sync');
+  helpButton.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  check(!helpToggle.open && help.getClientRects().length === 0, 'manager sync help did not close');
   const syncBounds = sync.getBoundingClientRect();
   const checkboxBounds = sync.querySelector('input').getBoundingClientRect();
   const textBounds = sync.querySelector('span').getBoundingClientRect();
   const improvementsBounds = document.querySelector('#dispenser-improvements').getBoundingClientRect();
+  const improvementHeading = document.querySelector('#dispenser-improvements-heading');
+  const improvementList = document.querySelector('#dispenser-improvements-list');
+  check(improvementList.textContent === 'None' &&
+    improvementList.getBoundingClientRect().top - improvementHeading.getBoundingClientRect().bottom >= 4,
+    'installed improvements need space below the heading');
   check(checkboxBounds.left - panelBounds.left >= 12 && textBounds.right <= panelBounds.right - 12,
     'manager sync text touches dispenser panel edges');
   check(textBounds.left >= checkboxBounds.right && syncBounds.bottom <= improvementsBounds.top,
@@ -1738,7 +1756,7 @@ async function exerciseDispenserStock() {
   check(item(0, 'Black Coffee').textContent.includes('0 / 2'), 'upgraded capacity is incorrect');
   check(document.querySelector('#dispenser-improvements').textContent.includes('Dispenser BIOS Update') &&
     document.querySelector('#dispenser-improvements').textContent.includes('Better Dispensers'), 'installed improvements are missing');
-  check(document.querySelector('#dispenser-improvements').textContent.split('\n').includes('Dispenser BIOS Update') &&
+  check(improvementList.textContent.split('\n').includes('Dispenser BIOS Update') &&
     getComputedStyle(document.querySelector('#dispenser-improvements')).whiteSpace === 'pre-line', 'improvements are not listed on separate lines');
   check(item(0, 'Advanced Medikit')?.textContent.includes('1 / 2'), 'unlocked item is missing');
   sim.restock(state);
@@ -1749,6 +1767,7 @@ async function exerciseDispenserStock() {
   refresh();
   await new Promise((resolve) => setTimeout(resolve, 0));
   check(help.textContent.includes('Przedmiot nadal kupuje pracownik'), 'manager sync instructions are not translated');
+  check(helpButton.getAttribute('aria-label') === 'Pomoc dotycząca synchronizacji kierownika', 'manager sync help label is not translated');
   check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');
   check(machines()[0].querySelector('summary').textContent.includes('PIĘTRO'), 'Polish floor label is missing');
   KOE.locale.setLanguage('en');
