@@ -177,6 +177,8 @@
     'Dispenser BIOS Update': 'Aktualizacja BIOS automatów',
     'Halve the chance of dispenser breakdowns caused by alien curiosity.': 'Zmniejsz o połowę ryzyko awarii automatów spowodowanych ciekawością kosmitów.',
     'Manager sync: select and focus manager when opening dispenser menus': 'Synchronizacja kierownika: wybierz i pokaż kierownika po otwarciu menu automatu',
+    'Manager sync': 'Synchronizacja kierownika',
+    'Select and focus the manager when a dispenser menu opens': 'Wybierz i pokaż kierownika po otwarciu menu automatu',
     'No manager available to sync.': 'Brak dostępnego kierownika do synchronizacji.',
     'Installed improvements': 'Zainstalowane ulepszenia',
     'None': 'Brak',
