@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#10151b">
     <title>The King of Elevators</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="style.css?v=20261214-mobile-commands">
+    <link rel="stylesheet" href="style.css?v=20261226-collapsible-panels">
   </head>
   <body>
     <main class="game">
@@ -33,6 +33,7 @@
         <label for="mobile-section">JUMP TO</label>
         <select id="mobile-section">
           <option value="tower-section">Tower</option>
+          <option value="staff-section">Staff roster</option>
           <option value="crew-section">Crew</option>
           <option value="incidents-section">Incidents</option>
           <option value="fleet-section">Elevators</option>
@@ -44,6 +45,7 @@
       </nav>
 
       <section class="layout">
+        <div class="main-column">
         <section id="tower-section" class="world-panel panel">
           <div class="panel-heading world-heading">
             <div>
@@ -89,23 +91,34 @@
         </section>
 
         <section id="achievements-section" class="panel achievements-panel">
-          <div class="panel-heading"><div><span class="eyebrow">YOUR PROGRESS</span><h2>Achievements <span id="achievement-count" class="count"></span></h2></div></div>
+          <div class="panel-heading"><div><span class="eyebrow">YOUR PROGRESS</span><h2>Achievements <span id="achievement-count" class="count"></span></h2></div><button class="panel-toggle" type="button" data-panel-toggle aria-label="Toggle achievements" aria-controls="achievement-list" aria-expanded="true"><span aria-hidden="true">⌄</span></button></div>
           <div id="achievement-list" class="achievement-list"></div>
         </section>
+
+        <section id="events-section" class="panel event-panel">
+          <div class="panel-heading"><div><span class="eyebrow">WHAT'S HAPPENING</span><h2>Building log</h2></div><button class="panel-toggle" type="button" data-panel-toggle aria-label="Toggle building log" aria-controls="event-log" aria-expanded="true"><span aria-hidden="true">⌄</span></button></div>
+          <ol id="event-log" class="event-log" aria-live="polite"></ol>
+        </section>
+        </div>
 
         <aside class="sidebar">
           <section id="staff-section" class="panel">
             <div class="panel-heading">
               <div><span class="eyebrow">BUILDING EMPLOYEES</span><h2>Staff roster <span id="staff-count" class="count"></span></h2></div>
+              <button class="panel-toggle" type="button" data-panel-toggle aria-label="Toggle staff roster" aria-controls="staff-content" aria-expanded="true"><span aria-hidden="true">⌄</span></button>
             </div>
+            <div id="staff-content">
             <p class="staff-description">Two shifts: 09:00–17:00 and 15:00–23:00. Losing a profession's last member ends the game.</p>
             <div id="staff-list" class="crew-detail"></div>
+            </div>
           </section>
           <section id="crew-section" class="panel crew-panel">
             <div class="panel-heading">
               <div><span class="eyebrow">THE DREAM TEAM</span><h2>Crew</h2></div>
               <button id="hire" class="small-button accent-button">+ HIRE</button>
+              <button class="panel-toggle" type="button" data-panel-toggle aria-label="Toggle crew" aria-controls="crew-content" aria-expanded="true"><span aria-hidden="true">⌄</span></button>
             </div>
+            <div id="crew-content">
             <div id="crew-list" class="crew-list"></div>
             <div id="crew-detail" class="crew-detail muted">Select a crew member to issue orders.</div>
             <div id="crew-abilities" class="crew-controls"></div>
@@ -140,12 +153,13 @@
               <button id="recall-crew" class="small-button" type="button" hidden>RECALL HIDDEN CREW · 20 STA</button>
               <button id="rest-crew" class="small-button" type="button">😴 SEND TO REST</button>
             </div>
+            </div>
           </section>
 
           <section id="incidents-section" class="panel incident-panel">
             <div class="panel-heading">
               <div><span class="eyebrow">KEEP YOUR COOL</span><h2>Incidents <span id="incident-count" class="count">0</span></h2></div>
-              <button id="toggle-incidents" class="small-button" type="button" aria-label="Toggle incidents" aria-controls="incident-content" aria-expanded="true">HIDE</button>
+              <button id="toggle-incidents" class="panel-toggle" data-panel-toggle type="button" aria-label="Toggle incidents" aria-controls="incident-content" aria-expanded="true"><span aria-hidden="true">⌄</span></button>
             </div>
             <div id="incident-content">
               <div class="crew-controls"><button id="ghost-cleanup" class="small-button" type="button">CALL SPECTRAL CLEANUP</button></div>
@@ -179,7 +193,8 @@
               <span id="shop-search-empty" class="shop-note" role="status" hidden>No matching improvements.</span>
             </div>
             <section class="shop-section" aria-labelledby="elevator-shop-heading">
-              <h3 id="elevator-shop-heading">Elevator shop</h3>
+              <details open>
+              <summary class="shop-summary"><h3 id="elevator-shop-heading">Elevator shop</h3><span class="disclosure" aria-hidden="true">⌄</span></summary>
               <div class="shop-picker">
                 <label for="shop-elevator">Choose elevator</label>
                 <select id="shop-elevator"></select>
@@ -212,6 +227,7 @@
                 </div>
                 <span id="construction-status" class="shop-note"></span>
               </div>
+              </details>
             </section>
             <section class="shop-section" aria-labelledby="special-forces-heading">
               <h3 id="special-forces-heading">Special Forces</h3>
@@ -224,13 +240,10 @@
         </aside>
       </section>
 
-      <section id="events-section" class="panel event-panel">
-        <div class="panel-heading"><div><span class="eyebrow">WHAT'S HAPPENING</span><h2>Building log</h2></div></div>
-        <ol id="event-log" class="event-log" aria-live="polite"></ol>
-      </section>
       <footer>Thirty floors. Seven elevators. One slightly haunted building. Make it to shift 36.</footer>
       <nav id="tower-hud" class="tower-hud" aria-label="Tower command deck" hidden>
         <span class="hud-title">COMMAND DECK</span>
+        <button class="small-button" type="button" data-hud-section="staff-section" aria-controls="staff-section" aria-expanded="false">Staff roster</button>
         <button class="small-button" type="button" data-hud-section="crew-section" aria-controls="crew-section" aria-expanded="false">Crew</button>
         <button class="small-button" type="button" data-hud-section="incidents-section" aria-controls="incidents-section" aria-expanded="false">Incidents <span id="hud-incident-count" class="count">0</span></button>
         <button class="small-button" type="button" data-hud-section="fleet-section" aria-controls="fleet-section" aria-expanded="false">Elevators</button>
@@ -256,6 +269,6 @@
     <script src="js/sim.js?v=20261227-raperozaurus"></script>
     <script src="js/render.js?v=20261227-raperozaurus"></script>
     <script src="js/performance.js?v=20261224-performance"></script>
-    <script src="js/app.js?v=20261227-raperozaurus"></script>
+    <script src="js/app.js?v=20261226-collapsible-panels"></script>
   </body>
 </html>

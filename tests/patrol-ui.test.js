@@ -940,6 +940,99 @@ async function exerciseRaperozaurus() {
   renderer.draw(state, 0, 0);
 }
 
+async function exercisePanelDisclosures() {
+  const { state, frame } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const sections = ['staff-section', 'crew-section', 'achievements-section', 'incidents-section', 'events-section'];
+  for (const id of sections) {
+    const section = document.getElementById(id);
+    const button = section.querySelector('[data-panel-toggle]');
+    const target = document.getElementById(button.getAttribute('aria-controls'));
+    check(button.getAttribute('aria-expanded') === 'true' && !target.hidden, id + ' initially closed');
+    button.click();
+    check(button.getAttribute('aria-expanded') === 'false' && target.hidden, id + ' did not collapse');
+    frame(performance.now());
+    check(target.hidden, id + ' reopened during UI update');
+    button.click();
+    check(button.getAttribute('aria-expanded') === 'true' && !target.hidden, id + ' did not expand');
+  }
+  for (const id of ['fleet-section', 'shop-section']) {
+    const panel = document.getElementById(id);
+    const before = panel.open;
+    panel.querySelector(':scope > summary').click();
+    check(panel.open !== before, id + ' did not toggle');
+    panel.open = true;
+  }
+  const shop = document.querySelector('#elevator-shop-heading').closest('details');
+  shop.querySelector('summary').click();
+  check(!shop.open, 'elevator shop did not collapse');
+  const search = document.querySelector('#shop-search');
+  search.value = shop.querySelector('.shop-row .shop-copy strong').textContent;
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  check(shop.open, 'search did not reveal matches in the elevator shop');
+  search.value = '';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  const incidents = document.querySelector('#incidents-section');
+  incidents.querySelector('#toggle-incidents').click();
+  const jump = document.querySelector('#mobile-section');
+  jump.value = 'incidents-section';
+  jump.dispatchEvent(new Event('change'));
+  check(!document.querySelector('#incident-content').hidden, 'jump did not open collapsed incident panel');
+  if (innerWidth > 760) {
+    const achievement = document.querySelector('#achievements-section').getBoundingClientRect();
+    const log = document.querySelector('#events-section').getBoundingClientRect();
+    check(Math.abs(log.top - achievement.bottom - 14) < 2, 'desktop log is not directly under achievements');
+  }
+  state.incidents = [];
+  state.invasion.aliens.forEach((a) => { a.state = 'departed'; });
+  for (let i = 0; i < 7; i++) KOE.sim.addIncident(state, 'mess', 0, 100 + i * 18, { kind: 'test mess' });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  await nextFrame();
+  const list = document.querySelector('#incident-list');
+  check(list.querySelectorAll('.incident-card').length === 7, 'expected seven incident cards');
+  check(!list.classList.contains('incident-scroll'), 'seven cards should not scroll');
+  state.invasion.aliens[0].state = 'active';
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  await nextFrame();
+  if (innerWidth > 760) {
+    const cards = list.querySelectorAll('.incident-card');
+    const seventh = cards[6].getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    check(list.classList.contains('incident-scroll') && list.scrollHeight > list.clientHeight,
+      'eight desktop cards should scroll: ' + cards.length + ' cards, ' + list.className + ', ' +
+      list.clientHeight + '/' + list.scrollHeight + ', max ' + list.style.maxHeight);
+    check(Math.abs(bounds.bottom - seventh.bottom - parseFloat(getComputedStyle(list).paddingBottom)) < 2,
+      'desktop list does not fit exactly seven cards');
+    list.scrollTop = list.scrollHeight;
+    const scroll = list.scrollTop;
+    document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+    await nextFrame();
+    check(Math.abs(list.scrollTop - scroll) < 2, 'UI update reset incident scroll');
+    state.invasion.aliens[0].state = 'departed';
+    document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+    await nextFrame();
+    check(list.querySelectorAll('.incident-card').length === 7 &&
+      !list.classList.contains('incident-scroll') && !list.style.maxHeight, 'scrolling remained after removal');
+    const roster = document.querySelector('#staff-section');
+    const rosterToggle = roster.querySelector('[data-panel-toggle]');
+    rosterToggle.click();
+    document.documentElement.requestFullscreen = undefined;
+    document.querySelector('#tower-fullscreen').click();
+    await nextFrame();
+    const hudStaff = document.querySelector('[data-hud-section="staff-section"]');
+    hudStaff.click();
+    check(document.querySelector('#hud-content').contains(roster) && !document.querySelector('#staff-content').hidden,
+      'fullscreen staff drawer did not open');
+    document.querySelector('#hud-close').click();
+    check(document.querySelector('#staff-content').hidden && rosterToggle.getAttribute('aria-expanded') === 'false',
+      'closing drawer did not restore collapsed state');
+    document.querySelector('#tower-fullscreen').click();
+  } else {
+    check(!list.classList.contains('incident-scroll') && !list.style.maxHeight, 'mobile list was constrained');
+  }
+}
+
 async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
@@ -1571,6 +1664,14 @@ test('Slimey group UI displays each color and scaled health', { skip: !fs.exists
 
 test('Raperozaurus and graffiti render with localized incident name', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseRaperozaurus, 'raperozaurusUi');
+});
+
+test('panel disclosures and seven-card incident scrolling work on desktop', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePanelDisclosures, 'panelDesktop');
+});
+
+test('panel disclosures work on mobile without constraining incident scrolling', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePanelDisclosures, 'panelMobile', '390,844');
 });
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

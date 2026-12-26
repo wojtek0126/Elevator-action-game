@@ -41,12 +41,11 @@ async function checkLayout() {
       }
     }
     const incidents = doc.importNode(document.querySelector('#incidents-section'), true);
-    incidents.classList.add('collapsed');
+    incidents.querySelector('#incident-content').hidden = true;
     doc.querySelector('.sidebar').appendChild(incidents);
     const toggleDisplay = frame.contentWindow.getComputedStyle(incidents.querySelector('#toggle-incidents')).display;
     const bodyDisplay = frame.contentWindow.getComputedStyle(incidents.querySelector('#incident-content')).display;
-    const mobile = frame.contentWindow.matchMedia('(max-width: 760px)').matches;
-    if (mobile !== (toggleDisplay !== 'none') || mobile !== (bodyDisplay === 'none')) {
+    if (toggleDisplay === 'none' || bodyDisplay !== 'none') {
       throw new Error('Incident folding incorrect at ' + width + 'px');
     }
     frame.remove();
