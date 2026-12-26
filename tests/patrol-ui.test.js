@@ -1694,6 +1694,18 @@ async function exerciseDispenserStock() {
   let time = performance.now();
   const refresh = () => { time += 1000; frame(time); };
   const stock = document.querySelector('#dispensers-content');
+  const panelBounds = document.querySelector('#dispensers-section').getBoundingClientRect();
+  const sync = document.querySelector('.dispenser-sync');
+  const syncBounds = sync.getBoundingClientRect();
+  const checkboxBounds = sync.querySelector('input').getBoundingClientRect();
+  const textBounds = sync.querySelector('span').getBoundingClientRect();
+  const improvementsBounds = document.querySelector('#dispenser-improvements').getBoundingClientRect();
+  check(checkboxBounds.left - panelBounds.left >= 12 && textBounds.right <= panelBounds.right - 12,
+    'manager sync text touches dispenser panel edges');
+  check(textBounds.left >= checkboxBounds.right && syncBounds.bottom <= improvementsBounds.top,
+    'manager sync text overlaps adjacent content');
+  check(Math.abs((checkboxBounds.top + checkboxBounds.bottom) / 2 - (textBounds.top + textBounds.bottom) / 2) <= 1,
+    'manager sync checkbox and label are not aligned');
   const machines = () => [...document.querySelectorAll('#dispenser-stock-list > details')];
   const item = (index, name) => [...machines()[index].querySelectorAll('li')].find((row) => row.textContent.includes(name));
   machines()[0].open = true;
