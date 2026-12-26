@@ -918,6 +918,28 @@ async function exerciseSlimeyGroup() {
   renderer.draw(state, 0, 0);
 }
 
+async function exerciseRaperozaurus() {
+  const { state, renderer, createState, frame } = window.fixture;
+  const encounter = createState(68);
+  encounter.day = 3;
+  encounter.shp = 3000;
+  encounter.holidayRollDay = 3;
+  KOE.sim.step(encounter, 0, { noPeople: true });
+  Object.assign(state, encounter);
+  const alien = state.invasion.aliens.find((a) => a.type === 'raperozaurus');
+  if (!alien) throw new Error('Raperozaurus did not arrive');
+  Object.assign(alien, { mode: 'wander', dropT: 0, floor: 2, x: 200 });
+  renderer.focusFloor(2, 200);
+  renderer.draw(state, 0, 0);
+  frame(performance.now() + 100);
+  if (!document.querySelector('#incident-list').textContent.includes('Raperozaurus')) throw new Error('English name missing');
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 200);
+  if (!document.querySelector('#incident-list').textContent.includes('Raperozaur')) throw new Error('Polish name missing');
+  KOE.sim.addIncident(state, 'mess', 2, 180, { kind: 'graffiti', tag: 'HWDP' });
+  renderer.draw(state, 0, 0);
+}
+
 async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
@@ -1545,6 +1567,10 @@ test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chr
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
+});
+
+test('Raperozaurus and graffiti render with localized incident name', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseRaperozaurus, 'raperozaurusUi');
 });
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

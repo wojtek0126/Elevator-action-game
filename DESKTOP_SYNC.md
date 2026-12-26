@@ -20,6 +20,8 @@ synced revision; inspect the desktop checkout before applying a patch.
 | `8f2b5e2` | Slimey/Oślizg, Marcus Vale service and training, related visuals, UI, localization and save validation. | Deployed web feature. | Not verified here. |
 | `0fa1eff` | Slimey grenade visitor knockouts, ragdoll and damage-state visuals. | Deployed web feature. | Not verified here. |
 | `feat/slimey-encounter-tiers` | Recurring colored groups and tier-scaled combat. | Follow-up branch; check its current commit and deployment status before porting. | Not verified here. |
+| `c8f736c` | Persistent fires, individual Fire Instinct and last-profession fire deaths. | Deployed web feature. | Not verified here. |
+| `feat/raperozaurus` | Raperozaurus encounter, companions, concert, graffiti, laser and escape. | Follow-up branch; resolve its commit and deployment status before porting. | Not verified here. |
 
 The published baseline for the boss feature is `f39f025`. A source revision being
 published or deployed does **not** mean the desktop edition already contains it.
@@ -86,6 +88,19 @@ The web edition uses classic scripts, no package manifest/build step and no new
 dependencies for this feature. Keep load order: config, locale, simulation,
 renderer, performance, application. Adapt relative paths to the desktop runtime.
 The boss art is procedural in the renderer; there are no new image files to copy.
+
+## Raperozaurus port notes
+
+Port `makeAlien`, `landAlienWave`, `tryAlienWaves`, `updateRapAlien`,
+`updateRapLaser`, the `killAlien` reward, validation, `drawRapRocket`,
+`drawAlien`, the graffiti rendering and incident list localization together.
+Preserve the 500 HP, 30% accurate 7 HP laser, 15% replacement chance on
+successful shift-3+ alien-wave rolls, zero to two companions, concert, toilet,
+graffiti, group pickup and once-only kill reward. Escape does not pay it.
+Graffiti currently uses the existing cleanable-mess system; persistent fire
+damage and the requested level-6 janitor wall-cleaning upgrade are not part of
+this branch. Exercise encounter progress, interruption, combat, group departure,
+legacy saves and mid-encounter save/load with `tests/raperozaurus.test.js`.
 
 ## Boss behavior contract
 

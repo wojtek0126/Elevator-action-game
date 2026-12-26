@@ -2846,6 +2846,18 @@
       text(g, '7777', x - 8, y - 4, '#fff4dc');
     }
 
+    function drawRapRocket(g, x, lift, t) {
+      const y = C.ROOF_H - 25 - lift;
+      px(g, x - 13, y - 29, 26, 30, '#e44ba9');
+      px(g, x - 9, y - 36, 18, 7, '#ffdc39');
+      px(g, x - 17, y - 8, 6, 10, '#4ddde1');
+      px(g, x + 11, y - 8, 6, 10, '#4ddde1');
+      px(g, x - 6, y - 22, 12, 8, '#312a64');
+      px(g, x - 11, y - 9, 22, 4, '#67ee87');
+      px(g, x - 5, y + 2, 10, 5 + Math.floor(t * 9) % 6, '#ff9d38');
+      text(g, 'YO!', x - 8, y - 8, '#17142b');
+    }
+
     function drawSuckodoodler(g, a, t, s) {
       const x = Math.round(a.x);
       const y = feetY(a.floor);
@@ -3006,6 +3018,19 @@
         g.restore();
         if (Math.floor(t * 8) % 2) px(g, bx + f * 9, fy - 3, 2, 1, '#ffe082');
       } else body(g, a, t);
+      if (a.rapLeader && a.state === 'active' && !a.heldBy && !a.fallen) {
+        const x = Math.round(a.x), y = fy;
+        px(g, x - 5, y - 16, 10, 3, '#d62c79');
+        px(g, x + f * 4 - (f < 0 ? 5 : 0), y - 14, 5, 1, '#f4c740');
+        px(g, x - 4, y - 11, 8, 2, '#0c1022');
+        px(g, x - 3, y - 10, 6, 1, '#65d4e5');
+        px(g, x - 4, y - 6, 8, 1, '#f6d24a');
+        px(g, x - 1, y - 5, 2, 2, '#f6d24a');
+        px(g, x - f * 9 - 3, y - 8, 6, 6, '#6d49bd');
+        px(g, x - f * 9 - 2, y - 7, 2, 2, '#f3a5d6');
+        px(g, x + f * 6, y - 7, 2, 4, '#d0e5e1');
+        if (a.type === 'raperozaurus') bar(g, x - 10, y - 22, 20, a.hp / T.raperozaurusHp, '#75e46a');
+      }
       if (a.stains?.poo) {
         drawStains(g, a.x, fy, a.stains);
         px(g, a.x + 2, fy + 1 + Math.floor(t * 5) % 4, 1, 2, '#795239');
@@ -3655,7 +3680,8 @@
       const shipT = inv.shipT ?? inv.t;
       const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) {
-        if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
+        if (inv.shipKind === 'rapRocket') drawRapRocket(g, 250, alienShipLift, t);
+        else if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
         else if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
         else drawAlienCraft(g, 250, alienShipLift, t);
       }
@@ -3697,6 +3723,7 @@
         if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
       }
       for (const a of inv.aliens) {
+        if (a.rap?.phase === 'pickup' && a.state === 'active') drawRapRocket(g, a.x, 0, t);
         if (a.cards?.phase === 'pickup' && a.state === 'active') drawMacaoRocket(g, a.x, Math.min(70, a.cards.t * 18), t);
         if (a.type === 'suckodoodler' && a.state === 'dead' && a.ragT > 0 && !(a.blastRagT > 0)) {
           px(g, a.x - 6, feetY(a.floor) - 3, 12, 3, '#9eaccb');
@@ -4317,7 +4344,10 @@
           }
           break;
         case 'mess':
-          if (inc.kind === 'blood stain') {
+          if (inc.kind === 'graffiti') {
+            px(g, x - 14, y - 18, 28, 12, '#7b287b');
+            text(g, inc.tag || 'YO!', x - 12, y - 16, '#6ff0b2');
+          } else if (inc.kind === 'blood stain') {
             px(g, x - 8, y - 2, 15, 2, '#841d30');
             px(g, x - 5, y - 3, 10, 2, '#b72b41');
             px(g, x + 7, y - 4, 2, 2, '#841d30');

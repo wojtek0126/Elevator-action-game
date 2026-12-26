@@ -197,6 +197,10 @@
     'Double-tap members to add or remove them': 'Dotknij członka dwa razy, aby dodać go lub usunąć',
     'Staff Training: Survival Instinct': 'Szkolenie personelu: instynkt przetrwania',
     'Staff Training: Fire Instinct': 'Szkolenie personelu: instynkt przeciwpożarowy',
+    'Raperozaurus': 'Raperozaur',
+    'Spot Raperozaurus': 'Zauważ Raperozaura',
+    'Defeat Raperozaurus': 'Pokonaj Raperozaura',
+    'graffiti': 'graffiti',
     'Train selected staff to refuse orders inside flames and stay outside burning areas.': 'Naucz wybranego pracownika odmawiać rozkazów w płomieniach i unikać płonących miejsc.',
     'You go first moron': 'Sam se tam idź',
     'You kidding me?': 'Pojebało',
@@ -1957,6 +1961,7 @@
         doodlosaur: ['A Doodlosaur must land: it can appear in random waves from shift 3. A six-alien bus arrives once, one minute into shift 4; from shift 4, each 10,000 cumulative SHP also gives a 50% bus roll.', 'Doodlosaurus musi wylądować: może pojawić się w losowej fali od zmiany 3. Autobus z sześcioma kosmitami przybywa jednorazowo po minucie zmiany 4; od zmiany 4 każde 10 000 łącznych PK daje również 50% szansy na autobus.'],
         perveesaurus: ['A Perveesaurus must land in a random wave from shift 6: each 3,000 cumulative SHP gives a 50% invasion roll.', 'Perveesaurus musi wylądować w losowej fali od zmiany 6: każde 3000 łącznych PK daje 50% szansy na inwazję.'],
         suckodoodler: ['From shift 4, each 7,777 cumulative SHP gives a 75% chance for two Suckodoodlers to land.', 'Od zmiany 4 każde 7777 łącznych PK daje 75% szansy na lądowanie dwóch ścierwioujów.'],
+        raperozaurus: ['From shift 3, some random alien waves bring Raperozaurus and up to two companions.', 'Od zmiany 3 niektóre losowe fale kosmitów przywożą Raperozaura i maksymalnie dwóch kompanów.'],
       };
       if (rules[key]) return choose(...rules[key]);
     }
@@ -1967,6 +1972,7 @@
         doodlosaur: ['Doodlosaur', 'Doodlosaurus'],
         perveesaurus: ['Perveesaurus', 'Perveesaurus'],
         suckodoodler: ['Suckodoodler', 'Ścierwiouj'],
+        raperozaurus: ['Raperozaurus', 'Raperozaur'],
       };
       if (species[key]) return choose(
         `A ${species[key][0]} must die from any cause; knockout or arrest does not count. The kill method is tracked separately.`,
