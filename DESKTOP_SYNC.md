@@ -102,7 +102,11 @@ The boss art is procedural in the renderer; there are no new image files to copy
 - Poo grenade: three-second fuse, 30 HP, 32-pixel/two-tile radius. A living,
   available Patrol member within 12 pixels can return it through their Crew
   card for **immediate 300 boss damage**. Remove the grenade so it cannot also
-  explode or be returned twice.
+  explode or be returned twice. Exposed visitors who survive a blast are knocked
+  out and briefly ragdoll; lethal damage keeps the normal injury flow. Preserve
+  the visitor's ragdoll timer across saves.
+- The boss sprite gains damage marks at 50% HP and a distressed expression at
+  20% HP. Both change back if he regains health.
 - Police shoot rather than arrest/auto-resolve this incident: 3 HP on a hit,
   60% accuracy. Patrol can shoot the boss without an ordinary invasion; ordinary
   last-alien cease-fire must not stop boss combat.

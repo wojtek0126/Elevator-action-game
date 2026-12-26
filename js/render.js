@@ -4042,9 +4042,10 @@
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.type === 'slimey') {
         if (inc.mode === 'landing') return;
+        const critical = inc.hp <= T.slimeyHp / 5;
         g.save();
-        g.translate(Math.round(inc.x), feetY(inc.floor));
-        g.scale(0.8, 0.8);
+        g.translate(Math.round(inc.x + (critical ? Math.sin(t * 7) : 0)), feetY(inc.floor));
+        g.scale(0.8, critical ? 0.68 : 0.8);
         const x = 0, y = 0, f = inc.face || -1;
         const stride = inc.mode === 'eating' ? 0 : Math.floor(t * 3) % 2;
         px(g, x - 9, y - 4 + stride, 7, 4 - stride, '#323e23');
@@ -4061,6 +4062,15 @@
         px(g, x + 3, y - 15, 2, 1, '#e6dc9c');
         px(g, x + f * 12 - 2, y - 12, 5, 7, '#697d32');
         for (let i = 0; i < 5; i++) px(g, x - 9 + i * 4, y - 11 + i % 3, 2, 2, '#576328');
+        if (inc.hp <= T.slimeyHp / 2) {
+          px(g, x - 8, y - 13, 6, 2, '#6d4933');
+          px(g, x + 3, y - 10, 5, 2, '#6d4933');
+        }
+        if (critical) {
+          px(g, x - 7, y - 20, 5, 1, '#483c28');
+          px(g, x + 2, y - 20, 5, 1, '#483c28');
+          px(g, x - 3, y - 14, 7, 2, '#673d30');
+        }
         if (inc.mode === 'eating') {
           px(g, x + f * 10 - 3, y - 14, 6, 3, '#b68a4b');
         }
