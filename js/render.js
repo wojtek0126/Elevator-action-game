@@ -2581,6 +2581,7 @@
         const operatingWaste = s.waste.phase === 'disembarking' && !s.waste.operatorMissing && c.id === s.waste.exitCrew;
         const drawing = operatingWaste ? { ...c, state: s.waste.progress > 0 ? 'idle' : 'walk' } : c;
         drawCrew(w, recoil ? { ...drawing, x: c.x + recoil } : drawing, y, t, injury ? injury.age : undefined);
+        if (c.fireRefusalT > 0) alienBubble(w, c.x, y - 28, KOE.locale?.t(c.fireRefusal) || c.fireRefusal, '#a32e32');
         if (operatingWaste && s.waste.progress > 0) {
           px(w, c.x + 3, y - 10, 4, 2, '#d6aa83');
         }
