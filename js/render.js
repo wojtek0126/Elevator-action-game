@@ -2882,6 +2882,53 @@
       }
     }
 
+    function drawGrumpolRocket(g, x, lift, t) {
+      const y = C.ROOF_H - 25 - lift;
+      px(g, x - 11, y - 25, 22, 26, '#353d64');
+      px(g, x - 7, y - 34, 14, 9, '#b94f4a');
+      px(g, x - 15, y - 8, 5, 10, '#b94f4a');
+      px(g, x + 10, y - 8, 5, 10, '#b94f4a');
+      px(g, x - 7, y - 20, 5, 2, '#fff0cc');
+      px(g, x + 2, y - 20, 5, 2, '#fff0cc');
+      px(g, x - 7, y - 23, 6, 2, '#1b1b2b');
+      px(g, x + 1, y - 23, 6, 2, '#1b1b2b');
+      px(g, x - 6, y - 10, 12, 4, '#a3a2aa');
+      px(g, x - 5, y + 2, 10, 5 + Math.floor(t * 9) % 5, '#ffb440');
+    }
+
+    function drawGrumpol(g, a, t) {
+      const x = Math.round(a.x), y = feetY(a.floor);
+      const moving = !['eating', 'using', 'pickup'].includes(a.grumpol.phase);
+      const stride = moving ? Math.round(Math.sin(t * 8 + a.id) * 2) : 0;
+      const angry = a.grumpol.angry;
+      g.save();
+      g.translate(x, y);
+      g.scale(a.face || 1, 1);
+      px(g, -8 + stride, -4, 6, 4, '#222129');
+      px(g, 2 - stride, -4, 6, 4, '#222129');
+      px(g, -9, -18, 18, 15, '#292831');
+      px(g, -11, -16 + stride, 4, 11, '#35343e');
+      px(g, 7, -16 - stride, 4, 11, '#35343e');
+      px(g, -8, -27, 16, 12, '#28272f');
+      px(g, -9, -25, 18, 5, '#393842');
+      if (!moving) px(g, -6, -23, 3, 2, angry ? '#ff8b67' : '#f1ead6');
+      px(g, 3, -23, 3, 2, angry ? '#ff8b67' : '#f1ead6');
+      if (angry) {
+        if (!moving) px(g, -7, -25, 5, 2, '#111118');
+        px(g, 2, -25, 5, 2, '#111118');
+      }
+      px(g, -8, -18, 19, 7, '#64616a');
+      if (moving) px(g, 8, -17, 5, 5, '#64616a');
+      px(g, -6, -19, 3, 2, '#e9dfc9');
+      px(g, -1, -19, 3, 2, '#e9dfc9');
+      px(g, 4, -19, 3, 2, '#e9dfc9');
+      px(g, -6, -28, 2, 3, '#4b4a55');
+      px(g, -1, -29, 2, 4, '#4b4a55');
+      px(g, 4, -28, 2, 3, '#4b4a55');
+      if (angry) px(g, 8, -13, 6, 3, '#516997');
+      g.restore();
+    }
+
     function drawPeselosaurus(g, a, t) {
       const x = Math.round(a.x), y = feetY(a.floor);
       const moving = !['eating', 'using', 'pickup'].includes(a.pesel.phase) && !a.heldBy && !a.fallen;
@@ -3022,7 +3069,7 @@
     }
 
     function drawAlien(g, a, t, s) {
-      const body = a.type === 'peselosaurus' ? drawPeselosaurus :
+      const body = a.type === 'grumpol' ? drawGrumpol : a.type === 'peselosaurus' ? drawPeselosaurus :
         a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
@@ -3038,7 +3085,7 @@
         g.translate(0, -11);
         body(g, a, t);
         g.restore();
-      } else if (['suckodoodler', 'peselosaurus'].includes(a.type) && (a.state === 'ko' || a.fallen)) {
+      } else if (['suckodoodler', 'peselosaurus', 'grumpol'].includes(a.type) && (a.state === 'ko' || a.fallen)) {
         g.save();
         g.translate(Math.round(a.x), fy - 3);
         g.rotate(f * Math.PI / 2);
@@ -3063,7 +3110,7 @@
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
         body(g, a, t);
         g.restore();
-      } else if ((a.alienMeal?.phase === 'eating' || a.pesel?.phase === 'eating') && a.state === 'active' && canteenSeated(a)) {
+      } else if ((a.alienMeal?.phase === 'eating' || a.pesel?.phase === 'eating' || a.grumpol?.phase === 'eating') && a.state === 'active' && canteenSeated(a)) {
         const bx = Math.round(a.x);
         g.save();
         g.translate(bx, fy);
@@ -3746,7 +3793,8 @@
       const shipT = inv.shipT ?? inv.t;
       const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) {
-        if (inv.shipKind === 'peselRocket') drawPeselRocket(g, 250, alienShipLift, t, false);
+        if (inv.shipKind === 'grumpolRocket') drawGrumpolRocket(g, 250, alienShipLift, t);
+        else if (inv.shipKind === 'peselRocket') drawPeselRocket(g, 250, alienShipLift, t, false);
         else if (inv.shipKind === 'rapRocket') drawRapRocket(g, 250, alienShipLift, t);
         else if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
         else if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
@@ -3790,6 +3838,8 @@
         if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
       }
       const peselPickup = inv.aliens.find((a) => a.pesel?.phase === 'pickup' && a.state === 'active');
+      const grumpolPickup = inv.aliens.find((a) => a.grumpol?.phase === 'pickup' && a.state === 'active');
+      if (grumpolPickup) drawGrumpolRocket(g, 250, Math.max(0, grumpolPickup.grumpol.t - 1) * 24, t);
       if (peselPickup) {
         const partner = inv.aliens.find((a) => a.id === peselPickup.pesel.partner);
         const waiting = partner?.state === 'active' && partner.pesel.phase !== 'pickup' && peselPickup.pesel.t < 90;
@@ -3804,7 +3854,7 @@
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
         if (['arrested', 'departed', 'hospital'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
-        if (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.inBin) continue;
+        if (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.grumpol?.phase === 'using' || a.inBin) continue;
         if (a.shaftDrop) {
           const drop = a.shaftDrop;
           const floor = drop.from + (C.MIN_FLOOR - drop.from) * drop.t / 4;

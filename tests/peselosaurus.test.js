@@ -37,6 +37,7 @@ test('both visitors overheat each server, dine, use the WC and depart, including
   const s = encounter();
   const phases = s.invasion.aliens.map(() => new Set());
   const overheats = new Set();
+  const money = s.money;
   for (let i = 0; i < 1800 && s.invasion.aliens.some((a) => a.state === 'active'); i++) {
     advance(s, 0.25);
     for (const inc of s.incidents) if (inc.type === 'overheat') overheats.add(inc.floor);
@@ -54,6 +55,8 @@ test('both visitors overheat each server, dine, use the WC and depart, including
   for (const seen of phases) assert.deepEqual([...seen],
     ['servers', 'canteen', 'eating', 'toilet', 'using', 'return', 'pickup']);
   assert.ok(s.invasion.aliens.every((a) => a.state === 'departed'));
+  assert.ok(s.money >= money + 40);
+  assert.equal(s.events.filter((event) => event.text === 'Peselosaurus left $20 for the tower!').length, 2);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

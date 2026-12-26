@@ -924,21 +924,21 @@
       return;
     }
     aliens.forEach((a) => {
-      const name = KOE.locale.t(({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus' })[a.type] || 'Alien');
+      const name = KOE.locale.t(({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' })[a.type] || 'Alien');
       const hostage = a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) ? a.hostage : null;
       const status = a.burning ? 'On fire · HP ' + Math.ceil(a.hp) :
         a.burnInjury ? 'Burns · needs medical help' :
         a.state === 'ko' ? 'Knocked out · ' + Math.ceil(a.koT) + 's · arrest it!' :
         hostage ? 'Locked WC · hostages: ' + hostage.hostageIds.length + ' · ' + Math.ceil(hostage.remaining) + 's left' +
           (hostage.phase === 'negotiating' ? ' · Negotiating' : hostage.phase === 'breach' ? ' · Bomb breach in progress' : '') :
-        a.type === 'peselosaurus' ? KOE.locale.t('Allied visitor') + ' · HP ' + Math.max(0, a.hp) :
+        ['peselosaurus', 'grumpol'].includes(a.type) ? KOE.locale.t('Allied visitor') + ' · HP ' + Math.max(0, a.hp) :
         a.hostage?.phase === 'wait' ? 'Waiting for an available WC' :
         a.mode === 'party' ? 'Partying in the canteen' : a.mode === 'flee' ? 'Fleeing to the roof' : a.mode === 'drop' ? 'Dropping in' : 'Harassing · HP ' + Math.max(0, a.hp);
       const row = document.createElement('div');
       row.className = 'incident-card';
       row.innerHTML = '<span class="incident-icon">👽</span><span class="incident-copy"><strong>' + name + '</strong><small>' + escapeHtml(sim.floorLabel(Math.round(a.floor))) + ' · Alien</small><small class="incident-status">' + escapeHtml(status) + '</small></span><span class="incident-actions"><button type="button" class="alien-police">POLICE</button><button type="button" class="focus-incident">FOCUS</button></span>';
       const policeBtn = row.querySelector('.alien-police');
-      policeBtn.hidden = a.type === 'peselosaurus';
+      policeBtn.hidden = ['peselosaurus', 'grumpol'].includes(a.type);
       policeBtn.dataset.incidentFocus = 'alien-police-' + a.id;
       policeBtn.disabled = !!state.invasion.police || !!state.over || state.won || state.dayEnded;
       policeBtn.title = hostage ? 'Police answer other incidents first, if any.' : 'Send two police officers to knock out and arrest aliens.';
@@ -2079,7 +2079,7 @@
       updateCrew();
     };
     if (quick) {
-      if (p.holdFire && alien.state === 'active' && alien.type !== 'peselosaurus') showToast('Hold fire! Ask the last alien for a trick.');
+      if (p.holdFire && alien.state === 'active' && !['peselosaurus', 'grumpol'].includes(alien.type)) showToast('Hold fire! Ask the last alien for a trick.');
       else order(alien.state === 'ko' ? 'finish' : 'shoot')();
       closeMenu();
       return true;
@@ -2091,23 +2091,23 @@
       options.push({ label: locale.t('Put alien in rubbish bin'), run: order('alienBin') });
       options.push({ label: locale.t('Drop alien down service shaft'), run: order('alienShaft') });
       if (state.upgrades.patrolBomb) options.push({ label: locale.t('Drop alien down shaft with bomb'), run: order('alienShaftBomb') });
-    } else if (!p.holdFire || alien.type === 'peselosaurus') {
+    } else if (!p.holdFire || ['peselosaurus', 'grumpol'].includes(alien.type)) {
       options.push({ label: 'Attack alien', run: order('shoot') });
       options.push({ label: locale.t('Knock out alien'), run: order('alienKnockout') });
     }
-    if ((!p.holdFire || alien.state === 'ko' || alien.type === 'peselosaurus') && !p.finale && !alien.heldBy) {
+    if ((!p.holdFire || alien.state === 'ko' || ['peselosaurus', 'grumpol'].includes(alien.type)) && !p.finale && !alien.heldBy) {
       squad.filter((m) => m.level >= 3).forEach((m) => options.push({
         label: m.name + ' · CQC execution',
         run: () => { showToast(sim.patrolCommand(state, m.id, { type: 'execution', target: alien.id }).msg); updateCrew(); },
       }));
     }
-    if (chosen.length && (!p.holdFire || alien.state === 'ko' || alien.type === 'peselosaurus') && !p.finale) {
+    if (chosen.length && (!p.holdFire || alien.state === 'ko' || ['peselosaurus', 'grumpol'].includes(alien.type)) && !p.finale) {
       if (state.upgrades.patrolGrenades) options.push({ label: 'Throw grenade · 3s fuse', run: () => patrolWeaponOrder('grenade', alien.id, 3) });
       if (state.upgrades.patrolBomb) options.push({ label: 'Drop bomb · 6s fuse', run: () => patrolWeaponOrder('bomb', alien.id, 6) });
       if (state.upgrades.patrolDynamite) options.push({ label: 'Use dynamite', fuse: true, run: (fuse) => patrolWeaponOrder('dynamite', alien.id, fuse) });
       if (state.upgrades.patrolPooMine) options.push({ label: 'Place poo mine at member feet', run: () => patrolWeaponOrder('mine') });
     }
-    if (p.holdFire && !p.finale && alien.type !== 'peselosaurus') {
+    if (p.holdFire && !p.finale && !['peselosaurus', 'grumpol'].includes(alien.type)) {
       options.push({
         label: 'Ask for trick',
         run: () => {

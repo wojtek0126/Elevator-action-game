@@ -7,7 +7,7 @@
   const C = KOE.config;
   const T = C.TUNING;
   const tripFloorCache = new Map();
-  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus' };
+  const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' };
   function incidentName(inc) {
     if (inc.type !== 'corpse') return C.INCIDENTS[inc.type].name;
     if (inc.sceneVictim && Object.values(ALIEN_NAMES).includes(inc.victim)) return 'Deceased alien';
@@ -143,6 +143,18 @@
       return { ok: true, msg: 'Poo-tion activated on ' + worker.name + '.' };
     }
     const alien = s.invasion?.aliens.find((item) => item.id === incidentId);
+    if (alien?.state === 'active' && alien.grumpol?.phase === 'eating' && canteenSeated(alien) && !alien.heldBy && !alien.fallen &&
+        !alien.lift && !s.over && !s.won && !s.dayEnded) {
+      alien.grumpol.phase = 'return';
+      alien.grumpol.poo = true;
+      alien.grumpol.t = 0;
+      alien.grumpol.target = null;
+      alien.stains = { ...(alien.stains || {}), poo: true };
+      startBodilyAnimation(alien, 'poo');
+      delete alien.canteenSeat;
+      emit(s, 'alarm', 'Grumpol rushes back to the rocket!', { floor: alien.floor, x: alien.x });
+      return { ok: true, msg: 'Poo-tion activated on Grumpol.' };
+    }
     if (alien?.state === 'active' && alien.pesel?.phase === 'eating' && canteenSeated(alien) && !alien.heldBy && !alien.fallen &&
         !alien.lift && !s.over && !s.won && !s.dayEnded) {
       for (const visitor of s.invasion.aliens.filter((a) =>
@@ -597,6 +609,10 @@
     unlockAchievement(s, 'super:' + key);
     s.superBar = 0;
     s.superBoostT = 60;
+    if (s.day >= 2 && !s.invasion?.aliens.some((a) => a.type === 'grumpol' && aliveAlien(a)) && rnd(s) < 0.25) {
+      if (s.day === 2 && !s.alienInvasionTriggered) s.grumpolBeforeInvasion = true;
+      landAlienWave(s, ['grumpol'], 'grumpolRocket');
+    }
     for (const c of s.crew) if (c.state !== 'dead') c.stamina = crewMax(c);
     s.lastSuper = key;
     s.stats.supers = (s.stats.supers || 0) + 1;
@@ -1612,7 +1628,7 @@
     return s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
       s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length +
       (s.invasion?.aliens || []).filter((a) => a.state === 'active' && a.floor === floor &&
-        (a.cards?.phase === 'using' || a.pesel?.phase === 'using')).length +
+        (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.grumpol?.phase === 'using')).length +
       s.incidents.filter((inc) => (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using' ||
         (HARASSER_TYPES.includes(inc.type) || inc.type === 'santa') && inc.pooPotion?.phase === 'shake' ||
         inc.type === 'santa' && inc.santaWcT > 0) &&
@@ -1709,7 +1725,7 @@
     const aliens = (s.invasion?.phase === 'done' ? [] : s.invasion?.aliens || []).filter((a) =>
       a.state === 'active' && a.floor === C.CANTEEN.floor && !['drop', 'surrender', 'flee'].includes(a.mode) &&
       (a.alienMeal?.phase === 'eating' || a.curiosity?.kind === 'canteen' && a.curiosity.phase === 'sit' ||
-        a.cards?.phase === 'cards' || a.pesel?.phase === 'eating') && !a.heldBy && !a.fallen && !a.lift && !a.showerVisit &&
+        a.cards?.phase === 'cards' || a.pesel?.phase === 'eating' || a.grumpol?.phase === 'eating') && !a.heldBy && !a.fallen && !a.lift && !a.showerVisit &&
       !(a.type === 'doodlosaur' && a.curiosity?.phase === 'sit' &&
         s.invasion.explosives.some((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3)));
     return people.concat(crew, incidents, aliens);
@@ -4857,7 +4873,7 @@
     if (actor.role) return crewMax(actor);
     if (actor.rank) return actor.maxHp;
     return C.PERSON_KINDS[actor.kind] ? (actor.scorecarder ? 45 : 100) :
-      SHOOTABLE_NPC_HP[actor.type] || (actor.type === 'peselosaurus' ? 120 : actor.type === 'raperozaurus' ? T.raperozaurusHp : actor.type === 'doodlosaur' ? T.curiousHp :
+      SHOOTABLE_NPC_HP[actor.type] || (actor.type === 'grumpol' ? 200 : actor.type === 'peselosaurus' ? 120 : actor.type === 'raperozaurus' ? T.raperozaurusHp : actor.type === 'doodlosaur' ? T.curiousHp :
         actor.type === 'perveesaurus' ? T.perveesaurusHp : actor.type === 'suckodoodler' ? 70 :
           Object.hasOwn(ALIEN_NAMES, actor.type) ? T.alienHp : 100);
   }
@@ -10176,7 +10192,7 @@
     });
     if (c.role === 'manager' && s.upgrades.canteenConnection && s.upgrades.pooPotion) {
       (s.invasion?.aliens || []).filter((alien) => alien.floor === floor && Math.abs(alien.x - x) < 24 &&
-        alien.state === 'active' && (alien.alienMeal?.phase === 'eating' || alien.pesel?.phase === 'eating') && canteenSeated(alien) &&
+        alien.state === 'active' && (alien.alienMeal?.phase === 'eating' || alien.pesel?.phase === 'eating' || alien.grumpol?.phase === 'eating') && canteenSeated(alien) &&
         !alien.heldBy && !alien.fallen && !alien.lift).forEach((alien) => {
         out.push(potionAction(alien.id, ALIEN_NAMES[alien.type], alien.x));
       });
@@ -12920,7 +12936,7 @@
 
   function makeAlien(s, type, i) {
     const a = {
-      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'peselosaurus' ? 120 : type === 'raperozaurus' ? T.raperozaurusHp : type === 'suckodoodler' ? 70 : type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
+      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'grumpol' ? 200 : type === 'peselosaurus' ? 120 : type === 'raperozaurus' ? T.raperozaurusHp : type === 'suckodoodler' ? 70 : type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
       mode: 'drop', dropT: 4.6 + i * 0.8, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
       ragT: 0, ragDir: 1, flip: 0, fallen: false, cornered: false,
@@ -12953,6 +12969,9 @@
           server: 0, toilet: -1, t: 0, quoteT: 2 + i * 3, poo: false, rewarded: false };
         a.cap = i === 0 && rnd(s) < 0.5 ? 1 : 0;
       });
+    }
+    if (shipKind === 'grumpolRocket') {
+      aliens[0].grumpol = { phase: 'canteen', t: 0, toilet: -1, angry: false, target: null, shotT: 0, poo: false, paid: false };
     }
     for (const type of new Set(types)) unlockAchievement(s, 'alien:' + type);
     const inv = s.invasion;
@@ -13007,7 +13026,7 @@
       }
       const count = rint(s, 1, 3);
       landAlienWave(s, Array.from({ length: count }, () => pick(s, Object.keys(ALIEN_NAMES).filter((type) =>
-        !['suckodoodler', 'raperozaurus', 'peselosaurus'].includes(type) && (type !== 'perveesaurus' || s.day >= 6)))));
+        !['suckodoodler', 'raperozaurus', 'peselosaurus', 'grumpol'].includes(type) && (type !== 'perveesaurus' || s.day >= 6)))));
     }
     if (s.day < 4) return;
     while (s.macaoWaveMilestone < Math.floor(total / 7777)) {
@@ -13070,7 +13089,7 @@
     a.state = 'dead';
     unlockAchievement(s, 'alienDefeat:' + a.type);
     if (method) unlockAchievement(s, 'alienKill:' + method);
-    if (a.type === 'peselosaurus') shitHappens(s, 500, 'killed an allied Peselosaurus');
+    if (['peselosaurus', 'grumpol'].includes(a.type)) shitHappens(s, 500, 'killed an allied ' + ALIEN_NAMES[a.type]);
     else positiveTask(s, 0);
     awardPatrolXp(s, memberId);
     a.hp = 0;
@@ -13747,6 +13766,107 @@
     'We came for bitcoin, not a medical bill!',
   ];
 
+  function visitorMoney(s, a) {
+    s.money += 20;
+    s.stats.moneyDay += 20;
+    emit(s, 'good', ALIEN_NAMES[a.type] + ' left $20 for the tower!', { floor: a.floor, x: a.x });
+    emit(s, 'float', '+$20', { floor: a.floor, x: a.x, color: '#9cff9c' });
+  }
+
+  function grumpolAttacked(a, attackerId) {
+    if (!a.grumpol || a.state !== 'active') return;
+    a.grumpol.angry = true;
+    a.grumpol.target = attackerId ?? null;
+    delete a.canteenSeat;
+    if (!a.grumpol.poo) {
+      a.grumpol.phase = 'canteen';
+      a.grumpol.t = 0;
+    }
+  }
+
+  function updateGrumpol(s, a, dt) {
+    const visit = a.grumpol;
+    visit.shotT = Math.max(0, visit.shotT - dt);
+    if (visit.angry && visit.target !== null && visit.phase !== 'return' && visit.phase !== 'pickup') {
+      const target = s.invasion.patrol?.members.find((m) => m.id === visit.target);
+      if (!target || target.state !== 'active' || target.hp <= 0) {
+        alienSay(a, 'Whaaa bitch', 3);
+        visit.target = null;
+        visit.phase = 'return';
+      } else if (target.floor !== a.floor || Math.abs(target.x - a.x) > 90 || target.lift) {
+        alienMove(s, a, target.floor, target.x, dt);
+        return;
+      } else {
+        a.face = Math.sign(target.x - a.x) || a.face;
+        if (visit.shotT === 0) {
+          visit.shotT = 3;
+          a.beam = { ox: a.x, x: target.x, floor: a.floor, t: 0.35, d: 0.35, target: target.id };
+          if (target.selfPreservation) { target.defenseTarget = a.id; target.defenseT = 3; }
+          if (rnd(s) < 0.3) {
+            slimeyDamageActor(s, target, 7);
+            emit(s, 'alarm', 'Grumpol hit ' + target.name + ': -7 HP.', { floor: target.floor, x: target.x });
+            if (target.hp <= 0 || target.state !== 'active') {
+              alienSay(a, 'Whaaa bitch', 3);
+              visit.target = null;
+              visit.phase = 'return';
+            }
+          }
+        }
+        return;
+      }
+    }
+    if (visit.phase === 'canteen') {
+      if (alienMove(s, a, C.CANTEEN.floor, C.CANTEEN.x, dt)) {
+        visit.phase = 'eating';
+        visit.t = canteenMealDuration(s);
+        requestCanteenSeat(s, a);
+      }
+    } else if (visit.phase === 'eating') {
+      if (a.floor !== C.CANTEEN.floor) {
+        visit.phase = 'canteen';
+        visit.t = 0;
+        delete a.canteenSeat;
+      } else if (updateCanteenSeat(s, a, dt)) {
+        visit.t = Math.max(0, visit.t - dt);
+        if (visit.t === 0) { visit.phase = 'toilet'; delete a.canteenSeat; }
+      }
+    } else if (visit.phase === 'toilet') {
+      const spots = toiletLocations(s);
+      let toilet = spots[visit.toilet];
+      if (!toilet || !toiletAvailable(s, toilet.floor)) {
+        const available = spots.map((spot, index) => ({ spot, index }))
+          .filter(({ spot }) => toiletAvailable(s, spot.floor))
+          .sort((left, right) => Math.abs(left.spot.floor - a.floor) - Math.abs(right.spot.floor - a.floor));
+        if (!available.length) return;
+        visit.toilet = available[0].index;
+        toilet = available[0].spot;
+      }
+      if (alienMove(s, a, toilet.floor, toilet.x, dt) && toiletAvailable(s, toilet.floor)) {
+        visit.phase = 'using';
+        visit.t = 15;
+      }
+    } else if (visit.phase === 'using') {
+      visit.t = Math.max(0, visit.t - dt);
+      if (visit.t === 0) visit.phase = 'return';
+    } else if (visit.phase === 'return') {
+      if (!visit.paid) {
+        visit.paid = true;
+        visitorMoney(s, a);
+        if (visit.poo) {
+          startBodilyAnimation(a, 'poo');
+          emit(s, 'alienExplosion', null, { floor: a.floor, x: a.x, big: true, poo: true });
+        }
+      }
+      if (alienMove(s, a, TOP_FLOOR, INVASION_SHIP_X, dt)) {
+        visit.phase = 'pickup';
+        visit.t = 0;
+      }
+    } else if (visit.phase === 'pickup') {
+      visit.t = Math.min(4, visit.t + dt);
+      if (visit.t >= 4) a.state = 'departed';
+    }
+  }
+
   function updatePeselosaurus(s, a, dt) {
     const visit = a.pesel;
     const partner = s.invasion.aliens.find((other) => other.id === visit.partner);
@@ -13818,6 +13938,10 @@
       if (arrived) {
         visit.phase = 'pickup';
         visit.t = 0;
+        if (!visit.paid) {
+          visit.paid = true;
+          visitorMoney(s, a);
+        }
         if (visit.poo) {
           startBodilyAnimation(a, 'poo');
           emit(s, 'alienExplosion', null, { floor: a.floor, x: a.x, big: true, poo: true });
@@ -13912,7 +14036,7 @@
     }
     if (a.state === 'ko') {
       if (a.heldBy) return;
-      const cop = a.type !== 'peselosaurus' && !alienReserved(s, a) && s.crew.find((c) => c.role !== 'manager' && c.hp > 0 && !c.exhausted && c.floor === a.floor &&
+      const cop = !['peselosaurus', 'grumpol'].includes(a.type) && !alienReserved(s, a) && s.crew.find((c) => c.role !== 'manager' && c.hp > 0 && !c.exhausted && c.floor === a.floor &&
         ['idle', 'walk'].includes(c.state) && Math.abs(c.x - a.x) <= 16);
       if (cop && crewArrestAlien(s, a, cop)) return;
       a.koT -= dt;
@@ -13933,6 +14057,10 @@
         a.tf = wp.floor;
         a.tx = wp.x;
       }
+      return;
+    }
+    if (a.type === 'grumpol') {
+      updateGrumpol(s, a, dt);
       return;
     }
     if (a.type === 'peselosaurus') {
@@ -14273,6 +14401,7 @@
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     for (const a of liveAliens(s)) {
       if (a.floor !== floor || a.lift?.phase === 'riding' || Math.abs(a.x - x) > weapon.radius) continue;
+      grumpolAttacked(a, owner);
       const directHit = a.id === carrier;
       if (type === 'bomb' || directHit) {
         blastCasualty(s, a.floor, a.x, 'alien', false);
@@ -14476,6 +14605,7 @@
 
   // One patrol member shoots at 5 bullets a second; each bullet has patrolHitChance to hit and a hit ragdolls the alien.
   function patrolShootOne(s, m, target, dt) {
+    grumpolAttacked(target, m.id);
     m.firing = true;
     m.face = Math.sign(target.x - m.x) || m.face || 1;
     m.fireT = (m.fireT || 0) - dt;
@@ -14633,7 +14763,7 @@
   }
 
   const patrolLone = (s) => {
-    const live = liveAliens(s).filter((a) => a.type !== 'peselosaurus');
+    const live = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type));
     return live.length === 1 && live[0].state === 'active' && !alienNeedsRescue(s, live[0]) &&
       !['perveesaurus', 'suckodoodler'].includes(live[0].type) ? live[0] : null;
   };
@@ -14668,7 +14798,7 @@
   }
 
   function patrolAutoTargetAvailable(s, m, a) {
-    return a?.type !== 'peselosaurus' && a?.state === 'active' && a.mode !== 'drop' && a.mode !== 'surrender' && !a.fallen &&
+    return !['peselosaurus', 'grumpol'].includes(a?.type) && a?.state === 'active' && a.mode !== 'drop' && a.mode !== 'surrender' && !a.fallen &&
       a.lift?.phase !== 'riding' &&
       !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) &&
       a.floor === m.floor && Math.abs(a.x - m.x) <= T.patrolRange;
@@ -14704,7 +14834,7 @@
         m.order = { type: 'npcShoot', kind: 'incident', target: slimeyBoss(s).id, autoBoss: true };
       }
       const attacker = m.selfPreservation && m.defenseT > 0 &&
-        inv.aliens.find((a) => a.type !== 'peselosaurus' && a.id === m.defenseTarget && a.state === 'active' && a.floor === m.floor &&
+        inv.aliens.find((a) => a.type !== 'peselosaurus' && (a.type !== 'grumpol' || a.grumpol.angry) && a.id === m.defenseTarget && a.state === 'active' && a.floor === m.floor &&
           a.mode !== 'surrender' && !a.fallen && a.lift?.phase !== 'riding' &&
           !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) && Math.abs(a.x - m.x) <= 90);
       if (attacker && !m.lift && !m.aboard && m.stamina > 0 &&
@@ -14836,7 +14966,7 @@
         return;
       }
       const t = inv.aliens.find((a) => a.id === o.target);
-      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active' && o.type !== 'goto' && !o.defensive)) {
+      if (!t || !aliveAlien(t) || (p.holdFire && t.state === 'active' && !['peselosaurus', 'grumpol'].includes(t.type) && o.type !== 'goto' && !o.defensive)) {
         m.order = null;
         patrolDropHeld(s, m);
         return;
@@ -14850,6 +14980,7 @@
           m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
           return;
         }
+        grumpolAttacked(t, m.id);
         m.order = null;
         if (rnd(s) < (s.upgrades.patrolMartialArts ? 0.75 : 0.5))
           knockOutAlien(s, t, m.name + ' knocked out ' + ALIEN_NAMES[t.type] + '.');
@@ -15139,7 +15270,7 @@
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
       if (alienNeedsRescue(s, a)) return { ok: false, msg: 'Wait for the rescue team to free that alien.' };
       if (alienReserved(s, a, id)) return { ok: false, msg: 'That alien is already being moved or disposed of.' };
-      if (p.holdFire && a.state === 'active' && a.type !== 'peselosaurus') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
+      if (p.holdFire && a.state === 'active' && !['peselosaurus', 'grumpol'].includes(a.type)) return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
       if (cmd.type === 'dynamite' && a.dynamite) return { ok: false, msg: 'That alien already has dynamite attached.' };
       releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
@@ -15166,7 +15297,7 @@
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
       if (alienNeedsRescue(s, a)) return { ok: false, msg: 'Wait for the rescue team to free that alien.' };
       if (alienReserved(s, a, id)) return { ok: false, msg: 'That alien is already being moved or disposed of.' };
-      if (['shoot', 'execution', 'alienKnockout'].includes(cmd.type) && p.holdFire && a.state === 'active' && a.type !== 'peselosaurus') return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
+      if (['shoot', 'execution', 'alienKnockout'].includes(cmd.type) && p.holdFire && a.state === 'active' && !['peselosaurus', 'grumpol'].includes(a.type)) return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
       if (cmd.type === 'alienKnockout' && (a.state !== 'active' || a.fallen || a.lift ||
           ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)))
         return { ok: false, msg: 'Choose an available active alien.' };
@@ -15318,7 +15449,7 @@
       p.phase = 'gone';
       p.t = 0;
       if ((!p.retreat || !liveAliens(s).length) &&
-          !liveAliens(s).some((a) => a.type === 'peselosaurus')) inv.phase = 'done';
+          !liveAliens(s).some((a) => ['peselosaurus', 'grumpol'].includes(a.type))) inv.phase = 'done';
     }
     if (p.phase === 'gone' && !liveAliens(s).length && !slimeyBoss(s)) inv.phase = 'done';
   }
@@ -15737,7 +15868,7 @@
 
   function callAlienPolice(s) {
     const inv = s.invasion;
-    if (!inv || inv.phase === 'done' || !liveAliens(s).some((a) => a.type !== 'peselosaurus') || inv.police) return null;
+    if (!inv || inv.phase === 'done' || !liveAliens(s).some((a) => !['peselosaurus', 'grumpol'].includes(a.type)) || inv.police) return null;
     const cost = servicePrice(s, 'police');
     if (s.money < cost) return { ok: false, msg: 'Not enough money (price rounded for display: ' + formatMoney(cost) + ')' };
     s.money -= cost;
@@ -15765,7 +15896,7 @@
       return;
     }
     const officers = pol.officers.filter((o) => o.hp > 0);
-    const live = liveAliens(s).filter((a) => a.type !== 'peselosaurus');
+    const live = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type));
     if (!officers.length || !live.length) {
       if (officers.length) emit(s, 'good', 'The police have cleared the aliens and are leaving.');
       else emit(s, 'alarm', 'All the police officers were shot by aliens.');
@@ -15853,7 +15984,8 @@
   }
 
   function updateInvasion(s, dt, opts) {
-    if (!s.alienInvasionTriggered && s.day === 2 && s.minutes >= T.invasionStartSeconds * T.gameMinutesPerSecond && !opts.noIncidents) {
+    if ((!s.alienInvasionTriggered || s.grumpolBeforeInvasion) && s.day === 2 && s.minutes >= T.invasionStartSeconds * T.gameMinutesPerSecond && !opts.noIncidents) {
+      delete s.grumpolBeforeInvasion;
       startInvasion(s);
     }
     if (!opts.noIncidents) tryAlienWaves(s);
@@ -15880,7 +16012,7 @@
       return;
     }
     if (!inv.patrol && s.vale) updateCurvinoxRetaliation(s, dt);
-    if (inv.aliens.some((a) => ['doodlosaur', 'perveesaurus', 'suckodoodler', 'raperozaurus', 'peselosaurus'].includes(a.type))) {
+    if (inv.aliens.some((a) => ['doodlosaur', 'perveesaurus', 'suckodoodler', 'raperozaurus', 'peselosaurus', 'grumpol'].includes(a.type))) {
       if (inv.phase === 'landing' && inv.t >= 4) inv.phase = 'roam';
       return;
     }
@@ -16094,7 +16226,7 @@
     }
     const boss = slimeyBoss(s);
     const target = boss?.mode !== 'landing' ? boss : null;
-    const alien = !target && liveAliens(s).filter((a) => a.type !== 'peselosaurus' && a.state === 'active' && !a.lift &&
+    const alien = !target && liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type) && a.state === 'active' && !a.lift &&
       !a.hostage && !a.heldBy && !a.fallen).sort((a, b) =>
       Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0];
     const enemy = target || alien;
@@ -17574,11 +17706,19 @@
         PERV_REPLIES.includes(a.pervConversation.reply) && typeof a.pervConversation.slap === 'boolean' &&
         (a.pervConversation.stage !== 'answer' || a.pervConversation.slap))) &&
       Number.isInteger(a.floor) && a.x >= 0 && a.x <= C.WORLD_W &&
-      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'peselosaurus' ? 120 : a.type === 'raperozaurus' ? T.raperozaurusHp : a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
+      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'grumpol' ? 200 : a.type === 'peselosaurus' ? 120 : a.type === 'raperozaurus' ? T.raperozaurusHp : a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
       (a.retaliationT === undefined || Number.isFinite(a.retaliationT) && a.retaliationT >= 0) &&
       ['active', 'ko', 'dead', 'arrested', 'departed', 'hospital'].includes(a.state) && Array.isArray(a.seen) &&
       (a.state !== 'departed' || a.type === 'suckodoodler' && a.cards?.phase === 'pickup' || a.rapLeader !== undefined ||
-        a.type === 'peselosaurus' && a.pesel?.phase === 'pickup') &&
+        a.type === 'peselosaurus' && a.pesel?.phase === 'pickup' || a.type === 'grumpol' && a.grumpol?.phase === 'pickup') &&
+      (a.type === 'grumpol' ? object(a.grumpol) &&
+        ['canteen', 'eating', 'toilet', 'using', 'return', 'pickup'].includes(a.grumpol.phase) &&
+        Number.isFinite(a.grumpol.t) && a.grumpol.t >= 0 && a.grumpol.t <= C.CANTEEN.mealSeconds &&
+        Number.isInteger(a.grumpol.toilet) && a.grumpol.toilet >= -1 && a.grumpol.toilet < toiletLocations(s).length &&
+        typeof a.grumpol.angry === 'boolean' &&
+        (a.grumpol.target === null || Number.isInteger(a.grumpol.target) && s.invasion.patrol?.members.some((m) => m.id === a.grumpol.target)) &&
+        Number.isFinite(a.grumpol.shotT) && a.grumpol.shotT >= 0 && a.grumpol.shotT <= 3 &&
+        typeof a.grumpol.poo === 'boolean' && typeof a.grumpol.paid === 'boolean' : a.grumpol === undefined) &&
       (a.type === 'peselosaurus' ? object(a.pesel) &&
         ['servers', 'canteen', 'eating', 'toilet', 'using', 'return', 'pickup'].includes(a.pesel.phase) &&
         Number.isInteger(a.pesel.partner) && a.pesel.partner !== a.id &&
@@ -17588,6 +17728,7 @@
         Number.isInteger(a.pesel.toilet) && a.pesel.toilet >= -1 && a.pesel.toilet < toiletLocations(s).length &&
         Number.isFinite(a.pesel.t) && a.pesel.t >= 0 && a.pesel.t <= 90 &&
         Number.isFinite(a.pesel.quoteT) && a.pesel.quoteT >= 0 && a.pesel.quoteT <= 16 &&
+        (a.pesel.paid === undefined || typeof a.pesel.paid === 'boolean') &&
         typeof a.pesel.poo === 'boolean' && typeof a.pesel.rewarded === 'boolean' :
         a.pesel === undefined) &&
       (a.rapLeader === undefined ? a.rap === undefined && a.rapOffset === undefined && a.type !== 'raperozaurus' :
@@ -17776,6 +17917,7 @@
           (!s.lovers || s.lovers.lift !== e.id || s.lovers.phase !== 'celebrating'))) ||
         typeof s.towerEncounterTriggered !== 'boolean' ||
         typeof s.alienInvasionTriggered !== 'boolean' ||
+        (s.grumpolBeforeInvasion !== undefined && s.grumpolBeforeInvasion !== true) ||
         typeof s.curiousBusTriggered !== 'boolean' ||
         !Number.isInteger(s.alienWaveMilestone) || s.alienWaveMilestone < 0 ||
         s.alienWaveMilestone > Math.floor((s.shp + s.divineShpOffset) / T.alienWaveMilestone) ||
@@ -17788,7 +17930,7 @@
         (s.invasion !== null && (!object(s.invasion) || !s.alienInvasionTriggered || !Array.isArray(s.invasion.aliens) ||
           s.invasion.aliens.length < 1 && !(s.invasion.bossOnly === true && s.slimeyTriggered) ||
           !numbers(s.invasion, ['t', 'shipT']) || s.invasion.t < 0 || s.invasion.shipT < 0 ||
-          !['saucer', 'bus', 'macaoRocket', 'rapRocket', 'peselRocket'].includes(s.invasion.shipKind) || !Array.isArray(s.invasion.explosives) ||
+          !['saucer', 'bus', 'macaoRocket', 'rapRocket', 'peselRocket', 'grumpolRocket'].includes(s.invasion.shipKind) || !Array.isArray(s.invasion.explosives) ||
           !s.invasion.explosives.every(validExplosive) ||
           new Set(s.invasion.explosives.map((charge) => charge.id)).size !== s.invasion.explosives.length ||
           (s.invasion.police !== undefined && s.invasion.police !== null && (!object(s.invasion.police) ||
