@@ -13460,7 +13460,7 @@
       shitHappens(s, 3, 'Doodlosaur peed in a litter bin');
     } else if (q.kind === 'dispenser') {
       const d = s.dispensers[q.index];
-      if (!d.broken && rnd(s) < T.curiousDispenserBreakChance) {
+      if (!d.broken && rnd(s) < T.curiousDispenserBreakChance * (s.upgrades.dispenserBios ? 0.5 : 1)) {
         d.broken = true;
         addIncident(s, 'dispenserfault', d.floor, d.x, { dispenser: q.index });
       } else {
