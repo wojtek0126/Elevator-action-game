@@ -1459,6 +1459,7 @@
     [/^(.*) revived the children\.$/, '$1 cuci dzieci.'],
     [/^(.*) revived (.*)\.$/, '$1 cuci: $2.'],
     [/^(.*) recovered after the encounter with Drunken Santa\.$/, '$1 odzyskuje przytomność po spotkaniu z pijanym Mikołajem.'],
+    [/^(.*) recovered after the encounter with Slimey\.$/, '$1 odzyskuje przytomność po spotkaniu z Oślizgiem.'],
     [/^The Grinch stole a present! Children are crying on floor (.+)\.$/, 'Grinch ukradł prezent! Dzieci płaczą na piętrze $1.'],
     [/^(.*) is unhappy about the dirty WC!$/, '$1 jest niezadowolony z brudnej toalety!'],
     [/^(.*) left poo skidmarks after using the dirty WC!$/, '$1 zostawia smugi kupy po skorzystaniu z brudnej toalety!'],

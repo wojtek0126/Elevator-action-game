@@ -2624,7 +2624,10 @@
       }
       if (heldHostage(s, p.id)) continue;
       if (p.blastDead) continue;
-      if (p.blastRagT > 0) p.blastRagT = Math.max(0, p.blastRagT - dt);
+      if (p.blastRagT > 0) {
+        p.blastRagT = Math.max(0, p.blastRagT - dt);
+        if (!p.blastRagT && !kd.animal) delete p.blastRagT;
+      }
       if (p.blastKoT > 0) {
         p.blastKoT = Math.max(0, p.blastKoT - dt);
         if (!p.blastKoT) delete p.blastKoT;
@@ -2715,6 +2718,7 @@
             p.knockoutCause === 'patrol' ? p.name + ' recovered from the Star Patrol knockout.' :
             p.knockoutCause === 'manager' ? p.name + ' recovered from the manager’s knockout.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
+            p.knockoutCause === 'slimey' ? p.name + ' recovered after the encounter with Slimey.' :
             p.name + ' recovered after the encounter with Daniel S.');
           delete p.knockoutCause;
         }
@@ -15833,8 +15837,14 @@
       emit(s, 'alienExplosion', null, { floor: grenade.floor, x: grenade.x, big: true });
       const blast = { floor: grenade.floor };
       for (const actor of slimeyTargets(s, blast)) {
-        if (Math.abs(actor.x - grenade.x) <= T.slimeyGrenadeRadius)
-          slimeyDamageActor(s, actor, T.slimeyGrenadeDamage, true);
+        if (Math.abs(actor.x - grenade.x) > T.slimeyGrenadeRadius) continue;
+        slimeyDamageActor(s, actor, T.slimeyGrenadeDamage, true);
+        if (s.people.includes(actor) && actor.hp > 0 && actor.state !== 'injured') {
+          delete actor.ratFleeT;
+          delete actor.ratFleeX;
+          knockOutPerson(s, actor, 'slimey');
+          actor.blastRagT = 0.6;
+        }
       }
     }
     const boss = slimeyBoss(s);
@@ -16762,7 +16772,7 @@
         (p.state !== 'visitorSpot' || Number.isFinite(p.staffTimer))) &&
       (p.milestoneVisit === undefined || (p.kind === 'drugvisitor' && p.milestoneVisit === true && s.streetVisitorMilestone > 0)) &&
       (p.blastKoT === undefined || (C.PERSON_KINDS[p.kind]?.animal && Number.isFinite(p.blastKoT) && p.blastKoT > 0 && p.blastKoT <= 3 && !p.blastDead)) &&
-      (p.blastRagT === undefined || (C.PERSON_KINDS[p.kind]?.animal && Number.isFinite(p.blastRagT) && p.blastRagT >= 0 && p.blastRagT <= 0.6)) &&
+      (p.blastRagT === undefined || (Number.isFinite(p.blastRagT) && p.blastRagT >= 0 && p.blastRagT <= 0.6)) &&
       (p.blastDead === undefined || (p.blastDead === true && C.PERSON_KINDS[p.kind]?.animal &&
         s.incidents.some((inc) => inc.type === 'petcorpse' && inc.animalId === p.id))) &&
       (p.kind === 'celebrity' ? typeof p.carryingBag === 'boolean' : p.carryingBag === undefined) &&

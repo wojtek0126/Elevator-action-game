@@ -118,6 +118,60 @@ test('poo grenade expires at three seconds and hits at exactly two tiles, not ou
   assert.equal(s.slimeyGrenades.length, 0);
 });
 
+test('poo grenade knocks out surviving visitors with a saved ragdoll, but preserves lethal injury', () => {
+  const { s, boss } = setup();
+  boss.floor = 10;
+  const hit = sim.spawnPerson(s, 4, 0, 'regular');
+  const lethal = sim.spawnPerson(s, 4, 0, 'regular');
+  const safe = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(hit, { floor: 4, x: 200, state: 'waiting' });
+  Object.assign(lethal, { floor: 4, x: 205, state: 'waiting', hp: 30 });
+  Object.assign(safe, { floor: 4, x: 233, state: 'waiting' });
+  s.slimeyGrenades.push({ id: s.nextId++, floor: 4, x: 200, remaining: 0.05 });
+  tick(s, 0.05);
+  assert.equal(hit.hp, 70);
+  assert.equal(hit.state, 'knockedOut');
+  assert.equal(hit.knockoutCause, 'slimey');
+  assert.ok(hit.blastRagT > 0);
+  assert.equal(lethal.state, 'injured');
+  assert.equal(safe.state, 'waiting');
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.ok(loaded.people.find((p) => p.id === hit.id).blastRagT > 0);
+  tick(s, 0.7);
+  tick(loaded, 0.7);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+  assert.equal(hit.blastRagT, undefined);
+  tick(s, 30);
+  assert.notEqual(hit.state, 'knockedOut');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Slimey shows damage at half health and distress at one fifth, including after healing', () => {
+  const previous = globalThis.document;
+  const colors = [];
+  function context() {
+    return new Proxy({
+      fillRect() { colors.push(this.fillStyle); },
+      createRadialGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+  }
+  globalThis.document = { createElement: () => ({ getContext: () => context() }) };
+  try {
+    const { s, boss } = setup();
+    const renderer = globalThis.KOE.render.create({ width: 800, height: 600, getContext: () => context() });
+    for (const [hp, hurt, distressed] of [[501, false, false], [500, true, false],
+      [201, true, false], [200, true, true], [600, false, false]]) {
+      boss.hp = hp;
+      colors.length = 0;
+      renderer.draw(s, 0, 0);
+      assert.equal(colors.includes('#6d4933'), hurt);
+      assert.equal(colors.includes('#673d30'), distressed);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 test('Patrol returns a live grenade for instant 300 HP, rejects late and distant returns', () => {
   const { s, boss } = setup();
   const member = patrol(s, boss);
