@@ -1,0 +1,323 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+require('../js/locale.js');
+require('../js/render.js');
+const { sim, config, locale } = globalThis.KOE;
+const quiet = { noPeople: true, noIncidents: true };
+const tick = (s, dt) => sim.advance(s, dt, quiet);
+
+function setup() {
+  const s = sim.createState(721);
+  s.day = 7;
+  s.money = 100000;
+  s.valeUnlocked = true;
+  s.slimeyTriggered = true;
+  s.holidayRollDay = 7;
+  s.porkArrivalDay = 7;
+  s.crew.forEach((c) => Object.assign(c, { floor: 0, x: 50, state: 'idle', goal: null }));
+  const boss = sim.addIncident(s, 'slimey', 4, 200, { mode: 'inspecting', targetX: 340, laserT: 10 });
+  return { s, boss, manager: s.crew[0] };
+}
+
+function patrol(s, boss) {
+  s.upgrades.starPatrol = true;
+  assert.equal(sim.callStarPatrol(s, s.crew[0].id).ok, true);
+  s.invasion.patrol.phase = 'hunt';
+  s.invasion.patrol.members.forEach((m) => Object.assign(m, {
+    floor: boss.floor, x: boss.x - 20, autoAttack: false, order: null,
+  }));
+  return s.invasion.patrol.members[0];
+}
+
+test('Slimey arrives exactly halfway through shift seven, once, with 1000 HP', () => {
+  const s = sim.createState(722);
+  s.day = 7;
+  s.holidayRollDay = s.porkArrivalDay = 7;
+  s.minutes = config.TUNING.shiftMinutes / 2 - 0.2;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.incidents.some((i) => i.type === 'slimey'), false);
+  sim.advance(s, 0.05, { noPeople: true });
+  const boss = s.incidents.find((i) => i.type === 'slimey');
+  assert.equal(boss.hp, 1000);
+  assert.equal(boss.floor, config.FLOORS - 1);
+  assert.equal(boss.mode, 'landing');
+  tick(s, 4);
+  assert.equal(boss.mode, 'inspecting');
+  assert.equal(s.incidents.filter((i) => i.type === 'slimey').length, 1);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('boss walks down floors, eats at the canteen, roams and leaves cleanable poo', () => {
+  const { s, boss } = setup();
+  Object.assign(boss, { x: sim.STAIRS_CX, targetX: sim.STAIRS_CX, stairsT: config.TUNING.stairsSecondsPerFloor * 1.5 - 0.05 });
+  tick(s, 0.1);
+  assert.equal(boss.floor, 3);
+  Object.assign(boss, { floor: 0, x: sim.STAIRS_CX, targetX: sim.STAIRS_CX, stairsT: config.TUNING.stairsSecondsPerFloor * 1.5 - 0.05 });
+  tick(s, 0.1);
+  assert.equal(boss.mode, 'canteen');
+  Object.assign(boss, { floor: config.CANTEEN.floor, x: config.CANTEEN.x });
+  tick(s, 0.1);
+  assert.equal(boss.mode, 'eating');
+  tick(s, config.CANTEEN.mealSeconds);
+  assert.equal(boss.mode, 'roaming');
+  assert.ok(s.incidents.some((i) => i.type === 'mess' && i.kind === 'alien poo'));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('close visitors and staff are knocked out, recover, and cannot work while unconscious', () => {
+  const { s, boss } = setup();
+  const person = sim.spawnPerson(s, boss.floor, 0, 'regular');
+  Object.assign(person, { floor: boss.floor, x: boss.x, state: 'waiting' });
+  tick(s, 0.05);
+  assert.equal(person.state, 'knockedOut');
+  assert.equal(person.knockoutCause, 'slimey');
+  const worker = s.crew[1];
+  Object.assign(worker, { floor: boss.floor, x: boss.x, state: 'idle' });
+  boss.meleeT = 0;
+  tick(s, 0.05);
+  assert.ok(worker.slimeyKnockoutT > 0);
+  assert.equal(sim.commandCrew(s, worker.id, 2, 100), false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  boss.floor = 8;
+  tick(s, 30.1);
+  assert.equal(worker.slimeyKnockoutT, undefined);
+  assert.notEqual(person.state, 'knockedOut');
+});
+
+test('hunger starts strictly below half health, visitors flee, and a catch restores 100 HP', () => {
+  const { s, boss } = setup();
+  boss.hp = 500;
+  const person = sim.spawnPerson(s, boss.floor, 0, 'regular');
+  Object.assign(person, { floor: boss.floor, x: boss.x + 50, state: 'waiting' });
+  tick(s, 0.05);
+  assert.ok(person.ratFleeT > 0);
+  assert.ok(s.people.includes(person));
+  boss.hp = 499;
+  Object.assign(person, { x: boss.x, ratFleeT: 0, state: 'waiting' });
+  boss.meleeT = 0;
+  tick(s, 0.05);
+  assert.equal(boss.hp, 599);
+  assert.equal(s.people.includes(person), false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('poo grenade expires at three seconds and hits at exactly two tiles, not outside', () => {
+  const { s, boss } = setup();
+  boss.floor = 10;
+  const hit = s.crew[1], safe = s.crew[3];
+  Object.assign(hit, { floor: 4, x: 232 });
+  Object.assign(safe, { floor: 4, x: 232.1 });
+  s.slimeyGrenades.push({ id: s.nextId++, floor: 4, x: 200, remaining: 3 });
+  tick(s, 2.95);
+  assert.equal(hit.hp, 100);
+  tick(s, 0.1);
+  assert.equal(hit.hp, 70);
+  assert.equal(safe.hp, 100);
+  assert.equal(s.slimeyGrenades.length, 0);
+});
+
+test('Patrol returns a live grenade for instant 300 HP, rejects late and distant returns', () => {
+  const { s, boss } = setup();
+  const member = patrol(s, boss);
+  const grenade = { id: s.nextId++, floor: member.floor, x: member.x + 12, remaining: 3 };
+  s.slimeyGrenades.push(grenade);
+  member.x -= 0.1;
+  assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, false);
+  member.x += 0.1;
+  assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, true);
+  assert.equal(boss.hp, 700);
+  assert.equal(s.slimeyGrenades.length, 0);
+  assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, false);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Star Patrol can shoot the boss without a normal invasion, and cannot knock him out', () => {
+  const { s, boss } = setup();
+  const member = patrol(s, boss);
+  assert.equal(sim.patrolCommand(s, member.id, { type: 'npcKnockout', kind: 'incident', target: boss.id }).ok, false);
+  assert.equal(sim.patrolCommand(s, member.id, { type: 'npcShoot', kind: 'incident', target: boss.id }).ok, true);
+  tick(s, 4);
+  assert.ok(boss.hp < 1000);
+  assert.equal(s.invasion.patrol.phase, 'hunt');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('failed patrol calls preserve state and disabling auto attack stops automatic boss pursuit', () => {
+  const { s, boss } = setup();
+  s.upgrades.starPatrol = true;
+  s.money = 0;
+  const before = sim.serialize(s);
+  assert.equal(sim.callStarPatrol(s, s.crew[0].id).ok, false);
+  assert.equal(sim.serialize(s), before);
+  s.money = 10000;
+  sim.callStarPatrol(s, s.crew[0].id);
+  s.invasion.patrol.phase = 'hunt';
+  const m = s.invasion.patrol.members[0];
+  Object.assign(m, { floor: boss.floor, x: boss.x - 20 });
+  tick(s, 0.05);
+  assert.equal(m.order.autoBoss, true);
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'autoAttack', enabled: false }).ok, true);
+  assert.equal(m.order, null);
+});
+
+test('police shoot Slimey for three damage rather than resolving him by arrest', () => {
+  const { s, boss } = setup();
+  assert.equal(sim.callService(s, 'police').ok, true);
+  const officer = s.responders.find((r) => r.kind === 'police');
+  Object.assign(officer, { phase: 'work', floor: boss.floor, x: boss.x - 20 });
+  tick(s, 5);
+  assert.ok(boss.hp < 1000);
+  assert.equal((1000 - boss.hp) % 3, 0);
+  assert.ok(s.incidents.includes(boss));
+  assert.notEqual(officer.phase, 'escort');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Marcus costs $1000 once a shift, leaves after boss defeat, and later stays until shift end', () => {
+  const { s, boss, manager } = setup();
+  s.valeUnlocked = false;
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, false);
+  s.valeUnlocked = true;
+  const before = s.money;
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  assert.equal(s.money, before - 1000);
+  assert.equal(s.vale.floor, 0);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, false);
+  const member = patrol(s, boss);
+  boss.hp = 300;
+  s.slimeyGrenades.push({ id: s.nextId++, floor: member.floor, x: member.x, remaining: 3 });
+  assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, true);
+  assert.equal(s.slimeyDefeated, true);
+  assert.equal(s.vale.phase, 'leaving');
+  tick(s, 0.1);
+  assert.equal(s.vale, null);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, false);
+  sim.nextDay(s);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  tick(s, 5);
+  assert.equal(s.vale.phase, 'hiding');
+  assert.equal(s.vale.floor, config.STAFF_HIDEOUT_FLOOR);
+  assert.equal(s.vale.x, config.STAFF_HIDEOUT_X);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  s.minutes = config.TUNING.shiftMinutes - 0.1;
+  tick(s, 0.1);
+  assert.equal(s.vale, null);
+});
+
+test('Vale rolls reduce grenade damage by 80% for six stamina and rockets deal 100 direct damage', () => {
+  const { s, boss, manager } = setup();
+  assert.equal(sim.buyUpgrade(s, 'valeRocket').ok, false);
+  assert.equal(sim.buyUpgrade(s, 'valeRolls').ok, true);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  const m = s.vale;
+  Object.assign(m, { floor: boss.floor, x: boss.x - 20 });
+  s.slimeyGrenades.push({ id: s.nextId++, floor: m.floor, x: m.x, remaining: 0.05 });
+  tick(s, 0.05);
+  assert.equal(m.hp, 194);
+  assert.equal(m.stamina, 194);
+  assert.ok(m.rollT > 0);
+  assert.equal(sim.buyUpgrade(s, 'valeRocket').ok, true);
+  m.rocketT = 0;
+  tick(s, 0.05);
+  assert.equal(m.rockets.length, 1);
+  const hp = boss.hp;
+  const loaded = sim.deserialize(sim.serialize(s));
+  tick(s, 0.65);
+  tick(loaded, 0.65);
+  assert.equal(boss.hp, hp - 100);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+});
+
+test('new save fields migrate and corrupt boss, grenade and Vale values are rejected', () => {
+  const { s } = setup();
+  const old = JSON.parse(sim.serialize(sim.createState(720)));
+  for (const key of ['slimeyTriggered', 'slimeyDefeated', 'slimeyGrenades', 'valeUnlocked', 'valeCallDay', 'vale']) delete old[key];
+  assert.equal(sim.deserialize(JSON.stringify(old)).vale, null);
+  for (const mutate of [
+    (save) => { save.incidents.find((i) => i.type === 'slimey').hp = 1001; },
+    (save) => { save.slimeyGrenades = [{ id: 1, floor: 4, x: 200, remaining: 4 }]; },
+    (save) => { save.vale = { hp: 999 }; },
+  ]) {
+    const invalid = JSON.parse(sim.serialize(s));
+    mutate(invalid);
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
+  }
+  locale.setLanguage('pl');
+  assert.equal(locale.t('Slimey'), 'Oślizg');
+  locale.setLanguage('en');
+  assert.equal(locale.t('Slimey'), 'Slimey');
+});
+
+test('laser has slightly longer reach, 1–3 shots/second and 15% accuracy for exactly 15 damage', () => {
+  const { s, boss } = setup();
+  const worker = s.crew[3];
+  Object.assign(worker, { floor: boss.floor, x: boss.x + config.TUNING.slimeyLaserRange, state: 'idle' });
+  boss.mode = 'eating';
+  let hits = 0;
+  const rates = new Set();
+  for (let i = 0; i < 600; i++) {
+    boss.laserT = 0;
+    worker.hp = 100;
+    sim.step(s, 0, quiet);
+    rates.add(Math.round(1 / boss.laserT));
+    assert.ok([100, 85].includes(worker.hp));
+    if (worker.hp === 85) hits++;
+  }
+  assert.deepEqual([...rates].sort(), [1, 2, 3]);
+  assert.ok(hits > 60 && hits < 120, 'seeded hit rate should remain close to 15%');
+  assert.ok(config.TUNING.slimeyLaserRange > config.TUNING.patrolRange);
+  boss.beam = null;
+  boss.laserT = 0;
+  worker.x += 0.1;
+  sim.step(s, 0, quiet);
+  assert.equal(boss.beam, null);
+});
+
+test('Vale ducks about 75% of incoming shots, spending one stamina per attempt, never without stamina', () => {
+  const { s, boss, manager } = setup();
+  sim.callMarcusVale(s, manager.id);
+  const m = s.vale;
+  Object.assign(m, { floor: boss.floor, x: boss.x - 40 });
+  boss.mode = 'eating';
+  let ducks = 0;
+  for (let i = 0; i < 600; i++) {
+    Object.assign(m, { hp: 200, stamina: 200, duckT: 0, fireT: 1000 });
+    boss.laserT = 0;
+    sim.step(s, 0, quiet);
+    assert.equal(m.stamina, 199);
+    if (m.duckT > 0) ducks++;
+  }
+  assert.ok(ducks > 400 && ducks < 500, 'seeded duck rate should remain close to 75%');
+  Object.assign(m, { stamina: 0, duckT: 0 });
+  boss.laserT = 0;
+  sim.step(s, 0, quiet);
+  assert.equal(m.duckT, 0);
+});
+
+test('normal aliens return fire at Vale and his passive dodge works without Star Patrol', () => {
+  const s = sim.createState(723);
+  s.day = 2;
+  s.holidayRollDay = 2;
+  s.minutes = config.TUNING.invasionStartSeconds * config.TUNING.gameMinutesPerSecond;
+  sim.step(s, 0, { noPeople: true });
+  s.valeUnlocked = true;
+  s.money = 10000;
+  sim.callMarcusVale(s, s.crew[0].id);
+  const alien = s.invasion.aliens.find((a) => a.type === 'curvinox');
+  s.invasion.aliens.filter((a) => a !== alien).forEach((a) => Object.assign(a, { state: 'ko', koT: 30 }));
+  Object.assign(alien, { floor: 4, x: 200, state: 'active', mode: 'wander', tf: 4, tx: 200 });
+  const m = s.vale;
+  Object.assign(m, { floor: 4, x: 180, fireT: 1000, target: alien.id });
+  let dodged = false;
+  for (let i = 0; i < 50; i++) {
+    alien.retaliationT = config.TUNING.curvinoxRetaliationInterval;
+    m.duckT = 0;
+    sim.step(s, 0, quiet);
+    dodged ||= m.duckT > 0;
+  }
+  assert.equal(s.invasion.patrol, null);
+  assert.ok(m.stamina < 200);
+  assert.equal(dodged, true);
+});

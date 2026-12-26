@@ -1234,7 +1234,7 @@
       face: c.face, profile: c.state === 'walk' || c.state === 'stairs' || c.burning,
       stairs: c.state === 'stairs',
       walk: c.state === 'stairs' ? t * 20 + c.id : c.burning && (c.fireHero || 0) < 4 ? t * 32 + c.id : c.state === 'walk' ? c.x : 0,
-      lying: c.state === 'down', sitting: c.dumpSitT > 0 && c.state === 'idle' || c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
+      lying: c.state === 'down' || c.slimeyKnockoutT > 0, sitting: c.dumpSitT > 0 && c.state === 'idle' || c.state === 'chatting' || c.state === 'seated' || c.state === 'meal' && canteenSeated(c) }, ROLE_STYLE[c.role]);
     const look = [c.id % 4, c.id % 5, 0];
     if (c.state === 'down') {
       drawFalling(ctx, c.x, y, knockoutAge,
@@ -1906,7 +1906,16 @@
       }
     }
 
+    const returnedPoo = [];
+    function addSlimeyReturn(ev) {
+      returnedPoo.push({ ...ev, age: 0 });
+    }
+
     function draw(s, t, dt) {
+      for (let i = returnedPoo.length - 1; i >= 0; i--) {
+        returnedPoo[i].age += dt;
+        if (returnedPoo[i].age >= 0.6) returnedPoo.splice(i, 1);
+      }
       const language = KOE.locale ? KOE.locale.getLanguage() : null;
       if (!staticLayer || staticLanguage !== language) {
         staticLayer = buildStatic();
@@ -2608,6 +2617,7 @@
       drawSlaps(w, dt);
       drawGore(w, dt);
       drawInvasion(w, s, t);
+      drawSlimeyEncounter(w, s, t);
       drawSpaceAmbulance(w, s, t);
       // incident icons + bars (top layer)
       s.incidents.forEach((inc) => drawIncidentTop(w, s, inc, t));
@@ -3572,6 +3582,73 @@
       if (amb.quote) alienBubble(g, x, y - 43, amb.quote, '#286475');
     }
 
+    function drawSlimeyEncounter(g, s, t) {
+      for (const flight of returnedPoo) {
+        const progress = flight.age / 0.6;
+        const x = flight.fromX + (flight.x - flight.fromX) * progress;
+        const y = feetY(flight.fromFloor) + (feetY(flight.floor) - feetY(flight.fromFloor)) * progress -
+          10 - Math.sin(progress * Math.PI) * 18;
+        px(g, x - 6, y - 3, 12, 6, '#785b35');
+        px(g, x - 3, y - 5, 6, 3, '#a5ad60');
+      }
+      const boss = s.incidents.find((inc) => inc.type === 'slimey');
+      if (boss && boss.age < 12) {
+        const lift = boss.age < 4 ? (1 - boss.age / 4) * 90 : boss.age > 8 ? (boss.age - 8) * 24 : 0;
+        const x = 340, y = feetY(C.FLOORS - 1) - 24 - lift;
+        px(g, x - 25, y - 48, 50, 43, '#766950');
+        px(g, x - 24, y - 48, 48, 4, '#b3a18a');
+        px(g, x - 24, y - 9, 48, 4, '#484943');
+        px(g, x - 23, y - 35, 46, 19, '#997941');
+        text(g, 'SAUSAGE', x - 20, y - 30, '#e2d7b1');
+        for (let i = 0; i < 7; i++) {
+          px(g, x - 20 + i * 6, y - 42 + i % 3 * 9, 3, 4, '#7e3f28');
+          px(g, x - 20 + i * 6, y - 6, 3, 3, '#292c2b');
+        }
+        for (const side of [-1, 1]) {
+          px(g, x + side * 23 - 3, y - 17, 7, 16, '#333c40');
+          px(g, x + side * 23 - 2, y - 1, 5, 7 + Math.floor(t * 20) % 7, '#ed792c');
+          px(g, x + side * 23 - 1, y - 1, 3, 5, '#ffe17c');
+        }
+      }
+      for (const grenade of s.slimeyGrenades || []) {
+        const y = feetY(grenade.floor), x = grenade.x;
+        px(g, x - 8, y - 4, 16, 4, '#573e29');
+        px(g, x - 5, y - 8, 10, 4, '#85683d');
+        px(g, x - 2, y - 11, 4, 3, '#aac16b');
+        text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 20, '#ffb96b');
+      }
+      const m = s.vale;
+      if (m && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {
+        const y = feetY(m.floor), x = m.x;
+        g.save();
+        if (m.rollT > 0) {
+          g.translate(x, y - 5);
+          g.rotate((1 - m.rollT / 0.6) * Math.PI * 2);
+          g.translate(-x, -(y - 5));
+        }
+        const headY = drawHuman(g, x, y + (m.duckT > 0 ? 4 : 0), [0, 0, 0], 'm', {
+          shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
+          face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
+        });
+        px(g, x + m.face * 4 - 3, y - 8, s.upgrades.valeRocket ? 12 : 6, s.upgrades.valeRocket ? 4 : 2, '#384341');
+        g.restore();
+        bar(g, x - 7, headY - 7, 14, m.hp / 200, '#66bb6a');
+        if (m.beam?.t > 0) px(g, Math.min(x, m.beam.x), y - 7, Math.abs(m.beam.x - x), 1, '#ffe27a');
+        for (const rocket of m.rockets) {
+          const progress = 1 - rocket.remaining / 0.6;
+          const rx = rocket.fromX + (rocket.x - rocket.fromX) * progress;
+          const ry = feetY(rocket.floor) - 9;
+          px(g, rx - 4, ry - 2, 8, 4, '#78806b');
+          px(g, rx + Math.sign(rocket.x - rocket.fromX) * 5, ry - 1, 2, 2, '#e3d4a7');
+          px(g, rx - Math.sign(rocket.x - rocket.fromX) * 9, ry - 1, 5, 2, '#ffb44a');
+        }
+      }
+      for (const officer of s.responders.filter((r) => r.kind === 'police' && r.beam?.t > 0)) {
+        px(g, Math.min(officer.x, officer.beam.x), feetY(officer.floor) - 7,
+          Math.abs(officer.beam.x - officer.x), 1, '#ffe27a');
+      }
+    }
+
     function drawInvasion(g, s, t) {
       const inv = s.invasion;
       if (!inv || inv.phase === 'done' && !inv.patrol) return;
@@ -3963,6 +4040,38 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.type === 'slimey') {
+        if (inc.mode === 'landing') return;
+        g.save();
+        g.translate(Math.round(inc.x), feetY(inc.floor));
+        g.scale(0.8, 0.8);
+        const x = 0, y = 0, f = inc.face || -1;
+        const stride = inc.mode === 'eating' ? 0 : Math.floor(t * 3) % 2;
+        px(g, x - 9, y - 4 + stride, 7, 4 - stride, '#323e23');
+        px(g, x + 3, y - 4 - stride, 7, 4 + stride, '#323e23');
+        px(g, x - 12, y - 15, 24, 12, '#78823e');
+        px(g, x - 10, y - 14, 20, 8, '#9a9d4c');
+        px(g, x - 8, y - 21, 17, 9, '#829443');
+        px(g, x - 5, y - 19, 3, 2, '#f2df86');
+        px(g, x + 3, y - 19, 3, 2, '#f2df86');
+        px(g, x - 4, y - 19, 1, 2, '#b73329');
+        px(g, x + 4, y - 19, 1, 2, '#b73329');
+        px(g, x - 6, y - 15, 13, 2, '#303822');
+        px(g, x - 4, y - 15, 2, 1, '#e6dc9c');
+        px(g, x + 3, y - 15, 2, 1, '#e6dc9c');
+        px(g, x + f * 12 - 2, y - 12, 5, 7, '#697d32');
+        for (let i = 0; i < 5; i++) px(g, x - 9 + i * 4, y - 11 + i % 3, 2, 2, '#576328');
+        if (inc.mode === 'eating') {
+          px(g, x + f * 10 - 3, y - 14, 6, 3, '#b68a4b');
+        }
+        bar(g, x - 14, y - 28, 28, inc.hp / 1000, '#ce4739');
+        g.restore();
+        if (inc.beam?.t > 0) {
+          px(g, Math.min(inc.x, inc.beam.x), feetY(inc.floor) - 9, Math.abs(inc.beam.x - inc.x), 2, '#e7434d');
+          px(g, Math.min(inc.x, inc.beam.x), feetY(inc.floor) - 9, Math.abs(inc.beam.x - inc.x), 1, '#ffecb0');
+        }
+        return;
+      }
       if (inc.porkShaft) {
         const floor = KOE.sim.porkShaftFloor(inc.porkShaft.t);
         const y = feetY(floor);
@@ -4804,7 +4913,7 @@
       if (c.buff > 0 && Math.floor(t * 8) % 2) px(g, x - 4, y - 3, 1, 1, '#ffeb3b');
     }
 
-    return { canvas, view, resize, draw, setQuality, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, addAlienExplosion, clampView, feetY, alienLine, patrolLine };
+    return { canvas, view, resize, draw, setQuality, screenToWorld, worldToScreen, floorAt, focusFloor, focusCrew, focusElevator, focusGameOver, addFloat, addAnimalCatch, addCrossover, addScuffle, addSlap, addBlood, addAlienExplosion, addSlimeyReturn, clampView, feetY, alienLine, patrolLine };
   }
 
   KOE.render = { create, feetY, floorTop, cabTop, emoji };

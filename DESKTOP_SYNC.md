@@ -1,0 +1,198 @@
+# Web-to-desktop agent handoff
+
+Source: `wojtek0126/Elevator-action-game`.
+Target: `wojtek0126/Elevator-king-desktop`.
+Desktop task: https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1
+
+This document is for that task's agents and future synchronization work. The
+desktop task remains independent: no desktop files, builds or releases were
+changed by this handoff. Do not assume its current branch, code layout or last
+synced revision; inspect the desktop checkout before applying a patch.
+
+## Source ledger
+
+| Source revision | Feature | Source status | Desktop status |
+| --- | --- | --- | --- |
+| `5f5a271` | Elevator tuning crew reserves an empty cabin, brings it to the lobby, excludes all boarding and services it for four simulation seconds. | Published web commit. | Not verified here. |
+| `3488fb9` | Individual Bug Expert and Rat Catcher training, automatic supply purchase and treatment, tiers I/II/III with 2/3/5 charges; tier III handles empty elevator infestations. | Published web commit. | Not verified here. |
+| `90b6e29` | Staff remain at dispensers while the item menu is open; selection, dismissal or interruption releases them; concurrent visitors queue. | Published web commit. | Not verified here. |
+| `f39f025` | Bug Patrol II/III and Rodent Control II/III send two/three agents to handle separate nearby infestations, retaining one call fee and the existing visit duration. | Published web commit; includes the preceding changes in its history. | Not verified here. |
+| `8f2b5e2` | Slimey/Oślizg, Marcus Vale service and training, related visuals, UI, localization and save validation. | Feature commit on `feat/slimey-boss`; not deployed by this task. | Not verified here. |
+
+The published baseline for the boss feature is `f39f025`. A source revision being
+published or deployed does **not** mean the desktop edition already contains it.
+The exact boss implementation SHA is
+`8f2b5e208afb5489f4174c1c6095fbb40b0e7304`; this handoff is a later documentation
+commit on the same branch.
+When the desktop agent ports a row, record its exact source SHA, desktop SHA,
+checks performed and release tag, if released. Use `not released` otherwise.
+Keep these facts separate from assumptions about the task's progress.
+
+## Safe incremental port
+
+1. In the desktop repository, read its applicable agent instructions and inspect
+   the working tree, existing features, entry point, runtime and packaging.
+   Preserve work already owned by the desktop task.
+2. Fetch the web repository into a separate named remote or a separate checkout.
+   Identify the desktop's last verified source SHA; compare from that SHA, not
+   simply from whichever web branch happens to be checked out.
+3. Inspect each coherent feature's full diff, including tests, HTML IDs,
+   translations and save changes. If the desktop game still shares these source
+   files, apply the feature diff; otherwise adapt the same state machines and
+   contracts to its layout. Do not blindly overwrite desktop files.
+4. Port the core, renderer, controls, localization and save changes together.
+   Keep existing desktop resolution improvements, sprites, intro/title screens,
+   native window controls, bundled assets and packaging.
+5. Run the relevant source tests against the desktop implementation, adapting
+   imports and the browser fixture to the desktop entry point if necessary.
+   Exercise the feature in the desktop runtime, including an older save.
+6. Record the verified source and desktop SHAs in the ledger. Build/release only
+   through the desktop repository's own documented process; a web Pages deploy
+   is not a desktop build.
+
+Example read-only comparison, **from the desktop checkout after its own
+instructions have been read**:
+
+```sh
+git remote add web-source https://github.com/wojtek0126/Elevator-action-game.git
+git fetch web-source main feat/slimey-boss
+git rev-parse web-source/feat/slimey-boss
+git diff f39f025..8f2b5e208afb5489f4174c1c6095fbb40b0e7304 -- \
+  js/config.js js/sim.js js/render.js js/app.js js/locale.js index.html \
+  tests/slimey.test.js tests/patrol-ui.test.js README.md
+```
+
+If `web-source` already exists, inspect its URL rather than adding it again.
+The example baseline covers the boss feature only: older unsynced features need
+their own comparison. Record the resolved branch SHA before applying anything,
+since a branch can move.
+
+## Porting map
+
+| Web location | What must travel with the feature |
+| --- | --- |
+| `js/config.js` | Incident/service definitions, upgrade dependencies, prices and combat constants. Police must handle `slimey`. |
+| `js/sim.js` | `updateSlimey`, `slimeyBoss`, `damageSlimey`, `defeatSlimey`, `returnSlimeyGrenade`, `callMarcusVale`, `updateMarcusVale`, `slimeyDamageActor`; integration with police, Patrol, alien retaliation, shift transitions and save validation. |
+| `js/render.js` | `drawSlimeyEncounter`, the `slimey` ground sprite, staff knockout pose, sausage-can rocket, grenade fuse, returned-grenade flight, Vale duck/roll poses, launcher/projectile and shared explosion effects. |
+| `js/app.js` | Manager call availability and handler, Vale's roster status, Patrol grenade-return buttons, boss shooting menu, HP display, training locks, translated statuses and `slimeyReturn` event handling. |
+| `js/locale.js` | English `Slimey` / Polish `Oślizg`, action/status/error text, training and event translations. Preserve Unicode names. |
+| `index.html` | `#call-marcus-vale` and the matching script cache versions. Adapt to desktop markup instead of replacing its whole entry point. |
+| `tests/slimey.test.js` | Trigger timing, movement/meal, combat thresholds, hunger, grenade return, service lifecycle, training, older saves and malformed-save rejection. |
+| `tests/patrol-ui.test.js` | Manager call and grenade-return browser exercise; Special Forces now includes the two Vale improvements. |
+
+The web edition uses classic scripts, no package manifest/build step and no new
+dependencies for this feature. Keep load order: config, locale, simulation,
+renderer, performance, application. Adapt relative paths to the desktop runtime.
+The boss art is procedural in the renderer; there are no new image files to copy.
+
+## Boss behavior contract
+
+- Once per campaign, at `day === 7` and `minutes >= shiftMinutes / 2`. The web
+  shift is 1,440 game minutes, so this is minute 720, **not** seven floors or
+  seven real minutes. Spawn on the roof, four-second landing, then slow descent.
+- Name: **Slimey** in English, **Oślizg** in Polish. Santa-height, twice the
+  body width, ugly green alien; huge rusty sausage-can rocket with engines.
+- Maximum 1,000 HP. Inspect each floor down to the lobby, visit the floor-two
+  canteen, eat, then roam using stairs rather than teleporting.
+- Knock out exposed people and crew for 30 seconds; no work or new staff orders
+  during the knockout. Leave cleanable `mess` incidents with `kind: 'alien poo'`.
+- Laser range 48 world pixels, 1-3 shots/second, 15% accuracy, 15 HP per hit.
+  The Patrol firing range is 40 pixels. Preserve world-coordinate ranges when
+  changing desktop display scale or resolution.
+- Poo grenade: three-second fuse, 30 HP, 32-pixel/two-tile radius. A living,
+  available Patrol member within 12 pixels can return it through their Crew
+  card for **immediate 300 boss damage**. Remove the grenade so it cannot also
+  explode or be returned twice.
+- Police shoot rather than arrest/auto-resolve this incident: 3 HP on a hit,
+  60% accuracy. Patrol can shoot the boss without an ordinary invasion; ordinary
+  last-alien cease-fire must not stop boss combat.
+- Hunger begins **strictly below** 500 HP. Visitors flee; catching and devouring
+  an eligible NPC restores 100 HP, capped at 1,000. Remove linked assignments
+  safely instead of leaving references to a consumed person.
+
+## Marcus Vale contract
+
+- Unlock only after the shift-five tower scene has an outcome, including its
+  ghost outcome. An available manager calls through `callMarcusVale`.
+- Exactly $1,000 per call, **at most once per shift**. Reject an unavailable
+  manager, insufficient funds, an existing visit or a repeat call without
+  charging or changing the scene.
+- Arrive through the lobby; autonomously pursue the boss or active aliens.
+  Wait in hiding when no target is available.
+- Before Slimey has been defeated, the boss-service visit ends on his defeat.
+  After that, subsequent once-per-shift calls remain until shift end.
+  A wounded Vale retreats; this does not grant another call that shift.
+- Tier I: 75% shot dodge, 1 stamina per attempt; no stamina means no dodge.
+- Tier II (`valeRolls`, base $300): passive combat roll reduces explosion damage
+  by 80% for 6 stamina; insufficient stamina means full damage.
+- Tier III (`valeRocket`, base $600, requires `valeRolls`): visible rocket,
+  giant explosion, 100 HP on a direct hit. Preserve projectile flight and
+  target validation if the target moves, dies or changes floor.
+- Training is campaign-wide in `upgrades`, not attached to a temporary Vale
+  visit or to the selected ordinary staff member.
+
+## Save compatibility
+
+Do not strip these new serialized fields when adapting desktop saves:
+
+- Root: `slimeyTriggered`, `slimeyDefeated`, `slimeyGrenades`, `valeUnlocked`,
+  `valeCallDay`, `vale`.
+- Boss incident: `type: 'slimey'`, `hp`, `mode`, movement/phase/combat timers,
+  targeting and temporary beam data.
+- Grenade: `id`, `floor`, `x`, `remaining`. Resume the saved fuse; do not reset
+  it to three seconds on load.
+- Vale: identity, phase, `bossVisit`, HP/stamina, floor/position, stair state,
+  cooldowns, duck/roll timers, target, beam and in-flight rockets.
+- Staff: `slimeyKnockoutT` with `state: 'down'`; regain duty when the timer ends.
+  People reuse the existing knockout lifecycle with `knockoutCause: 'slimey'`.
+- Patrol: boss shooting targets are incidents, not ordinary invasion aliens;
+  automatic boss orders carry `autoBoss` so the toggle can cancel them.
+- Empty boss-only Patrol missions use `invasion.bossOnly`; validation permits
+  an empty alien list only for a recorded boss encounter.
+
+Use the source `deserialize` migration and validation, not defaults applied
+after loading an unchecked object. Old saves need defaults for missing fields,
+without retroactively spawning a shift-seven boss on later campaign days.
+Validate HP limits, enum values, floor bounds, finite timers, IDs, call day and
+projectiles. Verify that a saved simulation and its reloaded copy evolve
+identically under the same seed.
+
+## Acceptance checks
+
+Run the source checks from the web checkout, or adapt them to desktop imports:
+
+```sh
+node --check js/sim.js
+node --check js/app.js
+node --check js/render.js
+node --test tests/slimey.test.js tests/tower-encounter.test.js \
+  tests/patrol-npc-combat.test.js tests/patrol-self-preservation.test.js \
+  tests/macao-aliens.test.js tests/alien-expansion.test.js tests/save-load.test.js
+node --test --test-name-pattern='Slimey UI|Star Patrol UI focuses' \
+  tests/patrol-ui.test.js
+```
+
+The browser test uses `CHROME_BIN` or `/usr/bin/google-chrome`; do not report a
+skipped browser check as passed. Also verify the desktop renderer and controls
+in its native window: rocket arrival, sprite proportions, laser/rocket effects,
+grenade countdown and return, Polish/English switch, call lockout, shift end and
+load/resume during a grenade or rocket flight.
+
+The web baseline already has failures in two `tests/economy.test.js` cases and
+one `tests/fire-systems.test.js` case. Compare failures to the exact baseline
+instead of treating every full-suite failure as a desktop-port regression.
+Do not use that note to excuse new failures.
+
+Recorded for the implementation above: 15 boss simulation checks and the
+desktop-width/mobile-width browser control checks passed. The full web run had
+1,015 passing checks and those three existing failures. Native desktop runtime,
+packaging and release checks were not run here. Dedicated review, CodeQL and
+secret-scanning tools were unavailable; do not record them as passed.
+
+## Scope exclusions
+
+The paused request concerning a cemetery intro, ghosts, falling dots, horror
+title and incident collapse/expand was **not implemented in this source
+branch**. This web checkout did not contain the named intro shops. Do not
+invent a source patch for it or overwrite the desktop task's intro work.
+Web GitHub Pages deployment and desktop release publication remain separate.
