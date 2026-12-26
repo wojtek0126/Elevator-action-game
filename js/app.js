@@ -889,13 +889,13 @@
       state.money < cleaningPrice || !!state.over || state.won || state.dayEnded ||
       state.responders.some((r) => r.kind === 'cleaning');
     list.innerHTML = '';
-    const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => !['dead', 'arrested', 'hospital'].includes(a.state)) : [];
+    const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => !['dead', 'arrested', 'departed', 'hospital'].includes(a.state)) : [];
     if (!state.incidents.length && !aliens.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
       return;
     }
     aliens.forEach((a) => {
-      const name = ({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler' })[a.type] || 'Alien';
+      const name = KOE.locale.t(({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus' })[a.type] || 'Alien');
       const hostage = a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) ? a.hostage : null;
       const status = a.burning ? 'On fire · HP ' + Math.ceil(a.hp) :
         a.burnInjury ? 'Burns · needs medical help' :
