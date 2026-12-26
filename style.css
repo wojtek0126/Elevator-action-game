@@ -107,6 +107,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 #dispenser-improvements { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
 #dispenser-improvements-heading { margin-bottom: 4px; }
 .dispenser-stock summary { cursor: pointer; padding: 6px 0; }
+.dispenser-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
 .dispenser-stock ul { list-style: none; margin: 0; padding: 0 0 4px 16px; }
 .dispenser-stock li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
 .dispenser-stock .out-of-stock, .context-menu .action-option.out-of-stock { color: #ff7373; }

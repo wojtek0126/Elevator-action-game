@@ -764,6 +764,7 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'dispenserfault' && !incidentCandidates(inc).length) return 'vendingrepair';
     if (inc.type === 'slimey') return 'police';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? null : 'firebrigade';
     if (inc.type === 'roaches') return 'bugpatrol';
@@ -777,6 +778,7 @@
     return null;
   }
   function incidentActionLabel(inc) {
+    if (inc.type === 'dispenserfault' && emergencyServiceFor(inc) === 'vendingrepair') return 'REPAIR SERVICE';
     if (inc.type === 'slimey') return 'POLICE';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? 'EXTINGUISH' : 'FIRE BRIGADE';
     if (inc.type === 'roaches') return 'BUG PATROL';
@@ -835,7 +837,7 @@
     const service = emergencyServiceFor(inc);
     if (service) {
       const result = sim.callService(state, service, undefined,
-        ['bugpatrol', 'rodentcontrol'].includes(service) ? inc.id : undefined);
+        ['bugpatrol', 'rodentcontrol', 'vendingrepair'].includes(service) ? inc.id : undefined);
       showToast(result.msg);
       updateUi();
       return;
@@ -1335,13 +1337,13 @@
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
-      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
+      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
       const patrolTraining = key === 'patrolSelfPreservation';
       const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo :
-        key === 'fireInstinct' ? trainee?.fireInstinct : individual ? trainee?.survivalInstinct : state.upgrades[key];
+        key === 'fireInstinct' ? trainee?.fireInstinct : key === 'vendingTraining' ? trainee?.vendingTraining : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
@@ -1362,7 +1364,8 @@
       button.disabled = owned || locked || state.money < cost ||
         (patrolTraining && (!patrolTrainee || patrolTrainee.state !== 'active' || state.invasion?.patrol?.phase !== 'hunt' || state.over || state.won || state.dayEnded)) ||
         (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
-        ((respect || key === 'lootLust' || key === 'recallCrew') && trainee?.role !== 'manager');
+        ((respect || key === 'lootLust' || key === 'recallCrew') && trainee?.role !== 'manager') ||
+        (key === 'vendingTraining' && (trainee?.role !== 'technician' || ['dead', 'hospital', 'down'].includes(trainee.state)));
       if (owned && key === 'emergencyResponse') {
         const on = state.emergencyResponseOn !== false;
         button.textContent = on ? 'ON · DISABLE' : 'OFF · ENABLE';
@@ -1655,15 +1658,37 @@
       let details = list.children[index];
       if (!details) {
         details = document.createElement('details');
-        details.innerHTML = '<summary></summary><ul></ul>';
+        details.innerHTML = '<summary></summary><div class="dispenser-actions"><button type="button" class="small-button dispenser-repair"></button><button type="button" class="small-button dispenser-paid-repair"></button><button type="button" class="small-button dispenser-restock"></button></div><ul></ul>';
+        details.querySelector('.dispenser-repair').addEventListener('click', () => {
+          showToast(sim.dispatchDispenserTechnician(state, index).msg);
+          updateUi();
+        });
+        details.querySelector('.dispenser-repair').title = 'Requires an available level 3 technician with Vending Machine Training.';
+        details.querySelector('.dispenser-paid-repair').addEventListener('click', () => {
+          const fault = state.incidents.find((inc) => inc.type === 'dispenserfault' && inc.dispenser === index);
+          const result = fault ? sim.callService(state, 'vendingrepair', undefined, fault.id) :
+            { msg: 'This dispenser is not broken.' };
+          showToast(result.msg);
+          updateUi();
+        });
+        details.querySelector('.dispenser-restock').addEventListener('click', () => {
+          const result = state.dispensers[index].broken ?
+            { msg: 'Repair this dispenser before restocking.' } : sim.dispatchRestock(state, 'dispenser', index);
+          showToast(result.msg);
+          updateUi();
+        });
         list.appendChild(details);
       }
-      const snapshot = JSON.stringify([locale.getLanguage(), dispenser.floor,
+      const snapshot = JSON.stringify([locale.getLanguage(), dispenser.floor, dispenser.broken, sim.servicePrice(state, 'vendingrepair'),
         items.map(([key]) => [key, dispenser.stock[key], sim.dispenserCapacity(state, key)])]);
       if (details.dataset.stockSnapshot === snapshot) return;
       details.dataset.stockSnapshot = snapshot;
-      const heading = locale.t('FLOOR') + ' ' + sim.floorLabel(dispenser.floor);
+      const heading = locale.t('FLOOR') + ' ' + sim.floorLabel(dispenser.floor) +
+        (dispenser.broken ? ' · ' + locale.t('Broken dispenser') : '');
       if (details.firstElementChild.textContent !== heading) details.firstElementChild.textContent = heading;
+      details.querySelector('.dispenser-repair').textContent = locale.t('CALL TECHNICIAN');
+      details.querySelector('.dispenser-paid-repair').textContent = locale.t('CALL REPAIR SERVICE') + ' · ' + money(sim.servicePrice(state, 'vendingrepair'));
+      details.querySelector('.dispenser-restock').textContent = locale.t('RESTOCK THIS DISPENSER');
       const html = items.map(([key, item]) => '<li' + (dispenser.stock[key] === 0 ? ' class="out-of-stock"' : '') +
           '><span>' + item.icon + ' ' + escapeHtml(locale.t(item.name)) +
           '</span><span>' + dispenser.stock[key] + ' / ' + sim.dispenserCapacity(state, key) + '</span></li>').join('');

@@ -7311,7 +7311,8 @@
         const npcKnockout = inc.type === 'injury' && Number.isInteger(inc.personVictim) &&
         (inc.danielKnockoutT > 0 || injurySeverity(inc) === 'medium');
       const near = (inc.hidden || (inc.type === 'ghost' && inc.basement) ? [] : crewNear(s, inc, 18))
-        .filter((c) => !npcKnockout || c.role === 'medic' || c.follow === inc.id || c.goal?.intent?.id === inc.id);
+        .filter((c) => (!npcKnockout || c.role === 'medic' || c.follow === inc.id || c.goal?.intent?.id === inc.id) &&
+          (inc.type !== 'dispenserfault' || inc.responder === null && canHelp(c, inc)));
       if (inc.type !== 'injury' || !inc.stabilized) near.forEach((c) => (c.task = inc.id));
       if (workSecurity(s, inc, dt)) continue;
       let paused = false;
@@ -7696,6 +7697,8 @@
   function callService(s, kind, freeCrewId, targetId) {
     const svc = C.SERVICES[kind];
     if (!svc) return { ok: false, msg: 'Unknown service' };
+    if (kind === 'vendingrepair' && (s.over || s.won || s.dayEnded)) return { ok: false, msg: 'Vending repair requires an active shift.' };
+    if (kind === 'vendingrepair' && !Number.isInteger(targetId)) return { ok: false, msg: 'Select a broken dispenser for repair.' };
     if (kind === 'police' && freeCrewId === undefined && liveAliens(s).some((a) =>
       ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase))) {
       return callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' };
@@ -7718,9 +7721,13 @@
         !s.crew.some((c) => c.id === i.porkCarrier && c.goal?.intent?.type === 'porkShaft') &&
         (kind !== 'ambulance' || injurySeverity(i) === 'serious' && !burnVictim(s, i.burnVictim)?.burning))
       .sort((a, b) => (a.timer === null ? 1e9 : a.timer) - (b.timer === null ? 1e9 : b.timer) || a.age - b.age);
-    if (targetId !== undefined && ['bugpatrol', 'rodentcontrol'].includes(kind)) {
+    if (targetId !== undefined && ['bugpatrol', 'rodentcontrol', 'vendingrepair'].includes(kind)) {
       const selected = needs.findIndex((inc) => inc.id === targetId);
-      if (selected === -1) return { ok: false, msg: 'That infestation is no longer available.' };
+      if (selected === -1) return { ok: false, msg: kind === 'vendingrepair' ? 'This dispenser is unavailable for repair.' : 'That infestation is no longer available.' };
+      if (kind === 'vendingrepair' && s.crew.some((c) => c.goal?.intent?.id === targetId || c.follow === targetId || c.task === targetId ||
+          c.goalQueue?.some((goal) => goal.intent?.id === targetId))) {
+        return { ok: false, msg: 'A technician is already assigned to this dispenser.' };
+      }
       needs.unshift(needs.splice(selected, 1)[0]);
     }
     if (!needs.length) {
@@ -8812,6 +8819,7 @@
         ambulance: 'taken to hospital by paramedics', exorcist: 'exorcised by Father Exorcist',
         coroner: 'collected by the coroner', ghostbusters: 'vacuumed up by the Spectral Cleanup Crew',
         bugpatrol: 'sprayed by Bug Patrol', rodentcontrol: 'cleared by Rodent Control',
+        vendingrepair: 'repaired by the vending repair service',
       }[r.kind]);
       r.work = 0;
       r.phase = ['firebrigade', 'ghostbusters', 'bugpatrol', 'rodentcontrol'].includes(r.kind) ? 'travel' : 'leaving';
@@ -9148,6 +9156,34 @@
 
   function restockDispensers(s, _crewId, index) {
     return dispatchRestock(s, 'dispenser', index);
+  }
+
+  function dispatchDispenserTechnician(s, index) {
+    const dispenser = Number.isInteger(index) && s.dispensers[index];
+    if (!dispenser || s.over || s.won || s.dayEnded) return { ok: false, msg: 'This dispenser cannot be serviced now.' };
+    if (!dispenser.broken) return { ok: false, msg: 'This dispenser is not broken.' };
+    const incident = s.incidents.find((inc) => inc.type === 'dispenserfault' && inc.dispenser === index);
+    if (!incident) return { ok: false, msg: 'No repairable fault was found for this dispenser.' };
+    if (incident.responder !== null) return { ok: false, msg: 'A repair service is already assigned to this dispenser.' };
+    if (s.crew.some((c) => c.goal?.intent?.id === incident.id || c.follow === incident.id || c.task === incident.id ||
+        c.goalQueue?.some((goal) => goal.intent?.id === incident.id))) {
+      return { ok: false, msg: 'A technician is already assigned to this dispenser.' };
+    }
+    const choices = incidentAssignments(s, incident.id).filter((action) => {
+      const c = s.crew.find((worker) => worker.id === action.crewId);
+      return c && c.role === 'technician' && c.state === 'idle' && c.hp > 0 && c.stamina > 0 &&
+        !c.exhausted && !c.fleeing && !c.goal && !c.task &&
+        !(c.follow && s.incidents.some((inc) => inc.id === c.follow));
+    });
+    choices.sort((a, b) => {
+      const first = s.crew.find((c) => c.id === a.crewId);
+      const second = s.crew.find((c) => c.id === b.crewId);
+      return Math.abs(first.floor - dispenser.floor) * C.FLOOR_H + Math.abs(first.x - dispenser.x) -
+        Math.abs(second.floor - dispenser.floor) * C.FLOOR_H - Math.abs(second.x - dispenser.x);
+    });
+    if (!choices.length) return { ok: false, msg: 'No available level 3 technician with Vending Machine Training. Call the paid repair service instead.' };
+    const result = dispatchIncident(s, incident.id, choices[0].crewId, choices[0].intent.type);
+    return result.ok ? { ...result, msg: 'Technician dispatched to repair the dispenser.' } : result;
   }
 
   function nextRestockTarget(s, c, task) {
@@ -9710,8 +9746,9 @@
         return false; // call the rescue team
       case 'disruptor':
         return c.role === 'manager';
-      case 'malfunction':
       case 'dispenserfault':
+        return c.role === 'technician' && c.level >= 3 && c.vendingTraining === true;
+      case 'malfunction':
       case 'overheat':
       case 'lightsout':
       case 'showerjam':
@@ -10338,7 +10375,7 @@
             if (crewAbilityStatus(s, c, k).ok && (k === 'rescue' || k === 'ambulance')) {
               out.push({ icon: '📞', label: 'Call ' + svc.name + ' FREE (30s cooldown)', ability: k, useful: true });
             }
-            if (c.role === 'manager') out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' (' + formatMoney(servicePrice(s, k)) + ')', phone: k, useful: true });
+            if (c.role === 'manager') out.push({ icon: '📞', label: 'Call ' + svc.icon + ' ' + svc.name + ' (' + formatMoney(servicePrice(s, k)) + ')', phone: k, ...(k === 'vendingrepair' ? { incidentId: inc.id } : {}), useful: true });
           });
         });
     }
@@ -10583,7 +10620,7 @@
       return result.ok;
     }
     if (action.phone) {
-      const r = callService(s, action.phone);
+      const r = callService(s, action.phone, undefined, action.phone === 'vendingrepair' ? action.incidentId : undefined);
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
     }
@@ -10683,6 +10720,13 @@
       const result = visitCrewCanteen(s, crewId);
       emit(s, result.ok ? 'info' : 'alarm', result.msg);
       return result.ok;
+    }
+    if (action.intent?.type === 'incident') {
+      const incident = s.incidents.find((inc) => inc.id === action.intent.id);
+      if (incident?.type === 'dispenserfault' && (!canHelp(c, incident) || incident.responder !== null)) {
+        emit(s, 'alarm', 'Dispenser repair requires an available level 3 technician with Vending Machine Training.');
+        return false;
+      }
     }
     c.follow = null;
     if (action.intent && (action.intent.type === 'maint' || action.intent.type === 'clean')) {
@@ -12042,6 +12086,19 @@
       return { ok: false, msg: 'Marcus Vale training unlocks after his tower encounter.' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
+    if (key === 'vendingTraining') {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.role !== 'technician' || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
+        return { ok: false, msg: 'Select a living technician during an active shift.' };
+      }
+      if (c.vendingTraining) return { ok: false, msg: 'Already owned' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.vendingTraining = true;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (key === 'fireInstinct') {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded)
@@ -17090,6 +17147,7 @@
       (c.slimeyKnockoutT === undefined || Number.isFinite(c.slimeyKnockoutT) &&
         c.slimeyKnockoutT > 0 && c.slimeyKnockoutT <= 30 && c.state === 'down') &&
       (c.fireHero === undefined || Number.isInteger(c.fireHero) && c.fireHero >= 0 && c.fireHero <= 4) &&
+      (c.vendingTraining === undefined || c.vendingTraining === true && c.role === 'technician') &&
       (c.bugExpert === undefined || Number.isInteger(c.bugExpert) && c.bugExpert >= 1 && c.bugExpert <= 3) &&
       (c.ratExpert === undefined || Number.isInteger(c.ratExpert) && c.ratExpert >= 1 && c.ratExpert <= 3) &&
       validFireJob(c.fireJob) && (c.fireJob === undefined || fireHeroLevel(c) >= 1) &&
@@ -18319,7 +18377,7 @@
     fixEmergencyStop, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),
     releaseAllElevators: (s) => controlAllElevators(s, 'release'), spectralChance,
     engineFaults, enginePanelReach, temperaturePanelReach, setTemperatureBoost, emergencyPanelReach, activateEmergencyLights, fireDark, isDark, powerOut, lightsOut,
-    setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, restockActions,
+    setEngineOverride, setEmergencyResponse, restockDispensers, dispatchRestock, dispatchDispenserTechnician, restockActions,
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, removeOldestMesses, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,

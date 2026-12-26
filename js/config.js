@@ -188,6 +188,7 @@
     buildingrepair: { name: 'Building Repair Crew', icon: '🏗️', price: 450, delay: 0, handles: ['roofdamage'] },
     firebrigade: { name: 'Fire Brigade', icon: '🚒', price: 90, delay: 12, handles: ['fire', 'burning'] },
     vending: { name: 'Vending Service', icon: '🚐', price: 75, delay: 15, handles: [] },
+    vendingrepair: { name: 'Vending Repair Service', icon: '🔧', price: 75, delay: 15, handles: ['dispenserfault'] },
     cleaning: { name: 'Cleaning Crew', icon: '🧼', price: 1200, delay: 15, handles: [] },
     elevatorService: { name: 'Elevator Cleaning Service', icon: '🧹', price: 900, delay: 15, handles: [] },
     elevatorCleaning: { name: 'Elevator Cleaning Service', icon: '🧹', price: 900, delay: 15, handles: [] },
@@ -214,6 +215,7 @@
   const MAX_PER_ROLE = 3;
 
   const UPGRADES = {
+    vendingTraining: { name: 'Vending Machine Training', price: 150, icon: '🔧', desc: 'Train a technician to repair dispensers once they reach level 3.' },
     fireHero1: { name: 'Fire Hero IQ Zero I', price: 75, icon: '🧯', desc: 'Train selected staff: on an explicit fire order, fetch an extinguisher and tackle nearby fire tiles.' },
     fireHero2: { name: 'Fire Hero IQ Zero II', price: 100, icon: '🧯', desc: 'Train selected staff: Dumb-a-roll every 3 seconds while burning, with a 20% chance to extinguish themselves.' },
     fireHero3: { name: 'Fire Hero IQ Zero III', price: 125, icon: '🧯', desc: 'Train selected staff: Dumb-a-roll has a 40% chance to extinguish them.' },

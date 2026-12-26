@@ -52,9 +52,9 @@ function installFixture() {
     return { ok: true, msg: 'Recovery order accepted.' };
   };
   const callService = sim.callService;
-  sim.callService = (state, service) => {
+  sim.callService = (state, service, ...args) => {
     window.fixture.services.push(service);
-    return callService(state, service);
+    return callService(state, service, ...args);
   };
   window.AudioContext = class {
     constructor() { this.state = 'running'; this.sampleRate = 8000; this.destination = {}; }
@@ -601,7 +601,8 @@ async function exerciseUi() {
   check(janitor.goalQueue[0]?.intent?.id === dirtyOnly.id, 'dirty toilet was not queued');
 
   const tech = state.crew.find((c) => c.role === 'technician');
-  Object.assign(tech, { state: 'idle', floor: 5, x: 150, goal: null, task: null, follow: null });
+  Object.assign(tech, { state: 'idle', floor: 5, x: 150, goal: null, task: null, follow: null,
+    level: 3, xp: KOE.config.TUNING.crewXpThresholds[2], vendingTraining: true });
   click(document.querySelector('[data-crew-focus="crew-' + tech.id + '"]'));
   const lift = state.elevators[0];
   lift.riders = [];
@@ -1731,7 +1732,10 @@ async function exerciseDispenserStock() {
   const machines = () => [...document.querySelectorAll('#dispenser-stock-list > details')];
   const item = (index, name) => [...machines()[index].querySelectorAll('li')].find((row) => row.textContent.includes(name));
   machines()[0].open = true;
+  machines()[1].open = true;
   check(machines().length === state.dispensers.length, 'not every dispenser is listed');
+  check(machines()[0].querySelector('.dispenser-repair') && machines()[1].querySelector('.dispenser-restock'),
+    'per-dispenser controls are missing');
   check(item(0, 'Black Coffee')?.textContent.includes('1 / 1'), 'initial coffee stock is missing');
   check(!item(0, 'Advanced Medikit'), 'locked items should not appear');
   check(!item(0, 'Fire Extinguisher'), 'cabinet items should not appear');
@@ -1763,17 +1767,62 @@ async function exerciseDispenserStock() {
   refresh();
   check(item(0, 'Black Coffee').textContent.includes('2 / 2'), 'restock did not update stock');
   check(!item(0, 'Black Coffee').classList.contains('out-of-stock'), 'restocked item is still marked empty');
+  const secondMachine = state.dispensers[1];
+  const technician = state.crew.find((member) => member.role === 'technician');
+  Object.assign(technician, { state: 'idle', floor: secondMachine.floor, x: secondMachine.x, hp: 100, stamina: 100, goal: null, task: null, follow: null,
+    level: 3, xp: KOE.config.TUNING.crewXpThresholds[2], vendingTraining: true });
+  secondMachine.broken = true;
+  const fault = sim.addIncident(state, 'dispenserfault', secondMachine.floor, secondMachine.x, { dispenser: 1 });
+  refresh();
+  check(machines()[1].querySelector('summary').textContent.includes('Broken dispenser'), 'broken status missing');
+  machines()[1].querySelector('.dispenser-restock').click();
+  check(document.querySelector('.toast').textContent.includes('Repair this dispenser'), 'broken dispenser restock did not explain repair');
+  machines()[1].querySelector('.dispenser-repair').click();
+  check(technician.goal?.intent?.id === fault.id, 'repair did not target the selected dispenser');
+  machines()[1].querySelector('.dispenser-repair').click();
+  check(document.querySelector('.toast').textContent.includes('already assigned'), 'duplicate repair was not reported');
+  const thirdMachine = state.dispensers[2];
+  thirdMachine.broken = true;
+  const thirdFault = sim.addIncident(state, 'dispenserfault', thirdMachine.floor, thirdMachine.x, { dispenser: 2 });
+  state.achievements.unlocked['service:vendingrepair'] = true;
+  refresh();
+  const serviceCost = sim.servicePrice(state, 'vendingrepair');
+  const moneyBeforeRepair = state.money;
+  check(machines()[2].querySelector('.dispenser-paid-repair').textContent.includes('CALL REPAIR SERVICE'),
+    'paid repair control is missing');
+  machines()[2].querySelector('.dispenser-paid-repair').click();
+  check(state.money === moneyBeforeRepair - serviceCost && thirdFault.responder &&
+    state.responders.some((responder) => responder.kind === 'vendingrepair' && responder.inc === thirdFault.id),
+    'paid repair did not charge and target the selected dispenser: ' + JSON.stringify({
+      money: state.money, expected: moneyBeforeRepair - serviceCost, responder: thirdFault.responder,
+      toast: document.querySelector('.toast')?.textContent,
+    }));
+  machines()[2].querySelector('.dispenser-paid-repair').click();
+  check(state.money === moneyBeforeRepair - serviceCost, 'duplicate service call charged again');
+  machine.stock.coffee = 0;
+  secondMachine.stock.coffee = 0;
+  refresh();
+  machines()[0].querySelector('.dispenser-restock').click();
+  check(state.crew.some((member) => member.goal?.intent?.type === 'restockDispenser' &&
+    member.goal.intent.targets.length === 1 && member.goal.intent.targets[0] === 0), 'restock did not target the selected dispenser');
   KOE.locale.setLanguage('pl');
   refresh();
   await new Promise((resolve) => setTimeout(resolve, 0));
   check(help.textContent.includes('Przedmiot nadal kupuje pracownik'), 'manager sync instructions are not translated');
   check(helpButton.getAttribute('aria-label') === 'Pomoc dotycząca synchronizacji kierownika', 'manager sync help label is not translated');
-  check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');
+  check(machines()[0].querySelector('.dispenser-repair').textContent === 'WEZWIJ TECHNIKA' &&
+    machines()[0].querySelector('.dispenser-restock').textContent === 'UZUPEŁNIJ TEN AUTOMAT' &&
+    machines()[0].querySelector('.dispenser-paid-repair').textContent.includes('WEZWIJ SERWIS NAPRAWCZY'),
+    'dispenser controls are not translated');
+  check(item(0, 'Czarna kawa')?.textContent.includes('0 / 2'), 'Polish item name is missing');
   check(machines()[0].querySelector('summary').textContent.includes('PIĘTRO'), 'Polish floor label is missing');
   KOE.locale.setLanguage('en');
   machine.stock.coffee = 0;
   state.upgrades.vendingSync = true;
   refresh();
+  const restocker = state.crew.find((member) => member.goal?.intent?.type === 'restockDispenser');
+  restocker.goal = null;
+  restocker.state = 'idle';
   document.querySelector('#restock-all').click();
   check(state.crew.some((member) => member.goal?.intent?.type === 'restockDispenser'), 'restock button did not dispatch staff');
   document.querySelector('#call-vending').click();
@@ -1793,8 +1842,30 @@ async function exerciseSlimeyAchievements() {
   }
 }
 
+async function exerciseVendingTraining() {
+  const { state } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const row = () => [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((node) => node.querySelector('strong').textContent.endsWith('Vending Machine Training'));
+  const select = (crew) => document.querySelector('[data-crew-focus="crew-' + crew.id + '"]').click();
+  const manager = state.crew.find((c) => c.role === 'manager');
+  const technician = state.crew.find((c) => c.role === 'technician');
+  select(manager);
+  check(row().querySelector('button').disabled, 'manager can buy technician training');
+  Object.assign(technician, { state: 'idle', hp: 100, goal: null, task: null });
+  select(technician);
+  check(!row().querySelector('button').disabled, 'technician training is unavailable');
+  row().querySelector('button').click();
+  check(technician.vendingTraining === true && !manager.vendingTraining, 'training was not assigned to the technician');
+  check(row().querySelector('button').textContent === 'OWNED', 'training purchase is not shown as owned');
+}
+
 test('Slimey achievements show their appearance rules', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyAchievements, 'slimeyAchievements');
+});
+
+test('vending machine training is purchased for a selected technician', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseVendingTraining, 'vendingTraining');
 });
 
 test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

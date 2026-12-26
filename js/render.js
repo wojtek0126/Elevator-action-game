@@ -4917,6 +4917,7 @@
         buildingrepair: { shirt: '#e6b450', pants: '#455a64', cap: '#ffeb3b' },
         ghostbusters: { shirt: '#c6b58a', pants: '#6b613f', cap: '#80deea' },
         vending: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
+        vendingrepair: { shirt: '#317d75', pants: '#314b56', cap: '#80cbc4' },
         cleaning: { shirt: '#63a699', pants: '#314b56', cap: '#d8efe8' },
         bugpatrol: { shirt: '#b8d5a1', pants: '#314b36', cap: '#d8efe8' },
         rodentcontrol: { shirt: '#927a5e', pants: '#493b2c', cap: '#e5d5b8' },
