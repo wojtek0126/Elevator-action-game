@@ -1618,10 +1618,34 @@
     }
   }
 
+  function updateDispenserStock() {
+    const list = $('dispenser-stock-list');
+    const items = Object.entries(C.ITEMS)
+      .filter(([, item]) => !item.cabinet && (!item.requires || state.upgrades[item.requires]));
+    state.dispensers.forEach((dispenser, index) => {
+      let details = list.children[index];
+      if (!details) {
+        details = document.createElement('details');
+        details.innerHTML = '<summary></summary><ul></ul>';
+        list.appendChild(details);
+      }
+      const snapshot = JSON.stringify([locale.getLanguage(), dispenser.floor,
+        items.map(([key]) => [key, dispenser.stock[key], sim.dispenserCapacity(state, key)])]);
+      if (details.dataset.stockSnapshot === snapshot) return;
+      details.dataset.stockSnapshot = snapshot;
+      const heading = locale.t('FLOOR') + ' ' + sim.floorLabel(dispenser.floor);
+      if (details.firstElementChild.textContent !== heading) details.firstElementChild.textContent = heading;
+      const html = items.map(([key, item]) => '<li><span>' + item.icon + ' ' + escapeHtml(locale.t(item.name)) +
+          '</span><span>' + dispenser.stock[key] + ' / ' + sim.dispenserCapacity(state, key) + '</span></li>').join('');
+      if (details.lastElementChild.innerHTML !== html) details.lastElementChild.innerHTML = html;
+    });
+  }
+
   function updateUi() {
     updateHeader();
     updateStaffRoster();
     updateCrew();
+    updateDispenserStock();
     updateIncidents();
     updateElevators();
     updateAchievements();
