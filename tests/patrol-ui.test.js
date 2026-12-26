@@ -944,6 +944,17 @@ async function exercisePanelDisclosures() {
   const { state, frame } = window.fixture;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 50));
+  for (const id of ['achievement-count', 'staff-count']) {
+    const badge = document.getElementById(id);
+    const originalText = badge.textContent;
+    badge.textContent = '123 / 456';
+    const range = document.createRange();
+    range.selectNodeContents(badge);
+    const text = range.getBoundingClientRect();
+    const box = badge.getBoundingClientRect();
+    check(text.left - box.left >= 4.5 && box.right - text.right >= 4.5, id + ' text touches badge edges');
+    badge.textContent = originalText;
+  }
   const sections = ['staff-section', 'crew-section', 'achievements-section', 'incidents-section', 'events-section'];
   for (const id of sections) {
     const section = document.getElementById(id);
