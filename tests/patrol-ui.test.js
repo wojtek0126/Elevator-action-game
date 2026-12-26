@@ -154,7 +154,7 @@ async function exerciseUi() {
   click(cards()[0]);
   check(cards()[1].textContent.includes('LV 2') && cards()[1].textContent.includes('8/15 XP'), 'cumulative XP progress');
   click(cards()[1].querySelector('.crew-icon'));
-  check(document.querySelector('#special-forces-upgrade-list').children.length === 7, 'special forces upgrades');
+  check(document.querySelector('#special-forces-upgrade-list').children.length === 9, 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
   click(cards()[1].querySelector('.crew-icon'), 0);
   const training = [...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
@@ -868,6 +868,39 @@ async function exerciseFireHeroUi() {
   check(KOE.locale.t('Burning casualty') !== 'Burning casualty', 'missing Polish casualty label');
 }
 
+async function exerciseSlimeyControls() {
+  const { state, renderer } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const manager = state.crew.find((c) => c.role === 'manager');
+  const selectManager = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  state.day = 7;
+  selectManager();
+  check(document.querySelector('#call-marcus-vale').disabled, 'Vale unlocked before his scene');
+  state.valeUnlocked = true;
+  selectManager();
+  const money = state.money;
+  document.querySelector('#call-marcus-vale').click();
+  check(state.vale?.floor === 0 && state.money === money - 1000, 'Vale call did not charge and arrive at lobby');
+  check(document.querySelector('#call-marcus-vale').disabled, 'repeat call was enabled');
+  state.slimeyTriggered = true;
+  const boss = KOE.sim.addIncident(state, 'slimey', 4, 200, { mode: 'inspecting', hp: 300 });
+  const member = state.invasion.patrol.members[0];
+  Object.assign(member, { floor: 4, x: 180 });
+  state.slimeyGrenades.push({ id: state.nextId++, floor: 4, x: 180, remaining: 3 });
+  selectManager();
+  const card = document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
+  const returnButton = card.querySelector('[data-act="returnPoo"]');
+  check(returnButton, 'no grenade return action within reach');
+  renderer.focusFloor(4, 200);
+  renderer.draw(state, 0, 0);
+  returnButton.click();
+  check(state.slimeyDefeated && !state.incidents.includes(boss), 'return button did not deal instant 300 damage');
+  check(state.vale.phase === 'leaving', 'Vale did not leave after boss defeat');
+  check(!document.querySelector('[data-act="returnPoo"]'), 'expired return action remained visible');
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('Slimey') === 'Oślizg', 'boss Polish name');
+}
+
 async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
@@ -1483,6 +1516,14 @@ async function exerciseDispenserWait() {
 
 test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseDispenserWait, 'dispenserWaitTest');
+});
+
+test('Slimey UI calls Marcus and returns live poo grenades', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSlimeyControls, 'slimeyControls');
+});
+
+test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSlimeyControls, 'slimeyMobileControls', '390,844');
 });
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

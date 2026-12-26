@@ -862,6 +862,12 @@
       loversDay: 0,
       towerEncounterTriggered: false,
       towerEncounter: null,
+      slimeyTriggered: false,
+      slimeyDefeated: false,
+      slimeyGrenades: [],
+      valeUnlocked: false,
+      valeCallDay: 0,
+      vale: null,
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -3821,6 +3827,10 @@
       inc.severity = inc.severity || 'serious';
       if (inc.severity !== 'serious') inc.timer = null;
     }
+    if (type === 'slimey') Object.assign(inc, {
+      hp: T.slimeyHp, mode: 'landing', phaseT: 0, targetX: 340, stairsT: 0,
+      laserT: 0, grenadeT: 12, messT: 0, meleeT: 0, face: -1,
+    }, data || {});
     if (type === 'mess' && inc.kind === 'blood stain' && inc.seenBlood === undefined) inc.seenBlood = [];
     if (type === 'fire') {
       inc.intensity = 1;
@@ -8552,6 +8562,24 @@
         if (r.t === 0) r.phase = 'travel';
         continue;
       }
+      if (r.kind === 'police' && inc?.type === 'slimey' && ['travel', 'work'].includes(r.phase)) {
+        r.hp ??= 100;
+        if (r.beam) r.beam.t = Math.max(0, r.beam.t - dt);
+        if (r.floor !== inc.floor || Math.abs(r.x - inc.x) > T.patrolRange) {
+          r.phase = 'travel';
+          travelResponder(s, r, inc.floor, clamp(inc.x - 28, 8, C.WORLD_W - 8), dt);
+        } else {
+          r.phase = 'work';
+          r.gunT = (r.gunT || 0) - dt;
+          if (r.gunT <= 0) {
+            r.gunT = 1;
+            const hit = rnd(s) < 0.6;
+            r.beam = { floor: r.floor, ox: r.x, x: inc.x + (hit ? 0 : 16), t: 0.18 };
+            if (hit) damageSlimey(s, inc, 3);
+          }
+        }
+        continue;
+      }
       if (r.phase === 'escort' || r.phase === 'leaving' || r.phase === 'box') {
         if (r.phase === 'escort' && inc && r.porkDrop && r.porkDrop.stage !== 'delivery') {
           const drop = r.porkDrop;
@@ -8907,7 +8935,7 @@
 
   function commandCrew(s, crewId, floor, x, intent, recoveryOrder = false) {
     const c = s.crew.find((k) => k.id === crewId);
-    if (!c || heldHostage(s, c.id)) return false;
+    if (!c || c.slimeyKnockoutT > 0 || heldHostage(s, c.id)) return false;
     if (c.survivalInstinct && Math.round(floor) <= C.MIN_FLOOR) {
       emit(s, 'info', 'Survival Instinct: ' + c.name + ' avoids B2.');
       return false;
@@ -10836,6 +10864,14 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (c.slimeyKnockoutT > 0) {
+        c.slimeyKnockoutT = Math.max(0, c.slimeyKnockoutT - dt);
+        if (!c.slimeyKnockoutT) {
+          delete c.slimeyKnockoutT;
+          if (c.hp > 0 && c.state === 'down') c.state = 'idle';
+        }
+        continue;
+      }
       if (c.fireRollT > 0 || c.burning && fireHeroLevel(c) < 4) continue;
       if (c.fireJob) updateFireHero(s, c, dt);
       if (c.dumpSitT > 0) {
@@ -11937,6 +11973,8 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
+    if (['valeRolls', 'valeRocket'].includes(key) && (!s.valeUnlocked || s.over || s.won || s.dayEnded))
+      return { ok: false, msg: 'Marcus Vale training unlocks after his tower encounter.' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
     if (/^(bugExpert|ratExpert)[1-3]$/.test(key)) {
@@ -12314,6 +12352,7 @@
   }
 
   function endShift(s) {
+    s.vale = null;
     if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
       s.roofScars = [];
@@ -12351,6 +12390,7 @@
     s.minutes = 0;
     s.dayEnded = false;
     s.summary = null;
+    s.vale = null;
     s.furniture = C.FURNITURE.map((f) => ({ ...f, homeX: f.x, flight: null, spent: false, stolen: false }));
     s.cryingChildren = s.cryingChildren.filter((children) => children.state === 'knockedOut');
     s.stats.deliveredDay = 0;
@@ -13020,6 +13060,7 @@
     const targets = s.people.filter((p) => !C.PERSON_KINDS[p.kind].animal && !p.escortedBy && !p.abandoned && !p.frozenBy &&
       p.floor === a.floor && ['walkIn', 'waiting', 'walkOut'].includes(p.state))
       .concat(s.crew.filter((c) => c.hp > 0 && !c.exhausted && c.floor === a.floor && ['idle', 'walk', 'waitLift'].includes(c.state)))
+      .concat(s.vale?.phase === 'active' && s.vale.floor === a.floor && s.vale.hp > 0 ? [s.vale] : [])
       .concat(s.construction && !['done', 'replacement'].includes(s.construction.phase) ?
         s.construction.builders.filter((builder) => builder.hp > 0 && builder.floor === a.floor) : []);
     a.seen = a.seen.filter((id) => targets.some((t) => t.id === id && Math.abs(t.x - a.x) < 60));
@@ -13047,7 +13088,12 @@
         if (a.hp <= 0) killAlien(s, a, 'died of its own laser', null, 'selfLaser');
         return;
       }
-      if (rnd(s) >= 0.1) continue;
+      const hit = rnd(s) < 0.1;
+      if (t === s.vale) {
+        slimeyDamageActor(s, t, hit ? T.alienLaserDamage : 0);
+        continue;
+      }
+      if (!hit) continue;
       if (builder) {
         t.hp = Math.max(0, t.hp - T.alienLaserDamage);
         emit(s, 'alarm', 'An alien laser hit a builder: -' + T.alienLaserDamage + ' HP.', { floor: t.floor, x: t.x });
@@ -13412,8 +13458,10 @@
       delete a.canteenSeat;
     }
     a.retaliationT = Math.max(0, (a.retaliationT || 0) - dt);
-    const target = s.invasion.patrol?.phase === 'hunt' && s.invasion.patrol.members.find((m) =>
-      m.hp > 0 && !m.aboard && !m.lift && m.floor === a.floor && Math.abs(m.x - a.x) < 90);
+    const target = (s.invasion.patrol?.phase === 'hunt' && s.invasion.patrol.members.find((m) =>
+      m.hp > 0 && !m.aboard && !m.lift && m.floor === a.floor && Math.abs(m.x - a.x) < 90)) ||
+      (s.vale?.phase === 'active' && s.vale.floor === a.floor && s.vale.hp > 0 &&
+        Math.abs(s.vale.x - a.x) < 90 ? s.vale : null);
     if (target && a.retaliationT === 0 && scene.phase !== 'using') {
       a.retaliationT = 3;
       if (target.selfPreservation && target.state === 'active') {
@@ -13421,7 +13469,9 @@
         target.defenseT = 3;
       }
       a.beam = { ox: a.x, x: target.x, floor: a.floor, t: 0.35, d: 0.35, target: target.id };
-      if (rnd(s) < 0.05) {
+      const hit = rnd(s) < 0.05;
+      if (target === s.vale) slimeyDamageActor(s, target, hit ? 6 : 0);
+      else if (hit) {
         target.hp = Math.max(0, target.hp - 6);
         emit(s, 'alarm', 'Suckodoodler shot ' + target.name + ': -6 HP.', { floor: a.floor, x: a.x });
       }
@@ -13774,7 +13824,7 @@
 
   const PATROL_SIGHT = 110;
   const PATROL_INTIMIDATE_STAMINA = 20;
-  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35 };
+  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35, slimey: T.slimeyHp };
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
@@ -13787,7 +13837,8 @@
         allowTransit && ['riding', 'trapped', 'stairs'].includes(person.state)));
     if (kind === 'incident') {
       const inc = s.incidents.find((item) => item.id === id &&
-        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS].includes(item.type) &&
+        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS, 'slimey'].includes(item.type) &&
+        !(item.type === 'slimey' && item.mode === 'landing') &&
         !item.hidden && !item.detained && !item.escortedBy && !item.terror && !item.frozenBy &&
         !item.patrolFlee && !item.porkShaft && !item.porkCarrier &&
         (!(item.knockoutT > 0) || allowKnockedOut && item.type === 'porkhead') && !policeHolding(s, item));
@@ -13873,6 +13924,7 @@
   }
 
   function killShootableNpc(s, target) {
+    if (target.type === 'slimey') { defeatSlimey(s, target); return; }
     if (target.type === 'grinch') dropGrinchPresents(s, target);
     const floor = target.floor, x = target.x, victim = C.INCIDENTS[target.type].name;
     resolveIncident(s, target, 'fled after being shot');
@@ -13966,6 +14018,10 @@
         member.hp = Math.max(1, member.hp - weapon.damage);
         member.blastRagT = 0.6;
         blastCasualty(s, floor, member.x, 'patrol', false);
+      }
+      if (s.vale && inBlast(s.vale) && s.vale.phase !== 'leaving' &&
+          !(s.vale.phase === 'hiding' && s.vale.floor === C.STAFF_HIDEOUT_FLOOR && s.vale.x === C.STAFF_HIDEOUT_X)) {
+        slimeyDamageActor(s, s.vale, weapon.damage, true);
       }
       for (const inc of s.incidents.slice()) {
         if (!inBlast(inc) || inc.escortedBy || inc.hidden || inc.lift?.phase === 'riding') continue;
@@ -14341,6 +14397,10 @@
         m.stamina = Math.min(m.maxStamina, m.stamina + T.patrolBurgerRate * dt);
         return;
       }
+      if (m.order?.autoBoss && !m.autoAttack) m.order = null;
+      if (m.autoAttack && !m.order && slimeyBoss(s)?.mode !== 'landing' && slimeyBoss(s) && m.stamina > 0) {
+        m.order = { type: 'npcShoot', kind: 'incident', target: slimeyBoss(s).id, autoBoss: true };
+      }
       const attacker = m.selfPreservation && m.defenseT > 0 &&
         inv.aliens.find((a) => a.id === m.defenseTarget && a.state === 'active' && a.floor === m.floor &&
           a.mode !== 'surrender' && !a.fallen && a.lift?.phase !== 'riding' &&
@@ -14421,7 +14481,8 @@
       }
       if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(o.type)) {
         const target = patrolNpcTarget(s, o.kind, o.target, true);
-        if (!target || o.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type) ||
+        if (!target || target.type === 'slimey' && o.type !== 'npcShoot' ||
+            o.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type) ||
             o.type === 'npcIntimidate' && (m.rank !== 'captain' || m.level < 3 || m.stamina < PATROL_INTIMIDATE_STAMINA)) {
           m.order = null;
           return;
@@ -14678,7 +14739,7 @@
     if (cmd.type === 'autoAttack') {
       if (typeof cmd.enabled !== 'boolean') return { ok: false, msg: 'Choose whether auto attack is enabled.' };
       m.autoAttack = cmd.enabled;
-      if (!cmd.enabled && m.order?.autoAttack) {
+      if (!cmd.enabled && (m.order?.autoAttack || m.order?.autoBoss)) {
         m.order = null;
         m.firing = false;
       }
@@ -14719,7 +14780,8 @@
     if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
     if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(cmd.type)) {
       const target = patrolNpcTarget(s, cmd.kind, cmd.target);
-      if (!target || cmd.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type)) {
+      if (!target || target.type === 'slimey' && cmd.type !== 'npcShoot' ||
+          cmd.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type)) {
         return { ok: false, msg: 'That NPC is not available for this action.' };
       }
       if (cmd.type === 'npcIntimidate' &&
@@ -14903,7 +14965,7 @@
         updateFinale(s, p, dt);
         return;
       }
-      if (!liveAliens(s).length) {
+      if (!liveAliens(s).length && !slimeyBoss(s)) {
         if (p.members.some((m) => m.state !== 'active' || m.burning || m.burnInjury || m.fireJob ||
             ['drag', 'bodySnatch'].includes(m.order?.type))) {
           updatePatrolOrders(s, p, dt);
@@ -14982,24 +15044,38 @@
         ['dead', 'hidden', 'down', 'hospital', 'sleeping', 'riding', 'stairs'].includes(manager.state)) {
       return { ok: false, msg: 'Select an available manager to call the Star Patrol.' };
     }
-    if (!s.invasion || s.invasion.phase === 'done' || !liveAliens(s).length) return { ok: false, msg: 'There are no aliens to fight.' };
-    const previous = s.invasion.patrol;
+    if ((!s.invasion || s.invasion.phase === 'done' || !liveAliens(s).length) && !slimeyBoss(s))
+      return { ok: false, msg: 'There are no aliens to fight.' };
+    const previous = s.invasion?.patrol;
     if (previous) {
-      if (!previous.retreat || previous.phase !== 'gone') return { ok: false, msg: 'The Star Patrol is already on its way.' };
-      if (previous.t < 60) return { ok: false, msg: 'The Star Patrol is recovering.' };
+      if ((!previous.retreat && !slimeyBoss(s)) || previous.phase !== 'gone') return { ok: false, msg: 'The Star Patrol is already on its way.' };
+      if (previous.retreat && previous.t < 60) return { ok: false, msg: 'The Star Patrol is recovering.' };
       if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
       s.money -= T.starPatrolCost;
+      if (slimeyBoss(s)) s.invasion.phase = 'roam';
       previous.phase = 'landing';
       previous.t = 0;
       previous.retreat = false;
       previous.recallLanding = true;
       previous.icecream = false;
       previous.lecimy = false;
-      previous.members.forEach((m) => { if (m.state === 'active') { m.grouped = false; m.defenseT = 0; } });
+      previous.members.forEach((m) => {
+        if (m.state === 'active') {
+          m.grouped = false;
+          m.defenseT = 0;
+          if (slimeyBoss(s)) m.autoAttack = true;
+        }
+      });
       return { ok: true, msg: 'Star Patrol recalled.' };
     }
     if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
     s.money -= T.starPatrolCost;
+    if (slimeyBoss(s) && !s.invasion) {
+      s.alienInvasionTriggered = true;
+      s.invasion = { day: s.day, bossOnly: true, phase: 'roam', t: 0, shipT: 100,
+        shipKind: 'saucer', partyT: 0, tick: 0, chatterT: 0, aliens: [], explosives: [], patrol: null, police: null };
+    }
+    if (slimeyBoss(s)) s.invasion.phase = 'roam';
     s.invasion.patrol = {
       phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0, holdFire: false, retreat: false,
       members: [['captain', 'Tytus', 200], ['slim', 'Piotrek', 100], ['fat', 'Michal', 100]].map(([rank, name, max]) => ({
@@ -15010,7 +15086,7 @@
         maxStamina: max + (patrolLevel(s.patrolXp[rank]) - 1) * T.patrolLevelBonus, eatT: 0, order: null,
         cooldowns: { grenade: 0, bomb: 0, dynamite: 0, mine: 0 },
         actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
-        spitT: 0, recoil: 0, firing: false, autoAttack: false, selfPreservation: s.patrolTraining[rank], state: 'active', draggedBy: null, rescueCarrier: null,
+        spitT: 0, recoil: 0, firing: false, autoAttack: !!slimeyBoss(s), selfPreservation: s.patrolTraining[rank], state: 'active', draggedBy: null, rescueCarrier: null,
       })),
     };
     emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X, towerSceneFocus: true });
@@ -15325,13 +15401,15 @@
 
   function updateCurvinoxRetaliation(s, dt) {
     const p = s.invasion?.patrol;
-    if (!p) return;
+    if (!p && !s.vale) return;
     for (const a of s.invasion.aliens) {
       if (a.type !== 'curvinox' || a.state !== 'active' || a.mode === 'drop' || a.mode === 'surrender' ||
           a.lift || a.fallen || a.hostage?.phase === 'locked') continue;
-      const target = p.members.find((m) => m.state === 'active' && m.hp > 0 && !m.lift && !m.aboard &&
+      const target = p?.members.find((m) => m.state === 'active' && m.hp > 0 && !m.lift && !m.aboard &&
         m.floor === a.floor && Math.abs(m.x - a.x) <= 110 &&
-        ((m.order?.type === 'shoot' && m.order.target === a.id) || (p.finale?.id === a.id && m.firing)));
+        ((m.order?.type === 'shoot' && m.order.target === a.id) || (p.finale?.id === a.id && m.firing))) ||
+        (s.vale?.phase === 'active' && s.vale.hp > 0 && s.vale.floor === a.floor &&
+          s.vale.target === a.id && Math.abs(s.vale.x - a.x) <= 110 ? s.vale : null);
       if (!target) continue;
       a.retaliationT = (a.retaliationT || 0) + dt;
       if (a.retaliationT < T.curvinoxRetaliationInterval) continue;
@@ -15343,6 +15421,10 @@
       }
       const hit = rnd(s) < T.curvinoxRetaliationHitChance;
       alienBeam(s, a, hit ? target.x : target.x + 18, 0.35);
+      if (target === s.vale) {
+        slimeyDamageActor(s, target, hit ? T.curvinoxPatrolDamage : 0);
+        continue;
+      }
       if (!hit) continue;
       target.hp = Math.max(0, target.hp - T.curvinoxPatrolDamage);
       emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: Math.sign(target.x - a.x) || 1, big: target.hp <= 0 });
@@ -15478,7 +15560,8 @@
       if (a.blastRagT > 0) a.blastRagT = Math.max(0, a.blastRagT - dt);
     }
     updatePatrolExplosives(s, dt);
-    if (inv.phase === 'done') return;
+    if (inv.phase === 'done' && !slimeyBoss(s)) return;
+    if (slimeyBoss(s) && inv.phase === 'done') inv.phase = 'roam';
     inv.t += dt;
     inv.shipT += dt;
     for (const a of inv.aliens) updateAlien(s, a, dt);
@@ -15488,11 +15571,12 @@
       updateStarPatrol(s, dt);
       updateCurvinoxRetaliation(s, dt);
       if (inv.phase === 'done') return;
-    } else if (!live.length) {
+    } else if (!live.length && !slimeyBoss(s)) {
       inv.phase = 'done';
       emit(s, 'good', 'The alien invasion is over.');
       return;
     }
+    if (!inv.patrol && s.vale) updateCurvinoxRetaliation(s, dt);
     if (inv.aliens.some((a) => ['doodlosaur', 'perveesaurus', 'suckodoodler'].includes(a.type))) {
       if (inv.phase === 'landing' && inv.t >= 4) inv.phase = 'roam';
       return;
@@ -15576,6 +15660,276 @@
     shitHappens(s, C.INCIDENTS.corpse.shp, cause);
   }
 
+  const slimeyBoss = (s) => s.incidents.find((inc) => inc.type === 'slimey' && inc.hp > 0);
+  const slimeyExposed = (a) => !a.escortedBy && !a.frozenBy && !a.terror && !a.dining &&
+    !(a.slimeyKnockoutT > 0) && !a.aboard && a.lift?.phase !== 'riding' &&
+    !['hidden', 'riding', 'trapped', 'stairs', 'hospital', 'dead', 'down', 'sleeping', 'injured', 'knockedOut'].includes(a.state);
+
+  function defeatSlimey(s, boss) {
+    resolveIncident(s, boss, 'defeated');
+    s.slimeyDefeated = true;
+    if (s.vale?.bossVisit) s.vale.phase = 'leaving';
+    emit(s, 'good', 'Slimey is defeated! Marcus Vale can now be called once per shift.', { floor: boss.floor, x: boss.x });
+  }
+
+  function damageSlimey(s, boss, damage) {
+    boss.hp = Math.max(0, boss.hp - damage);
+    if (!boss.hp) defeatSlimey(s, boss);
+  }
+
+  function slimeyDamageActor(s, actor, damage, explosion = false) {
+    if (actor === s.vale) {
+      if (explosion && s.upgrades.valeRolls && actor.stamina >= 6) {
+        actor.stamina -= 6;
+        actor.rollT = 0.6;
+        damage *= 0.2;
+      } else if (!explosion && actor.stamina >= 1) {
+        actor.stamina--;
+        if (rnd(s) < 0.75) { actor.duckT = 0.4; return; }
+      }
+    }
+    actor.hp = Math.max(0, (actor.hp ?? 100) - damage);
+    if (damage > 0 && s.crew.includes(actor)) actor.hurt = Math.max(actor.hurt || 0, 0.6);
+    if (s.people.includes(actor) && actor.hp === 0 && actor.state !== 'injured') {
+      actor.dining = null;
+      actor.seat = null;
+      actor.socialRemaining = 0;
+      const injury = addIncident(s, 'injury', actor.floor, actor.x,
+        { severity: 'serious', personVictim: actor.id, victim: actor.name });
+      Object.assign(actor, { state: 'injured', injury: injury.id });
+      delete actor.knockoutT;
+      delete actor.knockoutState;
+      delete actor.knockoutCause;
+    }
+    if (s.invasion?.patrol?.members.includes(actor) && !actor.hp) killPatrolMember(s, actor);
+    if (s.responders.includes(actor) && !actor.hp) {
+      Object.assign(actor, { phase: 'knockedOut', knockoutT: 30, hp: 100 });
+    }
+    if (actor === s.vale && !actor.hp) {
+      actor.phase = 'leaving';
+      emit(s, 'alarm', 'Marcus Vale is wounded and retreating to the lobby.', { floor: actor.floor, x: actor.x });
+    }
+  }
+
+  function slimeyTargets(s, boss) {
+    return [...s.people.filter((p) => !C.PERSON_KINDS[p.kind]?.animal && p.hp > 0 && !p.abandoned),
+      ...s.crew.filter((c) => c.hp > 0),
+      ...(s.invasion?.patrol?.members || []).filter((m) => m.state === 'active' && m.hp > 0),
+      ...s.responders.filter((r) => r.kind === 'police' && ['travel', 'work'].includes(r.phase)),
+      ...(s.vale?.phase === 'active' ? [s.vale] : [])]
+      .filter((a) => slimeyExposed(a) && a.floor === boss.floor && !heldHostage(s, a.id));
+  }
+
+  function returnSlimeyGrenade(s, memberId, grenadeId) {
+    const m = s.invasion?.patrol?.members.find((member) => member.id === memberId);
+    const grenade = s.slimeyGrenades.find((item) => grenadeId === undefined || item.id === grenadeId);
+    const boss = slimeyBoss(s);
+    if (s.over || s.won || s.dayEnded || !m || m.state !== 'active' || m.hp <= 0 ||
+        m.aboard || m.lift || m.eatT > 0 || m.blastRagT > 0 || !grenade || grenade.remaining <= 0 ||
+        !boss || boss.mode === 'landing' || m.floor !== grenade.floor || Math.abs(m.x - grenade.x) > 12)
+      return { ok: false, msg: 'Move a Star Patrol member next to the poo grenade before its three-second fuse expires.' };
+    s.slimeyGrenades.splice(s.slimeyGrenades.indexOf(grenade), 1);
+    emit(s, 'slimeyReturn', null, { floor: boss.floor, x: boss.x, fromX: m.x, fromFloor: m.floor });
+    emit(s, 'alienExplosion', null, { floor: boss.floor, x: boss.x, big: true });
+    damageSlimey(s, boss, T.slimeyGrenadeReturnDamage);
+    return { ok: true, msg: 'Poo grenade returned: 300 boss damage!' };
+  }
+
+  function callMarcusVale(s, managerId) {
+    const manager = s.crew.find((c) => c.id === managerId && c.role === 'manager');
+    if (s.over || s.won || s.dayEnded || !manager || manager.hp <= 0 || manager.exhausted ||
+        !slimeyExposed(manager)) return { ok: false, msg: 'Select an available manager during an active shift.' };
+    if (!s.valeUnlocked) return { ok: false, msg: 'Marcus Vale unlocks after his tower encounter.' };
+    if (s.vale || s.valeCallDay === s.day) return { ok: false, msg: 'Marcus Vale can be called only once per shift.' };
+    if (s.money < T.valeCost) return { ok: false, msg: 'Not enough money for Marcus Vale.' };
+    s.money -= T.valeCost;
+    s.valeCallDay = s.day;
+    s.vale = { id: s.nextId++, name: 'Marcus Vale', phase: 'active', bossVisit: !s.slimeyDefeated,
+      hp: 200, stamina: 200, floor: 0, x: 10, face: 1, stairsT: 0, fireT: 0, rocketT: 0,
+      duckT: 0, rollT: 0, rockets: [] };
+    emit(s, 'good', 'Marcus Vale has arrived at the lobby.', { floor: 0, x: 10 });
+    return { ok: true, msg: 'Marcus Vale called: $1000.' };
+  }
+
+  function updateMarcusVale(s, dt) {
+    const m = s.vale;
+    if (!m) return;
+    m.duckT = Math.max(0, m.duckT - dt);
+    m.rollT = Math.max(0, m.rollT - dt);
+    m.rocketT = Math.max(0, m.rocketT - dt);
+    for (const rocket of m.rockets.slice()) {
+      rocket.remaining -= dt;
+      if (rocket.remaining > 1e-7) continue;
+      m.rockets.splice(m.rockets.indexOf(rocket), 1);
+      emit(s, 'alienExplosion', null, { floor: rocket.floor, x: rocket.x, big: true });
+      const boss = slimeyBoss(s);
+      const alien = s.invasion?.aliens.find((a) => a.id === rocket.target && a.state === 'active');
+      const target = boss?.id === rocket.target ? boss : alien;
+      if (target && target.floor === rocket.floor && Math.abs(target.x - rocket.x) <= 16) {
+        if (target === boss) damageSlimey(s, target, 100);
+        else {
+          target.hp = Math.max(0, target.hp - 100);
+          if (!target.hp) killAlien(s, target, 'was hit by Marcus Vale', null, 'patrolGun');
+        }
+      }
+    }
+    m.stairsOnly = true;
+    if (m.phase === 'leaving') {
+      if (actorMove(s, m, 0, 10, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55)) s.vale = null;
+      return;
+    }
+    const boss = slimeyBoss(s);
+    const target = boss?.mode !== 'landing' ? boss : null;
+    const alien = !target && liveAliens(s).filter((a) => a.state === 'active' && !a.lift &&
+      !a.hostage && !a.heldBy && !a.fallen).sort((a, b) =>
+      Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0];
+    const enemy = target || alien;
+    if (!enemy) {
+      m.target = null;
+      m.phase = 'hiding';
+      m.stamina = Math.min(200, m.stamina + dt * 3);
+      actorMove(s, m, C.STAFF_HIDEOUT_FLOOR, C.STAFF_HIDEOUT_X, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+      return;
+    }
+    m.phase = 'active';
+    m.target = enemy.id;
+    m.face = Math.sign(enemy.x - m.x) || m.face;
+    if (m.floor !== enemy.floor || Math.abs(m.x - enemy.x) > T.patrolRange) {
+      actorMove(s, m, enemy.floor, clamp(enemy.x - m.face * 28, 8, C.WORLD_W - 8),
+        dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+      return;
+    }
+    if (s.upgrades.valeRocket && !m.rocketT) {
+      m.rocketT = 3;
+      m.rockets.push({ floor: enemy.floor, x: enemy.x, fromX: m.x, target: enemy.id, remaining: 0.6 });
+    } else if (!s.upgrades.valeRocket) {
+      m.fireT -= dt;
+      while (m.fireT <= 0) {
+        m.fireT += T.patrolFireInterval;
+        const hit = rnd(s) < T.patrolHitChance;
+        m.beam = { floor: enemy.floor, x: enemy.x + (hit ? 0 : 20), ox: m.x, t: 0.18 };
+        if (!hit) continue;
+        if (enemy === boss) damageSlimey(s, enemy, T.patrolDamage);
+        else {
+          enemy.hp = Math.max(0, enemy.hp - T.patrolDamage);
+          if (!enemy.hp) killAlien(s, enemy, 'was shot by Marcus Vale', null, 'patrolGun');
+        }
+        if (enemy.hp <= 0) break;
+      }
+    }
+    if (m.beam) m.beam.t = Math.max(0, m.beam.t - dt);
+  }
+
+  function updateSlimey(s, dt, opts) {
+    if (!s.slimeyTriggered && s.day === 7 && s.minutes >= T.shiftMinutes / 2 && !opts.noIncidents) {
+      s.slimeyTriggered = true;
+      addIncident(s, 'slimey', TOP_FLOOR, 340);
+      emit(s, 'alarm', 'Slimey arrives in a huge rusty sausage-can rocket!', { floor: TOP_FLOOR, x: 340, towerSceneFocus: true });
+    }
+    for (const grenade of s.slimeyGrenades.slice()) {
+      grenade.remaining = Math.max(0, grenade.remaining - dt);
+      if (grenade.remaining > 1e-7) continue;
+      s.slimeyGrenades.splice(s.slimeyGrenades.indexOf(grenade), 1);
+      emit(s, 'alienExplosion', null, { floor: grenade.floor, x: grenade.x, big: true });
+      const blast = { floor: grenade.floor };
+      for (const actor of slimeyTargets(s, blast)) {
+        if (Math.abs(actor.x - grenade.x) <= T.slimeyGrenadeRadius)
+          slimeyDamageActor(s, actor, T.slimeyGrenadeDamage, true);
+      }
+    }
+    const boss = slimeyBoss(s);
+    if (!boss) { updateMarcusVale(s, dt); return; }
+    boss.phaseT += dt;
+    boss.meleeT = Math.max(0, boss.meleeT - dt);
+    boss.grenadeT = Math.max(0, boss.grenadeT - dt);
+    if (boss.beam) boss.beam.t = Math.max(0, boss.beam.t - dt);
+    if (boss.mode === 'landing') {
+      if (boss.phaseT >= 4) Object.assign(boss, { mode: 'inspecting', phaseT: 0, x: 340 });
+      updateMarcusVale(s, dt);
+      return;
+    }
+    let victims = slimeyTargets(s, boss);
+    const food = boss.hp < T.slimeyHp / 2 && victims.find((p) => s.people.includes(p) &&
+      p.staffId === undefined && ['regular', 'claustro', 'ceo', 'celebrity', 'bigot'].includes(p.kind));
+    if (food) {
+      boss.face = Math.sign(food.x - boss.x) || boss.face;
+      walk(boss, food.x, T.walkSpeed * 0.45, dt, s);
+      if (Math.abs(food.x - boss.x) <= 10 && !boss.meleeT) {
+        if (s.lovers?.ids.includes(food.id)) releaseLovers(s);
+        for (const inc of s.incidents.filter((i) => i.person === food.id)) {
+          clearIncidentAssignments(s, inc);
+          s.incidents.splice(s.incidents.indexOf(inc), 1);
+        }
+        s.people.splice(s.people.indexOf(food), 1);
+        boss.hp = Math.min(T.slimeyHp, boss.hp + 100);
+        boss.meleeT = 3;
+        emit(s, 'alarm', 'Slimey devoured an NPC and regained 100 HP!', { floor: boss.floor, x: boss.x });
+      }
+    } else if (boss.mode === 'eating') {
+      if (boss.phaseT >= C.CANTEEN.mealSeconds) Object.assign(boss, { mode: 'roaming', phaseT: 0, targetX: 340 });
+    } else {
+      const destination = boss.mode === 'inspecting' ? boss.targetX : boss.mode === 'canteen' ? C.CANTEEN.x : boss.targetX;
+      boss.face = Math.sign(destination - boss.x) || boss.face;
+      if (boss.mode === 'canteen' && boss.floor !== C.CANTEEN.floor) {
+        boss.stairsOnly = true;
+        actorMove(s, boss, C.CANTEEN.floor, C.CANTEEN.x, dt, T.walkSpeed * 0.45, T.stairsSecondsPerFloor * 1.5);
+      } else if (walk(boss, destination, T.walkSpeed * 0.45, dt, s)) {
+        if (boss.mode === 'canteen') Object.assign(boss, { mode: 'eating', phaseT: 0 });
+        else if (destination === 340) boss.targetX = STAIRS_CX;
+        else {
+          boss.stairsT += dt;
+          if (boss.stairsT >= T.stairsSecondsPerFloor * 1.5) {
+            boss.stairsT = 0;
+            if (boss.mode === 'inspecting' && boss.floor > 0) boss.floor--;
+            else if (boss.mode === 'inspecting') boss.mode = 'canteen';
+            else boss.floor = boss.floor === TOP_FLOOR ? boss.floor - 1 :
+              boss.floor === 0 ? 1 : boss.floor + (rnd(s) < 0.5 ? -1 : 1);
+            boss.targetX = 340;
+          }
+        }
+      }
+    }
+    boss.messT += dt;
+    if (boss.messT >= 15) {
+      boss.messT = 0;
+      addIncident(s, 'mess', boss.floor, boss.x, { kind: 'alien poo', spooky: true });
+    }
+    victims = slimeyTargets(s, boss);
+    const nearby = victims.find((a) => Math.abs(a.x - boss.x) <= 12 && (s.people.includes(a) || s.crew.includes(a)));
+    if (nearby && !boss.meleeT && nearby !== food) {
+      boss.meleeT = 3;
+      if (s.people.includes(nearby)) knockOutPerson(s, nearby, 'slimey');
+      else {
+        nearby.goal = null;
+        nearby.goalQueue = [];
+        nearby.task = null;
+        nearby.state = 'down';
+        nearby.slimeyKnockoutT = 30;
+      }
+      emit(s, 'alarm', 'Slimey knocked someone out for 30 seconds!', { floor: boss.floor, x: boss.x });
+    }
+    for (const p of victims.filter((a) => s.people.includes(a) && a !== food || a === food && Math.abs(a.x - boss.x) > 10)) {
+      if (!slimeyExposed(p)) continue;
+      p.ratFleeT = 2;
+      p.ratFleeX = p.x >= boss.x ? C.WORLD_W - 10 : 10;
+    }
+    const target = victims.filter((a) => slimeyExposed(a) && Math.abs(a.x - boss.x) <= T.slimeyLaserRange)
+      .sort((a, b) => Math.abs(a.x - boss.x) - Math.abs(b.x - boss.x))[0];
+    boss.laserT -= dt;
+    if (target && boss.laserT <= 0) {
+      boss.laserT = 1 / rint(s, 1, 3);
+      const hit = rnd(s) < T.slimeyLaserHitChance;
+      boss.beam = { floor: boss.floor, ox: boss.x, x: target.x + (hit ? 0 : 16), t: 0.18 };
+      if (hit || target === s.vale) slimeyDamageActor(s, target, hit ? T.slimeyLaserDamage : 0);
+    }
+    if (target && !boss.grenadeT && !s.slimeyGrenades.length) {
+      boss.grenadeT = 12;
+      s.slimeyGrenades.push({ id: s.nextId++, floor: target.floor, x: target.x, remaining: 3 });
+      emit(s, 'alarm', 'Poo grenade! Star Patrol has three seconds to return it!', { floor: target.floor, x: target.x });
+    }
+    updateMarcusVale(s, dt);
+  }
+
   function updateTowerEncounter(s, dt, opts) {
     if (!s.towerEncounterTriggered && s.day === 5 && s.minutes >= 180 * T.gameMinutesPerSecond && !opts.noIncidents) {
       s.towerEncounterTriggered = true;
@@ -15596,6 +15950,7 @@
     const engineer = s.incidents.find((inc) => inc.id === scene.engineer);
     const saboteur = s.incidents.find((inc) => inc.id === scene.saboteur);
     if (scene.outcome) {
+      s.valeUnlocked = true;
       scene.exitElapsed += dt;
       const exitFloor = scene.exitFloor;
       const walkToStairs = 0.75;
@@ -15678,6 +16033,7 @@
       [engineer, saboteur].some((actor) => Math.abs(inc.floor - actor.floor) < 0.5 &&
         Math.abs(inc.x - actor.x) <= 45));
     if (ghost) {
+      s.valeUnlocked = true;
       makeTowerCorpse(s, saboteur, saboteur.floor, saboteur.x, 'Silas Voss died of a heart attack');
       scene.outcome = 'ghost';
       scene.exitElapsed = 0;
@@ -15693,6 +16049,7 @@
       emit(s, 'info', 'Silas: AAAAA!', { towerFallFocus: saboteur.id });
     }
     if (t >= 52) {
+      s.valeUnlocked = true;
       makeTowerCorpse(s, saboteur, C.MIN_FLOOR, shaft, 'Silas Voss died');
       scene.outcome = 'completed';
       scene.exitElapsed = 0;
@@ -15736,6 +16093,7 @@
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
+    updateSlimey(s, dt, opts);
     if (!opts.noPeople) {
       updateStaffSchedule(s);
       spawnPeople(s, dt);
@@ -15833,6 +16191,42 @@
     const known = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
+    if (object(s)) {
+      s.slimeyTriggered ??= s.day > 7;
+      s.slimeyDefeated ??= false;
+      s.slimeyGrenades ??= [];
+      s.valeUnlocked ??= !!s.towerEncounterTriggered && (s.day > 5 || !!s.towerEncounter?.outcome);
+      s.valeCallDay ??= 0;
+      s.vale ??= null;
+      const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
+        a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
+      const timer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
+      const validVale = s.vale === null || object(s.vale) && validPoint(s.vale) &&
+        Number.isInteger(s.vale.id) && s.vale.id > 0 && s.vale.id < s.nextId &&
+        ['active', 'hiding', 'leaving'].includes(s.vale.phase) && typeof s.vale.bossVisit === 'boolean' &&
+        timer(s.vale.hp, 200) && timer(s.vale.stamina, 200) &&
+        timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) &&
+        Number.isFinite(s.vale.fireT) && timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
+        Array.isArray(s.vale.rockets) && s.vale.rockets.length <= 1 &&
+        s.vale.rockets.every((r) => validPoint(r) && timer(r.remaining, 0.6) && r.remaining > 0 &&
+          Number.isInteger(r.target) && r.target > 0 && r.target < s.nextId && Number.isFinite(r.fromX));
+      if (typeof s.slimeyTriggered !== 'boolean' || typeof s.slimeyDefeated !== 'boolean' ||
+          typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
+          s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
+          !Array.isArray(s.slimeyGrenades) || s.slimeyGrenades.length > 1 ||
+          !s.slimeyGrenades.every((g) => validPoint(g) && Number.isInteger(g.id) && g.id > 0 &&
+            g.id < s.nextId && timer(g.remaining, 3) && g.remaining > 0) ||
+          s.slimeyDefeated && !s.slimeyTriggered ||
+          s.vale !== null && (!s.valeUnlocked || s.valeCallDay !== s.day) ||
+          Array.isArray(s.incidents) && (s.incidents.filter((i) => i?.type === 'slimey').length > 1 ||
+            s.incidents.some((i) => i?.type === 'slimey' && (!s.slimeyTriggered || s.slimeyDefeated ||
+              !validPoint(i) || !['landing', 'inspecting', 'canteen', 'eating', 'roaming'].includes(i.mode) ||
+              !numbers(i, ['phaseT', 'targetX', 'stairsT', 'laserT', 'grenadeT', 'messT', 'meleeT']) ||
+              i.phaseT < 0 || !timer(i.grenadeT, 12) || !timer(i.messT, 15) ||
+              !timer(i.meleeT, 3) || !timer(i.stairsT, T.stairsSecondsPerFloor * 1.5))))) {
+        throw new Error('Invalid or incompatible save file');
+      }
+    }
     if (object(s) && s.spaceAmbulance === undefined) s.spaceAmbulance = { phase: 'idle', patientId: null, queue: [], timer: 0, quote: null, quoteIndex: -1 };
     if (object(s) && s.difficulty === undefined) s.difficulty = 'hardcore';
     if (object(s) && s.construction === undefined) s.construction = null;
@@ -16207,6 +16601,8 @@
       Number.isFinite(job.progress) && job.progress >= 0 && job.progress < C.EXTINGUISH_SECONDS &&
       (job.target === undefined || Number.isInteger(job.target) && job.target > 0 && job.target < s.nextId);
     const validCrew = (c) => position(c) && validTerror(c) && validBodilyAnimation(c) && validBurnFields(c) &&
+      (c.slimeyKnockoutT === undefined || Number.isFinite(c.slimeyKnockoutT) &&
+        c.slimeyKnockoutT > 0 && c.slimeyKnockoutT <= 30 && c.state === 'down') &&
       (c.fireHero === undefined || Number.isInteger(c.fireHero) && c.fireHero >= 0 && c.fireHero <= 4) &&
       (c.bugExpert === undefined || Number.isInteger(c.bugExpert) && c.bugExpert >= 1 && c.bugExpert <= 3) &&
       (c.ratExpert === undefined || Number.isInteger(c.ratExpert) && c.ratExpert >= 1 && c.ratExpert <= 3) &&
@@ -16421,7 +16817,7 @@
           p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
       (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
-        (['santa', 'darkness', 'furious', 'patrol', 'toiletBrawl'].includes(p.knockoutCause) ||
+        (['santa', 'slimey', 'darkness', 'furious', 'patrol', 'toiletBrawl'].includes(p.knockoutCause) ||
           p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
@@ -16891,7 +17287,7 @@
           (m.order.type !== 'npcShoot' || m.order.kind === 'incident') &&
           (m.order.kind !== 'person' || !s.people.some((p) => p.id === m.order.target && !PATROL_PERSON_KINDS.includes(p.kind))) &&
           (m.order.kind !== 'incident' || !s.incidents.some((inc) => inc.id === m.order.target &&
-            (!DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || inc.person !== undefined ||
+            (!(DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || inc.type === 'slimey') || inc.person !== undefined ||
               m.order.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, inc.type)))))) &&
       (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
         Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&
@@ -17010,7 +17406,8 @@
         !object(s.patrolXp) || !['captain', 'slim', 'fat'].every((rank) => Number.isInteger(s.patrolXp[rank]) && s.patrolXp[rank] >= 0) ||
         !object(s.patrolTraining) || !['captain', 'slim', 'fat'].every((rank) => typeof s.patrolTraining[rank] === 'boolean') ||
         (s.invasion !== null && (!object(s.invasion) || !s.alienInvasionTriggered || !Array.isArray(s.invasion.aliens) ||
-          s.invasion.aliens.length < 1 || !numbers(s.invasion, ['t', 'shipT']) || s.invasion.t < 0 || s.invasion.shipT < 0 ||
+          s.invasion.aliens.length < 1 && !(s.invasion.bossOnly === true && s.slimeyTriggered) ||
+          !numbers(s.invasion, ['t', 'shipT']) || s.invasion.t < 0 || s.invasion.shipT < 0 ||
           !['saucer', 'bus', 'macaoRocket'].includes(s.invasion.shipKind) || !Array.isArray(s.invasion.explosives) ||
           !s.invasion.explosives.every(validExplosive) ||
           new Set(s.invasion.explosives.map((charge) => charge.id)).size !== s.invasion.explosives.length ||
@@ -17375,6 +17772,7 @@
   }
 
   KOE.sim = {
+    callMarcusVale, returnSlimeyGrenade,
     ACHIEVEMENTS, porkShaftFloor, incidentName,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,

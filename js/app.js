@@ -42,7 +42,7 @@
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'cabinHeaters', 'cabinHeaters2', 'cabinCooling', 'cabinCooling2', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
-  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation']);
+  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation', 'valeRolls', 'valeRocket']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -134,6 +134,7 @@
     return conditions;
   }
   function crewStatus(c) {
+    if (c.slimeyKnockoutT > 0) return locale.t('Knocked out by Slimey') + ' · ' + Math.ceil(c.slimeyKnockoutT) + 's';
     const trapped = state.elevators.find((e) => e.broken && e.riders.includes(c.id));
     if (trapped && c.state === 'dead') return 'Deceased in elevator ' + trapped.id + ' · call rescue team';
     if (trapped && c.state === 'riding') return 'Trapped in elevator ' + trapped.id + (c.hp <= 0 ? ' · unconscious' : '');
@@ -292,6 +293,7 @@
       if (ev.kind === 'slap' || ev.kind === 'calming') renderer.addSlap(ev);
       if (ev.kind === 'blood') renderer.addBlood(ev);
       if (ev.kind === 'alienExplosion') renderer.addAlienExplosion(ev);
+      if (ev.kind === 'slimeyReturn') renderer.addSlimeyReturn(ev);
       if (ev.kind === 'gunfire' || (ev.kind === 'sfx' && ev.sfx === 'gunfire')) playGunfire();
       if (ev.kind === 'animalCaught') renderer.addAnimalCatch(ev);
       if (ev.kind === 'vending') dispenserQueue.push({ state, event: ev });
@@ -445,6 +447,15 @@
       });
       list.appendChild(button);
     });
+    if (state.vale) {
+      const m = state.vale;
+      const card = document.createElement('div');
+      card.className = 'crew-card patrol-card';
+      card.textContent = 'Marcus Vale · ' + locale.t(m.phase === 'hiding' ? 'In hiding · on call' :
+        m.phase === 'leaving' ? 'Returning to lobby' : 'Fighting') +
+        ' · HP ' + Math.ceil(m.hp) + '/200 · STA ' + Math.ceil(m.stamina) + '/200';
+      list.appendChild(card);
+    }
     if (patrol) {
       const activeMembers = patrol.members.filter((m) => m.hp > 0 && m.state !== 'reviving');
       const all = document.createElement('button');
@@ -503,6 +514,8 @@
             escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
             '"' + (patrol.phase !== 'hunt' || state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
             (m.autoAttack ? 'STOP AUTO ATTACK' : 'AUTO ATTACK') + '</button>' : '') +
+          (state.slimeyGrenades.some((g) => g.floor === m.floor && Math.abs(g.x - m.x) <= 12) &&
+            !fallen && patrol.phase === 'hunt' ? '<button type="button" data-act="returnPoo">RETURN POO GRENADE</button>' : '') +
           (burger ? '<button type="button" data-act="burger">🍔 BURGER</button>' : '') + (trick ? '<button type="button" data-act="trick">ASK FOR TRICK</button>' : '') + '</span></span>' +
           '<span class="crew-health">HP ' + Math.ceil(m.hp) + '/' + m.maxHp + '<br>STA ' + Math.ceil(m.stamina) + '/' + m.maxStamina + '</span>';
         card.tabIndex = 0;
@@ -512,7 +525,9 @@
         card.dataset.crewFocus = 'patrol-card-' + m.id;
         card.addEventListener('click', (event) => {
           const act = event.target.dataset && event.target.dataset.act;
-          if (act === 'drag') {
+          if (act === 'returnPoo') {
+            showToast(sim.returnSlimeyGrenade(state, m.id).msg);
+          } else if (act === 'drag') {
             openPatrolRescueMenu(event.clientX, event.clientY, m);
           } else if (act === 'group') {
             handlePatrolSelection(m.id, { ctrlKey: true });
@@ -571,7 +586,7 @@
       (c.multitasking ? ' Multitasking Tier ' + c.multitasking + ': ' + (c.goalQueue?.length || 0) + ' queued goals.' : '') +
       (c.carRespect ? ' Car Respect Tier ' + c.carRespect + '.' : '') +
       (c.careFloor !== null && c.careFloor !== undefined ? ' Looking after floor ' + sim.floorLabel(c.careFloor) + '.' : '') : 'Select a crew member to issue orders.';
-    const unavailable = !c || c.exhausted || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
+    const unavailable = !c || c.exhausted || c.slimeyKnockoutT > 0 || ['dead', 'hidden', 'down', 'hospital', 'sleeping'].includes(c.state);
     const liftPicker = $('crew-elevator');
     if (!liftPicker.options.length) state.elevators.forEach((e) => {
       const option = document.createElement('option');
@@ -641,10 +656,16 @@
       !state.upgrades.vendingSync || state.responders.some((r) => r.kind === 'vending');
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
-      !state.upgrades.starPatrol || !state.invasion || state.invasion.phase === 'done' ||
-      (!!state.invasion.patrol && !(state.invasion.patrol.retreat && state.invasion.patrol.phase === 'gone' && state.invasion.patrol.t >= 60)) ||
+      !state.upgrades.starPatrol ||
+      (!state.incidents.some((i) => i.type === 'slimey') && (!state.invasion || state.invasion.phase === 'done')) ||
+      (!!state.invasion?.patrol && !(state.invasion.patrol.phase === 'gone' &&
+        (state.invasion.patrol.retreat ? state.invasion.patrol.t >= 60 : state.incidents.some((i) => i.type === 'slimey')))) ||
       state.money < C.TUNING.starPatrolCost;
     $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and a running alien invasion. Costs $' + C.TUNING.starPatrolCost + '.';
+    $('call-marcus-vale').disabled = !c || c.role !== 'manager' || unavailable || !!state.over ||
+      state.dayEnded || state.won || !state.valeUnlocked || !!state.vale ||
+      state.valeCallDay === state.day || state.money < C.TUNING.valeCost;
+    $('call-marcus-vale').title = locale.t('After his tower encounter, call Marcus once per shift for $1000. After the boss battle, later visits last until shift end.');
     $('restock-extinguishers').disabled = !!state.over || state.dayEnded || state.won;
     $('restock-extinguishers').title = 'A free janitor or manager collects supplies from B1, then checks every extinguisher cabinet.';
     $('pick-extinguisher').disabled = unavailable || !!c.item || !!state.over || state.dayEnded || state.won ||
@@ -704,7 +725,7 @@
     updateShop();
   }
 
-  const emergencyFor = { corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', porkhead: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const emergencyFor = { slimey: 'police', corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', porkhead: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
   const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'];
   function availableSecurity(inc) {
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
@@ -720,6 +741,7 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'slimey') return 'police';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? null : 'firebrigade';
     if (inc.type === 'roaches') return 'bugpatrol';
     if (inc.type === 'ratinfestation' || inc.type === 'rat' && inc.elev) return 'rodentcontrol';
@@ -732,6 +754,7 @@
     return null;
   }
   function incidentActionLabel(inc) {
+    if (inc.type === 'slimey') return 'POLICE';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? 'EXTINGUISH' : 'FIRE BRIGADE';
     if (inc.type === 'roaches') return 'BUG PATROL';
     if (inc.type === 'ratinfestation') return 'RODENT CONTROL';
@@ -963,8 +986,8 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick'].includes(inc.type)) {
-        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
+      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey'].includes(inc.type)) {
+        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'slimey' ? 1000 : inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
@@ -1264,7 +1287,9 @@
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
-      const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked;
+      const valeLocked = ['valeRolls', 'valeRocket'].includes(key) && !state.valeUnlocked;
+      const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked ||
+        valeLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
@@ -1272,7 +1297,7 @@
         multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
         key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
-      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
+      row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : valeLocked ? 'COMPLETE MARCUS VALE SCENE' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
       button.disabled = owned || locked || state.money < cost ||
         (patrolTraining && (!patrolTrainee || patrolTrainee.state !== 'active' || state.invasion?.patrol?.phase !== 'hunt' || state.over || state.won || state.dayEnded)) ||
@@ -2060,11 +2085,11 @@
         run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
       });
       if (activeTarget) {
-        add('npcKnockout', 'Knock out NPC');
-        if (m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick'].includes(target.type)) {
+        if (target.type !== 'slimey') add('npcKnockout', 'Knock out NPC');
+        if (target.type !== 'slimey' && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey'].includes(target.type)) {
           add('npcShoot', ['blobfish', 'dick'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
-            target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+            target.type === 'slimey' ? 'Shoot Slimey' : target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
         }
       }
       if (kind === 'incident' && target.type === 'porkhead' && state.upgrades.patrolDynamite) options.push({
@@ -2890,6 +2915,10 @@
     $('call-star-patrol').addEventListener('click', () => {
       const result = sim.callStarPatrol(state, selectedCrew);
       showToast(result.msg);
+      updateUi();
+    });
+    $('call-marcus-vale').addEventListener('click', () => {
+      showToast(sim.callMarcusVale(state, selectedCrew).msg);
       updateUi();
     });
     $('restock-extinguishers').addEventListener('click', () => {
