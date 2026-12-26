@@ -49,6 +49,150 @@ test('Slimey arrives exactly halfway through shift seven, once, with 1000 HP', (
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('every seventh shift spawns the requested Slimey tiers and groups only once', () => {
+  for (const [day, expected] of [[7, [1]], [14, [2]], [21, [3]], [28, [4, 4]], [35, [4, 4, 2]]]) {
+    const s = sim.createState(730 + day);
+    s.day = day;
+    s.slimeyLastDay = day - 7;
+    s.minutes = config.TUNING.shiftMinutes / 2;
+    s.holidayRollDay = s.porkArrivalDay = day;
+    sim.step(s, 0, { noPeople: true });
+    const bosses = s.incidents.filter((i) => i.type === 'slimey');
+    assert.deepEqual(bosses.map((boss) => boss.tier), expected);
+    assert.deepEqual(bosses.map((boss) => boss.hp),
+      expected.map((tier) => Math.round(1000 * 1.07 ** (tier - 1))));
+    assert.equal(new Set(bosses.map((boss) => boss.landingX)).size, expected.length);
+    sim.step(s, 0, { noPeople: true });
+    assert.equal(s.incidents.filter((i) => i.type === 'slimey').length, expected.length);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  }
+});
+
+test('red Slimey throws two independently returnable grenades only below 30 percent', () => {
+  const s = sim.createState(751);
+  s.day = 21;
+  s.slimeyLastDay = 14;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.money = 100000;
+  s.holidayRollDay = s.porkArrivalDay = 21;
+  sim.step(s, 0, { noPeople: true });
+  const boss = s.incidents.find((i) => i.type === 'slimey');
+  Object.assign(boss, { floor: 4, x: 200, mode: 'eating', hp: Math.round(1000 * 1.07 ** 2) * 0.3,
+    laserT: 100, grenadeT: 0 });
+  const member = patrol(s, boss);
+  sim.step(s, 0, quiet);
+  assert.equal(s.slimeyGrenades.length, 1);
+  s.slimeyGrenades.length = 0;
+  boss.grenadeT = 0;
+  boss.hp -= 0.1;
+  sim.step(s, 0, quiet);
+  assert.equal(s.slimeyGrenades.length, 2);
+  assert.ok(s.slimeyGrenades.every((g) => g.bossId === boss.id));
+  assert.ok(s.slimeyGrenades.every((g) => g.damage === 30 * 1.07 ** 2));
+  assert.equal(new Set(s.slimeyGrenades.map((g) => g.id)).size, 2);
+  const hp = boss.hp;
+  const first = s.slimeyGrenades[0];
+  assert.equal(sim.returnSlimeyGrenade(s, member.id, first.id).ok, true);
+  assert.equal(boss.hp, hp - 300);
+  assert.equal(s.slimeyGrenades.length, 1);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('higher-tier Slimey moves faster and an unfinished encounter prevents overlapping arrivals', () => {
+  const normal = setup();
+  const blue = setup();
+  Object.assign(blue.boss, { tier: 4, hp: Math.round(1000 * 1.07 ** 3) });
+  tick(normal.s, 0.05);
+  tick(blue.s, 0.05);
+  assert.ok(Math.abs((blue.boss.x - 200) / (normal.boss.x - 200) - 1.03 ** 3) < 1e-10);
+  blue.s.day = 14;
+  blue.s.slimeyLastDay = 7;
+  blue.s.minutes = config.TUNING.shiftMinutes / 2;
+  blue.s.holidayRollDay = blue.s.porkArrivalDay = 14;
+  sim.step(blue.s, 0, { noPeople: true });
+  assert.equal(blue.s.incidents.filter((i) => i.type === 'slimey').length, 1);
+  assert.equal(blue.s.slimeyLastDay, 7);
+  blue.s.day = 15;
+  blue.s.holidayRollDay = blue.s.porkArrivalDay = 15;
+  blue.s.incidents.splice(blue.s.incidents.indexOf(blue.boss), 1);
+  sim.step(blue.s, 0, { noPeople: true });
+  assert.deepEqual(blue.s.incidents.filter((i) => i.type === 'slimey').map((i) => i.tier), [2]);
+});
+
+test('returning a grenade damages its owner and does not dismiss Vale while another boss lives', () => {
+  const s = sim.createState(758);
+  s.day = 28;
+  s.slimeyLastDay = 21;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.money = 100000;
+  s.holidayRollDay = s.porkArrivalDay = 28;
+  s.valeUnlocked = true;
+  sim.step(s, 0, { noPeople: true });
+  const [first, second] = s.incidents.filter((i) => i.type === 'slimey');
+  Object.assign(first, { floor: 4, x: 160, mode: 'eating' });
+  Object.assign(second, { floor: 4, x: 210, mode: 'eating', hp: 300 });
+  const member = patrol(s, second);
+  assert.equal(sim.callMarcusVale(s, s.crew[0].id).ok, true);
+  const g = { id: s.nextId++, bossId: second.id, floor: 4, x: member.x, remaining: 3,
+    damage: 30 * 1.07 ** 3 };
+  s.slimeyGrenades.push(g);
+  const hp = first.hp;
+  assert.equal(sim.returnSlimeyGrenade(s, member.id, g.id).ok, true);
+  assert.equal(first.hp, hp);
+  assert.equal(s.incidents.includes(second), false);
+  assert.equal(s.vale.phase, 'active');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('a later encounter can spawn and save after the first boss was defeated', () => {
+  const { s, boss } = setup();
+  s.slimeyLastDay = 7;
+  const member = patrol(s, boss);
+  boss.hp = 300;
+  s.slimeyGrenades.push({ id: s.nextId++, floor: member.floor, x: member.x, remaining: 3 });
+  assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, true);
+  assert.equal(s.slimeyDefeated, true);
+  s.day = 14;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.holidayRollDay = s.porkArrivalDay = 14;
+  sim.step(s, 0, { noPeople: true });
+  assert.deepEqual(s.incidents.filter((i) => i.type === 'slimey').map((i) => i.tier), [2]);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('a legacy grenade expires before a pending new encounter can claim it', () => {
+  const s = sim.createState(760);
+  s.day = 14;
+  s.slimeyTriggered = true;
+  s.slimeyDefeated = true;
+  s.slimeyLastDay = 7;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.holidayRollDay = s.porkArrivalDay = 14;
+  s.slimeyGrenades.push({ id: s.nextId++, floor: 4, x: 200, remaining: 0.1 });
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.incidents.some((i) => i.type === 'slimey'), false);
+  sim.advance(s, 0.15, { noPeople: true });
+  assert.deepEqual(s.incidents.filter((i) => i.type === 'slimey').map((i) => i.tier), [2]);
+});
+
+test('multiple Slimeys move independently and resume deterministically after saving', () => {
+  const s = sim.createState(759);
+  s.day = 28;
+  s.slimeyLastDay = 21;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.holidayRollDay = s.porkArrivalDay = 28;
+  sim.step(s, 0, { noPeople: true });
+  tick(s, 4.05);
+  const bosses = s.incidents.filter((i) => i.type === 'slimey');
+  assert.ok(bosses.every((boss) => boss.mode === 'inspecting'));
+  bosses.forEach((boss, i) => Object.assign(boss, { floor: 4, x: 100 + i * 80, targetX: 340 }));
+  const loaded = sim.deserialize(sim.serialize(s));
+  tick(s, 1);
+  tick(loaded, 1);
+  assert.ok(bosses.every((boss, i) => boss.x > 100 + i * 80));
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+});
+
 test('boss walks down floors, eats at the canteen, roams and leaves cleanable poo', () => {
   const { s, boss } = setup();
   Object.assign(boss, { x: sim.STAIRS_CX, targetX: sim.STAIRS_CX, stairsT: config.TUNING.stairsSecondsPerFloor * 1.5 - 0.05 });
@@ -166,6 +310,13 @@ test('Slimey shows damage at half health and distress at one fifth, including af
       renderer.draw(s, 0, 0);
       assert.equal(colors.includes('#6d4933'), hurt);
       assert.equal(colors.includes('#673d30'), distressed);
+    }
+    for (const [tier, color] of [[1, '#78823e'], [2, '#a69332'], [3, '#9e4940'], [4, '#436e9a']]) {
+      boss.tier = tier;
+      boss.hp = sim.slimeyMaxHp(boss);
+      colors.length = 0;
+      renderer.draw(s, 0, 0);
+      assert.ok(colors.includes(color));
     }
   } finally {
     globalThis.document = previous;
@@ -291,6 +442,8 @@ test('new save fields migrate and corrupt boss, grenade and Vale values are reje
   assert.equal(sim.deserialize(JSON.stringify(old)).vale, null);
   for (const mutate of [
     (save) => { save.incidents.find((i) => i.type === 'slimey').hp = 1001; },
+    (save) => { save.incidents.find((i) => i.type === 'slimey').tier = 5; },
+    (save) => { save.slimeyLastDay = 8; },
     (save) => { save.slimeyGrenades = [{ id: 1, floor: 4, x: 200, remaining: 4 }]; },
     (save) => { save.vale = { hp: 999 }; },
   ]) {
@@ -298,6 +451,9 @@ test('new save fields migrate and corrupt boss, grenade and Vale values are reje
     mutate(invalid);
     assert.throws(() => sim.deserialize(JSON.stringify(invalid)), /Invalid or incompatible/);
   }
+  const previous = JSON.parse(sim.serialize(s));
+  delete previous.slimeyLastDay;
+  assert.equal(sim.deserialize(JSON.stringify(previous)).slimeyLastDay, 7);
   locale.setLanguage('pl');
   assert.equal(locale.t('Slimey'), 'Oślizg');
   locale.setLanguage('en');

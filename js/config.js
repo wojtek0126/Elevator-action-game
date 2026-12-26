@@ -408,7 +408,7 @@
     santa: { shp: 0, name: 'Drunken Santa', icon: '🎅', role: 'security', work: 5, desc: 'One 50% arrival chance per shift. This big, drunken Santa staggers around, harasses visitors, pees, vomits and sometimes knocks people out for 30 seconds. Call police, send security or use Knockout.' },
     grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },
-    slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. The shift-seven boss has 1000 HP. Call Marcus Vale or Star Patrol; return his poo grenades within three seconds.' },
+    slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.' },
     towerSaboteur: { shp: 0, name: 'Silas Voss', icon: '⚠️', role: null, work: 0, desc: 'A saboteur pursued by the tower engineer.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };

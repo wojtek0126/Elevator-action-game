@@ -3591,10 +3591,9 @@
         px(g, x - 6, y - 3, 12, 6, '#785b35');
         px(g, x - 3, y - 5, 6, 3, '#a5ad60');
       }
-      const boss = s.incidents.find((inc) => inc.type === 'slimey');
-      if (boss && boss.age < 12) {
+      for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.age < 12)) {
         const lift = boss.age < 4 ? (1 - boss.age / 4) * 90 : boss.age > 8 ? (boss.age - 8) * 24 : 0;
-        const x = 340, y = feetY(C.FLOORS - 1) - 24 - lift;
+        const x = boss.landingX ?? 340, y = feetY(C.FLOORS - 1) - 24 - lift;
         px(g, x - 25, y - 48, 50, 43, '#766950');
         px(g, x - 24, y - 48, 48, 4, '#b3a18a');
         px(g, x - 24, y - 9, 48, 4, '#484943');
@@ -4042,17 +4041,26 @@
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.type === 'slimey') {
         if (inc.mode === 'landing') return;
-        const critical = inc.hp <= T.slimeyHp / 5;
+        const tier = inc.tier || 1;
+        const maxHp = KOE.sim.slimeyMaxHp(inc);
+        const critical = inc.hp <= maxHp / 5;
+        const scale = 0.8 * (1 + (tier - 1) * 0.03);
+        const colors = [
+          ['#78823e', '#9a9d4c', '#829443', '#697d32', '#576328'],
+          ['#a69332', '#c4b744', '#b5a535', '#998629', '#7b6e26'],
+          ['#9e4940', '#c45e4c', '#ae5141', '#893c34', '#6f332d'],
+          ['#436e9a', '#578bb8', '#4d79a2', '#345e85', '#294a70'],
+        ][tier - 1];
         g.save();
         g.translate(Math.round(inc.x + (critical ? Math.sin(t * 7) : 0)), feetY(inc.floor));
-        g.scale(0.8, critical ? 0.68 : 0.8);
+        g.scale(scale, critical ? scale * 0.85 : scale);
         const x = 0, y = 0, f = inc.face || -1;
         const stride = inc.mode === 'eating' ? 0 : Math.floor(t * 3) % 2;
         px(g, x - 9, y - 4 + stride, 7, 4 - stride, '#323e23');
         px(g, x + 3, y - 4 - stride, 7, 4 + stride, '#323e23');
-        px(g, x - 12, y - 15, 24, 12, '#78823e');
-        px(g, x - 10, y - 14, 20, 8, '#9a9d4c');
-        px(g, x - 8, y - 21, 17, 9, '#829443');
+        px(g, x - 12, y - 15, 24, 12, colors[0]);
+        px(g, x - 10, y - 14, 20, 8, colors[1]);
+        px(g, x - 8, y - 21, 17, 9, colors[2]);
         px(g, x - 5, y - 19, 3, 2, '#f2df86');
         px(g, x + 3, y - 19, 3, 2, '#f2df86');
         px(g, x - 4, y - 19, 1, 2, '#b73329');
@@ -4060,9 +4068,9 @@
         px(g, x - 6, y - 15, 13, 2, '#303822');
         px(g, x - 4, y - 15, 2, 1, '#e6dc9c');
         px(g, x + 3, y - 15, 2, 1, '#e6dc9c');
-        px(g, x + f * 12 - 2, y - 12, 5, 7, '#697d32');
-        for (let i = 0; i < 5; i++) px(g, x - 9 + i * 4, y - 11 + i % 3, 2, 2, '#576328');
-        if (inc.hp <= T.slimeyHp / 2) {
+        px(g, x + f * 12 - 2, y - 12, 5, 7, colors[3]);
+        for (let i = 0; i < 5; i++) px(g, x - 9 + i * 4, y - 11 + i % 3, 2, 2, colors[4]);
+        if (inc.hp <= maxHp / 2) {
           px(g, x - 8, y - 13, 6, 2, '#6d4933');
           px(g, x + 3, y - 10, 5, 2, '#6d4933');
         }
@@ -4074,7 +4082,7 @@
         if (inc.mode === 'eating') {
           px(g, x + f * 10 - 3, y - 14, 6, 3, '#b68a4b');
         }
-        bar(g, x - 14, y - 28, 28, inc.hp / 1000, '#ce4739');
+        bar(g, x - 14, y - 28, 28, inc.hp / maxHp, '#ce4739');
         g.restore();
         if (inc.beam?.t > 0) {
           px(g, Math.min(inc.x, inc.beam.x), feetY(inc.floor) - 9, Math.abs(inc.beam.x - inc.x), 2, '#e7434d');
