@@ -3838,6 +3838,7 @@
     }, data || {});
     if (type === 'mess' && inc.kind === 'blood stain' && inc.seenBlood === undefined) inc.seenBlood = [];
     if (type === 'fire') {
+      inc.timer = null;
       inc.intensity = 1;
       inc.growT = 0;
       inc.spreadT = 0;
@@ -7487,7 +7488,8 @@
       clearIncidentAssignments(s, inc);
     }
     switch (inc.type) {
-      case 'injury':
+      case 'injury': {
+        const fireDeath = !!inc.burnVictim;
         clearIncidentAssignments(s, inc);
         if (inc.burnVictim && !['person', 'crew'].includes(inc.burnVictim.kind)) {
           const victim = burnVictim(s, inc.burnVictim);
@@ -7507,7 +7509,7 @@
             }
           }
           break;
-        }
+      }
         if (inc.burnVictim) {
           const victim = burnVictim(s, inc.burnVictim);
           if (victim) {
@@ -7532,6 +7534,9 @@
           shitHappens(s, C.INCIDENTS.corpse.shp, c.name + ' died');
           emit(s, 'alarm', '⚰️ ' + c.name + ' died. Call the coroner.', { floor: inc.floor, x: inc.x });
           if (c.role === 'manager') gameOver(s, 'death', 'The manager died on floor ' + floorLabel(inc.floor) + '. Without you, the tower has no ruler.', { x: inc.x, floor: inc.floor });
+          else if (fireDeath && !s.crew.some((worker) => worker.role === c.role && worker.state !== 'dead')) {
+            gameOver(s, 'death', 'No ' + C.ROLES[c.role].name + ' staff remain after the fire.', { x: inc.x, floor: inc.floor });
+          }
         } else {
           const victim = s.people.find((p) => p.id === inc.personVictim);
           const text = inc.victim + ' died on floor ' + floorLabel(inc.floor) + ' waiting for help.';
@@ -7541,6 +7546,7 @@
           } else visitorDeath(s, victim, victim?.name || inc.victim, inc.floor, inc.x, inc);
         }
         break;
+        }
       case 'overheat':
         shitHappens(s, 20, 'blackout');
         s.blackout = 20;
@@ -7548,9 +7554,6 @@
         emit(s, 'alarm', '🔌 BLACKOUT! Servers on floor ' + floorLabel(inc.floor) + ' fried. All elevators frozen!');
         emit(s, 'sfx', null, { sfx: 'blackout' });
         startFire(s, 'server', inc.floor, inc.x);
-        break;
-      case 'fire':
-        gameOver(s, 'fire', 'The uncontrolled fire on floor ' + floorLabel(inc.floor) + ' closed the tower. Call the Fire Brigade sooner.', { floor: inc.floor, x: inc.x });
         break;
       case 'intruder':
         emit(s, 'alarm', '🔪 The intruder attacked someone on floor ' + floorLabel(inc.floor) + ' and fled!');
@@ -8941,6 +8944,11 @@
   function commandCrew(s, crewId, floor, x, intent, recoveryOrder = false) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.slimeyKnockoutT > 0 || heldHostage(s, c.id)) return false;
+    if (c.fireInstinct && s.incidents.some((fire) => fire.type === 'fire' && fire.floor === Math.round(floor) &&
+        Math.abs(fire.x - x) <= fireRadius(fire))) {
+      fireInstinctRefusal(s, c);
+      return false;
+    }
     if (c.survivalInstinct && Math.round(floor) <= C.MIN_FLOOR) {
       emit(s, 'info', 'Survival Instinct: ' + c.name + ' avoids B2.');
       return false;
@@ -8981,6 +8989,12 @@
     if (c.state === 'idle' || c.state === 'walk') routeCrew(s, c);
     // riding / stairs: re-routed on arrival
     return true;
+  }
+
+  function fireInstinctRefusal(s, c) {
+    c.fireRefusal = rnd(s) < 0.5 ? 'You go first moron' : 'You kidding me?';
+    c.fireRefusalT = 3;
+    emit(s, 'info', c.name + ': ' + c.fireRefusal, { floor: c.floor, x: c.x });
   }
 
   function restockTargets(s, kind) {
@@ -10869,6 +10883,17 @@
 
   function updateCrew(s, dt, opts) {
     for (const c of s.crew) {
+      if (c.fireRefusalT > 0) {
+        c.fireRefusalT = Math.max(0, c.fireRefusalT - dt);
+        if (!c.fireRefusalT) { delete c.fireRefusalT; delete c.fireRefusal; }
+      }
+      if (c.fireInstinct && c.goal && c.goal.intent?.type !== 'finishTransit' && s.incidents.some((fire) => fire.type === 'fire' &&
+          fire.floor === c.goal.floor && Math.abs(fire.x - c.goal.x) <= fireRadius(fire))) {
+        releaseCrewService(s, c, c.task);
+        clearCrewGoal(c);
+        c.goalQueue = [];
+        fireInstinctRefusal(s, c);
+      }
       if (c.slimeyKnockoutT > 0) {
         c.slimeyKnockoutT = Math.max(0, c.slimeyKnockoutT - dt);
         if (!c.slimeyKnockoutT) {
@@ -11982,6 +12007,18 @@
       return { ok: false, msg: 'Marcus Vale training unlocks after his tower encounter.' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
+    if (key === 'fireInstinct') {
+      const c = s.crew.find((member) => member.id === crewId);
+      if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded)
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      if (c.fireInstinct) return { ok: false, msg: 'Already owned' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.fireInstinct = true;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (/^(bugExpert|ratExpert)[1-3]$/.test(key)) {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
@@ -16448,6 +16485,7 @@
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (!object(inc)) return;
+        if (inc.type === 'fire') inc.timer = null;
         if (Object.hasOwn(SHOOTABLE_NPC_HP, inc.type) && inc.hp === undefined) inc.hp = SHOOTABLE_NPC_HP[inc.type];
         if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
         if (inc.type === 'santa' && inc.visitedTrees === undefined) inc.visitedTrees = [];
@@ -16664,6 +16702,10 @@
       (c.multitaskingOn || c.goalQueue.length === 0) && c.goalQueue.every(validQueuedAction) &&
       (c.blastRagT === undefined || (Number.isFinite(c.blastRagT) && c.blastRagT >= 0 && c.blastRagT <= 0.6)) &&
       (c.survivalInstinct === undefined || typeof c.survivalInstinct === 'boolean') &&
+      (c.fireInstinct === undefined || typeof c.fireInstinct === 'boolean') &&
+      (c.fireRefusalT === undefined ? c.fireRefusal === undefined :
+        c.fireInstinct === true && Number.isFinite(c.fireRefusalT) && c.fireRefusalT > 0 && c.fireRefusalT <= 3 &&
+        ['You go first moron', 'You kidding me?'].includes(c.fireRefusal)) &&
       (c.dumpAPoo === undefined || typeof c.dumpAPoo === 'boolean') &&
       (c.dumpSitT === undefined || Number.isFinite(c.dumpSitT) && c.dumpSitT > 0 && c.dumpSitT <= 1.5) &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&

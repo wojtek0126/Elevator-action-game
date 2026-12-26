@@ -1280,12 +1280,13 @@
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
-      const individual = key === 'survivalInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
+      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
       const patrolTraining = key === 'patrolSelfPreservation';
       const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
-        key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo : individual ? trainee?.survivalInstinct : state.upgrades[key];
+        key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo :
+        key === 'fireInstinct' ? trainee?.fireInstinct : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
