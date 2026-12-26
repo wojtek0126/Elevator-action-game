@@ -514,7 +514,9 @@
             escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
             '"' + (patrol.phase !== 'hunt' || state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
             (m.autoAttack ? 'STOP AUTO ATTACK' : 'AUTO ATTACK') + '</button>' : '') +
-          (state.slimeyGrenades.some((g) => g.floor === m.floor && Math.abs(g.x - m.x) <= 12) &&
+          (state.slimeyGrenades.some((g) => g.floor === m.floor && Math.abs(g.x - m.x) <= 12 &&
+            state.incidents.some((i) => i.type === 'slimey' && i.hp > 0 && i.mode !== 'landing' &&
+              (g.bossId === undefined || g.bossId === i.id))) &&
             !fallen && patrol.phase === 'hunt' ? '<button type="button" data-act="returnPoo">RETURN POO GRENADE</button>' : '') +
           (burger ? '<button type="button" data-act="burger">🍔 BURGER</button>' : '') + (trick ? '<button type="button" data-act="trick">ASK FOR TRICK</button>' : '') + '</span></span>' +
           '<span class="crew-health">HP ' + Math.ceil(m.hp) + '/' + m.maxHp + '<br>STA ' + Math.ceil(m.stamina) + '/' + m.maxStamina + '</span>';
@@ -987,7 +989,9 @@
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
       if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey'].includes(inc.type)) {
-        detail += ' · HP: ' + inc.hp + '/' + (inc.type === 'slimey' ? 1000 : inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
+        if (inc.type === 'slimey' && inc.tier > 1) detail += ' · ' + locale.t(['', '', 'Yellow', 'Red', 'Blue'][inc.tier]);
+        detail += ' · HP: ' + (inc.type === 'slimey' ? Math.ceil(inc.hp) : inc.hp) + '/' + (inc.type === 'slimey' ? sim.slimeyMaxHp(inc) :
+          inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?

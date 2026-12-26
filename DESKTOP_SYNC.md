@@ -17,7 +17,9 @@ synced revision; inspect the desktop checkout before applying a patch.
 | `3488fb9` | Individual Bug Expert and Rat Catcher training, automatic supply purchase and treatment, tiers I/II/III with 2/3/5 charges; tier III handles empty elevator infestations. | Published web commit. | Not verified here. |
 | `90b6e29` | Staff remain at dispensers while the item menu is open; selection, dismissal or interruption releases them; concurrent visitors queue. | Published web commit. | Not verified here. |
 | `f39f025` | Bug Patrol II/III and Rodent Control II/III send two/three agents to handle separate nearby infestations, retaining one call fee and the existing visit duration. | Published web commit; includes the preceding changes in its history. | Not verified here. |
-| `8f2b5e2` | Slimey/Oślizg, Marcus Vale service and training, related visuals, UI, localization and save validation. | Feature commit on `feat/slimey-boss`; not deployed by this task. | Not verified here. |
+| `8f2b5e2` | Slimey/Oślizg, Marcus Vale service and training, related visuals, UI, localization and save validation. | Deployed web feature. | Not verified here. |
+| `0fa1eff` | Slimey grenade visitor knockouts, ragdoll and damage-state visuals. | Deployed web feature. | Not verified here. |
+| `feat/slimey-encounter-tiers` | Recurring colored groups and tier-scaled combat. | Follow-up branch; check its current commit and deployment status before porting. | Not verified here. |
 
 The published baseline for the boss feature is `f39f025`. A source revision being
 published or deployed does **not** mean the desktop edition already contains it.
@@ -87,19 +89,25 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 ## Boss behavior contract
 
-- Once per campaign, at `day === 7` and `minutes >= shiftMinutes / 2`. The web
-  shift is 1,440 game minutes, so this is minute 720, **not** seven floors or
-  seven real minutes. Spawn on the roof, four-second landing, then slow descent.
+- At the midpoint of each seventh shift. The web shift is 1,440 game minutes,
+  so this is minute 720, **not** seven floors or seven real minutes. Spawn on
+  the roof with a four-second landing; do not overlap an unfinished encounter.
+- The five campaign encounters are tier `[1]`, `[2]`, `[3]`, `[4, 4]`, and
+  `[4, 4, 2]`, colored green, yellow, red and blue respectively. Tier-four blue
+  bosses use tier-four stats; the final yellow uses tier-two stats.
+- From tier one, speed compounds by 3% per tier; maximum HP and attack damage
+  compound by 7% per tier, with maximum HP rounded to the nearest integer.
+  Red Slimey throws two independently returnable grenades below 30% maximum HP.
 - Name: **Slimey** in English, **Oślizg** in Polish. Santa-height, twice the
   body width, ugly green alien; huge rusty sausage-can rocket with engines.
-- Maximum 1,000 HP. Inspect each floor down to the lobby, visit the floor-two
+- The first boss has 1,000 HP. Inspect each floor down to the lobby, visit the floor-two
   canteen, eat, then roam using stairs rather than teleporting.
 - Knock out exposed people and crew for 30 seconds; no work or new staff orders
   during the knockout. Leave cleanable `mess` incidents with `kind: 'alien poo'`.
-- Laser range 48 world pixels, 1-3 shots/second, 15% accuracy, 15 HP per hit.
+- Laser range 48 world pixels, 1-3 shots/second, 15% accuracy, base 15 HP per hit.
   The Patrol firing range is 40 pixels. Preserve world-coordinate ranges when
   changing desktop display scale or resolution.
-- Poo grenade: three-second fuse, 30 HP, 32-pixel/two-tile radius. A living,
+- Poo grenade: three-second fuse, base 30 HP, 32-pixel/two-tile radius. A living,
   available Patrol member within 12 pixels can return it through their Crew
   card for **immediate 300 boss damage**. Remove the grenade so it cannot also
   explode or be returned twice. Exposed visitors who survive a blast are knocked
@@ -110,8 +118,9 @@ The boss art is procedural in the renderer; there are no new image files to copy
 - Police shoot rather than arrest/auto-resolve this incident: 3 HP on a hit,
   60% accuracy. Patrol can shoot the boss without an ordinary invasion; ordinary
   last-alien cease-fire must not stop boss combat.
-- Hunger begins **strictly below** 500 HP. Visitors flee; catching and devouring
-  an eligible NPC restores 100 HP, capped at 1,000. Remove linked assignments
+- Hunger begins **strictly below** half of that boss's maximum HP. Visitors flee;
+  catching and devouring an eligible NPC restores 100 HP, capped at its maximum.
+  Remove linked assignments
   safely instead of leaving references to a consumed person.
 
 ## Marcus Vale contract
@@ -123,8 +132,8 @@ The boss art is procedural in the renderer; there are no new image files to copy
   charging or changing the scene.
 - Arrive through the lobby; autonomously pursue the boss or active aliens.
   Wait in hiding when no target is available.
-- Before Slimey has been defeated, the boss-service visit ends on his defeat.
-  After that, subsequent once-per-shift calls remain until shift end.
+- A boss-service visit ends when the last active Slimey is defeated. Calls
+  outside a boss encounter remain until shift end.
   A wounded Vale retreats; this does not grant another call that shift.
 - Tier I: 75% shot dodge, 1 stamina per attempt; no stamina means no dodge.
 - Tier II (`valeRolls`, base $300): passive combat roll reduces explosion damage
@@ -139,12 +148,12 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 Do not strip these new serialized fields when adapting desktop saves:
 
-- Root: `slimeyTriggered`, `slimeyDefeated`, `slimeyGrenades`, `valeUnlocked`,
+- Root: `slimeyTriggered`, `slimeyDefeated`, `slimeyLastDay`, `slimeyGrenades`, `valeUnlocked`,
   `valeCallDay`, `vale`.
-- Boss incident: `type: 'slimey'`, `hp`, `mode`, movement/phase/combat timers,
+- Boss incident: `type: 'slimey'`, `tier`, `landingX`, `hp`, `mode`, movement/phase/combat timers,
   targeting and temporary beam data.
-- Grenade: `id`, `floor`, `x`, `remaining`. Resume the saved fuse; do not reset
-  it to three seconds on load.
+- Grenade: `id`, `bossId`, `damage`, `floor`, `x`, `remaining`. Resume the saved
+  fuse; return a grenade to its own boss and do not reset it on load.
 - Vale: identity, phase, `bossVisit`, HP/stamina, floor/position, stair state,
   cooldowns, duck/roll timers, target, beam and in-flight rockets.
 - Staff: `slimeyKnockoutT` with `state: 'down'`; regain duty when the timer ends.

@@ -901,6 +901,23 @@ async function exerciseSlimeyControls() {
   check(KOE.locale.t('Slimey') === 'Oślizg', 'boss Polish name');
 }
 
+async function exerciseSlimeyGroup() {
+  const { state, renderer, advance } = window.fixture;
+  state.day = 35;
+  state.slimeyLastDay = 28;
+  state.minutes = KOE.config.TUNING.shiftMinutes / 2;
+  state.holidayRollDay = state.porkArrivalDay = 35;
+  advance(state, 0.05, { noPeople: true });
+  window.fixture.frame(performance.now() + 1000);
+  const cards = [...document.querySelectorAll('#incident-list .incident-card')]
+    .map((card) => card.textContent).filter((text) => text.includes('Slimey'));
+  if (cards.length !== 3 || cards.filter((text) => text.includes('Blue') && text.includes('/1225')).length !== 2 ||
+      cards.filter((text) => text.includes('Yellow') && text.includes('/1070')).length !== 1) {
+    throw new Error('Final encounter cards do not show each boss color and maximum HP: ' + cards.join(' | '));
+  }
+  renderer.draw(state, 0, 0);
+}
+
 async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const fixture = `<script>window.fixture={commands:[],drags:[],services:[],shots:0};(${installFixture})();</script>`;
@@ -1524,6 +1541,10 @@ test('Slimey UI calls Marcus and returns live poo grenades', { skip: !fs.existsS
 
 test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyControls, 'slimeyMobileControls', '390,844');
+});
+
+test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
 });
 
 test('Star Patrol UI focuses, groups upgrades and issues weapon orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

@@ -4,12 +4,16 @@
   let language = 'en';
   const pl = {
     'Slimey': 'Oślizg',
+    'Yellow': 'Żółty',
+    'Red': 'Czerwony',
+    'Blue': 'Niebieski',
     'COMPLETE MARCUS VALE SCENE': 'UKOŃCZ SCENĘ MARCUSA VALE',
     'Knocked out by Slimey': 'Ogłuszony przez Oślizga',
     'Shoot Slimey': 'Strzelaj do Oślizga',
-    'Big, mean, very ugly and very fat. The shift-seven boss has 1000 HP. Call Marcus Vale or Star Patrol; return his poo grenades within three seconds.': 'Wielki, wredny, bardzo brzydki i bardzo gruby. Boss siódmej zmiany ma 1000 PŻ. Wezwij Marcusa Vale lub Gwiezdny Patrol; odrzuć jego kupogranaty w ciągu trzech sekund.',
+    'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.': 'Wielcy, wredni, bardzo brzydcy i bardzo grubi. Oślizgi wracają co siedem zmian w silniejszych grupach. Wezwij Marcusa Vale lub Gwiezdny Patrol i odrzucaj ich kupogranaty w ciągu trzech sekund.',
     'Slimey arrives in a huge rusty sausage-can rocket!': 'Oślizg przylatuje rakietą z ogromnej, zardzewiałej puszki po kiełbasie!',
     'Slimey is defeated! Marcus Vale can now be called once per shift.': 'Oślizg pokonany! Marcusa Vale można teraz wezwać raz na zmianę.',
+    'One Slimey is defeated; the others remain!': 'Jeden Oślizg pokonany, ale pozostali nadal walczą!',
     'Slimey devoured an NPC and regained 100 HP!': 'Oślizg pożarł postać i odzyskał 100 PŻ!',
     'Slimey knocked someone out for 30 seconds!': 'Oślizg ogłuszył kogoś na 30 sekund!',
     'Poo grenade! Star Patrol has three seconds to return it!': 'Kupogranat! Gwiezdny Patrol ma trzy sekundy, żeby go odrzucić!',
