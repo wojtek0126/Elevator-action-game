@@ -97,6 +97,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .crew-controls[hidden] { display: none; }
 #cctv-target { width: 100%; min-width: 0; }
 .count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; border-radius: 10px; background: #2a3743; color: var(--muted); font: 10px ui-monospace, monospace; }
+#achievement-count, #staff-count { padding: 0 5px; }
 .incident-card { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 8px; border: 1px solid #4b3435; border-radius: 7px; background: #2a2225; }
 .incident-copy { overflow-wrap: anywhere; }
 .incident-actions { display: grid; gap: 5px; }
