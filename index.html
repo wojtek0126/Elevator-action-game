@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#10151b">
     <title>The King of Elevators</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="style.css?v=20261226-dispenser-stock">
+    <link rel="stylesheet" href="style.css?v=20261226-dispenser-section">
   </head>
   <body>
     <main class="game">
@@ -35,6 +35,7 @@
           <option value="tower-section">Tower</option>
           <option value="staff-section">Staff roster</option>
           <option value="crew-section">Crew</option>
+          <option value="dispensers-section">Dispensers</option>
           <option value="incidents-section">Incidents</option>
           <option value="fleet-section">Elevators</option>
           <option value="shop-section">Improvements</option>
@@ -138,8 +139,6 @@
               <button id="sit-crew" class="small-button" type="button">SIT AND RECOVER</button>
               <button id="wc-crew" class="small-button" type="button">WC BREAK</button>
               <button id="canteen-crew" class="small-button" type="button">EAT AT CANTEEN</button>
-              <button id="restock-all" class="small-button" type="button">RESTOCK ALL DISPENSERS</button>
-              <button id="call-vending" class="small-button" type="button">CALL VENDING SERVICE</button>
               <button id="call-star-patrol" class="small-button" type="button">CALL STAR PATROL</button>
               <button id="call-marcus-vale" class="small-button" type="button">CALL MARCUS VALE · $1000</button>
               <button id="patrol-mine" class="small-button" type="button" hidden>PLACE POO MINE</button>
@@ -153,10 +152,20 @@
               <button id="recall-crew" class="small-button" type="button" hidden>RECALL HIDDEN CREW · 20 STA</button>
               <button id="rest-crew" class="small-button" type="button">😴 SEND TO REST</button>
             </div>
-            <details class="dispenser-stock">
-              <summary>DISPENSER STOCK</summary>
-              <div id="dispenser-stock-list"></div>
-            </details>
+            </div>
+          </section>
+
+          <section id="dispensers-section" class="panel">
+            <div class="panel-heading">
+              <div><h2>Dispensers</h2></div>
+              <button class="panel-toggle" type="button" data-panel-toggle aria-label="Toggle dispensers" aria-controls="dispensers-content" aria-expanded="true"><span aria-hidden="true">⌄</span></button>
+            </div>
+            <div id="dispensers-content">
+              <div class="crew-controls">
+                <button id="restock-all" class="small-button" type="button">RESTOCK ALL DISPENSERS</button>
+                <button id="call-vending" class="small-button" type="button">CALL VENDING SERVICE</button>
+              </div>
+              <div id="dispenser-stock-list" class="dispenser-stock"></div>
             </div>
           </section>
 
@@ -249,6 +258,7 @@
         <span class="hud-title">COMMAND DECK</span>
         <button class="small-button" type="button" data-hud-section="staff-section" aria-controls="staff-section" aria-expanded="false">Staff roster</button>
         <button class="small-button" type="button" data-hud-section="crew-section" aria-controls="crew-section" aria-expanded="false">Crew</button>
+        <button class="small-button" type="button" data-hud-section="dispensers-section" aria-controls="dispensers-section" aria-expanded="false">Dispensers</button>
         <button class="small-button" type="button" data-hud-section="incidents-section" aria-controls="incidents-section" aria-expanded="false">Incidents <span id="hud-incident-count" class="count">0</span></button>
         <button class="small-button" type="button" data-hud-section="fleet-section" aria-controls="fleet-section" aria-expanded="false">Elevators</button>
         <button class="small-button" type="button" data-hud-section="shop-section" aria-controls="shop-section" aria-expanded="false">Improvements</button>
@@ -269,7 +279,7 @@
     </dialog>
 
     <script src="js/config.js?v=20261227-raperozaurus"></script>
-    <script src="js/locale.js?v=20261226-dispenser-stock"></script>
+    <script src="js/locale.js?v=20261226-dispenser-section"></script>
     <script src="js/sim.js?v=20261226-dispenser-stock"></script>
     <script src="js/render.js?v=20261227-raperozaurus"></script>
     <script src="js/performance.js?v=20261224-performance"></script>
