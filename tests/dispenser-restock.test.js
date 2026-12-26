@@ -78,6 +78,7 @@ test('single dispenser restocking collects supplies from B1 and fills only that 
   const action = sim.crewActions(s, worker.id, first.floor, first.x).find((a) => a.restockKind === 'dispenser' && a.restockIndex === 0);
   assert.ok(action);
   const money = s.money;
+  const xp = worker.xp;
   assert.equal(sim.performAction(s, worker.id, action), true);
   assert.equal(worker.goal.floor, config.STAFF_STORE.floor);
   assert.equal(worker.goal.intent.stage, 'collect');
@@ -90,6 +91,7 @@ test('single dispenser restocking collects supplies from B1 and fills only that 
   assert.equal(second.stock.coffee, 0);
   assert.equal(s.money, money);
   assert.equal(worker.item.type, 'coffee');
+  assert.equal(worker.xp, xp + 7);
 });
 
 test('all-dispenser route checks each machine in order and continues after saving and loading', () => {
@@ -101,11 +103,13 @@ test('all-dispenser route checks each machine in order and continues after savin
   assert.equal(s.dispensers[1].stock.coffee, 0);
   const loaded = sim.deserialize(sim.serialize(s));
   const loadedWorker = loaded.crew.find((c) => c.id === worker.id);
+  assert.equal(loadedWorker.xp, worker.xp);
   advance(s, 2);
   advance(loaded, 2);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
   until(loaded, () => !loadedWorker.goal);
   assert.ok(loaded.dispensers.every((d) => d.stock.coffee === 1));
+  assert.equal(loadedWorker.xp, 7 * loaded.dispensers.length);
 });
 
 test('new orders cancel restocking without teleporting or filling machines', () => {
@@ -117,6 +121,7 @@ test('new orders cancel restocking without teleporting or filling machines', () 
   assert.ok(sim.commandCrew(s, worker.id, -1, config.STAFF_STORE.x, null));
   until(s, () => !worker.goal);
   assert.equal(s.dispensers[0].stock.coffee, 0);
+  assert.equal(worker.xp, 0);
 });
 
 test('legacy dispenser stock is capped without refilling sold-out items or advancing the RNG', () => {

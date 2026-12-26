@@ -1696,6 +1696,10 @@ async function exerciseDispenserStock() {
   const stock = document.querySelector('#dispensers-content');
   const panelBounds = document.querySelector('#dispensers-section').getBoundingClientRect();
   const sync = document.querySelector('.dispenser-sync');
+  const help = document.querySelector('#dispenser-sync-help');
+  check(sync.querySelector('input').getAttribute('aria-describedby') === help.id &&
+    help.textContent.includes('worker who opened the menu still buys') &&
+    help.textContent.includes('Turn it off'), 'manager sync instructions are missing');
   const syncBounds = sync.getBoundingClientRect();
   const checkboxBounds = sync.querySelector('input').getBoundingClientRect();
   const textBounds = sync.querySelector('span').getBoundingClientRect();
@@ -1734,6 +1738,8 @@ async function exerciseDispenserStock() {
   check(item(0, 'Black Coffee').textContent.includes('0 / 2'), 'upgraded capacity is incorrect');
   check(document.querySelector('#dispenser-improvements').textContent.includes('Dispenser BIOS Update') &&
     document.querySelector('#dispenser-improvements').textContent.includes('Better Dispensers'), 'installed improvements are missing');
+  check(document.querySelector('#dispenser-improvements').textContent.split('\n').includes('Dispenser BIOS Update') &&
+    getComputedStyle(document.querySelector('#dispenser-improvements')).whiteSpace === 'pre-line', 'improvements are not listed on separate lines');
   check(item(0, 'Advanced Medikit')?.textContent.includes('1 / 2'), 'unlocked item is missing');
   sim.restock(state);
   refresh();
@@ -1741,6 +1747,8 @@ async function exerciseDispenserStock() {
   check(!item(0, 'Black Coffee').classList.contains('out-of-stock'), 'restocked item is still marked empty');
   KOE.locale.setLanguage('pl');
   refresh();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  check(help.textContent.includes('Przedmiot nadal kupuje pracownik'), 'manager sync instructions are not translated');
   check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');
   check(machines()[0].querySelector('summary').textContent.includes('PIĘTRO'), 'Polish floor label is missing');
   KOE.locale.setLanguage('en');

@@ -39,6 +39,25 @@ test('a janitor empties one bin and automatically sends its bag to the collector
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
 });
 
+test('emptying each bin grants 7 XP and removes up to 50 SHP once', () => {
+  for (const shp of [12, 1000]) {
+    let { s, c, bin } = setup();
+    s.shp = shp;
+    bin.fill = 1;
+    dispatch(s, c, bin, 'empty');
+    advance(s, 1);
+    s = sim.deserialize(sim.serialize(s));
+    c = s.crew.find((worker) => worker.id === c.id);
+    bin = s.bins.find((item) => item.floor === -1);
+    const xp = c.xp;
+    until(s, () => bin.fill === 0);
+    assert.equal(c.xp, xp + 7);
+    assert.equal(s.shp, Math.max(0, shp - 50));
+    advance(s, 2);
+    assert.equal(c.xp, xp + 7);
+  }
+});
+
 test('a janitor steps left and presses the button before the waste lift descends, including across saves', () => {
   const { s, c } = setup();
   Object.assign(c, { x: C.LITTER_LIFT_X, litterLoad: 1 });

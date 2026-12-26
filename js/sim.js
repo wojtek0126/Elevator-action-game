@@ -11187,8 +11187,10 @@
         if (needsRestock(s, target, restocking.kind)) restocking.progress += dt;
         if (!needsRestock(s, target, restocking.kind) || restocking.progress >= C.RESTOCK_SECONDS - 1e-7) {
           if (needsRestock(s, target, restocking.kind)) {
-            if (restocking.kind === 'dispenser') refillDispenser(s, target);
-            else target.stock = 1;
+            if (restocking.kind === 'dispenser') {
+              refillDispenser(s, target);
+              awardCrewXp(s, c, 7);
+            } else target.stock = 1;
             positiveTask(s, 0);
             emit(s, 'good', c.name + (restocking.kind === 'dispenser' ?
               ' checked and restocked the dispenser on floor ' : ' restocked the extinguisher cabinet on floor ') + floorLabel(target.floor) + '.');
@@ -11218,7 +11220,9 @@
             }
             if (bin.porkBag) { c.porkBag = true; delete bin.porkBag; delete bin.porkPooed; }
             c.litterLoad = (c.litterLoad || 0) + 1;
-            positiveTask(s, 0);
+            removeShp(s, 50);
+            rewardPositiveJoy(s);
+            awardCrewXp(s, c, 7);
             emit(s, 'good', c.name + ' collected a litter bag.');
           }
           nextLitterJob(s, c);
