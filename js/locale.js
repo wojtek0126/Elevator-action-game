@@ -178,6 +178,7 @@
     'Halve the chance of dispenser breakdowns caused by alien curiosity.': 'Zmniejsz o połowę ryzyko awarii automatów spowodowanych ciekawością kosmitów.',
     'Manager sync: select and focus manager when opening dispenser menus': 'Synchronizacja kierownika: wybierz i pokaż kierownika po otwarciu menu automatu',
     'Manager sync': 'Synchronizacja kierownika',
+    'When enabled, opening any dispenser menu selects and focuses the manager if available. The worker who opened the menu still buys the item. Turn it off to keep your current selection and view.': 'Po włączeniu otwarcie menu dowolnego automatu wybiera i pokazuje kierownika, jeśli jest dostępny. Przedmiot nadal kupuje pracownik, który otworzył menu. Wyłącz, aby zachować obecny wybór i widok.',
     'Select and focus the manager when a dispenser menu opens': 'Wybierz i pokaż kierownika po otwarciu menu automatu',
     'No manager available to sync.': 'Brak dostępnego kierownika do synchronizacji.',
     'Installed improvements': 'Zainstalowane ulepszenia',

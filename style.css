@@ -99,6 +99,8 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .dispenser-sync { display: flex; align-items: center; gap: 6px; line-height: 1.5; }
 .dispenser-sync input { flex: none; margin: 0; }
 .dispenser-sync span { min-width: 0; overflow-wrap: anywhere; }
+.dispenser-sync-help { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+#dispenser-improvements { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
 .dispenser-stock summary { cursor: pointer; padding: 6px 0; }
 .dispenser-stock ul { list-style: none; margin: 0; padding: 0 0 4px 16px; }
 .dispenser-stock li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }

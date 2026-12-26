@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#10151b">
     <title>The King of Elevators</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="style.css?v=20261226-dispenser-spacing">
+    <link rel="stylesheet" href="style.css?v=20261226-manager-sync-help">
   </head>
   <body>
     <main class="game">
@@ -165,7 +165,8 @@
                 <button id="restock-all" class="small-button" type="button">RESTOCK ALL DISPENSERS</button>
                 <button id="call-vending" class="small-button" type="button">CALL VENDING SERVICE</button>
               </div>
-              <label class="dispenser-stock dispenser-sync" title="Select and focus the manager when a dispenser menu opens"><input id="dispenser-manager-sync" type="checkbox"><span>Manager sync</span></label>
+              <label class="dispenser-stock dispenser-sync" title="Select and focus the manager when a dispenser menu opens"><input id="dispenser-manager-sync" type="checkbox" aria-describedby="dispenser-sync-help"><span>Manager sync</span></label>
+              <p id="dispenser-sync-help" class="dispenser-stock dispenser-sync-help">When enabled, opening any dispenser menu selects and focuses the manager if available. The worker who opened the menu still buys the item. Turn it off to keep your current selection and view.</p>
               <div id="dispenser-improvements" class="dispenser-stock"></div>
               <div id="dispenser-stock-list" class="dispenser-stock"></div>
             </div>
@@ -281,10 +282,10 @@
     </dialog>
 
     <script src="js/config.js?v=20261226-dispenser-bios"></script>
-    <script src="js/locale.js?v=20261226-dispenser-spacing"></script>
-    <script src="js/sim.js?v=20261226-dispenser-bios"></script>
+    <script src="js/locale.js?v=20261226-manager-sync-help"></script>
+    <script src="js/sim.js?v=20261226-bin-vending-xp"></script>
     <script src="js/render.js?v=20261226-grumpol"></script>
     <script src="js/performance.js?v=20261224-performance"></script>
-    <script src="js/app.js?v=20261226-dispenser-bios"></script>
+    <script src="js/app.js?v=20261226-manager-sync-help"></script>
   </body>
 </html>
