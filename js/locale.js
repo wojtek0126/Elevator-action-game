@@ -202,6 +202,9 @@
     'Spot Raperozaurus': 'Zauważ Raperozaura',
     'Defeat Raperozaurus': 'Pokonaj Raperozaura',
     'Peselosaurus': 'Peselozaur',
+    'Grumpol': 'Grumpol',
+    'Spot Grumpol': 'Zauważ Grumpola',
+    'Defeat Grumpol': 'Pokonaj Grumpola',
     'Spot Peselosaurus': 'Zauważ Peselozaura',
     'Defeat Peselosaurus': 'Pokonaj Peselozaura',
     'Allied visitor': 'Sojuszniczy gość',
@@ -1984,6 +1987,7 @@
         suckodoodler: ['From shift 4, each 7,777 cumulative SHP gives a 75% chance for two Suckodoodlers to land.', 'Od zmiany 4 każde 7777 łącznych PK daje 75% szansy na lądowanie dwóch ścierwioujów.'],
         raperozaurus: ['From shift 3, some random alien waves bring Raperozaurus and up to two companions.', 'Od zmiany 3 niektóre losowe fale kosmitów przywożą Raperozaura i maksymalnie dwóch kompanów.'],
         peselosaurus: ['From shift 3, each 3,000 cumulative SHP gives a 50% alien-wave roll; after the Raperozaurus roll, 25% of successful waves bring an allied Peselosaurus pair.', 'Od zmiany 3 każde 3000 łącznych PK daje 50% szansy na falę; po losowaniu Raperozaura 25% udanych fal przywozi parę sojuszniczych Peselozaurów.'],
+        grumpol: ['From shift 2, each full SUPER meter gives a 25% chance for Grumpol to land, unless he is already visiting.', 'Od zmiany 2 każde napełnienie wskaźnika SUPER daje 25% szansy na przylot Grumpola, jeśli już nie przebywa w budynku.'],
       };
       if (rules[key]) return choose(...rules[key]);
     }
@@ -1999,6 +2003,7 @@
         suckodoodler: ['Suckodoodler', 'Ścierwiouj'],
         raperozaurus: ['Raperozaurus', 'Raperozaur'],
         peselosaurus: ['Peselosaurus', 'Peselozaur'],
+        grumpol: ['Grumpol', 'Grumpol'],
       };
       if (species[key]) return choose(
         `A ${species[key][0]} must die from any cause; knockout or arrest does not count. The kill method is tracked separately.`,
