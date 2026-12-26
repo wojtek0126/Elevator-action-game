@@ -94,6 +94,108 @@ test('single dispenser restocking collects supplies from B1 and fills only that 
   assert.equal(worker.xp, xp + 7);
 });
 
+test('a dispenser repair dispatch targets its fault without interrupting busy technicians', () => {
+  const { s } = setup();
+  const [first, second] = s.dispensers;
+  const technician = s.crew.find((c) => c.role === 'technician');
+  Object.assign(technician, { state: 'idle', floor: second.floor, x: second.x, hp: 100, stamina: 100, goal: null, task: null,
+    level: 3, xp: config.TUNING.crewXpThresholds[2], vendingTraining: true });
+  assert.equal(sim.dispatchDispenserTechnician(s, 1).ok, false);
+  first.broken = true;
+  second.broken = true;
+  sim.addIncident(s, 'dispenserfault', first.floor, first.x, { dispenser: 0 });
+  const fault = sim.addIncident(s, 'dispenserfault', second.floor, second.x, { dispenser: 1 });
+  technician.goal = { floor: 3, x: 100, intent: null };
+  assert.equal(sim.dispatchDispenserTechnician(s, 1).ok, false);
+  assert.equal(technician.goal.floor, 3);
+  technician.goal = null;
+  assert.equal(sim.dispatchDispenserTechnician(s, 1).ok, true);
+  assert.equal(technician.goal.intent.id, fault.id);
+  assert.equal(sim.dispatchDispenserTechnician(s, 1).ok, false);
+  until(s, () => !second.broken);
+  assert.equal(first.broken, true);
+  assert.equal(sim.dispatchDispenserTechnician(s, 1).ok, false);
+  assert.equal(sim.dispatchDispenserTechnician(s, 999).ok, false);
+});
+
+test('dispenser repair requires individual training and level 3, including automatic nearby work', () => {
+  const { s, worker } = setup();
+  const technician = s.crew.find((c) => c.role === 'technician');
+  const dispenser = s.dispensers[0];
+  dispenser.broken = true;
+  const fault = sim.addIncident(s, 'dispenserfault', dispenser.floor, dispenser.x, { dispenser: 0 });
+  Object.assign(technician, { state: 'idle', floor: dispenser.floor, x: dispenser.x, hp: 100, stamina: 100, goal: null, task: null });
+  assert.equal(sim.buyUpgrade(s, 'vendingTraining', worker.id).ok, false);
+  assert.equal(sim.canHelp(technician, fault), false);
+  assert.equal(sim.performAction(s, technician.id, { floor: dispenser.floor, x: dispenser.x,
+    intent: { type: 'incident', id: fault.id } }), false);
+  technician.level = 3;
+  assert.equal(sim.canHelp(technician, fault), false);
+  technician.level = 1;
+  s.achievements.unlocked['upgrade:vendingTraining'] = true;
+  const before = s.money;
+  const cost = sim.improvementPrice(s, 150);
+  assert.equal(sim.buyUpgrade(s, 'vendingTraining', technician.id).ok, true);
+  assert.equal(s.money, before - cost);
+  assert.equal(sim.buyUpgrade(s, 'vendingTraining', technician.id).ok, false);
+  assert.equal(sim.canHelp(technician, fault), false);
+  advance(s, 10);
+  assert.equal(dispenser.broken, true);
+  assert.equal(sim.dispatchDispenserTechnician(s, 0).ok, false);
+  Object.assign(technician, { level: 3, xp: config.TUNING.crewXpThresholds[2] });
+  assert.equal(sim.canHelp(technician, fault), true);
+  const restored = sim.deserialize(sim.serialize(s));
+  assert.equal(restored.crew.find((c) => c.id === technician.id).vendingTraining, true);
+  assert.equal(sim.dispatchDispenserTechnician(s, 0).ok, true);
+  assert.equal(sim.callService(s, 'vendingrepair', undefined, fault.id).ok, false);
+  until(s, () => !dispenser.broken);
+});
+
+test('paid vending repair targets one machine, charges once, and survives saving', () => {
+  let { s } = setup();
+  const [first, second] = s.dispensers;
+  first.broken = true;
+  second.broken = true;
+  const firstFault = sim.addIncident(s, 'dispenserfault', first.floor, first.x, { dispenser: 0 });
+  const secondFault = sim.addIncident(s, 'dispenserfault', second.floor, second.x, { dispenser: 1 });
+  s.achievements.unlocked['service:vendingrepair'] = true;
+  const cost = sim.servicePrice(s, 'vendingrepair');
+  const before = s.money;
+  s.money = cost - 1;
+  assert.equal(sim.callService(s, 'vendingrepair', undefined, secondFault.id).ok, false);
+  assert.equal(secondFault.responder, null);
+  s.money = before;
+  assert.equal(sim.callService(s, 'vendingrepair').ok, false);
+  assert.equal(sim.callService(s, 'vendingrepair', undefined, secondFault.id).ok, true);
+  assert.equal(s.money, before - cost);
+  assert.equal(sim.callService(s, 'vendingrepair', undefined, secondFault.id).ok, false);
+  assert.equal(s.money, before - cost);
+  assert.equal(firstFault.responder, null);
+  assert.ok(secondFault.responder);
+  s = sim.deserialize(sim.serialize(s));
+  until(s, () => !s.dispensers[1].broken);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  assert.equal(s.dispensers[0].broken, true);
+  assert.equal(s.money, before - cost);
+  assert.equal(sim.callService(s, 'vendingrepair', undefined, firstFault.id).ok, true);
+  assert.equal(s.money, before - cost * 2);
+});
+
+test('a manager can call paid repair for the dispenser selected on the tower', () => {
+  const { s, worker } = setup();
+  const [first, second] = s.dispensers;
+  first.broken = true;
+  second.broken = true;
+  const firstFault = sim.addIncident(s, 'dispenserfault', first.floor, first.x, { dispenser: 0 });
+  const secondFault = sim.addIncident(s, 'dispenserfault', second.floor, second.x, { dispenser: 1 });
+  const action = sim.crewActions(s, worker.id, second.floor, second.x).find((item) => item.phone === 'vendingrepair');
+  assert.ok(action);
+  assert.equal(action.incidentId, secondFault.id);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  assert.equal(firstFault.responder, null);
+  assert.ok(secondFault.responder);
+});
+
 test('all-dispenser route checks each machine in order and continues after saving and loading', () => {
   const { s, worker } = setup();
   s.dispensers.forEach((d) => { d.stock.coffee = 0; });

@@ -290,7 +290,8 @@ test('broken dispensers reject purchases until a technician finishes the repair'
     assert.equal(sim.buyItem(s, s.crew[0].id, 0, 'coffee').ok, false);
     const inc = s.incidents.find((item) => item.type === 'dispenserfault');
     const tech = s.crew.find((c) => c.role === 'technician');
-    Object.assign(tech, { state: 'idle', floor: spot.floor, x: spot.x });
+    Object.assign(tech, { state: 'idle', floor: spot.floor, x: spot.x, level: 3,
+      xp: T.crewXpThresholds[2], vendingTraining: true });
     a.state = 'arrested';
     advance(s, 8);
     assert.equal(s.incidents.includes(inc), false);
