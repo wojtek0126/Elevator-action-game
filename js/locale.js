@@ -537,6 +537,7 @@
     'Silas Voss fell to B2. Call the coroner.': 'Silas Voss spadł na B2. Wezwij koronera.',
     'Following Silas Voss down the service shaft.': 'Śledzenie Silasa Vossa w szybie windy serwisowej.',
     'RESTOCK ALL DISPENSERS': 'UZUPEŁNIJ WSZYSTKIE AUTOMATY',
+    'DISPENSER STOCK': 'ZAPASY AUTOMATÓW',
     'RESTOCK EXTINGUISHERS': 'UZUPEŁNIJ GAŚNICE',
     'Restocking progress': 'Postęp uzupełniania',
     'Spectral Crew II': 'Ekipa spektralna II',

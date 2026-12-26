@@ -18029,7 +18029,7 @@
     planRoute, spawnPerson, spawnLovers, shpCashPenalty, positiveTask, updateCashTips, makeFurious, furiousTrouble, visitCanteen, addIncident, removeOldestMesses, spawnRandomIncident, breakdown, startFall,
     overload, _capacity: capacity, genderOf, joyMultiplier, shitHappens, superEvent, isCooling, applyItem, restock, ITEM_TARGETS,
     clockText, clockHour, isNight, isNightmare, risk, progress, haunt, population, floorLabel,
-    doorX, shaftX, responderCarX, patrolBlocksTraffic, carWaiting, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach,
+    doorX, shaftX, responderCarX, patrolBlocksTraffic, carWaiting, priceFactor, price, improvementPrice, formatMoney, servicePrice, bonusCap, usable, serves, minPart, getAgent, dispenserReach, dispenserCapacity,
     HALL_X, STAIRS_CX, badLuck, staffAccident, startRoofStrike, durabilityCap, _rnd: rnd,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

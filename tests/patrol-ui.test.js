@@ -1660,8 +1660,56 @@ async function exerciseDispenserWait() {
   check(!second.goal, 'second visitor remained stuck after dismissal');
 }
 
+async function exerciseDispenserStock() {
+  const { state, frame } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  let time = performance.now();
+  const refresh = () => { time += 1000; frame(time); };
+  const stock = document.querySelector('.dispenser-stock');
+  const machines = () => [...document.querySelectorAll('#dispenser-stock-list > details')];
+  const item = (index, name) => [...machines()[index].querySelectorAll('li')].find((row) => row.textContent.includes(name));
+  stock.open = true;
+  machines()[0].open = true;
+  check(machines().length === state.dispensers.length, 'not every dispenser is listed');
+  check(item(0, 'Black Coffee')?.textContent.includes('1 / 1'), 'initial coffee stock is missing');
+  check(!item(0, 'Advanced Medikit'), 'locked items should not appear');
+  check(!item(0, 'Fire Extinguisher'), 'cabinet items should not appear');
+  const unchangedItem = item(0, 'Black Coffee');
+  refresh();
+  check(item(0, 'Black Coffee') === unchangedItem, 'unchanged stock was unnecessarily rebuilt');
+
+  const machine = state.dispensers[0];
+  const worker = state.crew[0];
+  Object.assign(worker, { state: 'idle', floor: machine.floor, x: machine.x, item: null, hp: 100, stamina: 100 });
+  check(sim.buyItem(state, worker.id, 0, 'coffee').ok, 'coffee purchase failed');
+  refresh();
+  check(item(0, 'Black Coffee').textContent.includes('0 / 1'), 'purchase did not update stock');
+  check(item(1, 'Black Coffee').textContent.includes('1 / 1'), 'other dispenser stock changed');
+  check(stock.open && machines()[0].open, 'stock update collapsed the overview');
+
+  state.upgrades.betterDispensers = true;
+  state.upgrades.advancedMedkits = true;
+  refresh();
+  check(item(0, 'Black Coffee').textContent.includes('0 / 2'), 'upgraded capacity is incorrect');
+  check(item(0, 'Advanced Medikit')?.textContent.includes('1 / 2'), 'unlocked item is missing');
+  sim.restock(state);
+  refresh();
+  check(item(0, 'Black Coffee').textContent.includes('2 / 2'), 'restock did not update stock');
+  KOE.locale.setLanguage('pl');
+  refresh();
+  check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');
+  check(machines()[0].querySelector('summary').textContent.includes('PIĘTRO'), 'Polish floor label is missing');
+  KOE.locale.setLanguage('en');
+}
+
 test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseDispenserWait, 'dispenserWaitTest');
+});
+
+test('dispenser stock overview updates on desktop and mobile', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseDispenserStock, 'dispenserStockDesktop');
+  await runUiTest(exerciseDispenserStock, 'dispenserStockMobile', '390,844');
 });
 
 test('Slimey UI calls Marcus and returns live poo grenades', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
