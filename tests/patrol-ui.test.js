@@ -955,7 +955,7 @@ async function exercisePanelDisclosures() {
     check(text.left - box.left >= 4.5 && box.right - text.right >= 4.5, id + ' text touches badge edges');
     badge.textContent = originalText;
   }
-  const sections = ['staff-section', 'crew-section', 'achievements-section', 'incidents-section', 'events-section'];
+  const sections = ['staff-section', 'crew-section', 'dispensers-section', 'achievements-section', 'incidents-section', 'events-section'];
   for (const id of sections) {
     const section = document.getElementById(id);
     const button = section.querySelector('[data-panel-toggle]');
@@ -993,6 +993,15 @@ async function exercisePanelDisclosures() {
   jump.value = 'incidents-section';
   jump.dispatchEvent(new Event('change'));
   check(!document.querySelector('#incident-content').hidden, 'jump did not open collapsed incident panel');
+  const dispenserPanel = document.querySelector('#dispensers-section');
+  const dispenserToggle = dispenserPanel.querySelector('[data-panel-toggle]');
+  dispenserToggle.click();
+  jump.value = 'dispensers-section';
+  jump.dispatchEvent(new Event('change'));
+  check(!document.querySelector('#dispensers-content').hidden, 'jump did not open dispensers');
+  check(dispenserPanel.contains(document.querySelector('#restock-all')) &&
+    dispenserPanel.contains(document.querySelector('#call-vending')) &&
+    !document.querySelector('#crew-section').contains(dispenserPanel), 'dispenser controls are not separate from crew');
   if (innerWidth > 760) {
     const achievement = document.querySelector('#achievements-section').getBoundingClientRect();
     const log = document.querySelector('#events-section').getBoundingClientRect();
@@ -1041,6 +1050,13 @@ async function exercisePanelDisclosures() {
     document.querySelector('#hud-close').click();
     check(document.querySelector('#staff-content').hidden && rosterToggle.getAttribute('aria-expanded') === 'false',
       'closing drawer did not restore collapsed state');
+    dispenserToggle.click();
+    document.querySelector('[data-hud-section="dispensers-section"]').click();
+    check(document.querySelector('#hud-content').contains(dispenserPanel) &&
+      !document.querySelector('#dispensers-content').hidden, 'fullscreen dispensers drawer did not open');
+    document.querySelector('#hud-close').click();
+    check(document.querySelector('#dispensers-content').hidden &&
+      dispenserToggle.getAttribute('aria-expanded') === 'false', 'dispenser drawer did not restore collapsed state');
     document.querySelector('#tower-fullscreen').click();
   } else {
     check(!list.classList.contains('incident-scroll') && !list.style.maxHeight, 'mobile list was constrained');
@@ -1666,10 +1682,9 @@ async function exerciseDispenserStock() {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   let time = performance.now();
   const refresh = () => { time += 1000; frame(time); };
-  const stock = document.querySelector('.dispenser-stock');
+  const stock = document.querySelector('#dispensers-content');
   const machines = () => [...document.querySelectorAll('#dispenser-stock-list > details')];
   const item = (index, name) => [...machines()[index].querySelectorAll('li')].find((row) => row.textContent.includes(name));
-  stock.open = true;
   machines()[0].open = true;
   check(machines().length === state.dispensers.length, 'not every dispenser is listed');
   check(item(0, 'Black Coffee')?.textContent.includes('1 / 1'), 'initial coffee stock is missing');
@@ -1686,7 +1701,7 @@ async function exerciseDispenserStock() {
   refresh();
   check(item(0, 'Black Coffee').textContent.includes('0 / 1'), 'purchase did not update stock');
   check(item(1, 'Black Coffee').textContent.includes('1 / 1'), 'other dispenser stock changed');
-  check(stock.open && machines()[0].open, 'stock update collapsed the overview');
+  check(!stock.hidden && machines()[0].open, 'stock update collapsed the overview');
 
   state.upgrades.betterDispensers = true;
   state.upgrades.advancedMedkits = true;
@@ -1701,6 +1716,13 @@ async function exerciseDispenserStock() {
   check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');
   check(machines()[0].querySelector('summary').textContent.includes('PIĘTRO'), 'Polish floor label is missing');
   KOE.locale.setLanguage('en');
+  machine.stock.coffee = 0;
+  state.upgrades.vendingSync = true;
+  refresh();
+  document.querySelector('#restock-all').click();
+  check(state.crew.some((member) => member.goal?.intent?.type === 'restockDispenser'), 'restock button did not dispatch staff');
+  document.querySelector('#call-vending').click();
+  check(state.responders.some((responder) => responder.kind === 'vending'), 'vending service button did not dispatch service');
 }
 
 test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

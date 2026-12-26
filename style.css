@@ -43,7 +43,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; }
 .panel-heading > div:first-child { margin-right: auto; }
 .panel-toggle { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 1px solid #394957; border-radius: 6px; background: var(--surface-raised); color: var(--muted); font-size: 19px; line-height: 1; }
-:is(#staff-section, #crew-section, #incidents-section, #achievements-section, #events-section) > .panel-heading > .panel-toggle { border: 0; background: transparent; }
+:is(#staff-section, #crew-section, #dispensers-section, #incidents-section, #achievements-section, #events-section) > .panel-heading > .panel-toggle { border: 0; background: transparent; }
 .panel-toggle span { display: inline-block; transition: transform .15s; }
 .panel-toggle[aria-expanded="false"] span { transform: rotate(-90deg); }
 .panel-toggle:hover { border-color: #7494a7; color: #e8edf2; }
