@@ -1817,12 +1817,12 @@
     function addAlienExplosion(ev) {
       const y = feetY(ev.floor) - 7;
       const dir = ev.dir || 1;
-      view.alienExplosions.push({ x: ev.x, y, age: 0, big: !!ev.big, dir });
+      view.alienExplosions.push({ x: ev.x, y, age: 0, big: !!ev.big, poo: !!ev.poo, dir });
       for (let i = 0; i < (quality === 0 ? 0 : (ev.big ? 28 : 14) / (quality === 1 ? 2 : 1)); i++) {
         const angle = -Math.PI * (0.12 + Math.random() * 0.76);
         const speed = 25 + Math.random() * 65;
         view.gore.push({ x: ev.x, y, vx: Math.cos(angle) * speed * dir, vy: Math.sin(angle) * speed,
-          c: ['#38bb83', '#9ce887', '#6cba70'][i % 3], s: 1 + i % 2, age: 0 });
+          c: (ev.poo ? ['#70442a', '#a16a38', '#d2a15c'] : ['#38bb83', '#9ce887', '#6cba70'])[i % 3], s: 1 + i % 2, age: 0 });
       }
       if (ev.dismember && quality > 0) {
         for (let i = 0; i < 5; i++) {
@@ -1861,13 +1861,14 @@
         const p = ex.age / 0.8;
         const r = Math.round((ex.big ? 18 : 10) * Math.sin(Math.min(1, p * 1.6) * Math.PI / 2));
         g.globalAlpha = 1 - p;
-        px(g, ex.x - r, ex.y - 3, r * 2, 6, '#f17935');
-        px(g, ex.x - 3, ex.y - r, 6, r * 2, '#ffc44f');
-        px(g, ex.x - 4, ex.y - 4, 8, 8, '#fff0a0');
+        px(g, ex.x - r, ex.y - 3, r * 2, 6, ex.poo ? '#70442a' : '#f17935');
+        px(g, ex.x - 3, ex.y - r, 6, r * 2, ex.poo ? '#a16a38' : '#ffc44f');
+        px(g, ex.x - 4, ex.y - 4, 8, 8, ex.poo ? '#d2a15c' : '#fff0a0');
         for (let j = 0; j < 3; j++) {
           const dx = ex.dir * (5 + j * 4 + p * (18 + j * 5));
           const dy = -p * (15 + j * 5) + p * p * 25;
-          px(g, ex.x + dx, ex.y + dy, 3 + j % 2, 2, j === 1 ? '#9a69bd' : '#40bfa6');
+          px(g, ex.x + dx, ex.y + dy, 3 + j % 2, 2,
+            ex.poo ? (j === 1 ? '#d2a15c' : '#70442a') : (j === 1 ? '#9a69bd' : '#40bfa6'));
         }
         g.globalAlpha = 1;
       }
@@ -2858,6 +2859,69 @@
       text(g, 'YO!', x - 8, y - 8, '#17142b');
     }
 
+    function drawPeselRocket(g, x, lift, t, dirty) {
+      const y = C.ROOF_H - 20 - lift;
+      px(g, x - 22, y - 13, 44, 13, '#d75d44');
+      px(g, x - 15, y - 23, 28, 11, '#e47b5b');
+      px(g, x - 12, y - 21, 10, 7, '#9ed3d3');
+      px(g, x + 1, y - 21, 9, 7, '#9ed3d3');
+      px(g, x - 1, y - 21, 2, 8, '#6d403c');
+      px(g, x - 20, y - 5, 40, 2, '#f4d0a6');
+      px(g, x - 18, y - 1, 8, 5, '#282731');
+      px(g, x + 10, y - 1, 8, 5, '#282731');
+      px(g, x - 16, y, 4, 2, '#b9b6b0');
+      px(g, x + 12, y, 4, 2, '#b9b6b0');
+      px(g, x - 25, y - 11, 3, 5, '#f9d782');
+      px(g, x + 22, y - 10, 3, 5, '#ef9d59');
+      px(g, x - 5, y + 4, 10, 5 + Math.floor(t * 9) % 4, '#f5a13c');
+      if (dirty) {
+        px(g, x - 16, y - 12, 6, 4, '#70442a');
+        px(g, x - 13, y - 15, 3, 8, '#70442a');
+        px(g, x + 4, y - 8, 8, 5, '#70442a');
+        px(g, x + 10, y - 11, 3, 7, '#70442a');
+      }
+    }
+
+    function drawPeselosaurus(g, a, t) {
+      const x = Math.round(a.x), y = feetY(a.floor);
+      const moving = !['eating', 'using', 'pickup'].includes(a.pesel.phase) && !a.heldBy && !a.fallen;
+      const stride = moving ? Math.round(Math.sin(t * 8 + a.id) * 2) : 0;
+      const bob = moving ? Math.abs(stride) : Math.round(Math.sin(t * 2 + a.id) * 0.5);
+      const suit = ['#d94952', '#36a4a2', '#e3a334', '#6682d0'][a.id % 4];
+      g.save();
+      g.translate(x, y);
+      g.scale((a.face || 1) * (a.pesel.female ? 0.76 : 1), a.pesel.female ? 0.76 : 1);
+      if (moving) g.rotate(Math.sin(t * 3 + a.id) * 0.11);
+      px(g, -5 + stride, -4, 4, 4, '#292b36');
+      px(g, 1 - stride, -4, 4, 4, '#292b36');
+      px(g, -5, -12 - bob, 10, 9, suit);
+      px(g, -4, -11 - bob, 1, 7, '#f3e7d2');
+      px(g, 3, -11 - bob, 1, 7, '#f3e7d2');
+      px(g, -7, -11 - bob + stride, 2, 6, suit);
+      px(g, 5, -11 - bob - stride, 2, 6, suit);
+      if (a.pesel.female) {
+        px(g, -9, -28 - bob, 15, 17, '#493024');
+        px(g, -10, -23 - bob, 4, 13, '#6b432a');
+        px(g, -8, -20 - bob, 3, 11, '#9a6840');
+      }
+      px(g, -6, -29 - bob, 10, 4, '#624378');
+      px(g, -8, -26 - bob, 14, 11, '#76528a');
+      px(g, -9, -18 - bob, 18, 7, '#61406f');
+      px(g, -8, -17 - bob, 16, 5, '#9870a1');
+      px(g, 4, -23 - bob, 2, 2, '#f2e5d7');
+      px(g, 5, -23 - bob, 1, 2, '#25212a');
+      if (!moving) {
+        px(g, -5, -23 - bob, 2, 2, '#f2e5d7');
+        px(g, -4, -23 - bob, 1, 2, '#25212a');
+      }
+      px(g, 1, -14 - bob, 6, 1, '#4b304d');
+      if (a.cap) {
+        px(g, -7, -31 - bob, 13, 4, '#354b8d');
+        px(g, 4, -29 - bob, 5, 2, '#354b8d');
+      }
+      g.restore();
+    }
+
     function drawSuckodoodler(g, a, t, s) {
       const x = Math.round(a.x);
       const y = feetY(a.floor);
@@ -2958,7 +3022,8 @@
     }
 
     function drawAlien(g, a, t, s) {
-      const body = a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
+      const body = a.type === 'peselosaurus' ? drawPeselosaurus :
+        a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
       if (a.blastRagT > 0) {
@@ -2973,7 +3038,7 @@
         g.translate(0, -11);
         body(g, a, t);
         g.restore();
-      } else if (a.type === 'suckodoodler' && (a.state === 'ko' || a.fallen)) {
+      } else if (['suckodoodler', 'peselosaurus'].includes(a.type) && (a.state === 'ko' || a.fallen)) {
         g.save();
         g.translate(Math.round(a.x), fy - 3);
         g.rotate(f * Math.PI / 2);
@@ -2998,7 +3063,7 @@
         g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
         body(g, a, t);
         g.restore();
-      } else if (a.alienMeal?.phase === 'eating' && a.state === 'active' && canteenSeated(a)) {
+      } else if ((a.alienMeal?.phase === 'eating' || a.pesel?.phase === 'eating') && a.state === 'active' && canteenSeated(a)) {
         const bx = Math.round(a.x);
         g.save();
         g.translate(bx, fy);
@@ -3354,7 +3419,8 @@
       'please dont shoot me': 'nie zabijajcie mnie',
       'i am a moron': 'jestem uposledzony',
     };
-    const alienLine = (line) => (KOE.locale && KOE.locale.getLanguage() === 'pl' && ALIEN_PL[line]) || line;
+    const alienLine = (line) => KOE.locale && KOE.locale.getLanguage() === 'pl' ?
+      ALIEN_PL[line] || KOE.locale.t(line) : line;
 
     function drawPatrolCharge(g, ex, t, holder) {
       const progress = ex.motion ? Math.min(1, ex.motion.elapsed / ex.motion.duration) : 1;
@@ -3680,7 +3746,8 @@
       const shipT = inv.shipT ?? inv.t;
       const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) {
-        if (inv.shipKind === 'rapRocket') drawRapRocket(g, 250, alienShipLift, t);
+        if (inv.shipKind === 'peselRocket') drawPeselRocket(g, 250, alienShipLift, t, false);
+        else if (inv.shipKind === 'rapRocket') drawRapRocket(g, 250, alienShipLift, t);
         else if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
         else if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
         else drawAlienCraft(g, 250, alienShipLift, t);
@@ -3722,6 +3789,13 @@
         }
         if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
       }
+      const peselPickup = inv.aliens.find((a) => a.pesel?.phase === 'pickup' && a.state === 'active');
+      if (peselPickup) {
+        const partner = inv.aliens.find((a) => a.id === peselPickup.pesel.partner);
+        const waiting = partner?.state === 'active' && partner.pesel.phase !== 'pickup' && peselPickup.pesel.t < 90;
+        drawPeselRocket(g, 250, waiting ? 0 : Math.max(0, peselPickup.pesel.t - 1) * 24, t,
+          inv.aliens.some((a) => (a.id === peselPickup.id || a.id === peselPickup.pesel.partner) && a.pesel?.poo));
+      }
       for (const a of inv.aliens) {
         if (a.rap?.phase === 'pickup' && a.state === 'active') drawRapRocket(g, a.x, 0, t);
         if (a.cards?.phase === 'pickup' && a.state === 'active') drawMacaoRocket(g, a.x, Math.min(70, a.cards.t * 18), t);
@@ -3730,7 +3804,7 @@
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
         if (['arrested', 'departed', 'hospital'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
-        if (a.cards?.phase === 'using' || a.inBin) continue;
+        if (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.inBin) continue;
         if (a.shaftDrop) {
           const drop = a.shaftDrop;
           const floor = drop.from + (C.MIN_FLOOR - drop.from) * drop.t / 4;
