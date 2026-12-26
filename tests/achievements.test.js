@@ -36,6 +36,12 @@ test('all achievement rules are available in both languages and describe key unl
   assert.match(rule('catch:highGhost'), /box.*tier 3 or tier 4/);
   assert.match(rule('shift:3'), /Complete shift 3/);
   assert.match(rule('alien:perveesaurus'), /shift 6.*3,000.*50%/);
+  assert.match(rule('incident:slimey'), /halfway through shift 7.*14, 21, 28 and 35.*waits/i);
+  assert.match(rule('alienDefeat:slimey'), /reducing its HP to zero.*shift 7/i);
+  locale.setLanguage('pl');
+  assert.match(rule('incident:slimey'), /połowie zmiany 7.*14, 21, 28 i 35/);
+  assert.match(rule('alienDefeat:slimey'), /PŻ do zera.*zmiany 7/);
+  locale.setLanguage('en');
   assert.match(rule('alienKill:mine'), /Purchase.*mine/i);
   assert.match(rule('elevatorRarity:legendary'), /three|3/i);
 });

@@ -140,8 +140,46 @@ test('returning a grenade damages its owner and does not dismiss Vale while anot
   assert.equal(sim.returnSlimeyGrenade(s, member.id, g.id).ok, true);
   assert.equal(first.hp, hp);
   assert.equal(s.incidents.includes(second), false);
+  assert.equal(s.achievements.unlocked['alienDefeat:slimey'], true);
   assert.equal(s.vale.phase, 'active');
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Slimey sighting and defeat achievements unlock once and persist', () => {
+  const s = sim.createState(771);
+  s.day = 28;
+  s.slimeyLastDay = 21;
+  s.minutes = config.TUNING.shiftMinutes / 2;
+  s.money = 100000;
+  s.holidayRollDay = s.porkArrivalDay = 28;
+  assert.equal(s.achievements.unlocked['incident:slimey'], undefined);
+  sim.step(s, 0, { noPeople: true });
+  assert.equal(s.achievements.unlocked['incident:slimey'], true);
+  assert.equal(s.achievements.unlocked['alienDefeat:slimey'], undefined);
+  const bosses = s.incidents.filter((inc) => inc.type === 'slimey');
+  const member = patrol(s, bosses[0]);
+  const reward = sim.ACHIEVEMENTS.find((item) => item.id === 'alienDefeat:slimey').reward;
+  for (const [index, boss] of bosses.entries()) {
+    Object.assign(boss, { floor: member.floor, x: member.x, mode: 'eating', hp: 300 });
+    s.slimeyGrenades.push({ id: s.nextId++, bossId: boss.id, floor: member.floor, x: member.x, remaining: 3 });
+    const money = s.money;
+    assert.equal(sim.returnSlimeyGrenade(s, member.id).ok, true);
+    assert.equal(s.money, money + (index === 0 ? reward : 0));
+    assert.equal(s.achievements.unlocked['alienDefeat:slimey'], true);
+  }
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.achievements.unlocked['alienDefeat:slimey'], true);
+  assert.equal(loaded.money, s.money);
+});
+
+test('old saves credit recorded Slimey defeats without paying twice', () => {
+  const { s } = setup();
+  s.slimeyDefeated = true;
+  const money = s.money;
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.equal(loaded.achievements.unlocked['alienDefeat:slimey'], true);
+  assert.equal(loaded.money, money);
+  assert.equal(sim.deserialize(sim.serialize(loaded)).money, money);
 });
 
 test('a later encounter can spawn and save after the first boss was defeated', () => {

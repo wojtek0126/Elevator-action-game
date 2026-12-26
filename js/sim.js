@@ -40,6 +40,7 @@
     ...Object.entries(C.UPGRADES).map(([key, def]) => ({ id: 'upgrade:' + key, group: 'Improvements', label: def.name, reward: 100 })),
     ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alien:' + key, group: 'Aliens', label: 'Spot ' + name, reward: 100 })),
     ...Object.entries(ALIEN_NAMES).map(([key, name]) => ({ id: 'alienDefeat:' + key, group: 'Alien eliminations', label: 'Defeat ' + name, reward: 100 })),
+    { id: 'alienDefeat:slimey', group: 'Alien eliminations', label: 'Defeat Slimey', reward: 100 },
     ...Object.entries(ALIEN_KILL_LABELS).map(([key, label]) => ({ id: 'alienKill:' + key, group: 'Alien eliminations', label, reward: 100 })),
     ...Object.entries(C.MODELS).map(([key, def]) => ({ id: 'elevatorModel:' + key, group: 'Elevators', label: def.name, reward: 100 })),
     ...Object.entries({ special: 'Special mystery elevator', rare: 'Rare elevator', ultraRare: 'Ultra-rare elevator', legendary: 'Legendary elevator' })
@@ -15841,6 +15842,7 @@
   function defeatSlimey(s, boss) {
     resolveIncident(s, boss, 'defeated');
     s.slimeyDefeated = true;
+    unlockAchievement(s, 'alienDefeat:slimey');
     const remaining = !!slimeyBoss(s);
     if (s.vale?.bossVisit && !remaining) s.vale.phase = 'leaving';
     emit(s, 'good', remaining ? 'One Slimey is defeated; the others remain!' :
@@ -17997,6 +17999,7 @@
       }
       s.achievements.collectionIndexed = true;
     }
+    if (s.slimeyDefeated) s.achievements.unlocked['alienDefeat:slimey'] = true;
     if (s.canteenSeatingVersion === undefined) {
       s.canteenSeatingVersion = 1;
       canteenDiners(s).forEach((actor) => requestCanteenSeat(s, actor));

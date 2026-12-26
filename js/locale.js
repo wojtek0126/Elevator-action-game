@@ -4,6 +4,7 @@
   let language = 'en';
   const pl = {
     'Slimey': 'Oślizg',
+    'Defeat Slimey': 'Pokonaj Oślizga',
     'Yellow': 'Żółty',
     'Red': 'Czerwony',
     'Blue': 'Niebieski',
@@ -1919,6 +1920,9 @@
       'Patrol robali musi ukończyć oprysk jednej zarażonej windy lub pola. Samo wezwanie nie wystarczy.') : choose(
       'Have Bug Patrol clear the last remaining infestation in the building, including infested elevators and floor tiles.',
       'Patrol robali musi usunąć ostatnią plagę w budynku, wliczając zarażone windy i pola.');
+    if (group === 'incident' && key === 'slimey') return choose(
+      'Slimey first appears halfway through shift 7. Later encounters are scheduled halfway through shifts 14, 21, 28 and 35. If an earlier encounter is still active, the next waits until it is cleared. Defeating Slimey is not required for this achievement.',
+      'Oślizg pojawia się po raz pierwszy w połowie zmiany 7. Kolejne spotkania zaplanowano na połowę zmian 14, 21, 28 i 35. Jeśli wcześniejsze spotkanie trwa, następne czeka na jego zakończenie. Pokonanie Oślizga nie jest wymagane do tego osiągnięcia.');
     if (group === 'incident') return choose(
       `The ${name} incident must appear. Resolving it is not required.`,
       `Musi pojawić się incydent: ${name}. Nie trzeba go rozwiązać.`) + '\n\n' + t(C.INCIDENTS[key].desc);
@@ -1971,6 +1975,9 @@
       if (rules[key]) return choose(...rules[key]);
     }
     if (group === 'alienDefeat') {
+      if (key === 'slimey') return choose(
+        'Defeat any Slimey by reducing its HP to zero. Slimey first appears halfway through shift 7, with later encounters scheduled every seven shifts; an unfinished encounter delays the next.',
+        'Pokonaj dowolnego Oślizga, zmniejszając jego PŻ do zera. Pierwszy pojawia się w połowie zmiany 7, a kolejne spotkania zaplanowano co siedem zmian; niezakończone spotkanie opóźnia następne.');
       const species = {
         curvinox: ['Curvinox', 'Curvinox'],
         scoorvol: ['Scoorvol', 'Scoorvol'],
