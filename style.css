@@ -36,12 +36,16 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .super-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: #0c1116; overflow: hidden; }
 .super-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffd166, #ff6fb5); transition: width .2s; }
 #money { color: var(--mint); } #shp { color: var(--red); }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: min-content 1fr; align-items: start; gap: 14px; }
-.layout > .world-panel { grid-column: 1; grid-row: 1; }
-.layout > .sidebar { grid-column: 2; grid-row: 1 / span 2; }
-.layout > .achievements-panel { grid-column: 1; grid-row: 2; margin-top: 0; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; align-items: start; gap: 14px; }
+.main-column { display: grid; gap: 14px; min-width: 0; }
+.main-column > .achievements-panel, .main-column > .event-panel { margin-top: 0; }
 .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(160deg, #1a222b, #171e26); box-shadow: 0 10px 24px #0002; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; }
+.panel-heading > div:first-child { margin-right: auto; }
+.panel-toggle { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 1px solid #394957; border-radius: 6px; background: var(--surface-raised); color: var(--muted); font-size: 19px; line-height: 1; }
+.panel-toggle span { display: inline-block; transition: transform .15s; }
+.panel-toggle[aria-expanded="false"] span { transform: rotate(-90deg); }
+.panel-toggle:hover { border-color: #7494a7; color: #e8edf2; }
 .world-heading { border-bottom: 1px solid var(--line); }
 .world-heading h2 { font-size: 17px; }
 .world-controls, .speed-controls { display: flex; align-items: center; gap: 6px; }
@@ -102,7 +106,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .incident-copy .incident-status { color: var(--mint); }
 .incident-card button, .fleet-row button, .shop-row button { border: 1px solid #485764; border-radius: 5px; background: #27323c; padding: 5px 7px; font: 9px ui-monospace, monospace; }
 .incident-card button:hover:not(:disabled), .fleet-row button:hover:not(:disabled), .shop-row button:hover:not(:disabled) { border-color: var(--mint); color: var(--mint); }
-#toggle-incidents { display: none; }
+.panel [hidden] { display: none; }
 .empty-state { padding: 4px 3px 8px; color: var(--muted); font-size: 10px; }
 details > summary { list-style: none; cursor: pointer; } details > summary::-webkit-details-marker { display: none; }
 .disclosure { color: var(--muted); transition: transform .15s; } details:not([open]) .disclosure { transform: rotate(-90deg); }
@@ -125,6 +129,7 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .shop-row button { white-space: nowrap; }
 .shop-section { border-bottom: 1px solid var(--line); padding-top: 2px; }
 .shop-section h3, .shop-heading { margin: 0; padding: 8px 12px; color: var(--mint); font-size: 12px; }
+.shop-summary { display: flex; align-items: center; justify-content: space-between; padding-right: 15px; }
 .shop-section h4 { margin: 0; padding: 8px 12px 6px; color: var(--amber); font-size: 11px; }
 .shop-picker { display: grid; gap: 5px; padding: 0 11px 9px; }
 #construction-stop-controls { display: grid; gap: 5px; }
@@ -191,7 +196,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .tower-mode .world-panel { position: fixed; inset: 0; border: 0; border-radius: 0; }
   .tower-mode .canvas-wrap { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
   .tower-mode .topbar { position: fixed; z-index: 5; top: 12px; left: 12px; right: 320px; margin: 0; justify-content: flex-start; flex-wrap: wrap; gap: 6px; pointer-events: none; }
-  .tower-mode .brand, .tower-mode .sidebar, .tower-mode .game > .event-panel, .tower-mode .layout > .achievements-panel, .tower-mode .game > footer,
+  .tower-mode .brand, .tower-mode .sidebar, .tower-mode .main-column > .event-panel, .tower-mode .main-column > .achievements-panel, .tower-mode .game > footer,
   .tower-mode .legend, .tower-mode .world-heading > div:first-child, .tower-mode #pin-controls, .tower-mode #pin-meters { display: none; }
   .tower-mode .status-strip { gap: 5px; }
   .tower-mode.meters-pinned .status-strip { position: static; max-width: none; padding: 0; border: 0; background: none; box-shadow: none; }
@@ -213,6 +218,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .hud-drawer .event-log { display: grid; overflow: visible; }
   .hud-drawer .event-log li { min-width: 0; max-width: none; }
   .hud-drawer .achievement-list { grid-template-columns: 1fr; max-height: none; overflow: visible; }
+  .incident-list.incident-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #526b79 #15202a; }
   .tower-mode .toast { bottom: 76px; }
   .tower-mode .context-menu { z-index: 8; max-height: min(70dvh, calc(100dvh - 16px)); }
   .tower-mode .end-card { z-index: 4; }
@@ -234,16 +240,14 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .status-strip { gap: 5px; } .status-strip > div { min-width: 62px; padding: 7px; }
 }
 @media (max-width: 760px) {
-  #toggle-incidents { display: inline-block; }
-  .incident-panel.collapsed #incident-content { display: none; }
   .mobile-command-hint { display: block; color: var(--muted); font-size: 11px; padding: 6px 0; }
   .context-menu { z-index: 22; }
   .context-menu:not([hidden]) ~ .context-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 21; touch-action: none; }
   .desktop-only { display: none; }
   .game { display: flex; flex-direction: column; padding: 12px; }
   .layout > .sidebar { order: 1; }
-  .game > .event-panel { order: 2; }
-  .layout > .achievements-panel { order: 3; margin-top: 14px; }
+  .main-column > .event-panel { order: 2; margin-top: 14px; }
+  .main-column > .achievements-panel { order: 3; margin-top: 14px; }
   .game > footer { order: 4; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 12px; }
   .status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) 30px; width: 100%; }
@@ -258,7 +262,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--mint); ou
   .world-panel, .sidebar .panel, .event-panel, .achievements-panel { scroll-margin-top: 64px; }
   #world { touch-action: pan-y; }
   #world.tower-pan-enabled { touch-action: none; }
-  .layout { display: contents; }
+  .layout, .main-column { display: contents; }
   .layout > .sidebar { margin-top: 14px; }
   .canvas-wrap { height: min(62vh, 620px); min-height: 360px; }
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }

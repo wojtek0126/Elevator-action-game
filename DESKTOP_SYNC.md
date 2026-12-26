@@ -22,6 +22,7 @@ synced revision; inspect the desktop checkout before applying a patch.
 | `feat/slimey-encounter-tiers` | Recurring colored groups and tier-scaled combat. | Follow-up branch; check its current commit and deployment status before porting. | Not verified here. |
 | `c8f736c` | Persistent fires, individual Fire Instinct and last-profession fire deaths. | Deployed web feature. | Not verified here. |
 | `feat/raperozaurus` | Raperozaurus encounter, companions, concert, graffiti, laser and escape. | Follow-up branch; resolve its commit and deployment status before porting. | Not verified here. |
+| `feat/collapsible-game-panels` | Responsive panel chevrons, desktop log placement and seven-card incident scrolling. | Follow-up branch; resolve its commit and deployment status before porting. | Not verified here. |
 
 The published baseline for the boss feature is `f39f025`. A source revision being
 published or deployed does **not** mean the desktop edition already contains it.
@@ -101,6 +102,19 @@ Graffiti currently uses the existing cleanable-mess system; persistent fire
 damage and the requested level-6 janitor wall-cleaning upgrade are not part of
 this branch. Exercise encounter progress, interruption, combat, group departure,
 legacy saves and mid-encounter save/load with `tests/raperozaurus.test.js`.
+
+## Management panels
+
+Port the panel toggle controls and their `aria-expanded`/`hidden` behavior,
+including the native Elevators, Improvements and nested Elevator shop
+disclosures. Keep the desktop log below Achievements and retain the mobile
+order. The desktop incident list measures the first seven rendered cards,
+including alien cards, and scrolls only when more exist. Preserve scroll
+position on live updates, remeasure on resizing or reopening, and keep mobile
+unconstrained. Mobile section jumps and the fullscreen drawer must open the
+requested panel; returning from the drawer restores its previous state.
+The browser checks live in `tests/patrol-ui.test.js`, `tests/mobile-menu-ui.test.js`
+and `tests/staff-layout-ui.test.js`.
 
 ## Boss behavior contract
 

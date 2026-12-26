@@ -871,6 +871,33 @@
     openMenu(rect.left, rect.bottom, options);
   }
 
+  let incidentMeasureQueued = false;
+  function measureIncidentList() {
+    if (incidentMeasureQueued) return;
+    incidentMeasureQueued = true;
+    requestAnimationFrame(() => {
+      incidentMeasureQueued = false;
+      const list = $('incident-list');
+      const cards = list.querySelectorAll(':scope > .incident-card');
+      if (!window.matchMedia('(min-width: 761px)').matches || cards.length <= 7) {
+        list.classList.remove('incident-scroll');
+        list.style.removeProperty('max-height');
+        return;
+      }
+      if (!list.getClientRects().length) return;
+      const height = cards[6].getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop +
+        parseFloat(getComputedStyle(list).paddingBottom);
+      list.style.maxHeight = height + 'px';
+      list.classList.add('incident-scroll');
+    });
+  }
+
+  function setPanelExpanded(toggle, expanded) {
+    $(toggle.getAttribute('aria-controls')).hidden = !expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    if (expanded && toggle.id === 'toggle-incidents') measureIncidentList();
+  }
+
   function updateIncidents() {
     if (incidentPointers.size) {
       incidentUpdatePending = true;
@@ -888,10 +915,12 @@
     $('call-cleaning').disabled = !state.upgrades.cleaningCrew1 || state.cleaningCallDay === state.day ||
       state.money < cleaningPrice || !!state.over || state.won || state.dayEnded ||
       state.responders.some((r) => r.kind === 'cleaning');
+    const scrollTop = list.scrollTop;
     list.innerHTML = '';
     const aliens = state.invasion && state.invasion.phase !== 'done' ? state.invasion.aliens.filter((a) => !['dead', 'arrested', 'departed', 'hospital'].includes(a.state)) : [];
     if (!state.incidents.length && !aliens.length) {
       list.innerHTML = '<div class="empty-state">All quiet. Enjoy it while it lasts.</div>';
+      measureIncidentList();
       return;
     }
     aliens.forEach((a) => {
@@ -1062,6 +1091,8 @@
       });
       list.appendChild(row);
     });
+    list.scrollTop = scrollTop;
+    measureIncidentList();
     if (focusKey) Array.from(list.querySelectorAll('[data-incident-focus]')).find((el) => el.dataset.incidentFocus === focusKey)?.focus({ preventScroll: true });
   }
 
@@ -1258,6 +1289,7 @@
     for (const id of ['elevator-shop-heading', 'special-forces-heading']) {
       const section = $(id).closest('section');
       section.hidden = !!query && !section.querySelector('.shop-row:not([hidden])');
+      if (id === 'elevator-shop-heading' && query && !section.hidden) section.querySelector('details').open = true;
     }
     $('building-shop-heading').hidden = !!query && !$('shop-list').querySelector('.shop-row:not([hidden])');
     $('shop-search-empty').hidden = !query || matches > 0;
@@ -2656,6 +2688,8 @@
     $('mobile-section').addEventListener('change', (event) => {
       const section = $(event.target.value);
       if (section.tagName === 'DETAILS') section.open = true;
+      const toggle = section.querySelector('[data-panel-toggle]');
+      if (toggle) setPanelExpanded(toggle, true);
       closeMenu();
       section.scrollIntoView({ block: 'start' });
     });
@@ -2686,11 +2720,10 @@
     };
     window.addEventListener('scroll', queueSectionSync, { passive: true });
     window.addEventListener('resize', queueSectionSync);
+    window.addEventListener('resize', measureIncidentList);
     queueSectionSync();
-    $('toggle-incidents').addEventListener('click', () => {
-      const collapsed = $('incidents-section').classList.toggle('collapsed');
-      $('toggle-incidents').setAttribute('aria-expanded', String(!collapsed));
-      $('toggle-incidents').textContent = collapsed ? 'SHOW' : 'HIDE';
+    document.querySelectorAll('[data-panel-toggle]').forEach((toggle) => {
+      toggle.addEventListener('click', () => setPanelExpanded(toggle, toggle.getAttribute('aria-expanded') !== 'true'));
     });
     $('tower-pan').addEventListener('click', () => {
       const enabled = canvas.classList.toggle('tower-pan-enabled');
@@ -3086,9 +3119,11 @@
 
     function closeDrawer(returnFocus = false) {
       if (!activeSection) return;
-      const { section, anchor, toggle, open } = sections.get(activeSection);
+      const { section, anchor, toggle, open, panelExpanded } = sections.get(activeSection);
       anchor.after(section);
       if (section.tagName === 'DETAILS') section.open = open;
+      const panelToggle = section.querySelector('[data-panel-toggle]');
+      if (panelToggle) setPanelExpanded(panelToggle, panelExpanded);
       toggle.setAttribute('aria-expanded', 'false');
       drawer.hidden = true;
       activeSection = null;
@@ -3171,8 +3206,11 @@
         closeDrawer();
         const entry = sections.get(id);
         entry.open = section.open;
+        const panelToggle = section.querySelector('[data-panel-toggle]');
+        entry.panelExpanded = panelToggle?.getAttribute('aria-expanded') === 'true';
         content.appendChild(section);
         if (section.tagName === 'DETAILS') section.open = true;
+        if (panelToggle) setPanelExpanded(panelToggle, true);
         activeSection = id;
         drawer.hidden = false;
         drawer.scrollTop = 0;
