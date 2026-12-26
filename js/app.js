@@ -307,14 +307,35 @@
     state.events.length = 0;
   }
 
+  function dispenserItemLabel(machine, key) {
+    return C.ITEMS[key].icon + ' ' + locale.t(C.ITEMS[key].name) + ' — ' + money(sim.price(state, C.ITEMS[key].price)) +
+      (machine.stock[key] === 0 ? ' · ' + locale.t('Out of stock') : '');
+  }
+
   function showDispenserOptions(ev) {
     const crew = state.crew.find((person) => person.id === ev.crew);
     const machine = state.dispensers[ev.dispenser];
     if (!crew || !machine || crew.goal?.intent?.type !== 'dispenserWait' || crew.goal.intent.index !== ev.dispenser) return;
+    if ($('dispenser-manager-sync').checked) {
+      const manager = state.crew.find((person) => person.role === 'manager' &&
+        !['dead', 'hidden', 'hospital'].includes(person.state));
+      if (manager) {
+        extraSelected.clear();
+        selectedPatrol.clear();
+        selectedCrew = manager.id;
+        renderer.view.selected = manager.id;
+        renderer.view.selectedExtra = [];
+        renderer.view.selectedPatrol = [];
+        focusCrewMember(manager);
+        updateCrew();
+      } else showToast('No manager available to sync.');
+    }
     const options = Object.keys(C.ITEMS).filter((key) => !C.ITEMS[key].cabinet && C.ITEMS[key].roles.includes(crew.role) &&
       (!C.ITEMS[key].requires || state.upgrades[C.ITEMS[key].requires]));
     openMenu(12, 12, options.map((key) => ({
-      label: C.ITEMS[key].icon + ' ' + C.ITEMS[key].name + ' — ' + money(sim.price(state, C.ITEMS[key].price)),
+      label: dispenserItemLabel(machine, key),
+      dispenserItem: key,
+      outOfStock: machine.stock[key] === 0,
       run: () => {
         const result = sim.buyItem(state, crew.id, ev.dispenser, key);
         showToast(result.msg);
@@ -1622,6 +1643,11 @@
 
   function updateDispenserStock() {
     const list = $('dispenser-stock-list');
+    const installed = ['betterDispensers', 'dispenserBios', 'advancedMedkits', 'vendingSync']
+      .filter((key) => state.upgrades[key]).map((key) => locale.t(C.UPGRADES[key].name));
+    const improvements = locale.t('Installed improvements') + ': ' +
+      (installed.length ? installed.join(' · ') : locale.t('None'));
+    if ($('dispenser-improvements').textContent !== improvements) $('dispenser-improvements').textContent = improvements;
     const items = Object.entries(C.ITEMS)
       .filter(([, item]) => !item.cabinet && (!item.requires || state.upgrades[item.requires]));
     state.dispensers.forEach((dispenser, index) => {
@@ -1637,7 +1663,8 @@
       details.dataset.stockSnapshot = snapshot;
       const heading = locale.t('FLOOR') + ' ' + sim.floorLabel(dispenser.floor);
       if (details.firstElementChild.textContent !== heading) details.firstElementChild.textContent = heading;
-      const html = items.map(([key, item]) => '<li><span>' + item.icon + ' ' + escapeHtml(locale.t(item.name)) +
+      const html = items.map(([key, item]) => '<li' + (dispenser.stock[key] === 0 ? ' class="out-of-stock"' : '') +
+          '><span>' + item.icon + ' ' + escapeHtml(locale.t(item.name)) +
           '</span><span>' + dispenser.stock[key] + ' / ' + sim.dispenserCapacity(state, key) + '</span></li>').join('');
       if (details.lastElementChild.innerHTML !== html) details.lastElementChild.innerHTML = html;
     });
@@ -1759,6 +1786,8 @@
       }
       const button = document.createElement('button');
       button.className = 'action-option';
+      if (option.outOfStock) button.classList.add('out-of-stock');
+      if (option.dispenserItem) button.dataset.dispenserItem = option.dispenserItem;
       const worker = option.crewId !== undefined && state.crew.find((person) => person.id === option.crewId);
       if (worker) {
         const name = document.createElement('span');
@@ -3296,6 +3325,15 @@
       const crew = state.crew.find((person) => person.id === dispenserMenu.crew);
       if (dispenserMenu.state !== state || crew?.goal?.intent?.type !== 'dispenserWait' ||
           crew.goal.intent.index !== dispenserMenu.index || crew.state !== 'idle') closeMenu();
+      else {
+        const machine = state.dispensers[dispenserMenu.index];
+        $('context-menu').querySelectorAll('[data-dispenser-item]').forEach((button) => {
+          const key = button.dataset.dispenserItem;
+          button.classList.toggle('out-of-stock', machine.stock[key] === 0);
+          const label = dispenserItemLabel(machine, key);
+          if (button.textContent !== label) button.textContent = label;
+        });
+      }
     }
     if (state.over && state.over !== focusedGameOver) {
       trackedCrew = null;

@@ -239,6 +239,7 @@
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     autoFireSystems: { name: 'Automatic Fire Systems', price: 1200, requires: 'fireSystems', icon: '🚿', desc: 'Automatically activate sprinklers at the first non-server fire each shift.' },
     betterDispensers: { name: 'Better Dispensers', price: 900, icon: '📦', desc: 'Double the capacity of every dispenser item slot. Restock to fill the extra space.' },
+    dispenserBios: { name: 'Dispenser BIOS Update', price: 600, icon: '💾', desc: 'Halve the chance of dispenser breakdowns caused by alien curiosity.' },
     betterCoffeeMachines: { name: 'Better Coffee Machines', price: 900, icon: '☕', desc: 'Coffee restores 30 stamina instead of 20; spills and breakdowns are less likely.' },
     passiveStamina: { name: 'Staff Stamina Replenishment', price: 300, icon: '☕', desc: 'Available staff gradually recover 5 stamina per game hour, even while working.' },
     bodySnatch: { name: 'Body Snatch', price: 150, icon: '🧲', desc: 'Staff and Star Patrol can drag unconscious people or bodies to a selected location. Click the character, choose a carrier, then click the destination.' },

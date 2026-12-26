@@ -99,6 +99,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .dispenser-stock summary { cursor: pointer; padding: 6px 0; }
 .dispenser-stock ul { list-style: none; margin: 0; padding: 0 0 4px 16px; }
 .dispenser-stock li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.dispenser-stock .out-of-stock, .context-menu .action-option.out-of-stock { color: #ff7373; }
 #cctv-target { width: 100%; min-width: 0; }
 .count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; border-radius: 10px; background: #2a3743; color: var(--muted); font: 10px ui-monospace, monospace; }
 #achievement-count, #staff-count { padding: 0 5px; }

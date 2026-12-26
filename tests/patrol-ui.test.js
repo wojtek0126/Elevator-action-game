@@ -1653,7 +1653,13 @@ async function exerciseDispenserWait() {
   check(menu.hidden && worker.item?.type === 'coffee' && !worker.goal, 'item selection did not purchase and release worker');
   worker.item = null;
   machine.cooldown = 0;
+  document.querySelector('#dispenser-manager-sync').checked = true;
   arrive();
+  const soldOut = [...menu.querySelectorAll('button')].find((button) => button.textContent.includes('Coffee'));
+  check(soldOut?.classList.contains('out-of-stock') && soldOut.textContent.includes('Out of stock'), 'empty item is not marked');
+  check(getComputedStyle(soldOut).color === 'rgb(255, 115, 115)', 'empty item text is not red');
+  check(window.fixture.renderer.view.selected === worker.id, 'manager sync did not select manager');
+  check(document.querySelector('#canvas-hint').textContent.includes(worker.name), 'manager sync did not focus manager');
   document.querySelector('.context-menu-backdrop').click();
   check(menu.hidden && !worker.goal, 'dismissing menu did not release worker');
   arrive();
@@ -1672,6 +1678,11 @@ async function exerciseDispenserWait() {
   document.querySelector('.context-menu-backdrop').click();
   frame(performance.now() + 48);
   check(!menu.hidden && second.goal?.intent?.type === 'dispenserWait', 'second visitor menu was lost');
+  check(window.fixture.renderer.view.selected === worker.id, 'manager sync selected the purchasing worker instead of the manager');
+  const liveCoffee = [...menu.querySelectorAll('button')].find((button) => button.textContent.includes('Coffee'));
+  machine.stock.coffee = 1;
+  frame(performance.now() + 64);
+  check(!liveCoffee.classList.contains('out-of-stock'), 'open menu did not refresh replenished stock');
   document.querySelector('.context-menu-backdrop').click();
   check(!second.goal, 'second visitor remained stuck after dismissal');
 }
@@ -1700,17 +1711,22 @@ async function exerciseDispenserStock() {
   check(sim.buyItem(state, worker.id, 0, 'coffee').ok, 'coffee purchase failed');
   refresh();
   check(item(0, 'Black Coffee').textContent.includes('0 / 1'), 'purchase did not update stock');
+  check(item(0, 'Black Coffee').classList.contains('out-of-stock'), 'empty stock row is not marked');
   check(item(1, 'Black Coffee').textContent.includes('1 / 1'), 'other dispenser stock changed');
   check(!stock.hidden && machines()[0].open, 'stock update collapsed the overview');
 
   state.upgrades.betterDispensers = true;
+  state.upgrades.dispenserBios = true;
   state.upgrades.advancedMedkits = true;
   refresh();
   check(item(0, 'Black Coffee').textContent.includes('0 / 2'), 'upgraded capacity is incorrect');
+  check(document.querySelector('#dispenser-improvements').textContent.includes('Dispenser BIOS Update') &&
+    document.querySelector('#dispenser-improvements').textContent.includes('Better Dispensers'), 'installed improvements are missing');
   check(item(0, 'Advanced Medikit')?.textContent.includes('1 / 2'), 'unlocked item is missing');
   sim.restock(state);
   refresh();
   check(item(0, 'Black Coffee').textContent.includes('2 / 2'), 'restock did not update stock');
+  check(!item(0, 'Black Coffee').classList.contains('out-of-stock'), 'restocked item is still marked empty');
   KOE.locale.setLanguage('pl');
   refresh();
   check(item(0, 'Czarna kawa')?.textContent.includes('2 / 2'), 'Polish item name is missing');

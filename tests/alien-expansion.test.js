@@ -299,6 +299,27 @@ test('broken dispensers reject purchases until a technician finishes the repair'
   });
 });
 
+test('BIOS update halves alien dispenser breakdown probability and survives a save', () => {
+  tuning({ curiousAccidentChance: 0 }, () => {
+    const { s } = curious('dispenser');
+    assert.equal(sim.buyUpgrade(s, 'dispenserBios').ok, true);
+    assert.equal(sim.deserialize(sim.serialize(s)).upgrades.dispenserBios, true);
+    const template = sim.serialize(s);
+    const counts = [0, 0];
+    for (let seed = 1; seed <= 1000; seed++) {
+      for (let upgraded = 0; upgraded < 2; upgraded++) {
+        const trial = sim.deserialize(template);
+        trial.upgrades.dispenserBios = !!upgraded;
+        trial.seed = seed;
+        sim.step(trial, 0.05, opts);
+        if (trial.dispensers[0].broken) counts[upgraded]++;
+      }
+    }
+    assert.ok(counts[0] > 450 && counts[0] < 550, `baseline: ${counts[0]}`);
+    assert.ok(counts[1] > 200 && counts[1] < 300, `BIOS: ${counts[1]}`);
+  });
+});
+
 test('a stuck curious alien causes complaints, blocks combat and needs rescue before the trick', () => {
   tuning({ curiousAccidentChance: 0 }, () => {
     const { s, a } = curious('elevator');
