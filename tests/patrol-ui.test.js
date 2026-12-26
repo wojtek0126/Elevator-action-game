@@ -949,11 +949,9 @@ async function exercisePanelDisclosures() {
     const section = document.getElementById(id);
     const button = section.querySelector('[data-panel-toggle]');
     const target = document.getElementById(button.getAttribute('aria-controls'));
-    if (['staff-section', 'crew-section', 'incidents-section'].includes(id)) {
-      const style = getComputedStyle(button);
-      check(style.borderTopWidth === '0px' && style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
-        button.getBoundingClientRect().width === 32, id + ' chevron should be unboxed with its hit target intact');
-    }
+    const style = getComputedStyle(button);
+    check(style.borderTopWidth === '0px' && style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      button.getBoundingClientRect().width === 32, id + ' chevron should be unboxed with its hit target intact');
     check(button.getAttribute('aria-expanded') === 'true' && !target.hidden, id + ' initially closed');
     button.click();
     check(button.getAttribute('aria-expanded') === 'false' && target.hidden, id + ' did not collapse');
