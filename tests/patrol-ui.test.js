@@ -1725,6 +1725,23 @@ async function exerciseDispenserStock() {
   check(state.responders.some((responder) => responder.kind === 'vending'), 'vending service button did not dispatch service');
 }
 
+async function exerciseSlimeyAchievements() {
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const dialog = document.querySelector('#achievement-dialog');
+  for (const id of ['incident:slimey', 'alienDefeat:slimey']) {
+    const button = document.querySelector('[data-achievement="' + id + '"]');
+    check(button, id + ' achievement is missing');
+    button.click();
+    check(dialog.open && document.querySelector('#achievement-dialog-description').textContent.includes('shift 7'),
+      id + ' does not show its appearance rule');
+    dialog.close();
+  }
+}
+
+test('Slimey achievements show their appearance rules', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSlimeyAchievements, 'slimeyAchievements');
+});
+
 test('dispenser menu keeps staff waiting until selection, dismissal or a new order', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseDispenserWait, 'dispenserWaitTest');
 });
