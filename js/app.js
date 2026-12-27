@@ -1394,6 +1394,20 @@
       }
       (patrolUpgradeKeys.has(key) ? patrolUpgrades : elevatorUpgradeKeys.has(key) ? elevatorUpgrades : list).appendChild(row);
     });
+    const purgeRow = document.createElement('div');
+    purgeRow.className = 'shop-row';
+    purgeRow.innerHTML = '<span class="shop-copy"><strong>' + escapeHtml(locale.t('Purge Coffin')) +
+      ' · ' + money(C.TUNING.coffinPurgePrice) + '</strong><small>' +
+      escapeHtml(locale.t('Purge one selected casualty and remove their ghost. Charged per coffin.')) +
+      '</small></span><button type="button">' + escapeHtml(locale.t('SELECT COFFIN')) + '</button>';
+    purgeRow.querySelector('button').addEventListener('click', () => {
+      const section = $('casualties-section');
+      const hudToggle = document.querySelector('[data-hud-section="casualties-section"]');
+      if (document.body.classList.contains('tower-mode') && hudToggle.getAttribute('aria-expanded') !== 'true') hudToggle.click();
+      section.open = true;
+      section.scrollIntoView({ block: 'start' });
+    });
+    list.appendChild(purgeRow);
 
     const picker = $('shop-elevator');
     const options = JSON.stringify(state.elevators.map((e) => [e.id, e.name, e.service, e.customName]));
@@ -1700,16 +1714,21 @@
   function updateUi() {
     updateHeader();
     $('casualties-count').textContent = state.casualties.length;
-    $('casualties-list').innerHTML = state.casualties.length ? state.casualties.slice().reverse().map((entry) => {
+    const casualtiesHtml = state.casualties.length ? state.casualties.slice().reverse().map((entry, reversedIndex) => {
       const minute = (Math.floor(entry.minute) + C.TUNING.shiftStartHour * 60) % (24 * 60);
       const clock = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
       return '<p><strong>' + escapeHtml(entry.name) + '</strong> · ' + escapeHtml(locale.t(entry.category)) +
         '<br>' + escapeHtml(locale.t('Shift')) + ' ' + entry.day + ' · ' + clock + ' · ' +
         escapeHtml(sim.floorLabel(Math.round(entry.floor))) + ' · ' + escapeHtml(locale.t(entry.cause)) +
         '<br>' + escapeHtml(locale.t('Ghost')) + ': ' + escapeHtml(locale.t(entry.ghost)) +
-        ' · ' + escapeHtml(locale.t('Tier')) + ' ' + entry.tier + '</p>';
+        ' · ' + escapeHtml(locale.t('Tier')) + ' ' + entry.tier +
+        '<br><button type="button" class="small-button" data-purge-coffin="' + (state.casualties.length - 1 - reversedIndex) + '"' +
+        (entry.ghost === 'purged' || state.money < C.TUNING.coffinPurgePrice || state.over || state.won || state.dayEnded ? ' disabled' : '') +
+        '>' + escapeHtml(locale.t(entry.ghost === 'purged' ? 'Purged' : 'Purge Coffin')) +
+        (entry.ghost === 'purged' ? '' : ' · ' + money(C.TUNING.coffinPurgePrice)) + '</button></p>';
     }).join('') :
       escapeHtml(locale.t('No casualties'));
+    if ($('casualties-list').innerHTML !== casualtiesHtml) $('casualties-list').innerHTML = casualtiesHtml;
     updateStaffRoster();
     updateCrew();
     updateDispenserStock();
@@ -2777,6 +2796,13 @@
       domLocale.refresh();
       updateUi();
       showToast('Language changed. Your running game is unchanged.');
+    });
+    $('casualties-list').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-purge-coffin]');
+      if (!button || button.disabled) return;
+      const result = sim.purgeCoffin(state, Number(button.dataset.purgeCoffin));
+      showToast(result.msg);
+      updateUi();
     });
     $('mobile-section').addEventListener('change', (event) => {
       const section = $(event.target.value);

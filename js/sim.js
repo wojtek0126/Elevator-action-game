@@ -542,7 +542,7 @@
       casualty.ghost = 'spawned';
       s.ghostCredits--;
       const floor = Math.max(0, Math.min(C.FLOORS - 1, Math.round(casualty.floor)));
-      addIncident(s, 'ghost', floor, casualty.x, { tier: casualty.tier });
+      casualty.ghostId = addIncident(s, 'ghost', floor, casualty.x, { tier: casualty.tier }).id;
     }
     if (s.day % 3 === 0 && s.ghostEncounterDay !== s.day) {
       s.ghostEncounterDay = s.day;
@@ -551,6 +551,24 @@
         addIncident(s, 'ghost', randomFloorWeighted(s, true), wingX(s), { tier });
       }
     }
+  }
+
+  function purgeCoffin(s, index) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Coffins can only be purged during an active shift.' };
+    const casualty = Number.isInteger(index) && s.casualties[index];
+    if (!casualty) return { ok: false, msg: 'Select a deceased person to purge their coffin.' };
+    if (casualty.ghost === 'purged') return { ok: false, msg: 'This coffin is already purged.' };
+    if (s.money < T.coffinPurgePrice) return { ok: false, msg: 'Not enough money to purge this coffin.' };
+    const unlinkedGhost = casualty.ghost === 'spawned' && casualty.ghostId === undefined;
+    s.money -= T.coffinPurgePrice;
+    s.stats.moneyDay -= T.coffinPurgePrice;
+    const ghost = s.incidents.find((inc) => inc.type === 'ghost' && inc.id === casualty.ghostId);
+    if (ghost) resolveIncident(s, ghost, 'purged with its coffin');
+    casualty.ghost = 'purged';
+    emit(s, 'good', 'Coffin purged: ' + casualty.name + '.', { floor: casualty.floor, x: casualty.x });
+    return { ok: true, msg: unlinkedGhost ?
+      'Coffin purged. An older save has no link to its released ghost; remove that ghost normally.' :
+      'Coffin purged. This casualty will no longer produce ghosts.' };
   }
 
   // Something bad happened: add Shit Happens Points and kill the happy streak.
@@ -16893,7 +16911,8 @@
           Number.isInteger(entry.day) && entry.day >= 1 && entry.day <= s.day &&
           Number.isFinite(entry.minute) && entry.minute >= 0 && entry.minute <= T.shiftMinutes &&
           entry.tier === ({ npc: 1, special: 2, staff: 3, patrol: 4 })[entry.category] &&
-          ['pending', 'spawned', 'cancelled'].includes(entry.ghost) &&
+          ['pending', 'spawned', 'cancelled', 'purged'].includes(entry.ghost) &&
+          (entry.ghostId === undefined || Number.isInteger(entry.ghostId) && entry.ghostId > 0 && entry.ghostId < s.nextId) &&
           (entry.actorId === null || Number.isInteger(entry.actorId) && entry.actorId > 0 ||
             typeof entry.actorId === 'string' && entry.actorId.length > 0) &&
           (entry.specialType === null || typeof entry.specialType === 'string')) ||
@@ -18555,7 +18574,7 @@
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
-    }, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    }, purgeCoffin, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,

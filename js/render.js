@@ -1988,10 +1988,12 @@
       s.casualties.slice(coffinPage * 60, (coffinPage + 1) * 60).forEach((entry, index) => {
         const x = 5 + (index % 20) * 23;
         const y = UNDER_Y + 30 + Math.floor(index / 20) * 10;
-        px(w, x, y, 19, 7, '#4a2c17');
-        px(w, x + 2, y + 1, 15, 1, '#8a5734');
+        const purged = entry.ghost === 'purged';
+        px(w, x, y, 19, 7, purged ? '#dae8d7' : '#4a2c17');
+        px(w, x + 2, y + 1, 15, 1, purged ? '#8fc8a9' : '#8a5734');
         px(w, x + 9, y + 1, 1, 5, entry.ghost === 'cancelled' ? '#9a9a9a' : '#c9a94d');
         px(w, x + 7, y + 2, 5, 1, '#c9a94d');
+        if (purged) px(w, x + 14, y + 3, 3, 2, '#2f805f');
       });
       if (coffinPages > 1) text(w, String(coffinPage + 1) + '/' + coffinPages, 440, UNDER_Y + 3, '#d6c6a9');
       if (s.day >= T.basementShift) {

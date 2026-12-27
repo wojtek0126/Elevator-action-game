@@ -522,6 +522,7 @@
     hauntingChance: 0.25,
     hauntingPeeChance: 0.25,
     hauntingStaminaPerSecond: 1,
+    coffinPurgePrice: 10000,
     scumbagShp: 2000,
     scumbagGroupMax: 4,
     marauderMilestone: 1333,

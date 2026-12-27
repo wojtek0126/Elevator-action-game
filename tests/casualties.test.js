@@ -93,3 +93,73 @@ test('old saves initialise an empty casualty history and retain earned milestone
   assert.equal(loaded.ghostMilestones, 2);
   assert.equal(loaded.ghostCredits, 2);
 });
+
+test('a paid purge prevents a pending ghost, preserves credits and persists across shifts', () => {
+  let s = sim.createState(44);
+  killCrew(s);
+  sim.shitHappens(s, 3000, 'test');
+  s.money = 10000;
+  const credits = s.ghostCredits;
+  assert.equal(sim.purgeCoffin(s, 0).ok, true);
+  assert.equal(s.money, 0);
+  assert.equal(s.casualties[0].ghost, 'purged');
+  assert.equal(sim.purgeCoffin(s, 0).ok, false);
+  s = sim.deserialize(sim.serialize(s));
+  s.minutes = 16 * 60;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.ghostCredits, credits);
+  assert.ok(!s.incidents.some((inc) => inc.type === 'ghost'));
+  sim.nextDay(s);
+  assert.equal(s.casualties[0].ghost, 'purged');
+});
+
+test('purging removes only the selected death ghost and releases its frozen victim', () => {
+  let s = sim.createState(44);
+  killCrew(s);
+  sim.shitHappens(s, 1000, 'test');
+  s.minutes = 16 * 60;
+  sim.advance(s, 0.05, { noPeople: true });
+  const unrelated = sim.addIncident(s, 'ghost', 6, 150, { tier: 1, haunting: false });
+  const person = sim.spawnPerson(s, 4, 8, 'regular');
+  const ghostId = s.casualties[0].ghostId;
+  s.money = 10000;
+  s = sim.deserialize(sim.serialize(s));
+  const frozen = s.people.find((p) => p.id === person.id);
+  frozen.frozenBy = ghostId;
+  frozen.freezeT = 0;
+  assert.equal(sim.purgeCoffin(s, 0).ok, true);
+  assert.ok(!s.incidents.some((inc) => inc.id === ghostId));
+  assert.ok(s.incidents.some((inc) => inc.id === unrelated.id));
+  assert.equal(s.people.find((p) => p.id === person.id).frozenBy, null);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('purge rejects missing targets, insufficient funds and inactive shifts without charging', () => {
+  const s = sim.createState(44);
+  killCrew(s);
+  s.money = 9999;
+  assert.equal(sim.purgeCoffin(s, 0).ok, false);
+  assert.equal(sim.purgeCoffin(s, -1).ok, false);
+  assert.equal(sim.purgeCoffin(s, '0').ok, false);
+  assert.equal(s.money, 9999);
+  assert.equal(s.casualties[0].ghost, 'pending');
+  s.money = 10000;
+  s.dayEnded = true;
+  assert.equal(sim.purgeCoffin(s, 0).ok, false);
+  assert.equal(s.money, 10000);
+});
+
+test('old released ghosts are not guessed, and malformed ghost links are rejected', () => {
+  const s = sim.createState(44);
+  killCrew(s);
+  s.casualties[0].ghost = 'spawned';
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 3, haunting: false });
+  s.money = 10000;
+  const result = sim.purgeCoffin(s, 0);
+  assert.equal(result.ok, true);
+  assert.match(result.msg, /older save/);
+  assert.ok(s.incidents.includes(ghost));
+  const malformed = JSON.parse(sim.serialize(s));
+  malformed.casualties[0].ghostId = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(malformed)));
+});
