@@ -12,7 +12,7 @@ function encounter(tier, basement = false) {
   s.money = 100000;
   if (basement) s.day = config.TUNING.basementShift;
   s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
-  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier });
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier, haunting: false });
   if (basement) Object.assign(ghost, { floor: 4, x: 200, hidden: false, mode: 'idle', moveT: 100 });
   assert.equal(sim.callService(s, 'ghostbusters').ok, true);
   const cleaner = s.responders[0];
@@ -231,6 +231,7 @@ test('group and training bonuses use exact seeded odds and crossover probabiliti
           const expected = { seed };
           const crossover = count > 1 && sim._rnd(expected) < 0.05 * (count - 1);
           const spawnedTier = crossover ? (sim._rnd(expected) < 0.5 ? 3 : 4) : null;
+          if (crossover) sim._rnd(expected);
           const wins = chance === 1 || sim._rnd(expected) < chance;
           s.seed = seed;
           advance(s, 0.05);

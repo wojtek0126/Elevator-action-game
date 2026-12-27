@@ -198,10 +198,10 @@
   };
 
   const GHOST_TIERS = {
-    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 7, height: 11, cleanupChance: 0.9, managerCalmChance: 0.5, holyWaterChance: 1, minShift: 1, minShp: 0 },
-    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 9, height: 17, cleanupChance: 0.8, managerCalmChance: 0.25, holyWaterChance: 1, minShift: 4, minShp: 0 },
-    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 15, height: 14, cleanupChance: 0.65, managerCalmChance: 0.1, holyWaterChance: 0.75, minShift: 8, minShp: 2000 },
-    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 19, height: 22, cleanupChance: 0.3, managerCalmChance: 0.03, holyWaterChance: 0.55, minShift: 12, minShp: 2000 },
+    1: { name: 'Timid Wisp', color: '#bdeeff', shade: '#76b4d6', width: 9, height: 10, cleanupChance: 0.9, managerCalmChance: 0.5, holyWaterChance: 1, minShift: 1, minShp: 0 },
+    2: { name: 'Mournful Specter', color: '#b6e895', shade: '#6f9e70', width: 13, height: 14, cleanupChance: 0.8, managerCalmChance: 0.25, holyWaterChance: 1, minShift: 4, minShp: 0 },
+    3: { name: 'Grinning Poltergeist', color: '#d8a5f2', shade: '#9661bb', width: 17, height: 14, cleanupChance: 0.65, managerCalmChance: 0.1, holyWaterChance: 0.75, minShift: 8, minShp: 2000 },
+    4: { name: 'Super Ghost', color: '#ff8b93', shade: '#bb4c70', width: 23, height: 20, cleanupChance: 0.3, managerCalmChance: 0.03, holyWaterChance: 0.55, minShift: 12, minShp: 2000 },
   };
 
   const HIRE_PRICE = { janitor: 300, medic: 350, technician: 350, security: 500 };
@@ -519,6 +519,9 @@
     marauderStaminaPerSecond: 10,
     ghostCalmSeconds: 180,
     ghostFloatSeconds: 0.4,
+    hauntingChance: 0.25,
+    hauntingPeeChance: 0.25,
+    hauntingStaminaPerSecond: 1,
     scumbagShp: 2000,
     scumbagGroupMax: 4,
     marauderMilestone: 1333,

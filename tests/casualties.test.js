@@ -1,0 +1,95 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/config.js');
+require('../js/sim.js');
+const { sim, config } = globalThis.KOE;
+const quiet = { noPeople: true, noIncidents: true };
+
+function killCrew(s) {
+  const crew = s.crew.find((c) => c.role === 'medic');
+  Object.assign(crew, { hp: 0, state: 'down', floor: 4, x: 200 });
+  const injury = sim.addIncident(s, 'injury', 4, 200, {
+    severity: 'serious', crewVictim: crew.id, victim: crew.name,
+  });
+  injury.timer = 0.01;
+  sim.advance(s, 0.05, quiet);
+  return crew;
+}
+
+test('deaths queue tiered ghosts until an earned nighttime milestone, even after SHP falls', () => {
+  const s = sim.createState(44);
+  const crew = killCrew(s);
+  assert.equal(s.casualties.length, 1);
+  assert.equal(s.casualties[0].name, crew.name);
+  assert.equal(s.casualties[0].tier, 3);
+  assert.equal(s.casualties[0].ghost, 'pending');
+  sim.shitHappens(s, 3000, 'test');
+  assert.equal(s.ghostCredits, 3);
+  s.divineShpOffset += s.shp - 10;
+  s.shp = 10;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.casualties[0].ghost, 'pending');
+  s.minutes = 16 * 60;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.casualties[0].ghost, 'spawned');
+  assert.equal(s.ghostCredits, 2);
+  assert.ok(s.incidents.some((inc) => inc.type === 'ghost' && inc.tier === 3));
+  sim.step(s, 0, { noPeople: true, noIncidents: true });
+  assert.deepEqual(sim.deserialize(sim.serialize(s)).casualties, s.casualties);
+});
+
+test('visitor deaths are recorded once, with a tier-one ghost and reusable name', () => {
+  const s = sim.createState(42);
+  const person = sim.spawnPerson(s, 4, 8, 'regular');
+  const injury = sim.addIncident(s, 'injury', 4, person.x, {
+    severity: 'serious', personVictim: person.id, victim: person.name,
+  });
+  Object.assign(person, { state: 'injured', injury: injury.id });
+  injury.timer = 0.01;
+  sim.advance(s, 0.05, quiet);
+  assert.equal(s.casualties.length, 1);
+  assert.equal(s.casualties[0].tier, 1);
+  assert.equal(s.casualties[0].cause, 'Untreated injury');
+  assert.equal(s.casualties[0].name, person.name);
+  assert.equal(s.ghostCredits, 3);
+});
+
+test('a third-shift encounter rolls once at night with the correct tier range', () => {
+  for (const [day, maxTier] of [[3, 1], [6, 1], [9, 2], [12, 2], [15, 3], [18, 3], [21, 4]]) {
+    const seen = new Set();
+    let misses = 0;
+    for (let seed = 0; seed < 100; seed++) {
+      const s = sim.createState(seed);
+      s.day = day;
+      s.minutes = 16 * 60;
+      s.holidayRollDay = day;
+      s.porkArrivalDay = day;
+      s.porkLunchDay = day;
+      sim.advance(s, 0.05, { noPeople: true });
+      const ghosts = s.incidents.filter((inc) => inc.type === 'ghost');
+      if (!ghosts.length) misses++;
+      ghosts.forEach((ghost) => {
+        assert.ok(ghost.tier >= 1 && ghost.tier <= maxTier);
+        seen.add(ghost.tier);
+      });
+      assert.equal(s.ghostEncounterDay, day);
+      sim.advance(s, 0.05, { noPeople: true });
+      assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, ghosts.length);
+    }
+    assert.ok(misses > 0 && misses < 100);
+    assert.deepEqual([...seen].sort(), Array.from({ length: maxTier }, (_, i) => i + 1));
+  }
+});
+
+test('old saves initialise an empty casualty history and retain earned milestones', () => {
+  const s = sim.createState(9);
+  s.shp = 2400;
+  delete s.casualties;
+  delete s.ghostMilestones;
+  delete s.ghostCredits;
+  delete s.ghostEncounterDay;
+  const loaded = sim.deserialize(JSON.stringify(s));
+  assert.deepEqual(loaded.casualties, []);
+  assert.equal(loaded.ghostMilestones, 2);
+  assert.equal(loaded.ghostCredits, 2);
+});

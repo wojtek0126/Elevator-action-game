@@ -12,7 +12,7 @@ function encounter(seed = 17) {
   s.day = 4;
   const p = sim.spawnPerson(s, 4, 0, 'regular');
   Object.assign(p, { floor: 4, x: 354, state: 'waiting', replan: 100, patience: 100 });
-  const ghost = sim.addIncident(s, 'ghost', 4, 350, { tier: 2 });
+  const ghost = sim.addIncident(s, 'ghost', 4, 350, { tier: 2, haunting: false });
   ghost.age = config.TUNING.furnitureThrowSeconds - 0.05;
   advance(s, 0.05);
   const chair = s.furniture.find((f) => f.floor === 4 && f.flight);
@@ -70,7 +70,7 @@ test('ghosts can throw Christmas trees and presents, and both remain where they 
     s.day = 4;
     const p = sim.spawnPerson(s, 5, 0, 'regular');
     Object.assign(p, { floor: 5, x: 360, state: 'waiting', replan: 100, patience: 100 });
-    const ghost = sim.addIncident(s, 'ghost', 5, 360, { tier: 2 });
+    const ghost = sim.addIncident(s, 'ghost', 5, 360, { tier: 2, haunting: false });
     ghost.age = config.TUNING.furnitureThrowSeconds - 0.05;
     s.seed = Array.from({ length: 100 }, (_, i) => i)
       .find((i) => (sim._rnd({ seed: i }) < 0.5) === (kind === 'tree'));
@@ -96,7 +96,7 @@ test('an injured special visitor resumes their visit after ambulance treatment',
   s.day = 11;
   const p = sim.spawnPerson(s, 4, 0, 'drugvisitor');
   Object.assign(p, { floor: 4, x: 354, state: 'waiting', replan: 100, patience: 100, hp: 20 });
-  const ghost = sim.addIncident(s, 'ghost', 4, 350, { tier: 2 });
+  const ghost = sim.addIncident(s, 'ghost', 4, 350, { tier: 2, haunting: false });
   ghost.age = config.TUNING.furnitureThrowSeconds - 0.05;
   advance(s, 0.05);
   s.seed = Array.from({ length: 100 }, (_, i) => i).find((i) => sim._rnd({ seed: i }) < 0.3);

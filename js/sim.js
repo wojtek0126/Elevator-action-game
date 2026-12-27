@@ -518,11 +518,47 @@
   function joyMultiplier(s) {
     return Math.min(T.comboMax, 1 + Math.floor((s.combo || 0) / T.comboStep) * T.comboBonus);
   }
+
+  function recordCasualty(s, name, category, floor, x, cause, actorId, specialType) {
+    const tier = category === 'patrol' ? 4 : category === 'staff' ? 3 : category === 'special' ? 2 : 1;
+    s.casualties.push({ name, category, floor, x, cause, day: s.day, minute: Math.min(s.minutes, T.shiftMinutes),
+      tier, ghost: 'pending', actorId: actorId ?? null, specialType: specialType || null });
+  }
+
+  function updateGhostMilestones(s) {
+    const milestones = Math.floor((s.shp + s.divineShpOffset) / 1000);
+    if (milestones > s.ghostMilestones) {
+      s.ghostCredits += milestones - s.ghostMilestones;
+      s.ghostMilestones = milestones;
+    }
+  }
+
+  function updateGhostSpawns(s) {
+    updateGhostMilestones(s);
+    if (!isNight(s)) return;
+    while (s.ghostCredits > 0) {
+      const casualty = s.casualties.find((entry) => entry.ghost === 'pending');
+      if (!casualty) break;
+      casualty.ghost = 'spawned';
+      s.ghostCredits--;
+      const floor = Math.max(0, Math.min(C.FLOORS - 1, Math.round(casualty.floor)));
+      addIncident(s, 'ghost', floor, casualty.x, { tier: casualty.tier });
+    }
+    if (s.day % 3 === 0 && s.ghostEncounterDay !== s.day) {
+      s.ghostEncounterDay = s.day;
+      if (rnd(s) < 0.5) {
+        const tier = rint(s, 1, Math.min(4, Math.ceil(s.day / 6)));
+        addIncident(s, 'ghost', randomFloorWeighted(s, true), wingX(s), { tier });
+      }
+    }
+  }
+
   // Something bad happened: add Shit Happens Points and kill the happy streak.
   function shitHappens(s, pts, why) {
     if (!pts) return;
     const hadMult = joyMultiplier(s) > 1;
     s.shp = (s.shp || 0) + pts;
+    updateGhostMilestones(s);
     s.stats.shpDay = (s.stats.shpDay || 0) + pts;
     s.combo = 0;
     s.superBar = Math.max(0, (s.superBar || 0) - pts * T.superDrainPerShp * (s.shpBurstT > 0 ? 2 : 1));
@@ -871,6 +907,10 @@
       comboCoolT: 0,
       nextId: 1,
       stats: { delivered: 0, resolved: 0, deliveredDay: 0, joyDay: 0, moneyDay: 0, incidentsDay: 0, shpDay: 0, bestCombo: 0 },
+      casualties: [],
+      ghostMilestones: 0,
+      ghostCredits: 0,
+      ghostEncounterDay: 0,
       achievements: newAchievements(),
       elevators: [],
       people: [],
@@ -1298,6 +1338,7 @@
     if (!member) return false;
     if (member.dead) return true;
     member.dead = true;
+    recordCasualty(s, p.name, 'staff', location.floor, location.x, text, member.id);
     for (const inc of s.incidents.filter((inc) => inc.person === p.id)) {
       clearIncidentAssignments(s, inc);
       s.incidents.splice(s.incidents.indexOf(inc), 1);
@@ -1314,7 +1355,11 @@
     return true;
   }
 
-  function visitorDeath(s, person, victim, floor, x, injury) {
+  function visitorDeath(s, person, victim, floor, x, injury, specialType, cause) {
+    const special = !!specialType || person?.scorecarder || victim === 'Scorecarder';
+    recordCasualty(s, victim, special ? 'special' : 'npc', floor, x,
+      cause || (injury?.burnVictim ? 'Burns' : injury ? 'Untreated injury' : 'Died'),
+      person?.id, specialType || (special ? 'scorecarder' : null));
     if (injury) {
       releaseSnatchForIncident(s, injury);
       clearIncidentAssignments(s, injury);
@@ -2622,6 +2667,7 @@
         if (p.scorecarderShaft.t >= 4) {
           shaftImpactBlood(s, p.x);
           s.people.splice(s.people.indexOf(p), 1);
+          recordCasualty(s, p.name, 'special', C.MIN_FLOOR, p.x, 'Service shaft fall', p.id, 'scorecarder');
           addIncident(s, 'corpse', C.MIN_FLOOR, p.x, {
             victim: p.name, crewVictim: null, sceneVictim: true, timer: null,
             shaftDropper: p.scorecarderShaft.dropper,
@@ -3938,6 +3984,10 @@
         return s.day >= ghost.minShift && s.shp >= ghost.minShp;
       });
       inc.tier = data && data.tier !== undefined ? data.tier : pick(s, tiers);
+      inc.haunting = data?.haunting ?? rnd(s) < T.hauntingChance;
+      inc.hauntTarget = null;
+      inc.hauntAttached = false;
+      inc.hauntStep = 0;
       inc.home = inc.x;
       inc.phase = 0;
       inc.seenCrew = [];
@@ -4300,7 +4350,7 @@
       mess: (1 / 100) * (0.6 + 0.4 * r),
       injury: (1 / 260) * r * (isDark(s) ? 2 : 1),
       overheat: (1 / 230) * r,
-      ghost: s.day >= 2 ? (night ? 1 / 90 : 1 / 700) * r * horror : 0,
+      ghost: 0,
       intruder: s.day >= 3 ? (1 / 320) * r * (night ? 2 : 0.6) * (isDark(s) ? 2 : 1) : 0,
       robber: s.day >= 5 ? (1 / 360) * r * (night ? 1.6 : 0.8) : 0,
       possessed: s.day >= 8 ? (1 / 420) * r * horror * (night ? 2 : 0.5) : 0,
@@ -5442,7 +5492,8 @@
     const visit = s.bullySchedule;
     if (visit.arrived || s.minutes < visit.arrival) return;
     visit.arrived = true;
-    const arrivals = visit.visitors.filter((type) => !s.incidents.some((inc) => inc.type === type));
+    const arrivals = visit.visitors.filter((type) => !s.incidents.some((inc) => inc.type === type) &&
+      !s.casualties.some((entry) => entry.specialType === type));
     if (arrivals.length === 2) unlockAchievement(s, 'event:bullies');
     for (const type of arrivals) {
       const inc = addIncident(s, type, 0, type === 'blobfish' ? 30 : 54, { departureMinute: visit.departure });
@@ -5486,12 +5537,12 @@
   function trySpawnHolidayVisitors(s) {
     if (s.holidayRollDay === s.day) return;
     s.holidayRollDay = s.day;
-    if (rnd(s) < 0.5 && !s.incidents.some((inc) => inc.type === 'santa')) {
+    if (rnd(s) < 0.5 && !s.casualties.some((entry) => entry.specialType === 'santa') && !s.incidents.some((inc) => inc.type === 'santa')) {
       addIncident(s, 'santa', 0, 30);
       emit(s, 'alarm', 'Big fat drunken Santa entered the building, somebody call security. Call Police or KO if available.',
         { floor: 0, x: 30 });
     }
-    if (rnd(s) < 0.5 && !s.incidents.some((inc) => inc.type === 'grinch')) {
+    if (rnd(s) < 0.5 && !s.casualties.some((entry) => entry.specialType === 'grinch') && !s.incidents.some((inc) => inc.type === 'grinch')) {
       addIncident(s, 'grinch', 0, 364);
       emit(s, 'alarm', 'The Grinch ran in to steal presents! Call police or send security.', { floor: 0, x: 364 });
     }
@@ -5514,7 +5565,8 @@
   }
 
   function porkheadInBuilding(s) {
-    return s.incidents.some((inc) => inc.type === 'porkhead' || isPorkCorpse(inc)) ||
+    return s.casualties.some((entry) => entry.specialType === 'porkhead') ||
+      s.incidents.some((inc) => inc.type === 'porkhead' || isPorkCorpse(inc)) ||
       s.bins.some((bin) => bin.porkBag) || s.crew.some((crew) => crew.porkBag) ||
       (s.waste.porkBags || 0) > 0 || (s.waste.porkQueued || 0) > 0;
   }
@@ -6586,6 +6638,7 @@
     emit(s, 'alarm', manager.name + ' tackled the troublemaker and lost 50 HP.');
     if (manager.hp > 0) return true;
     releaseCrewService(s, manager, manager.task);
+    recordCasualty(s, manager.name, 'staff', manager.floor, manager.x, 'Tackled the troublemaker', manager.id);
     Object.assign(manager, { state: 'dead', goal: null, goalQueue: [], task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
     s.elevators.forEach((e) => { e.riders = e.riders.filter((id) => id !== manager.id); });
     addIncident(s, 'corpse', manager.floor, manager.x, { crewVictim: manager.id, victim: manager.name });
@@ -6705,7 +6758,7 @@
   function ghostEncounters(s, ghost) {
     if (!ghost.seenTerror) ghost.seenTerror = [];
     if (!ghost.santaEncounters) ghost.santaEncounters = [];
-    const santa = s.incidents.find((inc) => inc.type === 'santa' && !inc.escortedBy && !inc.detained &&
+    const santa = s.incidents.find((inc) => inc.type === 'santa' && !inc.hauntFlee && !inc.escortedBy && !inc.detained &&
       !(inc.knockoutT > 0) && inc.mode !== 'stairs' && inc.floor === ghost.floor && Math.abs(inc.x - ghost.x) <= 14);
     ghost.santaEncounters = ghost.santaEncounters.filter((id) => santa?.id === id);
     if (santa && !ghost.santaEncounters.includes(santa.id)) {
@@ -6721,6 +6774,7 @@
             p.freezeT = 0;
             p.scared = 0;
           }
+
         });
       }
       clearIncidentAssignments(s, loser);
@@ -6735,7 +6789,7 @@
     const candidates = s.people.filter((p) => p.kind !== 'drunk' && !C.PERSON_KINDS[p.kind].animal &&
       !p.escortedBy && !p.abandoned && !p.frozenBy && ['walkIn', 'waiting', 'walkOut', 'visitorSpot', 'sitting'].includes(p.state))
       .concat(s.incidents.filter((inc) => DANIEL_SPECIAL_INCIDENTS.includes(inc.type) &&
-        !HOLIDAY_TYPES.includes(inc.type) && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0) &&
+        !HOLIDAY_TYPES.includes(inc.type) && !inc.hauntFlee && !inc.escortedBy && !inc.detained && !(inc.knockoutT > 0) &&
         inc.mode !== 'stairs' && !['using', 'eating'].includes(inc.routine) && inc.lift?.phase !== 'riding'));
     candidates.push(...s.crew.filter((c) => ['idle', 'walk', 'waitLift'].includes(c.state) &&
       !c.exhausted && c.hp > 0 && !c.torch));
@@ -6747,6 +6801,79 @@
       ghost.seenTerror.push(victim.id);
       if (victim.role && rnd(s) >= 0.35) continue;
       startTerror(s, victim);
+    }
+  }
+
+  function hauntCandidates(s) {
+    const crew = s.crew.filter((c) => c.hp > 0 && !['dead', 'down', 'hospital', 'hidden', 'sleeping'].includes(c.state));
+    const patrol = (s.invasion?.patrol?.members || []).filter((m) => m.state === 'active' && m.hp > 0 && !m.aboard);
+    const people = s.people.filter((p) => !C.PERSON_KINDS[p.kind]?.animal && !p.abandoned &&
+      !p.escortedBy && !p.frozenBy && !p.terror && !p.dining && !heldHostage(s, p.id) &&
+      !policeHoldingPerson(s, p) && ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.state));
+    const specials = s.incidents.filter((inc) => [...DANIEL_SPECIAL_INCIDENTS, 'daniel'].includes(inc.type) &&
+      inc.person === undefined && !inc.hauntFlee && !inc.escortedBy && !inc.detained && !inc.terror &&
+      !(inc.knockoutT > 0) && !inc.porkCarrier && !inc.porkShaft && inc.mode !== 'stairs' &&
+      !inc.lift && !policeHolding(s, inc));
+    return crew.concat(patrol, people, specials).filter((actor) => actor.floor >= C.MIN_FLOOR);
+  }
+
+  function updateHaunting(s, ghost, dt) {
+    const patrol = s.invasion?.patrol?.members || [];
+    let target = s.crew.concat(patrol, s.people, s.incidents).find((actor) => actor.id === ghost.hauntTarget);
+    if (!target || target.role && (target.hp <= 0 || ['dead', 'hospital', 'hidden', 'sleeping'].includes(target.state)) ||
+        patrol.includes(target) && (target.state !== 'active' || target.hp <= 0 || target.aboard) ||
+        s.people.includes(target) && ['injured', 'knockedOut'].includes(target.state) ||
+        s.incidents.includes(target) && ![...DANIEL_SPECIAL_INCIDENTS, 'daniel'].includes(target.type) ||
+        !ghost.hauntAttached && !hauntCandidates(s).includes(target)) {
+      target = null;
+      ghost.hauntTarget = null;
+      ghost.hauntAttached = false;
+    }
+    if (!target) {
+      const candidates = hauntCandidates(s);
+      candidates.sort((a, b) => Math.hypot((a.floor - ghost.floor) * C.FLOOR_H, a.x - ghost.x) -
+        Math.hypot((b.floor - ghost.floor) * C.FLOOR_H, b.x - ghost.x) || a.id - b.id);
+      target = candidates[0];
+      if (!target) return;
+      ghost.hauntTarget = target.id;
+    }
+    const floor = Math.max(C.MIN_FLOOR, Math.min(C.FLOORS - 1, Math.round(target.floor)));
+    if (ghost.hauntAttached) {
+      ghost.floor = floor;
+      ghost.x = target.x;
+      if (target.role || patrol.includes(target)) target.stamina = Math.max(0, target.stamina - T.hauntingStaminaPerSecond * dt);
+      return;
+    }
+    ghost.hauntStep += dt;
+    while (ghost.hauntStep >= T.ghostFloatSeconds) {
+      ghost.hauntStep -= T.ghostFloatSeconds;
+      if (ghost.floor !== floor) ghost.floor += Math.sign(floor - ghost.floor);
+    }
+    walk(ghost, target.x, T.walkSpeed * 1.5, dt, s);
+    if (ghost.floor !== floor || Math.abs(ghost.x - target.x) > 8) return;
+    ghost.hauntAttached = true;
+    if (target.role || patrol.includes(target)) {
+      emit(s, 'horror', target.name + ' is being haunted; the ghost drains stamina.', { floor, x: target.x });
+      return;
+    }
+    if (s.people.includes(target)) {
+      patrolNpcFlee(s, target, 'person', 'a haunting ghost');
+      target.hauntFlee = true;
+    } else {
+      if (target.type === 'grinch') dropGrinchPresents(s, target);
+      if (target.type === 'santa') {
+        target.santaWcT = 0;
+        target.antic = null;
+        target.anticT = 0;
+        delete target.binVisit;
+      }
+      clearIncidentAssignments(s, target);
+      target.hauntFlee = { stairs: 0 };
+      emit(s, 'horror', C.INCIDENTS[target.type].name + ' fled from a haunting ghost.', { floor, x: target.x });
+    }
+    if (rnd(s) < T.hauntingPeeChance) {
+      addIncident(s, 'mess', floor, target.x, { kind: 'panic pee', foul: true });
+      startBodilyAnimation(target, 'pee');
     }
   }
 
@@ -6962,6 +7089,7 @@
         if (burning) {
           inc.fireExposure = Math.min(5, (inc.fireExposure || 0) + dt);
           if (inc.fireExposure >= 5 - 1e-7) {
+            recordCasualty(s, 'Lost cat', 'npc', inc.floor, inc.x, 'Fire', inc.id);
             clearIncidentAssignments(s, inc);
             s.incidents.splice(s.incidents.indexOf(inc), 1);
             addIncident(s, 'petcorpse', inc.floor, inc.x, { animal: 'cat', animalId: null });
@@ -7016,6 +7144,7 @@
             continue;
           }
           resolveIncident(s, inc, 'fell down the service shaft');
+          recordCasualty(s, C.INCIDENTS.porkhead.name, 'special', C.MIN_FLOOR, x, 'Service shaft fall', inc.id, 'porkhead');
           const corpse = addIncident(s, 'corpse', C.MIN_FLOOR, x, {
             victim: C.INCIDENTS.porkhead.name, crewVictim: null, sceneVictim: true, timer: null, porkShaftDropped: true,
             shaftDropper: inc.porkShaft.dropper,
@@ -7039,7 +7168,7 @@
         }
         delete inc.porkCarrier;
       }
-      maybeDarkPanic(s, inc, dt);
+      if (!inc.hauntFlee) maybeDarkPanic(s, inc, dt);
       if (updateTerror(s, inc, dt)) {
         inc.age += dt;
         if (harasserVisitOver(s, inc)) {
@@ -7059,6 +7188,18 @@
       if (inc.escortedBy || inc.detained || policeHolding(s, inc)) {
         if (inc.type === 'bum' && inc.bumShower) {
           Object.assign(inc.bumShower, { phase: 'done', timer: 0, queueOrder: null });
+        }
+        continue;
+      }
+      if (inc.hauntFlee && !(inc.knockoutT > 0) && !inc.escortedBy && !inc.detained) {
+        if (inc.floor === 0) {
+          if (walk(inc, 10, T.walkSpeed * 2, dt, s)) resolveIncident(s, inc, 'fled from a haunting ghost');
+        } else if (walk(inc, STAIRS_CX, T.walkSpeed * 2, dt, s)) {
+          inc.hauntFlee.stairs += dt * 2;
+          if (inc.hauntFlee.stairs >= T.stairsSecondsPerFloor) {
+            inc.hauntFlee.stairs = 0;
+            inc.floor += inc.floor > 0 ? -1 : 1;
+          }
         }
         continue;
       }
@@ -7199,11 +7340,15 @@
       }
       // calmed ghosts drift to B1 and are harmless until the calm runs out
       if (inc.type === 'ghost' && inc.calmT > 0) {
+        inc.hauntTarget = null;
+        inc.hauntAttached = false;
         updateCalmedGhost(s, inc, dt);
         continue;
       }
       // moving incidents
-      if (inc.type === 'ghost' && inc.basement) {
+      if (inc.type === 'ghost' && inc.haunting && !inc.hidden && (inc.responder === null || inc.hauntAttached)) {
+        updateHaunting(s, inc, dt);
+      } else if (inc.type === 'ghost' && inc.basement) {
         inc.moveT -= dt;
         if (inc.moveT <= 0 && inc.responder === null) {
           inc.mode = pick(s, inc.hidden ? ['idle', 'chase'] : ['hidden', 'idle', 'chase']);
@@ -7227,7 +7372,7 @@
       } else if (inc.type === 'ghost' || inc.type === 'shadow' || inc.type === 'cat') {
         inc.phase += dt * (inc.type === 'cat' ? 0.9 : 0.5);
         const targetX = clamp(inc.home + Math.sin(inc.phase) * 40, 20, C.WORLD_W - 20);
-        walk(inc, targetX, Math.abs(targetX - inc.x) / dt, dt, s);
+        if (dt > 0) walk(inc, targetX, Math.abs(targetX - inc.x) / dt, dt, s);
       }
       if (inc.type === 'ghost' && !inc.hidden) {
         ghostEncounters(s, inc);
@@ -7462,7 +7607,7 @@
               if (p.trappedT >= C.PERSON_KINDS.claustro.trappedDeath) {
                 const location = { x: doorX(e.idx), floor: Math.round(e.pos) };
                 const text = p.name + ' died of a panic attack in elevator ' + e.id + '.';
-                if (!staffDeath(s, p, text, location)) visitorDeath(s, p, p.name, location.floor, location.x);
+                if (!staffDeath(s, p, text, location)) visitorDeath(s, p, p.name, location.floor, location.x, null, null, 'Panic attack');
                 if (s.over) return;
               }
             }
@@ -7537,7 +7682,7 @@
             } else {
               clearIncidentAssignments(s, victim);
               s.incidents.splice(s.incidents.indexOf(victim), 1);
-              visitorDeath(s, null, burnName(victim), inc.floor, inc.x, inc);
+              visitorDeath(s, null, burnName(victim), inc.floor, inc.x, inc, victim.type);
             }
           }
           break;
@@ -7556,6 +7701,7 @@
             break;
           }
           releaseCrewService(s, c, c.task);
+          recordCasualty(s, c.name, 'staff', inc.floor, inc.x, fireDeath ? 'Burns' : 'Untreated injury', c.id);
           Object.assign(c, { state: 'dead', hp: 0, goal: null, goalQueue: [], task: null, follow: null, exhausted: false, sleepRemaining: 0, terrified: 0, item: null, buff: 0, floor: inc.floor, x: inc.x });
           c.seat = null;
           c.socialRemaining = 0;
@@ -11031,6 +11177,7 @@
           c.trappedHeartAttackRolled = true;
           if (rnd(s) < T.trappedCrewHeartAttackChance) {
             releaseCrewService(s, c, previousTask);
+            recordCasualty(s, c.name, 'staff', c.floor, c.x, 'Heart attack in elevator ' + trappedLift.id, c.id);
             Object.assign(c, { state: 'dead', goal: null, goalQueue: [], task: null, follow: null, item: null, exhausted: false, sleepRemaining: 0 });
             emit(s, 'alarm', c.name + ' died of a heart attack trapped in elevator ' + trappedLift.id + '. Call the rescue team.');
             if (c.role === 'manager') {
@@ -12824,7 +12971,7 @@
       if (fatal) {
         if (staffDeath(s, person, person.name + ' died during the police rescue.',
           { floor: person.floor, x: person.x })) return;
-        visitorDeath(s, person, person.name, person.floor, person.x);
+        visitorDeath(s, person, person.name, person.floor, person.x, null, null, 'Police rescue');
         return;
       }
       Object.assign(person, { dining: null, seat: null, socialRemaining: 0, frozenBy: null, freezeT: 0 });
@@ -12836,6 +12983,7 @@
         socialRemaining: 0, wcRemaining: 0, mealRemaining: 0, exhausted: false, sleepRemaining: 0 });
       if (fatal) {
         crew.item = null;
+        recordCasualty(s, crew.name, 'staff', crew.floor, crew.x, 'Police rescue', crew.id);
         addIncident(s, 'corpse', crew.floor, crew.x, { crewVictim: crew.id, victim: crew.name, timer: null });
         gameOver(s, 'death', crew.name + ' died during the police rescue.', { floor: crew.floor, x: crew.x });
       } else addIncident(s, 'injury', crew.floor, crew.x, { severity: 'serious', crewVictim: crew.id, victim: crew.name });
@@ -13148,6 +13296,7 @@
     }
     delete a.lift;
     a.state = 'dead';
+    recordCasualty(s, ALIEN_NAMES[a.type], 'special', a.floor, a.x, why, a.id);
     unlockAchievement(s, 'alienDefeat:' + a.type);
     if (method) unlockAchievement(s, 'alienKill:' + method);
     if (['peselosaurus', 'grumpol'].includes(a.type)) shitHappens(s, 500, 'killed an allied ' + ALIEN_NAMES[a.type]);
@@ -14375,7 +14524,7 @@
     emit(s, 'alarm', 'Star Patrol knocked out an NPC.', { floor: target.floor, x: target.x });
   }
 
-  function patrolNpcFlee(s, target, kind) {
+  function patrolNpcFlee(s, target, kind, source = 'Tytus') {
     if (kind === 'person') {
       if (s.lovers?.ids.includes(target.id)) releaseLovers(s);
       delete target.ratFleeT;
@@ -14404,7 +14553,7 @@
       target.patrolFlee = { from: target.floor, stairs: 0 };
       clearIncidentAssignments(s, target);
     }
-    emit(s, 'alarm', 'An NPC fled from Tytus.', { floor: target.floor, x: target.x });
+    emit(s, 'alarm', 'An NPC fled from ' + source + '.', { floor: target.floor, x: target.x });
   }
 
   function retargetAttachedDynamite(s, from, to) {
@@ -14417,6 +14566,7 @@
     if (target.type === 'slimey') { defeatSlimey(s, target); return; }
     if (target.type === 'grinch') dropGrinchPresents(s, target);
     const floor = target.floor, x = target.x, victim = C.INCIDENTS[target.type].name;
+    recordCasualty(s, victim, 'special', floor, x, 'Shot', target.id, target.type);
     resolveIncident(s, target, 'fled after being shot');
     const corpse = addIncident(s, 'corpse', floor, x, { victim, crewVictim: null, sceneVictim: true, timer: null });
     retargetAttachedDynamite(s, target, corpse);
@@ -14451,6 +14601,7 @@
   function killAnimal(s, animal) {
     if (!animal || !s.people.includes(animal) || !C.PERSON_KINDS[animal.kind]?.animal || animal.blastDead) return false;
     animal.blastDead = true;
+    recordCasualty(s, animal.name, 'npc', animal.floor, animal.x, 'Died', animal.id);
     animal.blastRagT = 0.6;
     delete animal.blastKoT;
     addIncident(s, 'petcorpse', animal.floor, animal.x, { animal: animal.kind, animalId: animal.id });
@@ -15774,6 +15925,7 @@
 
   function killPatrolMember(s, m) {
     if (m.state !== 'active') return;
+    recordCasualty(s, m.name, 'patrol', m.floor, m.x, 'Fell in action', m.id);
     releasePatrolCarrier(s, m.id);
     if (m.lift?.phase === 'riding') {
       const e = elevById(s, m.lift.id);
@@ -15888,6 +16040,8 @@
       emit(s, 'info', amb.quote, { floor: -2, x: C.LITTER_LIFT_X });
     }
     if (amb.timer + 1e-9 < T.spaceAmbulanceTreatment) return;
+    const casualty = s.casualties.findLast((entry) => entry.category === 'patrol' && entry.actorId === patient.id && entry.ghost === 'pending');
+    if (casualty) casualty.ghost = 'cancelled';
     Object.assign(patient, { state: 'active', hp: patient.maxHp, stamina: patient.maxStamina,
       floor: -1, x: C.LITTER_LIFT_X, draggedBy: null, rescueCarrier: null, order: null, aboard: false });
     Object.assign(amb, { phase: 'idle', patientId: null, timer: 0, quote: null, quoteIndex: -1 });
@@ -16148,6 +16302,7 @@
   }
 
   function makeTowerCorpse(s, saboteur, floor, x, cause) {
+    recordCasualty(s, 'Silas Voss', 'special', floor, x, cause, saboteur.id, 'towerSaboteur');
     Object.assign(saboteur, { type: 'corpse', floor, x, age: 0, victim: 'Silas Voss',
       crewVictim: null, sceneVictim: true, timer: null, progress: 0 });
     ['mode', 'targetFloor', 'targetX', 'stairsT', 'stairsDir', 'seenCrew', 'seenPeople', 'seenSpecial',
@@ -16388,6 +16543,8 @@
           clearIncidentAssignments(s, inc);
           s.incidents.splice(s.incidents.indexOf(inc), 1);
         }
+        recordCasualty(s, food.name, food.scorecarder ? 'special' : 'npc', food.floor, food.x,
+          'Devoured by Slimey', food.id, food.scorecarder ? 'scorecarder' : null);
         s.people.splice(s.people.indexOf(food), 1);
         boss.hp = Math.min(slimeyMaxHp(boss), boss.hp + 100);
         boss.meleeT = 3;
@@ -16623,6 +16780,7 @@
     updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
+    if (!opts.noIncidents) updateGhostSpawns(s);
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
@@ -16725,6 +16883,25 @@
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
     if (object(s)) {
+      s.casualties ??= [];
+      s.ghostMilestones ??= Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / 1000);
+      s.ghostCredits ??= s.ghostMilestones;
+      s.ghostEncounterDay ??= 0;
+      if (!Array.isArray(s.casualties) || !s.casualties.every((entry) => object(entry) &&
+          typeof entry.name === 'string' && ['npc', 'special', 'staff', 'patrol'].includes(entry.category) &&
+          Number.isFinite(entry.floor) && Number.isFinite(entry.x) && typeof entry.cause === 'string' &&
+          Number.isInteger(entry.day) && entry.day >= 1 && entry.day <= s.day &&
+          Number.isFinite(entry.minute) && entry.minute >= 0 && entry.minute <= T.shiftMinutes &&
+          entry.tier === ({ npc: 1, special: 2, staff: 3, patrol: 4 })[entry.category] &&
+          ['pending', 'spawned', 'cancelled'].includes(entry.ghost) &&
+          (entry.actorId === null || Number.isInteger(entry.actorId) && entry.actorId > 0 ||
+            typeof entry.actorId === 'string' && entry.actorId.length > 0) &&
+          (entry.specialType === null || typeof entry.specialType === 'string')) ||
+          !Number.isInteger(s.ghostMilestones) || s.ghostMilestones < 0 ||
+          !Number.isInteger(s.ghostCredits) || s.ghostCredits < 0 || s.ghostCredits > s.ghostMilestones ||
+          !Number.isInteger(s.ghostEncounterDay) || s.ghostEncounterDay < 0 || s.ghostEncounterDay > s.day) {
+        throw new Error('Invalid or incompatible save file');
+      }
       s.slimeyTriggered ??= s.day > 7;
       s.slimeyDefeated ??= false;
       s.slimeyLastDay ??= s.slimeyTriggered && s.day >= 7 ?
@@ -17003,6 +17180,12 @@
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (object(inc) && inc.type === 'daniel' && inc.seenSpecial === undefined) inc.seenSpecial = [];
         if (object(inc) && inc.type === 'ghost' && inc.tier === undefined) inc.tier = 1;
+        if (object(inc) && inc.type === 'ghost') {
+          inc.haunting ??= false;
+          inc.hauntTarget ??= null;
+          inc.hauntAttached ??= false;
+          inc.hauntStep ??= 0;
+        }
         if (!object(inc) || inc.type !== 'fire') return;
         if (inc.intensity === undefined) inc.intensity = 1;
         if (inc.growT === undefined) inc.growT = 0;
@@ -17638,14 +17821,21 @@
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
       (i.type !== 'injury' || i.severity === undefined || ['light', 'medium', 'serious'].indexOf(i.severity) !== -1) &&
       (i.type !== 'ghost' || (Number.isInteger(i.tier) && i.tier >= 1 && i.tier <= 4 &&
+        typeof i.haunting === 'boolean' &&
+        (i.hauntTarget === null || Number.isInteger(i.hauntTarget) && i.hauntTarget > 0 && i.hauntTarget < s.nextId) &&
+        typeof i.hauntAttached === 'boolean' && (!i.hauntAttached || i.hauntTarget !== null) &&
+        Number.isFinite(i.hauntStep) && i.hauntStep >= 0 && i.hauntStep < T.ghostFloatSeconds + 1e-6 &&
         (i.calmT === undefined || (Number.isFinite(i.calmT) && i.calmT > 0 && i.calmT <= T.ghostCalmSeconds &&
           Number.isFinite(i.calmStepT) && i.calmStepT >= 0 && i.calmStepT < T.ghostFloatSeconds + 1e-6 &&
-          object(i.calmFrom) && Number.isInteger(i.calmFrom.floor) && i.calmFrom.floor >= 0 && i.calmFrom.floor < C.FLOORS &&
+          object(i.calmFrom) && Number.isInteger(i.calmFrom.floor) && i.calmFrom.floor >= C.MIN_FLOOR && i.calmFrom.floor < C.FLOORS &&
           Number.isFinite(i.calmFrom.x) && typeof i.calmFrom.hidden === 'boolean' && !i.hidden &&
-          Number.isInteger(i.floor) && i.floor >= CALM_ROOST_FLOOR && i.floor < C.FLOORS)) &&
+          Number.isInteger(i.floor) && i.floor >= C.MIN_FLOOR && i.floor < C.FLOORS)) &&
         (i.seenCrew === undefined || (Array.isArray(i.seenCrew) && i.seenCrew.every(Number.isInteger))) &&
         (i.basement === undefined || (i.basement === true && s.day >= T.basementShift && typeof i.hidden === 'boolean' &&
           ['hidden', 'idle', 'chase'].indexOf(i.mode) !== -1 && Number.isFinite(i.moveT))))) &&
+      (i.hauntFlee === undefined || ([...DANIEL_SPECIAL_INCIDENTS, 'daniel'].includes(i.type) &&
+        object(i.hauntFlee) && Number.isFinite(i.hauntFlee.stairs) && i.hauntFlee.stairs >= 0 &&
+        i.hauntFlee.stairs < T.stairsSecondsPerFloor)) &&
       (i.type !== 'drunk' || Number.isFinite(i.person)) &&
       (i.type !== 'furious' || (Number.isFinite(i.person) && (i.contacts === undefined || (Array.isArray(i.contacts) && i.contacts.every((key) => typeof key === 'string'))))) &&
       (i.type !== 'drugvisitor' || ((s.day >= 11 || s.people.some((p) => p.id === i.person && p.milestoneVisit === true)) &&

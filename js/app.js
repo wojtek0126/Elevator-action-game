@@ -1053,6 +1053,7 @@
             !['leaving', 'standby', 'box', 'departing'].includes(r.phase)).length : 1;
         detail = ' · Ghost tier ' + inc.tier + ' · Cleanup success: ' +
           Math.round(sim.spectralChance(state, inc.tier, Math.max(1, fighters)) * 100) + '%' + detail;
+        if (inc.haunting) detail += ' · ' + locale.t('Haunting');
       }
       const multipleAssignments = state.upgrades.managementIntelligence && sim.incidentAssignments(state, inc.id).length > 1;
       const action = multipleAssignments ? 'ASSIGN ▾' : incidentActionLabel(inc);
@@ -1698,6 +1699,17 @@
 
   function updateUi() {
     updateHeader();
+    $('casualties-count').textContent = state.casualties.length;
+    $('casualties-list').innerHTML = state.casualties.length ? state.casualties.slice().reverse().map((entry) => {
+      const minute = (Math.floor(entry.minute) + C.TUNING.shiftStartHour * 60) % (24 * 60);
+      const clock = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+      return '<p><strong>' + escapeHtml(entry.name) + '</strong> · ' + escapeHtml(locale.t(entry.category)) +
+        '<br>' + escapeHtml(locale.t('Shift')) + ' ' + entry.day + ' · ' + clock + ' · ' +
+        escapeHtml(sim.floorLabel(Math.round(entry.floor))) + ' · ' + escapeHtml(locale.t(entry.cause)) +
+        '<br>' + escapeHtml(locale.t('Ghost')) + ': ' + escapeHtml(locale.t(entry.ghost)) +
+        ' · ' + escapeHtml(locale.t('Tier')) + ' ' + entry.tier + '</p>';
+    }).join('') :
+      escapeHtml(locale.t('No casualties'));
     updateStaffRoster();
     updateCrew();
     updateDispenserStock();

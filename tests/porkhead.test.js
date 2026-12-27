@@ -398,9 +398,13 @@ test('staff carry an unconscious Porkhead to the shaft, drop him, and the corone
   }
   const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === 'Porkhead');
   assert.ok(sawFall && corpse);
+  assert.equal(s.casualties.filter((entry) => entry.specialType === 'porkhead' && entry.tier === 2).length, 1);
   assert.equal(corpse.floor, config.MIN_FLOOR);
   assert.equal(corpse.porkShaftDropped, true);
   assert.equal(corpse.shaftDropper, worker.id);
+  const afterBurial = sim.deserialize(sim.serialize(s));
+  afterBurial.incidents = afterBurial.incidents.filter((inc) => inc.id !== corpse.id);
+  assert.equal(sim.spawnRandomIncident(afterBurial, 'porkhead'), null);
   assert.equal(s.achievements.unlocked['event:porkDrop'], true);
   assert.ok(focus && landed, 'camera receives fall and impact events');
   assert.ok(blood >= 2);

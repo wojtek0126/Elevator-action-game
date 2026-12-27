@@ -282,6 +282,8 @@ test('hunger starts strictly below half health, visitors flee, and a catch resto
   tick(s, 0.05);
   assert.equal(boss.hp, 599);
   assert.equal(s.people.includes(person), false);
+  assert.equal(s.casualties.filter((entry) => entry.actorId === person.id &&
+    entry.tier === 1 && entry.cause === 'Devoured by Slimey').length, 1);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

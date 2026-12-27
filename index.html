@@ -34,6 +34,7 @@
         <select id="mobile-section">
           <option value="tower-section">Tower</option>
           <option value="staff-section">Staff roster</option>
+          <option value="casualties-section">Casualties</option>
           <option value="crew-section">Crew</option>
           <option value="dispensers-section">Dispensers</option>
           <option value="incidents-section">Incidents</option>
@@ -103,6 +104,13 @@
         </div>
 
         <aside class="sidebar">
+          <details id="casualties-section" class="panel">
+            <summary class="panel-heading">
+              <div><h2>Casualties <span id="casualties-count" class="count">0</span></h2></div>
+              <span class="disclosure">⌄</span>
+            </summary>
+            <div id="casualties-list" class="crew-detail"></div>
+          </details>
           <section id="staff-section" class="panel">
             <div class="panel-heading">
               <div><span class="eyebrow">BUILDING EMPLOYEES</span><h2>Staff roster <span id="staff-count" class="count"></span></h2></div>
@@ -265,6 +273,7 @@
       <nav id="tower-hud" class="tower-hud" aria-label="Tower command deck" hidden>
         <span class="hud-title">COMMAND DECK</span>
         <button class="small-button" type="button" data-hud-section="staff-section" aria-controls="staff-section" aria-expanded="false">Staff roster</button>
+        <button class="small-button" type="button" data-hud-section="casualties-section" aria-controls="casualties-section" aria-expanded="false">Casualties</button>
         <button class="small-button" type="button" data-hud-section="crew-section" aria-controls="crew-section" aria-expanded="false">Crew</button>
         <button class="small-button" type="button" data-hud-section="dispensers-section" aria-controls="dispensers-section" aria-expanded="false">Dispensers</button>
         <button class="small-button" type="button" data-hud-section="incidents-section" aria-controls="incidents-section" aria-expanded="false">Incidents <span id="hud-incident-count" class="count">0</span></button>
@@ -286,11 +295,11 @@
       <form method="dialog"><button class="small-button" type="submit">CLOSE</button></form>
     </dialog>
 
-    <script src="js/config.js?v=20261226-vending-repair-training"></script>
-    <script src="js/locale.js?v=20261226-vending-repair-training"></script>
-    <script src="js/sim.js?v=20261226-vending-repair-training"></script>
-    <script src="js/render.js?v=20261226-vending-repair-training"></script>
+    <script src="js/config.js?v=20261227-haunting"></script>
+    <script src="js/locale.js?v=20261227-haunting"></script>
+    <script src="js/sim.js?v=20261227-haunting"></script>
+    <script src="js/render.js?v=20261227-haunting"></script>
     <script src="js/performance.js?v=20261224-performance"></script>
-    <script src="js/app.js?v=20261226-vending-repair-training"></script>
+    <script src="js/app.js?v=20261227-haunting"></script>
   </body>
 </html>

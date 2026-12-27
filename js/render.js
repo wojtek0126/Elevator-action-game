@@ -199,11 +199,6 @@
         px(g, x + 15, y - 3, 1, 1, '#000');
       }
     }
-    // coffin
-    px(g, 300, UNDER_Y + 36, 20, 8, '#4a2c17');
-    px(g, 302, UNDER_Y + 38, 16, 1, '#6a4327');
-    px(g, 309, UNDER_Y + 37, 1, 6, '#c9a94d');
-
     // roof
     px(g, 0, C.ROOF_H - 6, C.WORLD_W, 6, '#3d3d46');
     px(g, 0, C.ROOF_H - 7, C.WORLD_W, 1, '#6b6b75');
@@ -1084,7 +1079,7 @@
       px(ctx, litterX - 1, litterY, 3, 2, '#f2e8c8');
       px(ctx, litterX, litterY + 1, 1, 1, '#a99572');
     }
-    if (p.terror?.kind === 'panic' || p.burning && !p.burnInjury) drawPanicArms(ctx, p.x, y, t, p.id);
+    if (p.hauntFlee || p.terror?.kind === 'panic' || p.burning && !p.burnInjury) drawPanicArms(ctx, p.x, y, t, p.id);
     if (harasser) {
       const recoil = Math.floor(t * 6) % 2;
       px(ctx, p.x - 5 + flinch, y - 12 - recoil, 2, 4, '#efc39a');
@@ -1484,7 +1479,7 @@
     }
   }
 
-  function drawGhost(ctx, x, y, t, alpha, tier = 1) {
+  function drawGhost(ctx, x, y, t, alpha, tier = 1, haunting = false) {
     const ghost = C.GHOST_TIERS[tier];
     ctx.globalAlpha = alpha;
     const bob = Math.round(Math.sin(t * 3) * 2);
@@ -1492,29 +1487,38 @@
     const top = Math.round(y - ghost.height - 3 + bob);
     const half = Math.floor(ghost.width / 2);
     if (tier === 1) {
-      px(ctx, x - 1, top, 3, 1, ghost.color);
-      px(ctx, x - half, top + 1, ghost.width, ghost.height - 4, ghost.color);
-      px(ctx, x - 2, top + ghost.height - 3, 5, 2, ghost.shade);
-      px(ctx, x, top + ghost.height - 1, 2, 2, ghost.color);
+      px(ctx, x - 2, top, 5, 1, ghost.color);
+      px(ctx, x - half, top + 1, ghost.width, ghost.height - 3, ghost.color);
+      px(ctx, x - 2, top + ghost.height - 2, 5, 1, ghost.shade);
+      px(ctx, x - 1, top + ghost.height - 1, 3, 2, '#8fbda6');
       px(ctx, x - 2, top + 3, 1, 2, '#203446');
       px(ctx, x + 1, top + 3, 1, 2, '#203446');
-      px(ctx, x, top + 6, 1, 2, '#203446');
+      px(ctx, x - 3, top + 2, 3, 1, '#203446');
+      px(ctx, x + 1, top + 2, 3, 1, '#203446');
+      px(ctx, x - 2, top + 6, 5, 2, '#203446');
+      px(ctx, x - 1, top + 7, 1, 1, '#fff5db');
+      px(ctx, x + 1, top + 7, 1, 1, '#fff5db');
     } else {
-      const shoulder = tier === 3 ? 3 : 1;
-      px(ctx, x - half + shoulder, top, ghost.width - shoulder * 2, 2, ghost.color);
-      px(ctx, x - half, top + 2, ghost.width, ghost.height - 4, ghost.color);
-      px(ctx, x + half - 1, top + 3, 2, ghost.height - 6, ghost.shade);
+      px(ctx, x - half + 3, top, ghost.width - 6, 1, ghost.color);
+      px(ctx, x - half + 1, top + 1, ghost.width - 2, 2, ghost.color);
+      px(ctx, x - half, top + 3, ghost.width, ghost.height - 6, ghost.color);
+      px(ctx, x - half + 1, top + ghost.height - 3, ghost.width - 2, 2, ghost.color);
+      px(ctx, x - half + 3, top + ghost.height - 1, ghost.width - 6, 1, ghost.shade);
+      px(ctx, x + half - 1, top + 5, 1, ghost.height - 9, ghost.shade);
       for (let i = 0; i < ghost.width; i += 3) {
-        px(ctx, x - half + i, top + ghost.height - 2, 2, 2 + (Math.floor(t * 4 + i) % 2), ghost.color);
+        px(ctx, x - half + i, top + ghost.height - 2, 2, 2 + (Math.floor(t * 4 + i) % 2), ghost.shade);
       }
       if (tier === 2) {
-        px(ctx, x - 3, top + 4, 2, 1, ghost.shade);
-        px(ctx, x + 1, top + 4, 2, 1, ghost.shade);
-        px(ctx, x - 2, top + 5, 1, 3, '#203446');
-        px(ctx, x + 2, top + 5, 1, 3, '#203446');
-        px(ctx, x - 1, top + 10, 3, 1, '#203446');
-        px(ctx, x - 2, top + 11, 1, 1, '#203446');
-        px(ctx, x + 2, top + 11, 1, 1, '#203446');
+        px(ctx, x - half - 2, top + 1, 2, 4, ghost.shade);
+        px(ctx, x + half + 1, top + 1, 2, 4, ghost.shade);
+        px(ctx, x - 3, top + 4, 3, 2, '#203446');
+        px(ctx, x + 1, top + 4, 3, 2, '#203446');
+        px(ctx, x - 2, top + 5, 2, 3, '#203446');
+        px(ctx, x + 1, top + 5, 2, 3, '#203446');
+        px(ctx, x - 3, top + 10, 7, 3, '#203446');
+        px(ctx, x - 2, top + 11, 1, 1, '#fff5db');
+        px(ctx, x, top + 11, 1, 1, '#fff5db');
+        px(ctx, x + 2, top + 11, 1, 1, '#fff5db');
       } else {
         px(ctx, x - half - 3, top + 6, 3, tier === 4 ? 6 : 3, ghost.shade);
         px(ctx, x + half + 1, top + 6, 3, tier === 4 ? 6 : 3, ghost.shade);
@@ -1522,6 +1526,9 @@
         px(ctx, x + 3, top + 5, 2, 2, '#341b46');
         px(ctx, x - 4, top + 9, 9, tier === 4 ? 5 : 3, '#341b46');
         px(ctx, x - 3, top + 9, 7, 1, '#fff5db');
+        px(ctx, x - 3, top + 10, 1, 2, '#fff5db');
+        px(ctx, x, top + 10, 1, 2, '#fff5db');
+        px(ctx, x + 3, top + 10, 1, 2, '#fff5db');
         if (tier === 4) {
           for (let i = -1; i <= 1; i++) px(ctx, x + i * 5 - 1, top - 3, 3, 3, '#ffd166');
           px(ctx, x - 6, top - 1, 13, 2, '#ffd166');
@@ -1533,6 +1540,19 @@
           px(ctx, x + 3, top + 10, 1, 2, '#fff5db');
         } else px(ctx, x - 2, top + 12, 5, 1, ghost.shade);
       }
+    }
+    if (tier > 1) {
+      px(ctx, x - half + 2, top + Math.floor(ghost.height / 2), 2, 2, ghost.shade);
+      px(ctx, x + half - 3, top + Math.floor(ghost.height / 2) + 1, 2, 2, ghost.shade);
+      px(ctx, x - 1, top + ghost.height - 3, 2, 4, tier === 2 ? '#de8db1' : '#9abb6d');
+    }
+    if (haunting) {
+      px(ctx, x - half - 2, top + 2, 2, 3, ghost.shade);
+      px(ctx, x + half + 1, top + 2, 2, 3, ghost.shade);
+      px(ctx, x - 3, top + 3, 2, 2, '#fa4b68');
+      px(ctx, x + 2, top + 3, 2, 2, '#fa4b68');
+      px(ctx, x - 2, top + ghost.height - 2, 5, 2, '#44314b');
+      px(ctx, x, top + ghost.height, 2, 3 + Math.floor(t * 3) % 2, '#a5b74c');
     }
     ctx.globalAlpha = 1;
   }
@@ -1963,12 +1983,23 @@
       text(w, nightmare ? 'KING OF DEATH' : 'KING OF ELEVATORS', 160 - (nightmare ? 0 : 16), C.ROOF_H - 22, neon);
 
       w.drawImage(staticLayer, 0, 0);
+      const coffinPages = Math.max(1, Math.ceil(s.casualties.length / 60));
+      const coffinPage = Math.floor(t / 8) % coffinPages;
+      s.casualties.slice(coffinPage * 60, (coffinPage + 1) * 60).forEach((entry, index) => {
+        const x = 5 + (index % 20) * 23;
+        const y = UNDER_Y + 30 + Math.floor(index / 20) * 10;
+        px(w, x, y, 19, 7, '#4a2c17');
+        px(w, x + 2, y + 1, 15, 1, '#8a5734');
+        px(w, x + 9, y + 1, 1, 5, entry.ghost === 'cancelled' ? '#9a9a9a' : '#c9a94d');
+        px(w, x + 7, y + 2, 5, 1, '#c9a94d');
+      });
+      if (coffinPages > 1) text(w, String(coffinPage + 1) + '/' + coffinPages, 440, UNDER_Y + 3, '#d6c6a9');
       if (s.day >= T.basementShift) {
         px(w, 16, UNDER_Y + 4, 86, 22, '#242433');
         px(w, 42, UNDER_Y + 7, 14, 19, '#090912');
         text(w, 'BASEMENT', 62, UNDER_Y + 9, '#b9a1df');
         const hiddenGhost = s.incidents.find((inc) => inc.type === 'ghost' && inc.hidden);
-        if (hiddenGhost) drawGhost(w, 49, UNDER_Y + 25, t, 0.6, hiddenGhost.tier);
+        if (hiddenGhost) drawGhost(w, 49, UNDER_Y + 25, t, 0.6, hiddenGhost.tier, hiddenGhost.haunting);
       }
 
       // windows to the outside (show sky on every floor)
@@ -2324,8 +2355,8 @@
         if (s.towerEncounter && inc.type === 'towerSaboteur' && s.towerEncounter.elapsed >= 42) {
           text(w, 'AAAAA!', inc.x + 7, feetY(inc.floor) - 14, '#fff3a0');
         }
-        if (inc.terror) {
-          if (inc.terror.kind === 'panic') drawPanicArms(w, inc.x, feetY(inc.floor), t, inc.id);
+        if (inc.terror || inc.hauntFlee) {
+          if (inc.hauntFlee || inc.terror?.kind === 'panic') drawPanicArms(w, inc.x, feetY(inc.floor), t, inc.id);
           text(w, '!!', inc.x - 3, feetY(inc.floor) - 25 + Math.floor(t * 5) % 2, '#ffca80');
           px(w, inc.x + 5, feetY(inc.floor) - 17 + Math.floor(t * 6) % 3, 1, 2, '#69c5ed');
         }
@@ -4327,7 +4358,7 @@
         const age = (inc.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) - inc.knockoutT;
         if (inc.type === 'ghost') {
           const ghost = C.GHOST_TIERS[inc.tier];
-          drawFalling(g, x, y, age, () => drawGhost(g, 0, 0, t, 1, inc.tier), () => {
+          drawFalling(g, x, y, age, () => drawGhost(g, 0, 0, t, 1, inc.tier, inc.haunting), () => {
             px(g, x - Math.floor(ghost.width / 2), y - 4, ghost.width, 3, ghost.color);
             px(g, x - Math.floor(ghost.width / 2) + 1, y - 5, ghost.width - 2, 1, ghost.shade);
             px(g, x - 3, y - 3, 2, 1, '#283342');
@@ -4750,9 +4781,9 @@
             g.save();
             g.translate(ghostX, y - 7 * progress);
             g.scale(scale, scale);
-            drawGhost(g, 0, 0, t, 0.75, inc.tier);
+            drawGhost(g, 0, 0, t, 0.75, inc.tier, inc.haunting);
             g.restore();
-          } else drawGhost(g, x, y, t, 0.75, inc.tier);
+          } else drawGhost(g, x, y, t, 0.75, inc.tier, inc.haunting);
           break;
         }
         case 'shadow':

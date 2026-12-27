@@ -388,6 +388,7 @@ test('animal killed by fire leaves a pet corpse collected by the distinct pet co
   const corpse = s.incidents.find((inc) => inc.type === 'petcorpse');
   assert.ok(corpse);
   assert.equal(corpse.animalId, dog.id);
+  assert.equal(s.casualties.filter((entry) => entry.actorId === dog.id && entry.tier === 1).length, 1);
   assert.equal(sim.callService(s, 'coroner').ok, false);
   assert.equal(sim.callService(s, 'petCoroner').ok, true);
   const r = s.responders.find((responder) => responder.kind === 'petCoroner');
@@ -408,5 +409,6 @@ test('a cat lost to fire also requires a pet coroner', () => {
   sim.step(s, 0.05, opts);
   assert.ok(!s.incidents.includes(cat));
   assert.ok(s.incidents.some((inc) => inc.type === 'petcorpse' && inc.animal === 'cat' && inc.animalId === null));
+  assert.equal(s.casualties.filter((entry) => entry.actorId === cat.id && entry.tier === 1).length, 1);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });

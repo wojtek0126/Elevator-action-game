@@ -259,6 +259,22 @@ test('lethal shot marks a single corpse and prevents all commands and finale act
   });
 });
 
+test('a haunting ghost attaches to a patrol member and drains stamina', () => {
+  const { s, p, body } = setup();
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: config.STAFF_HIDEOUT_FLOOR, x: config.STAFF_HIDEOUT_X }));
+  p.holdFire = true;
+  p.members.slice(1).forEach((m) => Object.assign(m, { floor: 8, x: 400 }));
+  Object.assign(body, { floor: 4, x: 200, order: null, aboard: false });
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1, haunting: true });
+  advance(s, 0.05);
+  assert.equal(ghost.hauntTarget, body.id);
+  assert.equal(ghost.hauntAttached, true);
+  const stamina = body.stamina;
+  advance(s, 1);
+  assert.ok(body.stamina <= stamina - 1 + 1e-6);
+  assert.doesNotThrow(() => save(s));
+});
+
 test('staff carry bodies using stairs, cancellation drops and reserves only one carrier', () => {
   const { s, body, carrier, p } = setup();
   dead(body);
@@ -341,6 +357,28 @@ test('patrol can deliver after invasion ends and ambulance revives after the ful
   ].includes(e.text)).map((e) => e.text);
   assert.deepEqual(quotes, ['juz nic sie nie da zrobić!', 'wstrzykuję substancję pozakosmiczną', 'udało się',
     'będziesz miał kutasa zamiast kciuka', 'albo nosa, heehee', 'spowrotem na front żołnieżu']);
+});
+
+test('reviving a fallen patrol member cancels their pending ghost without erasing the death', () => {
+  tune({ curvinoxRetaliationChance: 1, curvinoxRetaliationHitChance: 1, patrolHitChance: 0 }, () => {
+    const { s, p, body } = setup();
+    const alien = s.invasion.aliens[0];
+    Object.assign(alien, { state: 'active', mode: 'wander', floor: 4, x: 210, retaliationT: 3, wcDone: true, tf: 4, tx: 210 });
+    Object.assign(body, { hp: 6, order: { type: 'shoot', target: alien.id } });
+    advance(s, 0.05);
+    assert.equal(body.state, 'dead');
+    assert.equal(s.casualties.length, 1);
+    assert.equal(s.casualties[0].tier, 4);
+    assert.equal(s.casualties[0].ghost, 'pending');
+    const carrier = p.members[1];
+    Object.assign(body, { floor: -1, x: 420 });
+    Object.assign(carrier, { floor: -1, x: 420 });
+    s.invasion.phase = 'done';
+    assert.equal(sim.dragPatrolMember(s, carrier.id, body.id).ok, true);
+    until(s, () => body.state === 'active');
+    assert.equal(s.casualties[0].ghost, 'cancelled');
+    assert.deepEqual(save(s).casualties, s.casualties);
+  });
 });
 
 test('all rescue phases save and migrate; malformed ambulance data is rejected', () => {
