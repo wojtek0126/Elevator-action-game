@@ -67,7 +67,7 @@ test('natural ghost tiers require their shift and cumulative SHP thresholds', ()
   }
 });
 
-test('nighttime ghost activity runs from 22:00 through 05:59 and ends at 06:00', () => {
+test('general nighttime activity runs from 22:00 through 05:59 and ends at 06:00', () => {
   const s = sim.createState(951);
   for (const [hour, expected] of [[21.99, false], [22, true], [5.99, true], [6, false]]) {
     s.minutes = ((hour - config.TUNING.shiftStartHour + 24) % 24) * 60;
@@ -221,6 +221,7 @@ test('group and training bonuses use exact seeded odds and crossover probabiliti
         const chance = Math.min(1, base + 0.1 * (count - 1 + training));
         for (let seed = 0; seed < 80; seed++) {
           const s = sim.createState(967);
+          s.minutes = 18 * 60;
           s.money = 100000;
           s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
           for (let i = 2; i <= count; i++) s.upgrades['spectralCrew' + i] = true;
@@ -290,6 +291,7 @@ test('a failed group flees together and the retreat survives saving', () => {
 test('crossed rays spawn a visible top-floor ghost during basement hauntings', () => {
   const s = sim.createState(970);
   s.day = config.TUNING.basementShift;
+  s.minutes = 18 * 60;
   s.money = 100000;
   s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
   assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
@@ -309,6 +311,21 @@ test('crossed rays spawn a visible top-floor ghost during basement hauntings', (
   advance(s, 1);
   advance(loaded, 1);
   assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('crossed rays do not summon a ghost outside ghost hours', () => {
+  const s = sim.createState(970);
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: config.STAFF_HIDEOUT_X }));
+  assert.ok(sim.buyUpgrade(s, 'spectralCrew2').ok);
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  assert.ok(sim.callService(s, 'ghostbusters').ok);
+  s.responders.forEach((r) => Object.assign(r, { phase: 'work', floor: 4, x: 200 }));
+  let seed = 0;
+  while (sim._rnd({ seed }) >= 0.05) seed++;
+  s.seed = seed;
+  advance(s, 0.05);
+  assert.deepEqual(s.incidents.filter((inc) => inc.type === 'ghost'), [ghost]);
 });
 
 test('fighters flee independently while another fighter can retry the failed ghost', () => {

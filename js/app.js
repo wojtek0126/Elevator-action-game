@@ -1717,12 +1717,15 @@
     const casualtiesHtml = state.casualties.length ? state.casualties.slice().reverse().map((entry, reversedIndex) => {
       const minute = (Math.floor(entry.minute) + C.TUNING.shiftStartHour * 60) % (24 * 60);
       const clock = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+      const ghost = entry.ghost === 'spawned' && state.incidents.find((inc) => inc.type === 'ghost' && inc.id === entry.ghostId);
       return '<p><strong>' + escapeHtml(entry.name) + '</strong> · ' + escapeHtml(locale.t(entry.category)) +
         '<br>' + escapeHtml(locale.t('Shift')) + ' ' + entry.day + ' · ' + clock + ' · ' +
         escapeHtml(sim.floorLabel(Math.round(entry.floor))) + ' · ' + escapeHtml(locale.t(entry.cause)) +
         '<br>' + escapeHtml(locale.t('Ghost')) + ': ' + escapeHtml(locale.t(entry.ghost)) +
         ' · ' + escapeHtml(locale.t('Tier')) + ' ' + entry.tier +
-        '<br><button type="button" class="small-button" data-purge-coffin="' + (state.casualties.length - 1 - reversedIndex) + '"' +
+        '<br>' + (ghost ? '<button type="button" class="small-button" data-focus-ghost="' + ghost.id + '">' +
+          escapeHtml(locale.t('FOCUS GHOST')) + '</button> ' : '') +
+        '<button type="button" class="small-button" data-purge-coffin="' + (state.casualties.length - 1 - reversedIndex) + '"' +
         (entry.ghost === 'purged' || state.money < C.TUNING.coffinPurgePrice || state.over || state.won || state.dayEnded ? ' disabled' : '') +
         '>' + escapeHtml(locale.t(entry.ghost === 'purged' ? 'Purged' : 'Purge Coffin')) +
         (entry.ghost === 'purged' ? '' : ' · ' + money(C.TUNING.coffinPurgePrice)) + '</button></p>';
@@ -2798,6 +2801,20 @@
       showToast('Language changed. Your running game is unchanged.');
     });
     $('casualties-list').addEventListener('click', (event) => {
+      const focus = event.target.closest('[data-focus-ghost]');
+      if (focus) {
+        const ghost = state.incidents.find((inc) => inc.type === 'ghost' && inc.id === Number(focus.dataset.focusGhost));
+        if (!ghost || state.over) return;
+        trackedCctv = null;
+        trackedCrew = null;
+        trackedElevator = null;
+        updateCrew();
+        updateElevators();
+        renderer.focusFloor(ghost.floor, ghost.x);
+        $('canvas-hint').textContent = locale.t('Ghost') + ' · ' + sim.floorLabel(Math.round(ghost.floor));
+        canvas.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       const button = event.target.closest('[data-purge-coffin]');
       if (!button || button.disabled) return;
       const result = sim.purgeCoffin(state, Number(button.dataset.purgeCoffin));

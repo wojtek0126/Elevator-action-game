@@ -258,6 +258,8 @@ test('level 6 exorcism clears every ghost, frees tenants and refreshes only next
   assert.equal(sim.useCrewAbility(loaded, m.id, 'exorcism').ok, false);
   sim.nextDay(loaded);
   assert.equal(sim.crewAbilityStatus(loaded, loaded.crew[0], 'exorcism').ok, true);
+  loaded.minutes = 18 * 60;
+  sim.addIncident(loaded, 'ghost', 9, 340);
   assert.equal(sim.useCrewAbility(loaded, m.id, 'exorcism').ok, true);
 });
 

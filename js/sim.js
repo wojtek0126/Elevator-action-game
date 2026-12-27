@@ -535,7 +535,7 @@
 
   function updateGhostSpawns(s) {
     updateGhostMilestones(s);
-    if (!isNight(s)) return;
+    if (!isGhostTime(s)) return;
     while (s.ghostCredits > 0) {
       const casualty = s.casualties.find((entry) => entry.ghost === 'pending');
       if (!casualty) break;
@@ -713,6 +713,9 @@
   function isNight(s) {
     const h = clockHour(s);
     return h >= 22 || h < 6;
+  }
+  function isGhostTime(s) {
+    return s.minutes < T.shiftMinutes && clockHour(s) < 6;
   }
   function isNightmare(s) {
     return T.nightmareDays.indexOf(s.day) !== -1;
@@ -4100,6 +4103,21 @@
     }
   }
 
+  function releaseGhostVictims(s, inc) {
+    s.people.forEach((p) => {
+      if (p.frozenBy === inc.id) Object.assign(p, { frozenBy: null, freezeT: 0, scared: 0 });
+    });
+  }
+
+  function fadeGhostsAtDawn(s) {
+    s.incidents = s.incidents.filter((inc) => {
+      if (inc.type !== 'ghost') return true;
+      clearIncidentAssignments(s, inc);
+      releaseGhostVictims(s, inc);
+      return false;
+    });
+  }
+
   function removeOldestMesses(s, limit = 7) {
     const messes = s.incidents.filter((inc) => inc.type === 'mess')
       .sort((a, b) => b.age - a.age || a.id - b.id).slice(0, limit);
@@ -4177,15 +4195,7 @@
     if (inc.type === 'fire') syncFireLockdown(s);
     s.stats.resolved++;
     if (inc.type === 'dispenserfault') s.dispensers[inc.dispenser].broken = false;
-    if (inc.type === 'ghost') {
-      s.people.forEach((p) => {
-        if (p.frozenBy === inc.id) {
-          p.frozenBy = null;
-          p.freezeT = 0;
-          p.scared = 0;
-        }
-      });
-    }
+    if (inc.type === 'ghost') releaseGhostVictims(s, inc);
     if (inc.type === 'corpse') {
       s.crew = s.crew.filter((c) => c.id !== inc.crewVictim);
       if (inc.sceneVictim && !inc.visitorDeath && ['collected by the coroner', 'loaded into the Morgue Patrol pickup'].includes(how)) {
@@ -8898,7 +8908,7 @@
         if (!fighters.every((fighter) => fighter.phase !== 'arriving' && responderCanReach(s, fighter, inc))) continue;
         fighters.forEach((fighter) => { fighter.ghostFight = inc.id; fighter.work = 0; });
         const ghost = C.GHOST_TIERS[inc.tier];
-        if (fighters.length > 1 && rnd(s) < 0.05 * (fighters.length - 1)) {
+        if (fighters.length > 1 && isGhostTime(s) && rnd(s) < 0.05 * (fighters.length - 1)) {
           unlockAchievement(s, 'event:crossedRays');
           const tier = rnd(s) < 0.5 ? 3 : 4;
           const spawned = addIncident(s, 'ghost', C.FLOORS - 1, inc.x, { tier });
@@ -12685,6 +12695,7 @@
   }
 
   function nextDay(s) {
+    fadeGhostsAtDawn(s);
     s.day++;
     s.minutes = 0;
     s.dayEnded = false;
@@ -12709,15 +12720,9 @@
     });
     advanceLegacyStockRolls(s);
     s.fireExtinguishers.forEach((cabinet) => { cabinet.stock = 1; });
-    // Ordinary ghosts fade at dawn; basement hauntings persist.
-    s.incidents = s.incidents.filter((i) => {
-      const faded = i.type === 'ghost' && !i.basement;
-      if (faded) clearIncidentAssignments(s, i);
-      return !faded;
-    });
     if (s.day === T.basementShift) emit(s, 'horror', '🚪 The basement is open. Something downstairs has been waiting for visitors...');
     if (s.day === T.lastDay) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE FINAL NIGHTMARE. Survive until dawn to become the King of Elevators!');
-    else if (isNightmare(s)) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE NIGHTMARE BEGINS. The dead are awake all day...');
+    else if (isNightmare(s)) emit(s, 'horror', '🩸 SHIFT ' + s.day + ' — THE NIGHTMARE BEGINS. The dead await midnight...');
     else emit(s, 'info', '☀ Day ' + s.day + ' begins. Tenants: ' + population(s.day) + '. Haunt level ×' + risk(s).toFixed(2));
   }
 
@@ -16798,6 +16803,7 @@
     updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
+    if (s.minutes >= T.shiftMinutes - 1e-7) fadeGhostsAtDawn(s);
     if (!opts.noIncidents) updateGhostSpawns(s);
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);

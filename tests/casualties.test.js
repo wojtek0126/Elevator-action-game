@@ -29,13 +29,62 @@ test('deaths queue tiered ghosts until an earned nighttime milestone, even after
   s.shp = 10;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(s.casualties[0].ghost, 'pending');
-  s.minutes = 16 * 60;
+  s.minutes = 18 * 60;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(s.casualties[0].ghost, 'spawned');
   assert.equal(s.ghostCredits, 2);
   assert.ok(s.incidents.some((inc) => inc.type === 'ghost' && inc.tier === 3));
   sim.step(s, 0, { noPeople: true, noIncidents: true });
   assert.deepEqual(sim.deserialize(sim.serialize(s)).casualties, s.casualties);
+});
+
+test('casualty ghosts wait until midnight, survive saves and fade at 06:00', () => {
+  let s = sim.createState(44);
+  killCrew(s);
+  sim.shitHappens(s, 1000, 'test');
+  s.minutes = 18 * 60 - 0.2;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.casualties[0].ghost, 'pending');
+  sim.advance(s, 0.05, { noPeople: true });
+  const ghostId = s.casualties[0].ghostId;
+  assert.ok(s.incidents.some((inc) => inc.id === ghostId));
+  s = sim.deserialize(sim.serialize(s));
+  s.minutes = config.TUNING.shiftMinutes - 0.2;
+  sim.advance(s, 0.05, quiet);
+  assert.ok(s.incidents.some((inc) => inc.id === ghostId));
+  sim.advance(s, 0.05, quiet);
+  assert.equal(s.dayEnded, true);
+  assert.ok(!s.incidents.some((inc) => inc.id === ghostId));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  sim.nextDay(s);
+  assert.ok(!s.incidents.some((inc) => inc.id === ghostId));
+});
+
+test('dawn removes basement ghosts and releases victims without a resolution reward', () => {
+  const s = sim.createState(44);
+  s.day = config.TUNING.basementShift;
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  const person = sim.spawnPerson(s, 4, 8, 'regular');
+  Object.assign(person, { state: 'waiting', frozenBy: ghost.id, freezeT: 1, scared: 1 });
+  s.minutes = config.TUNING.shiftMinutes - 0.1;
+  const resolved = s.stats.resolved;
+  sim.advance(s, 0.05, quiet);
+  assert.ok(!s.incidents.includes(ghost));
+  assert.equal(person.frozenBy, null);
+  assert.equal(person.freezeT, 0);
+  assert.equal(s.stats.resolved, resolved);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('third-shift encounter waits for midnight and rolls once', () => {
+  const s = sim.createState(42);
+  s.day = 3;
+  s.minutes = 17 * 60;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.ghostEncounterDay, 0);
+  s.minutes = 18 * 60;
+  sim.advance(s, 0.05, { noPeople: true });
+  assert.equal(s.ghostEncounterDay, 3);
 });
 
 test('visitor deaths are recorded once, with a tier-one ghost and reusable name', () => {
@@ -61,7 +110,7 @@ test('a third-shift encounter rolls once at night with the correct tier range', 
     for (let seed = 0; seed < 100; seed++) {
       const s = sim.createState(seed);
       s.day = day;
-      s.minutes = 16 * 60;
+      s.minutes = 18 * 60;
       s.holidayRollDay = day;
       s.porkArrivalDay = day;
       s.porkLunchDay = day;
@@ -105,7 +154,7 @@ test('a paid purge prevents a pending ghost, preserves credits and persists acro
   assert.equal(s.casualties[0].ghost, 'purged');
   assert.equal(sim.purgeCoffin(s, 0).ok, false);
   s = sim.deserialize(sim.serialize(s));
-  s.minutes = 16 * 60;
+  s.minutes = 18 * 60;
   sim.advance(s, 0.05, { noPeople: true });
   assert.equal(s.ghostCredits, credits);
   assert.ok(!s.incidents.some((inc) => inc.type === 'ghost'));
@@ -117,7 +166,7 @@ test('purging removes only the selected death ghost and releases its frozen vict
   let s = sim.createState(44);
   killCrew(s);
   sim.shitHappens(s, 1000, 'test');
-  s.minutes = 16 * 60;
+  s.minutes = 18 * 60;
   sim.advance(s, 0.05, { noPeople: true });
   const unrelated = sim.addIncident(s, 'ghost', 6, 150, { tier: 1, haunting: false });
   const person = sim.spawnPerson(s, 4, 8, 'regular');

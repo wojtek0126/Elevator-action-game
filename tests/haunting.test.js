@@ -412,7 +412,7 @@ test('premium cleanup continues if its first ghost is trapped before arrival', (
   assert.ok(!s.incidents.some((inc) => inc.type === 'ghost'));
 });
 
-test('haunting saves preserve frozen tenants and deterministic future, including shift changes', () => {
+test('haunting saves preserve frozen tenants and deterministic future, then release them at dawn', () => {
   const s = sim.createState(8);
   s.day = 16;
   const p = sim.spawnPerson(s, 5, 0, 'regular');
@@ -424,8 +424,8 @@ test('haunting saves preserve frozen tenants and deterministic future, including
   advance(loaded, 1);
   assert.deepEqual(JSON.parse(sim.serialize(s)), JSON.parse(sim.serialize(loaded)));
   sim.nextDay(s);
-  assert.ok(s.incidents.includes(ghost));
-  assert.equal(p.frozenBy, ghost.id);
+  assert.ok(!s.incidents.includes(ghost));
+  assert.equal(p.frozenBy, null);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   p.frozenBy = 999999;
   assert.throws(() => sim.deserialize(sim.serialize(s)), /Invalid or incompatible/);
