@@ -151,7 +151,8 @@
   };
 
   const CREW_NAMES = ['Zbyszek', 'Grażyna', 'Mietek', 'Halina', 'Janusz', 'Bożena', 'Krzysiek', 'Wiesia', 'Heniek', 'Danuta', 'Rysiek', 'Jadzia'];
-  const PEOPLE_NAMES = ['Mr. Nowak', 'Ms. Kowalska', 'Dr. Lis', 'Mrs. Wiśniewska', 'Mr. Bąk', 'Ms. Zając', 'Mr. Wójcik', 'Grandpa Edek', 'Ms. Kamińska', 'Mr. Lewandowski', 'Little Tosia', 'Mr. Dąbrowski', 'Ms. Pawlak', 'Mr. Sowa', 'Prof. Kruk', 'Ms. Wrona'];
+  const PEOPLE_NAMES = ['Mr. Nowak', 'Ms. Kowalska', 'Dr. Lis', 'Mrs. Wiśniewska', 'Mr. Bąk', 'Ms. Zając', 'Mr. Wójcik', 'Grandpa Edek', 'Ms. Kamińska', 'Mr. Lewandowski', 'Little Tosia', 'Mr. Dąbrowski', 'Ms. Pawlak', 'Mr. Sowa', 'Prof. Kruk', 'Ms. Wrona',
+    'Mr. Zielinski', 'Ms. Szymanska', 'Mr. Wozniak', 'Ms. Kozlowska', 'Mr. Jankowski', 'Ms. Mazur', 'Mr. Krawczyk', 'Ms. Piotrowska'];
 
   // Vending dispensers (role-restricted like a workplace vending machine).
   const DISPENSER_FLOORS = [0, 5, 10, 14, 19, 25];
@@ -171,7 +172,7 @@
     mop: { name: 'Turbo Mop', price: 15, icon: '🪣', roles: ['manager', 'janitor'], uses: 3, stock: 1, desc: 'Use on a mess or a dirty cab standing at the floor: spotless instantly.' },
     holywater: { name: 'Holy Water', price: 40, icon: '💧', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Calm a ghost for 3 minutes (100% on tiers 1-2, 75% on tier 3, 55% on tier 4), banish the Shadow or a possessed cab, or use one dose on yourself to clear fear.' },
     ghosttrap: { name: 'Ghost Trap', price: 50, icon: '🪤', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Catch a calmed ghost without a fight. It only works on ghosts that were calmed first.' },
-    bugspray: { name: 'Bug Spray', price: 20, icon: '🪳', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Clears one floor roach infestation. Does not work inside elevators.' },
+    bugspray: { name: 'Bug Spray', price: 20, icon: '🪳', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Clears one floor roach infestation or ghost roaches on a person. Does not treat infestations inside elevators.' },
     rattrap: { name: 'Humane Rat Trap', price: 20, icon: '🐀', roles: ['manager', 'janitor', 'medic', 'technician', 'security'], uses: 1, stock: 1, desc: 'Humanely clears one floor rat infestation and its rats.' },
   };
 
@@ -522,6 +523,12 @@
     hauntingChance: 0.25,
     hauntingPeeChance: 0.25,
     hauntingStaminaPerSecond: 1,
+    ghostAttackInterval: 8,
+    ghostAttackChance: 0.3,
+    ghostAttackRange: 45,
+    ghostFaintChance: 0.2,
+    ghostGooStickChance: 0.5,
+    ghostRoachStaminaPerSecond: 1,
     coffinPurgePrice: 10000,
     scumbagShp: 2000,
     scumbagGroupMax: 4,

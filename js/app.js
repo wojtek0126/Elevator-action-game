@@ -128,6 +128,8 @@
     const conditions = [];
     if (injury) conditions.push(injury.carAccident ? 'Pre-dead' : (injury.severity || 'serious') + ' injury');
     if (c.terrified > 0) conditions.push('Terrified');
+    if (c.ghostRoaches) conditions.push('Ghost roaches');
+    if (c.ghostGoo || c.ghostStench) conditions.push('Ghost filth');
     if (c.role === 'security' && c.donutT >= C.TUNING.donutCravingSeconds) conditions.push('Craving donuts');
     if (c.hurt > 0 && !injury) conditions.push('Hurt');
     if (c.exhausted && c.state !== 'sleeping') conditions.push('Exhausted');
@@ -1029,7 +1031,9 @@
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
-        inc.type === 'ghost' && inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' + state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' :
+        inc.type === 'ghost' ? ' · ' + locale.t('Ghost ability') + ': ' + locale.t(inc.attackKind || 'fright') +
+          (inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' +
+            state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '') :
         inc.type === 'santa' ? ' · ' + (inc.santaWcT > 0 ? locale.t('Using WC') : inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
           inc.visitedTrees.length + '/' + state.furniture.filter((item) => item.kind === 'tree').length :
         ['blobfish', 'dick', 'porkhead'].includes(inc.type) ? ' · ' + (inc.antic || inc.mode) + ' · Harassed: ' + inc.harassed +
@@ -2553,7 +2557,11 @@
       updateCrew();
       return;
     }
-    if (headHit) {
+    const sprayer = state.crew.find((c) => c.id === selectedCrew);
+    const sprayingHead = headHit && sprayer?.item?.type === 'bugspray' && headHit.ghostRoaches &&
+      sim.crewActions(state, sprayer.id, floor, point.x).some((action) =>
+        action.intent?.type === 'use' && action.intent.crew === headHit.id);
+    if (headHit && !sprayingHead) {
       trackedCctv = null;
       selectPatrol(null);
       extraSelected.clear();
@@ -2619,7 +2627,7 @@
     const floor = renderer.floorAt(point.y);
     const head = crewHeadAt(point, floor);
     const healer = state.crew.find((c) => c.id === selectedCrew);
-    const healingHead = head && healer && head.id !== healer.id &&
+    const healingHead = head && healer && (head.id !== healer.id || healer.item?.type === 'bugspray') &&
       sim.crewActions(state, healer.id, floor, point.x).some((action) =>
         (action.intent?.type === 'heal' || action.intent?.type === 'use') &&
         action.intent.crew === head.id && action.useful !== false);

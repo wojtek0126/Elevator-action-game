@@ -1113,6 +1113,30 @@
     }
   }
 
+  function drawGhostAfflictions(ctx, actor, x, y, t) {
+    if (actor.ghostRoaches) {
+      for (let i = 0; i < 7; i++) {
+        const crawl = t * 5 + i * 1.7;
+        const bx = x + Math.round(Math.sin(crawl) * 5);
+        const by = y - 3 - (Math.floor(crawl * 3) % 16);
+        px(ctx, bx, by, 2, 2, '#241a12');
+        px(ctx, bx - 1, by + (i % 2), 4, 1, '#594031');
+      }
+    }
+    if (actor.ghostGoo) {
+      px(ctx, x - 4, y - 12, 5, 4, '#7ea829');
+      px(ctx, x + 2, y - 8, 3, 4, '#b3dc42');
+      px(ctx, x - 3, y - 8, 2, 3 + Math.floor(t * 5) % 3, '#9cc638');
+    }
+    if (actor.ghostStench || actor.ghostGoo) {
+      for (let i = 0; i < 3; i++) {
+        const rise = (t * 6 + i * 5) % 15;
+        px(ctx, x - 7 + i * 6 + Math.round(Math.sin(t * 4 + i)), y - 18 - rise,
+          2 + i % 2, 2, actor.ghostStench ? '#91a655' : '#b3dc42');
+      }
+    }
+  }
+
   function drawChild(ctx, x, y, index, opts) {
     const outline = '#171c28';
     const shirt = index ? '#e7819f' : '#6a97dd';
@@ -1241,6 +1265,7 @@
     }
     const headY = drawHuman(ctx, c.x, y, look, c.gender, o);
     drawStains(ctx, c.x, y, c.stains);
+    drawGhostAfflictions(ctx, c, c.x, y, t);
     if (c.stains?.poo) px(ctx, c.x + 2, y + 1 + Math.floor(t * 5) % 4, 1, 2, '#795239');
     if (c.terror) {
       text(ctx, '!!', c.x - 3, headY - 8 + Math.floor(t * 5) % 2, '#ffca80');
@@ -1479,16 +1504,25 @@
     }
   }
 
-  function drawGhost(ctx, x, y, t, alpha, tier = 1, haunting = false) {
-    const ghost = C.GHOST_TIERS[tier];
+  function drawGhost(ctx, x, y, t, alpha, tier = 1, haunting = false, details = {}) {
+    const base = C.GHOST_TIERS[tier];
+    const identity = details.identity || 'generic';
+    const size = ['santa', 'bum', 'celebrity', 'ceo'].includes(identity) ? 4 :
+      identity === 'devops' ? -2 : (details.id || 0) % 3 - 1;
+    const ghost = { ...base, width: Math.max(7, base.width + size), height: Math.max(9, base.height + Math.round(size / 2)) };
     ctx.globalAlpha = alpha;
     const bob = Math.round(Math.sin(t * 3) * 2);
     x = Math.round(x);
     const top = Math.round(y - ghost.height - 3 + bob);
     const half = Math.floor(ghost.width / 2);
+    for (let row = 0; row < ghost.height; row++) {
+      const round = Math.sqrt(Math.max(0, 1 - Math.pow((row - ghost.height * 0.48) / (ghost.height * 0.52), 2)));
+      const radius = Math.max(2, Math.round(half * round));
+      const pulse = row > 3 && row < ghost.height - 3 ? Math.round(Math.sin(t * 4 + row * 0.6)) : 0;
+      px(ctx, x - radius - pulse, top + row, radius * 2 + 1 + pulse * 2, 1, ghost.color);
+    }
     if (tier === 1) {
       px(ctx, x - 2, top, 5, 1, ghost.color);
-      px(ctx, x - half, top + 1, ghost.width, ghost.height - 3, ghost.color);
       px(ctx, x - 2, top + ghost.height - 2, 5, 1, ghost.shade);
       px(ctx, x - 1, top + ghost.height - 1, 3, 2, '#8fbda6');
       px(ctx, x - 2, top + 3, 1, 2, '#203446');
@@ -1499,11 +1533,6 @@
       px(ctx, x - 1, top + 7, 1, 1, '#fff5db');
       px(ctx, x + 1, top + 7, 1, 1, '#fff5db');
     } else {
-      px(ctx, x - half + 3, top, ghost.width - 6, 1, ghost.color);
-      px(ctx, x - half + 1, top + 1, ghost.width - 2, 2, ghost.color);
-      px(ctx, x - half, top + 3, ghost.width, ghost.height - 6, ghost.color);
-      px(ctx, x - half + 1, top + ghost.height - 3, ghost.width - 2, 2, ghost.color);
-      px(ctx, x - half + 3, top + ghost.height - 1, ghost.width - 6, 1, ghost.shade);
       px(ctx, x + half - 1, top + 5, 1, ghost.height - 9, ghost.shade);
       for (let i = 0; i < ghost.width; i += 3) {
         px(ctx, x - half + i, top + ghost.height - 2, 2, 2 + (Math.floor(t * 4 + i) % 2), ghost.shade);
@@ -1554,7 +1583,77 @@
       px(ctx, x - 2, top + ghost.height - 2, 5, 2, '#44314b');
       px(ctx, x, top + ghost.height, 2, 3 + Math.floor(t * 3) % 2, '#a5b74c');
     }
+    const slime = identity === 'bum' ? '#b5a33c' : '#9abb6d';
+    for (let i = 0; i < 3; i++) {
+      const drip = Math.floor(t * 5 + i * 2) % 5;
+      px(ctx, x - half + 3 + i * Math.max(2, Math.floor(ghost.width / 4)), top + ghost.height - 3,
+        2, 3 + drip, slime);
+      px(ctx, x - half + 2 + i * 4, top + 8 + (i % 2) * 3, 2, 2, '#627e4b');
+    }
+    if (details.look) {
+      const hair = ['#495464', '#776447', '#65846b', '#a0a0a8'][details.look[2] % 4];
+      px(ctx, x - 4, top + 1, 3 + details.look[2] % 4, 2, hair);
+    }
+    if (identity === 'santa') {
+      px(ctx, x - half + 2, top - 2, ghost.width - 4, 3, '#9e344b');
+      px(ctx, x - half + 1, top, ghost.width - 2, 2, '#c8d6ad');
+      px(ctx, x - 4, top + 7, 9, 2, '#c8d6ad');
+    } else if (identity === 'blobfish') {
+      px(ctx, x - 2, top + 5, 5, 4, '#c493ae');
+      px(ctx, x - half - 2, top + 7, 3, 3, ghost.shade);
+    } else if (identity === 'daniel') {
+      px(ctx, x - 4, top - 1, 9, 3, '#424553');
+      px(ctx, x - half - 3, top + 8, 4, 3, '#92a17a');
+    } else if (identity === 'bum') {
+      px(ctx, x - 5, top - 1, 10, 2, '#625a3b');
+      for (let i = 0; i < 4; i++) px(ctx, x - 5 + i * 3, top + 4 + Math.floor(t * 5 + i) % 8, 1, 2, '#241a12');
+    } else if (['ceo', 'celebrity'].includes(identity)) {
+      px(ctx, x - 5, top + 4, 11, 2, '#252133');
+      px(ctx, x, top + 12, 2, 5, '#c6b072');
+      px(ctx, x + half, top + 11, 4, 5, '#596064');
+    } else if (identity === 'devops') {
+      px(ctx, x - 5, top + 4, 4, 3, '#283c45');
+      px(ctx, x + 1, top + 4, 4, 3, '#283c45');
+      px(ctx, x - 1, top + 5, 2, 1, '#d2edb0');
+      px(ctx, x + half, top + 3, 2, 6, '#283c45');
+    } else if (Object.prototype.hasOwnProperty.call(C.STAFF_PROFESSIONS, identity)) {
+      px(ctx, x - 4, top + 12, 3, 4, '#b8c5b0');
+      px(ctx, x + 2, top + 12, 3, 4, '#b8c5b0');
+      px(ctx, x - 1, top + 13, 2, 2, '#607a8b');
+    }
+    if (details.attackKind === 'stink' || identity === 'bum') {
+      for (let i = 0; i < 3; i++) {
+        const rise = (Math.floor(t * 5) + i * 4) % 12;
+        px(ctx, x - half - 2 + i * Math.max(3, half), top - 4 - rise, 3, 2, '#82935b');
+      }
+    }
+    if (details.attackT > 0) {
+      px(ctx, x - 3, top + 8, 7, 5, '#242238');
+      px(ctx, x - 1, top + 12, 3, 3, '#aab953');
+    }
     ctx.globalAlpha = 1;
+  }
+
+  function drawGhostAttack(ctx, ghost, x, y, t) {
+    if (!(ghost.attackT > 0) || ghost.attackFloor !== ghost.floor) return;
+    const color = ghost.attackKind === 'roaches' ? '#403022' :
+      ghost.attackKind === 'strike' ? '#e8c6d9' : ghost.attackKind === 'fright' ? '#b596da' : '#a9d13e';
+    const progress = 1 - ghost.attackT / 0.8;
+    const origin = y - C.GHOST_TIERS[ghost.tier].height + 5;
+    if (ghost.attackKind === 'strike') {
+      const direction = Math.sign(ghost.attackX - x) || 1;
+      const reach = Math.max(6, Math.round(Math.abs(ghost.attackX - x) * Math.sin(progress * Math.PI)));
+      const hand = x + direction * reach;
+      px(ctx, direction > 0 ? x : hand, origin + 3, reach, 3, C.GHOST_TIERS[ghost.tier].shade);
+      for (let i = 0; i < 3; i++) px(ctx, hand + direction * i, origin + i * 3, 3, 2, '#e8c6d9');
+      return;
+    }
+    for (let i = 0; i < 10; i++) {
+      const travel = (progress * 2 + i / 10) % 1;
+      const tx = x + (ghost.attackX - x) * travel;
+      const ty = origin + (y - 10 - origin) * travel + Math.sin(t * 16 + i) * 3;
+      px(ctx, Math.round(tx), Math.round(ty), ghost.attackKind === 'roaches' ? 1 : 3, 2, color);
+    }
   }
   function drawShadow(ctx, x, y, t) {
     x = Math.round(x);
@@ -2528,6 +2627,7 @@
               const recoil = reactionOffset('person', p.id);
               drawPerson(w, recoil ? { ...p, x: p.x + recoil } : p, feetY(pf), t, harasser);
               drawStains(w, p.x, feetY(pf), p.stains, !!C.PERSON_KINDS[p.kind]?.animal, p.state === 'knockedOut');
+              drawGhostAfflictions(w, p, p.x, feetY(pf), t);
             }));
         const pervTalk = s.invasion?.aliens.find((a) => a.state === 'active' && a.pervConversation?.person === p.id)?.pervConversation;
         if (pervTalk?.stage === 'reply') {
@@ -4783,9 +4883,12 @@
             g.save();
             g.translate(ghostX, y - 7 * progress);
             g.scale(scale, scale);
-            drawGhost(g, 0, 0, t, 0.75, inc.tier, inc.haunting);
+            drawGhost(g, 0, 0, t, 0.75, inc.tier, inc.haunting, inc);
             g.restore();
-          } else drawGhost(g, x, y, t, 0.75, inc.tier, inc.haunting);
+          } else {
+            drawGhost(g, x, y, t, 0.75, inc.tier, inc.haunting, inc);
+            drawGhostAttack(g, inc, x, y, t);
+          }
           break;
         }
         case 'shadow':
