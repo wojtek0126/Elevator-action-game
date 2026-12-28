@@ -154,6 +154,49 @@ tests are references only: in particular, an earlier test assumed a manager
 and targeted a Bastard directly, whereas the later requirement permits a trained
 staff member and uses the valve with tier-based toilet selection.
 
+### Recovery starting point and implementation checklist
+
+- The recovery handoff was written against web main `08e99f01e7005cdc8228368c652d204ed8d13bcc`.
+  Fetch and inspect current main before starting; do not overwrite intervening
+  work. The previous host's worktree was unavailable and the recovered fragments
+  are incomplete. Do not copy them as a tested patch.
+- `js/config.js` defines incidents, police service targets, upgrades and tuning.
+  `js/sim.js` contains `createState`, `addIncident`, `updateSlimey`,
+  `updateMarcusVale`, `patrolNpcTarget`, `killShootableNpc`, `toiletLocations`,
+  `soilToilet`, `crewActions`, `performAction`, `buyUpgrade`, `step`, `serialize`
+  and `deserialize`. Use existing actor, toilet, injury, ghost, patrol and
+  responder machinery where appropriate. Avoid a disconnected encounter that
+  looks complete but cannot be targeted, saved or resolved.
+- `step` normally ends the shift once `minutes` reaches `T.shiftMinutes`; it
+  returns immediately after `dayEnded`. Overtime must defer end-of-shift cleanup
+  while the encounter is unresolved, keep combat and player controls usable,
+  and finish the shift once, without repeatedly running dawn effects. Check
+  `endShift`, `nextDay`, the final campaign day and existing game-over rules.
+- The game clock advances by `T.gameMinutesPerSecond` per simulation second;
+  animation and cooldown timers often use simulation seconds. Confirm whether
+  the requested three-minute floor wait means game or real time before fixing
+  that conversion. Trigger 08:00 using the existing clock convention, not a
+  presumed absolute minute. Decide separately how save/load and time skips
+  handle arrivals so each wave appears at most once.
+- Saves have explicit validation and legacy migration. Define and validate
+  every new encounter, toilet, projectile, cooldown and character state,
+  including IDs and references; migrate old saves without spawning duplicate
+  waves. Test saves during the helicopter arrival, descent, knockout, Voss's
+  recovery, toilet shake/leak, friendly fire and overtime. Do not use a
+  success-shaped fallback for malformed new state.
+- `js/render.js` owns the in-game actors and effects; `js/app.js` owns action
+  menus, incident cards and improvement displays; `js/locale.js` owns Polish
+  text. Include selection of an actual installed WC for tier 2, visible
+  cooldown and unavailable-state feedback, and accessible controls. Preserve
+  the current special-NPC Toilet Blow unless its replacement and saved-game
+  behavior are explicitly decided.
+- Start with focused `node --test` runs such as `tests/slimey.test.js`,
+  `tests/patrol-npc-combat.test.js` and `tests/dump-a-poo.test.js`, plus new
+  saga and UI tests. Then run the applicable complete web suite. Record actual
+  results and baseline failures; do not describe an untested branch as deployed.
+  Once the feature is verified, port the coherent changes to desktop with its
+  own tests, source/target revision ledger and installer build.
+
 ## Raperozaurus port notes
 
 Port `makeAlien`, `landAlienWave`, `tryAlienWaves`, `updateRapAlien`,
