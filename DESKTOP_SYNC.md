@@ -90,6 +90,70 @@ dependencies for this feature. Keep load order: config, locale, simulation,
 renderer, performance, application. Adapt relative paths to the desktop runtime.
 The boss art is procedural in the renderer; there are no new image files to copy.
 
+## Vale–Voss saga recovery
+
+**Not implemented or deployed on this branch.** The earlier web session lost
+its runtime with uncommitted changes. Its partial test and source excerpts are
+not a complete implementation and do not establish that the features work.
+The existing Toilet Blow targets a special NPC beside a WC directly; it is not
+the engine-room valve sequence below. Do not mark the saga as synced to desktop
+until its source revision and desktop port have been verified.
+
+The latest requested design supersedes earlier conflicting details:
+
+- Shift 13 at 08:00: seven assassins arrive by black helicopter, descend from
+  the roof and look for Marcus Vale or the manager. Five carry pistols
+  (6 damage, 30% hit) and two shotguns (12 damage, 20% hit, short range);
+  each has 250 HP. Focus the arrival and the initial dialogue. They wait three
+  minutes per floor while descending to B1, then spread out. The encounter
+  persists past shift end. They shoot people on sight; staff, visitors and
+  noncombat services attempt to flee to the basement. Police, Star Patrol and
+  Marcus can fight them, and cars can hit them. A defeated assassin produces a
+  tier-1 ghost and cash and joy rewards.
+- Shift 21: seven different, red-uniformed assassins have 300 HP, larger
+  rewards and tier-2 ghosts. When not fighting, they sometimes visit toilets
+  for 30 seconds with their requested dialogue. They fight laser-equipped
+  aliens. The wave follows the same roof-to-basement search pattern.
+- Shift 33: three white-suited pistol users have 300 HP, three shotgun users
+  have 350 HP, and Ditrich Voss leads them. Voss has a rocket launcher
+  (seven-tile range, 35 damage on the impact tile, 15 on the next tile and
+  ragdoll), grenades and fast machine-gun bursts (5% hit, 3 damage per hit).
+  Focus his arrival dialogue: “Finally Ya will alles gonna die” and “My bruda
+  will be proud!”. The other six produce tier-3 ghosts; Voss produces his
+  special tier-4 ghost, which can use toxic vomit, cause rat infestations and
+  haunt toilets. A toilet burst can finish the haunting ghost.
+- At zero HP, Voss is incapacitated rather than immediately dead and wakes
+  after 30 seconds with 1 HP unless finished. The requested shaft drop and
+  Dump-a-poo/pee actions must work with this state. The finale awards substantial
+  money and joy and reduces SHP by 70%; exact unspecified rewards need
+  balancing. Add saga achievements and retain the established character
+  appearance, helicopter and focused cinematic effects.
+- Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
+  Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
+  to retaliation after six seconds unless the assailant is hit and refocuses.
+  Marcus and Star Patrol need their requested Hide-and-shoot cover training;
+  Marcus also needs a grenade improvement. Maintain existing combat and
+  interruption rules rather than bypassing them.
+- Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
+  Poo-tion. A trained staff member operates the engine-room pipe valve, with a
+  10-second cooldown. Tier 1 selects a random toilet; tier 2 selects a chosen
+  toilet. Focus the toilet: shake for three seconds, leak and show “Shit door
+  have stuck”, then burst after three more seconds, leaving it dirty and blocked
+  with surrounding splatter. Award a large amount of joy; the exact amount was
+  not specified.
+- A Bastard or Voss in the affected toilet becomes soiled and approaches his
+  colleagues. They say “Shit lives” and “Kill it”; he replies “It is me you
+  idiots”, and they answer “shit talks” and “kill it”. They exchange fire until
+  the soiled character or all the other Bastards are defeated. Preserve
+  Voss's special zero-HP and finishing rules in this confrontation.
+
+Implement and validate each complete encounter across simulation, controls,
+rendering, localization and save/load, including an active encounter at shift
+end and save/load during the valve sequence and friendly fire. The recovered
+tests are references only: in particular, an earlier test assumed a manager
+and targeted a Bastard directly, whereas the later requirement permits a trained
+staff member and uses the valve with tier-based toilet selection.
+
 ## Raperozaurus port notes
 
 Port `makeAlien`, `landAlienWave`, `tryAlienWaves`, `updateRapAlien`,
