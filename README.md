@@ -2,6 +2,10 @@
 
 A pixel-art elevator-management game about keeping a 30-floor tower running through a 36-shift campaign. Coordinate your crew, balance elevator maintenance with tenant happiness, respond to emergencies, and survive the building's increasingly strange night shifts.
 
+## Lore and character showcase
+
+Meet the tower's inhabitants, visitors, ghosts, aliens and their spacecraft in the [lore and character showcase](LORE.md). The entries describe characters and events that actually appear in the web game.
+
 ## Play
 
 Open `index.html` in a modern browser. The game uses classic browser scripts and needs no build step or dependencies.
@@ -252,7 +256,7 @@ implemented and documented below.
 | Slimey (tier 4) | Each Slimey has a crawling ghost companion. It spits at targets up to **five 24-pixel tiles** away; each attack has a **25%** hit chance, deals **3 HP**, and covers people, crew and pets in stinky goo. Goo-marked NPCs seek a shower if one exists; otherwise they remain dirty and disgust nearby clean visitors. |
 | Dick (tier 2), celebrity (tier 4) | Emits a clinging, visible stench. |
 | Daniel S. (tier 3) | Swipes with ghostly claws; frightened victims may faint. |
-| Other deceased characters/roster members | Frightening spectral attacks. Random encounter ghosts use fright/goo/stench/claws for tiers 1/2/3/4 respectively. |
+| Other deceased characters | Frightening spectral attacks. Random encounter ghosts use fright/goo/stench/claws for tiers 1/2/3/4 respectively. Building-employee ghosts are harmless and do not attack. |
 
 - Carry **Bug Spray** and click an infested human to choose **Clear ghost roaches on …**. Crew can spray themselves or another affected worker; NPCs can be treated while fleeing, if the sprayer can reach them. A person cannot be sprayed while hidden, hospitalized, riding, trapped, escorted or held hostage. One dose clears the body infestation, grants the normal positive-task joy reward and removes **10 base SHP**, with the usual scaled task relief. It does not stop an NPC's already-started evacuation. Showers, toilets, holy water and dawn do not remove body roaches; Bug Patrol and floor infestations keep their existing behavior. Roster employees are visitors and flee like other NPCs; controllable crew have stamina.
 - Ordinary ghost goo and stench stick visibly to clothing, produce **1 SHP and -5 visitor mood every 10 simulation seconds**, and persist until washed. Once their panic ends, affected visitors (including celebrities and roster members) seek an existing shower, or a WC if no shower exists. Completing the wash clears ghost filth; an interrupted wash does not. Affected crew can wash ordinary ghost filth in a shower or finish a WC break. A Slimey ghost's green goo also deals **3 HP per hit**; marked NPCs and pets seek showers when available, and dirty NPCs can disgust clean visitors while they wait. Staff showers restore **15 HP/30 stamina** and the ability has a **60-second cooldown**. Ghost goo does not create a death by itself.
