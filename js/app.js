@@ -2644,8 +2644,9 @@
     const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
     if (state.vale && state.upgrades.valeGrenades) {
-      const boss = state.incidents.find((inc) => inc.type === 'slimey' && inc.hp > 0 &&
-        inc.mode !== 'landing' && inc.floor === floor && Math.abs(inc.x - point.x) < 20);
+      const boss = state.incidents.find((inc) => inc.hp > 0 &&
+        (inc.type === 'bastard' || inc.type === 'slimey' && inc.mode !== 'landing') &&
+        inc.floor === floor && Math.abs(inc.x - point.x) < 20);
       const alien = (state.invasion?.aliens || []).find((a) => a.state === 'active' &&
         !['peselosaurus', 'grumpol'].includes(a.type) && a.floor === floor && Math.abs(a.x - point.x) < 16);
       const target = boss || alien;

@@ -4407,12 +4407,17 @@
         ][inc.bastard.index];
         let x = inc.x;
         let y = feetY(inc.floor);
-        if (inc.bastard.phase === 'stairs') {
+        const friendlyStairs = inc.bastard.friendlyStairsT > 0 && inc.bastard.friendlyStairsDir;
+        if (friendlyStairs) {
+          y -= Math.round(inc.bastard.friendlyStairsDir *
+            Math.min(1, inc.bastard.friendlyStairsT / T.stairsSecondsPerFloor) * FH);
+          x = 8;
+        } else if (inc.bastard.phase === 'stairs' && inc.bastard.friendlyStairsT === undefined) {
           y -= Math.round(Math.min(1, inc.bastard.stairsT / T.stairsSecondsPerFloor) * FH);
           x = 8;
         }
         const down = inc.bastard.blastDownT > 0;
-        const moving = !down && (inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
+        const moving = !down && (friendlyStairs || inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
           inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase === 'travel' ||
           inc.bastard.toilet?.phase === 'return' ||
           inc.bastard.phase === 'floorWait' && Math.abs(inc.x - inc.bastard.roamX) > 1);
@@ -4421,7 +4426,8 @@
         drawHuman(g, x, y, [0, 0, 0], 'm', {
           time: t, seed: inc.id, shirt: inc.stains?.poo ? '#795239' : colors[0],
           pants: colors[1], hair: colors[2], lying: down,
-          face: inc.face, profile: moving || inc.beam?.t > 0, stairs: inc.bastard.phase === 'stairs',
+          face: inc.face, profile: moving || inc.beam?.t > 0,
+          stairs: !!friendlyStairs || inc.bastard.phase === 'stairs' && inc.bastard.friendlyStairsT === undefined,
           walk: moving ? t * 18 + inc.id : 0,
           big: inc.bastard.weapon === 'shotgun',
         });

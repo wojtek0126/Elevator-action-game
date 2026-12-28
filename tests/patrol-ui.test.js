@@ -965,6 +965,35 @@ async function exerciseSlimeyGroup() {
   renderer.draw(state, 0, 0);
 }
 
+async function exerciseBastardGrenade() {
+  const { state, renderer, frame } = window.fixture;
+  state.day = 13;
+  state.minutes = KOE.config.BASTARD_WAVE.arrivalMinute;
+  state.slimeyLastDay = 7;
+  state.valeUnlocked = true;
+  KOE.sim.step(state, 0, { noPeople: true });
+  const bastard = state.incidents.find((inc) => inc.type === 'bastard');
+  if (!bastard) throw new Error('Bastard encounter did not spawn');
+  const manager = state.crew.find((c) => c.role === 'manager');
+  if (!KOE.sim.callMarcusVale(state, manager.id).ok || !KOE.sim.buyUpgrade(state, 'valeGrenades').ok) {
+    throw new Error('Marcus grenade setup failed');
+  }
+  Object.assign(bastard, { floor: 22, x: 200 });
+  Object.assign(state.vale, { floor: 22, x: 160, phase: 'active' });
+  frame(performance.now() + 1000);
+  document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  renderer.focusFloor(22, 200);
+  const point = renderer.worldToScreen(bastard.x, renderer.feetY(22) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  const button = [...document.querySelectorAll('#context-menu button')]
+    .find((item) => item.textContent === 'Marcus: throw grenade');
+  if (!button) throw new Error('Marcus grenade action missing for Bastard');
+  button.click();
+  if (state.valeGrenades.length !== 1) throw new Error('Marcus grenade order was not issued');
+}
+
 async function exerciseSagaGhosts() {
   const { state, renderer, frame } = window.fixture;
   state.minutes = 18 * 60;
@@ -1991,6 +2020,10 @@ test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chr
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
+});
+
+test('Marcus grenade action can target a Bastard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseBastardGrenade, 'bastardGrenade');
 });
 
 test('Ditrich ghost has a localized incident card and renders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

@@ -93,8 +93,8 @@ The boss art is procedural in the renderer; there are no new image files to copy
 ## Vale–Voss saga recovery
 
 The standalone Toilet Blow valve and Marcus's grenade upgrade were deployed
-in web commit `1b45d7c`. The valve can eject Bastards; Marcus's grenades do
-not yet target them. Existing ghost work
+in web commit `1b45d7c`. The valve can eject Bastards, and the current source
+allows Marcus's grenades to target them. Existing ghost work
 adds casualty identities and sighting achievements for the three Bastard ghost
 tiers and Ditrich's ghost. Shift-21 Bastard ghosts use Slimey-style goo;
 Ditrich spits toxic vomit, creates rat infestations and haunts toilets, where a
@@ -131,7 +131,7 @@ Shift 13 details:
   with 300 HP. Machine guns match base Star Patrol fire rate, hit chance and
   damage. Tier-2 ghosts use Slimey's animal-like appearance and goo attack.
   Occupants of a bursting toilet are ejected, soiled and knocked out for
-  30 seconds; friendly-fire behavior is not yet implemented.
+  30 seconds; awake, soiled Bastards seek their colleagues and exchange fire.
 - Shift 33 remains planned: two machine-gunners, two shotgun users, one grenade
   user and Ditrich Voss (1,000 HP and visible armor). His rocket explodes on
   contact: 30% full damage, 10% half damage, otherwise 10% damage, with knockback
@@ -165,6 +165,8 @@ Shift 13 details:
   spawn, and achievements for the Bastards and Ditrich themselves. Retain the established character
   appearance, helicopter and focused cinematic effects.
 - Voss will not shoot people: after five minutes he goes to the canteen to eat.
+  The user clarified that Dietrich and Helmut can shoot defenders who attack
+  them, but not civilian bystanders, before the poo-yeti confrontation.
   Poo-tioning him awards 10,000 joy and sends him to the toilet; the valve then
   triggers a longer, larger burst. His colleagues mistake him for a poo yeti
   and attack; he sometimes shoots and otherwise bursts poo. After three seconds
@@ -177,11 +179,11 @@ Shift 13 details:
 - Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
   to retaliation after six seconds unless the assailant is hit and refocuses.
-  Marcus and Star Patrol need their requested Hide-and-shoot cover training;
-  Marcus's grenade improvement must be extended to the saga
-  enemies. Maintain existing combat and interruption rules rather than bypassing them.
-- The basic Toilet Blow valve ejects any Bastards using the affected WC; the
-  later friendly-fire and Voss-specific reactions are not yet implemented.
+  Marcus and Star Patrol need their requested Hide-and-shoot cover training.
+  Maintain existing combat and interruption rules rather than bypassing them.
+- The basic Toilet Blow valve ejects any Bastards using the affected WC; regular
+  Bastards can then engage in friendly fire. Voss-specific reactions are not yet
+  implemented.
   Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
   Poo-tion. A trained staff member operates the engine-room pipe valve, with a
   10-second cooldown. Tier 1 selects a random toilet; tier 2 selects a chosen
@@ -189,11 +191,11 @@ Shift 13 details:
   have stuck”, then burst after three more seconds, leaving it dirty and blocked
   with surrounding splatter. Award a large amount of joy; the exact amount was
   not specified.
-- A Bastard or Voss in the affected toilet becomes soiled and approaches his
-  colleagues. They say “Shit lives” and “Kill it”; he replies “It is me you
-  idiots”, and they answer “shit talks” and “kill it”. They exchange fire until
-  the soiled character or all the other Bastards are defeated. Preserve
-  Voss's special zero-HP and finishing rules in this confrontation.
+- A Bastard in the affected toilet becomes soiled and approaches his colleagues.
+  They say “Shit lives” and “Kill it”; he replies “It is me you idiots”, and
+  they answer “shit talks” and “kill it”. They exchange fire until the soiled
+  character or all the other Bastards are defeated. The Voss version must still
+  preserve his special zero-HP, finishing and shower rules.
 
 Implement and validate each complete encounter across simulation, controls,
 rendering, localization and save/load, including an active encounter at shift

@@ -17084,7 +17084,8 @@
   function throwValeGrenade(s, kind, id) {
     const m = s.vale;
     const target = kind === 'incident' ? s.incidents.find((inc) =>
-      inc.id === id && inc.type === 'slimey' && inc.hp > 0 && inc.mode !== 'landing') :
+      inc.id === id && inc.hp > 0 &&
+      (inc.type === 'bastard' || inc.type === 'slimey' && inc.mode !== 'landing')) :
       kind === 'alien' ? liveAliens(s).find((alien) =>
         alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
         !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
@@ -17193,6 +17194,12 @@
           inc.mode !== 'landing' && inc.floor === grenade.floor &&
           Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
         damageSlimey(s, boss, PATROL_WEAPONS.grenade.damage);
+      }
+      for (const bastard of activeBastards(s).filter((inc) => inc.floor === grenade.floor &&
+          Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
+        bastard.hp = Math.max(0, bastard.hp - PATROL_WEAPONS.grenade.damage);
+        bastard.hurt = 0.35;
+        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale grenade explosion');
       }
       alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
     }
@@ -17470,9 +17477,22 @@
     return s.incidents.filter((inc) => inc.type === 'bastard' && inc.hp > 0);
   }
 
+  function bastardFriendlyOpponents(s, bastard) {
+    const soiled = bastard.bastard.toiletBlown && bastard.stains?.poo;
+    return activeBastards(s).filter((other) => other !== bastard &&
+      !(other.bastard.blastDownT > 0) && other.bastard.phase !== 'rappel' &&
+      !!(other.bastard.toiletBlown && other.stains?.poo) !== !!soiled);
+  }
+
   function bastardTargets(s, bastard) {
     const sameFloor = (actor) => actor && actor.floor === bastard.floor && actor.hp > 0 &&
       Math.abs(actor.x - bastard.x) <= C.BASTARD_WAVE[bastard.bastard.weapon].range;
+    const opponents = bastardFriendlyOpponents(s, bastard);
+    const friendlyTargets = opponents.filter((other) => other.bastard.toilet?.phase !== 'use' && sameFloor(other))
+      .sort((a, b) => Math.abs(a.x - bastard.x) - Math.abs(b.x - bastard.x));
+    if (friendlyTargets.length || bastard.bastard.toiletBlown && bastard.stains?.poo && opponents.length) {
+      return friendlyTargets;
+    }
     return [
       ...s.people.filter((p) => !C.PERSON_KINDS[p.kind]?.animal &&
         ['walkIn', 'waiting', 'walkOut', 'chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(p.state) &&
@@ -17535,7 +17555,11 @@
   }
 
   function damageBastardOpponent(s, bastard, target, damage) {
-    if (s.people.includes(target)) {
+    if (target.type === 'bastard' && s.incidents.includes(target)) {
+      target.hp = Math.max(0, target.hp - damage);
+      target.hurt = 0.35;
+      if (!target.hp) killBastard(s, target, 'was shot by ' + bastard.bastard.name);
+    } else if (s.people.includes(target)) {
       bastardWoundPerson(s, bastard, target, damage, rnd(s) < C.BASTARD_WAVE.headshotChance);
     } else if (s.invasion?.aliens.includes(target)) {
       target.hp = Math.max(0, target.hp - damage);
@@ -17575,13 +17599,13 @@
   }
 
   function startBastardToiletGroup(s) {
+    const available = (b) => ['floorWait', 'roam'].includes(b.bastard.phase) &&
+      !b.bastard.toilet && !b.bastard.toiletBlown && !(b.bastard.blastDownT > 0);
     const toilets = toiletLocations(s).filter((spot) => toiletUsable(s, spot) && toiletAvailable(s, spot.floor) &&
-      activeBastards(s).some((b) => b.floor === spot.floor &&
-        ['floorWait', 'roam'].includes(b.bastard.phase) && !b.bastard.toilet));
+      activeBastards(s).some((b) => b.floor === spot.floor && available(b)));
     if (!toilets.length) return false;
     const toilet = pick(s, toilets);
-    const members = activeBastards(s).filter((b) => b.floor === toilet.floor &&
-      ['floorWait', 'roam'].includes(b.bastard.phase) && !b.bastard.toilet);
+    const members = activeBastards(s).filter((b) => b.floor === toilet.floor && available(b));
     if (!members.length) return false;
     const capacity = C.WC.capacity - toiletOccupancy(s, toilet.floor);
     const count = rint(s, 1, Math.min(2, members.length, capacity));
@@ -17603,7 +17627,10 @@
 
   function updateBastardMember(s, bastard, dt) {
     const state = bastard.bastard;
-    if (state.toiletBlown && !bastard.stains?.poo) delete state.toiletBlown;
+    if (state.toiletBlown && !bastard.stains?.poo) {
+      delete state.toiletBlown;
+      delete state.friendlyAlert;
+    }
     bastard.hurt = Math.max(0, (bastard.hurt || 0) - dt);
     if (bastard.beam) bastard.beam.t = Math.max(0, bastard.beam.t - dt);
     if (state.sayT > 0) state.sayT = Math.max(0, state.sayT - dt);
@@ -17617,6 +17644,45 @@
       return;
     }
     if (state.phase === 'rappel') return;
+    if (state.toiletBlown && bastard.stains?.poo) {
+      const opponent = bastardFriendlyOpponents(s, bastard).sort((a, b) =>
+        Math.abs(a.floor - bastard.floor) * C.FLOOR_H + Math.abs(a.x - bastard.x) -
+        Math.abs(b.floor - bastard.floor) * C.FLOOR_H - Math.abs(b.x - bastard.x))[0];
+      if (opponent) {
+        state.toilet = null;
+        state.friendlyStairsT ??= 0;
+        if (bastard.floor !== opponent.floor) {
+          if (walk(bastard, STAIRS_CX, T.walkSpeed, dt, s)) {
+            const direction = Math.sign(opponent.floor - bastard.floor);
+            if (state.friendlyStairsDir && state.friendlyStairsDir !== direction) state.friendlyStairsT = 0;
+            state.friendlyStairsDir = direction;
+            state.friendlyStairsT = (state.friendlyStairsT || 0) + dt;
+            if (state.friendlyStairsT >= T.stairsSecondsPerFloor) {
+              bastard.floor += state.friendlyStairsDir;
+              state.friendlyStairsT = 0;
+              delete state.friendlyStairsDir;
+            }
+          }
+        } else {
+          state.friendlyStairsT = 0;
+          delete state.friendlyStairsDir;
+          if (Math.abs(bastard.x - opponent.x) > C.BASTARD_WAVE[state.weapon].range * 0.75) {
+            walk(bastard, opponent.x, T.walkSpeed, dt, s);
+          }
+          if (!state.friendlyAlert && Math.abs(bastard.x - opponent.x) <= C.BASTARD_WAVE[state.weapon].range) {
+            state.friendlyAlert = true;
+            emit(s, 'alarm', 'Shit lives! Kill it!', { floor: bastard.floor, x: opponent.x });
+            emit(s, 'alarm', 'It is me, you idiots!', { floor: bastard.floor, x: bastard.x });
+            emit(s, 'alarm', 'Shit talks! Kill it!', { floor: bastard.floor, x: opponent.x });
+          }
+        }
+        bastardPanicPeople(s, bastard);
+        bastardShoot(s, bastard, dt);
+        return;
+      }
+    }
+    delete state.friendlyStairsT;
+    delete state.friendlyStairsDir;
     const toilet = state.toilet;
     if (toilet) {
       if (toilet.phase === 'travel' && walk(bastard, toilet.x, T.walkSpeed, dt, s)) {
@@ -17733,7 +17799,9 @@
       startBastardToiletGroup(s);
       wave.toiletT = schedule.toiletInterval;
     }
-    for (const bastard of alive) updateBastardMember(s, bastard, dt);
+    for (const bastard of alive) {
+      if (s.incidents.includes(bastard)) updateBastardMember(s, bastard, dt);
+    }
   }
 
   function step(s, dt, opts) {
@@ -18675,6 +18743,11 @@
         (i.bastard.blastDownT === undefined || validEncounterTimer(i.bastard.blastDownT, 30) && i.bastard.blastDownT > 0) &&
         (i.bastard.blastJustHit === undefined || i.bastard.blastJustHit === true && i.bastard.blastDownT > 0) &&
         (i.bastard.toiletBlown === undefined || i.bastard.toiletBlown === true) &&
+        (i.bastard.friendlyAlert === undefined || i.bastard.friendlyAlert === true) &&
+        (i.bastard.friendlyStairsT === undefined ||
+          validEncounterTimer(i.bastard.friendlyStairsT, T.stairsSecondsPerFloor)) &&
+        (i.bastard.friendlyStairsDir === undefined ||
+          [-1, 1].includes(i.bastard.friendlyStairsDir) && i.bastard.friendlyStairsT >= 0) &&
         i.bastard.roamX >= 0 && i.bastard.roamX < C.WORLD_W &&
         (i.bastard.say === null || typeof i.bastard.say === 'string') &&
         validEncounterTimer(i.bastard.sayT, 2.4) &&

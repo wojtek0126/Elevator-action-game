@@ -103,6 +103,30 @@ test('a shift-21 machine-gunner fires five 5-HP shots per second with Patrol acc
   assert.equal(previous, C.TUNING.patrolHitChance);
 });
 
+test('Marcus grenades target Bastards and damage those in the blast across saves', () => {
+  const state = arrive(736);
+  state.valeUnlocked = true;
+  state.money = 10000;
+  assert.ok(sim.buyUpgrade(state, 'valeGrenades').ok);
+  assert.ok(sim.callMarcusVale(state, state.crew[0].id).ok);
+  const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+  const [target, nearby, distant] = bastards;
+  Object.assign(target, { floor: 4, x: 200, hp: 25 });
+  Object.assign(nearby, { floor: 4, x: 230 });
+  Object.assign(distant, { floor: 4, x: 231 });
+  Object.assign(state.vale, { floor: 4, x: 160, fireT: 100 });
+  assert.ok(sim.throwValeGrenade(state, 'incident', target.id).ok);
+  const restored = sim.deserialize(sim.serialize(state));
+  state.valeGrenades[0].remaining = restored.valeGrenades[0].remaining = 1e-8;
+  sim.step(state, 0, { noPeople: true, noIncidents: true });
+  sim.step(restored, 0, { noPeople: true, noIncidents: true });
+  assert.ok(!state.incidents.some((inc) => inc.id === target.id));
+  assert.equal(nearby.hp, 175);
+  assert.equal(distant.hp, 200);
+  assert.ok(state.casualties.some((entry) => entry.actorId === target.id && entry.cause.includes('Marcus Vale')));
+  assert.equal(sim.serialize(restored), sim.serialize(state));
+});
+
 test('a toilet-blown Bastard fires one third as often with half accuracy until clean', () => {
   let state = sim.createState(735);
   state.day = 21;
@@ -137,6 +161,64 @@ test('a toilet-blown Bastard fires one third as often with half accuracy until c
   delete gunner.stains.poo;
   sim.step(state, 0.05, { noPeople: true, noIncidents: true });
   assert.equal(gunner.bastard.toiletBlown, undefined);
+});
+
+test('a toilet-blown Bastard seeks his colleagues and they exchange fire across saves', () => {
+  let state = arrive(737);
+  state.bastardWave.phase = 'active';
+  const [soiled, colleague] = state.incidents.filter((inc) => inc.type === 'bastard');
+  state.incidents = [soiled, colleague];
+  state.people = [];
+  state.crew.forEach((crew) => Object.assign(crew, {
+    state: 'hidden', floor: C.STAFF_HIDEOUT_FLOOR, x: C.STAFF_HIDEOUT_X,
+  }));
+  Object.assign(soiled, { floor: 4, x: sim.STAIRS_CX, stains: { poo: true } });
+  Object.assign(soiled.bastard, { phase: 'roam', toiletBlown: true, shotT: 0 });
+  Object.assign(colleague, { floor: 5, x: sim.STAIRS_CX + 30 });
+  Object.assign(colleague.bastard, { phase: 'floorWait', waitT: 60, roamT: 8,
+    roamX: colleague.x, shotT: 0 });
+  sim.advance(state, 1, { noPeople: true, noIncidents: true });
+  assert.ok(soiled.bastard.friendlyStairsT > 0);
+  assert.equal(soiled.bastard.friendlyStairsDir, 1);
+  const invalid = JSON.parse(sim.serialize(state));
+  invalid.incidents.find((inc) => inc.id === soiled.id).bastard.friendlyStairsDir = 2;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  state = sim.deserialize(sim.serialize(state));
+  const loadedSoiled = state.incidents.find((inc) => inc.id === soiled.id);
+  const loadedColleague = state.incidents.find((inc) => inc.id === colleague.id);
+  const previous = C.BASTARD_WAVE.pistol.hitChance;
+  try {
+    C.BASTARD_WAVE.pistol.hitChance = 1;
+    sim.advance(state, 12, { noPeople: true, noIncidents: true });
+  } finally { C.BASTARD_WAVE.pistol.hitChance = previous; }
+  assert.equal(loadedSoiled.floor, 5);
+  assert.ok(loadedSoiled.hp < 200);
+  assert.ok(loadedColleague.hp < 200);
+  assert.equal(loadedSoiled.bastard.friendlyAlert, true);
+  assert.ok(state.events.some((event) => event.text === 'Shit lives! Kill it!'));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
+
+test('a Bastard killed by friendly fire cannot shoot after being removed', () => {
+  const state = arrive(738);
+  state.bastardWave.phase = 'active';
+  const [colleague, soiled] = state.incidents.filter((inc) => inc.type === 'bastard');
+  state.incidents = [colleague, soiled];
+  state.people = [];
+  state.crew.forEach((crew) => { crew.state = 'hidden'; });
+  Object.assign(colleague, { floor: 4, x: 200 });
+  Object.assign(colleague.bastard, { phase: 'roam', shotT: 0 });
+  Object.assign(soiled, { floor: 4, x: 210, hp: 1, stains: { poo: true } });
+  Object.assign(soiled.bastard, { phase: 'roam', shotT: 0, toiletBlown: true });
+  state.events = [];
+  const previous = C.BASTARD_WAVE.pistol.hitChance;
+  try {
+    C.BASTARD_WAVE.pistol.hitChance = 1;
+    sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  } finally { C.BASTARD_WAVE.pistol.hitChance = previous; }
+  assert.ok(!state.incidents.includes(soiled));
+  assert.equal(state.events.filter((event) => event.sfx === 'gunfire').length, 1);
+  assert.ok(state.casualties.some((entry) => entry.actorId === soiled.id));
 });
 
 test('Bastards hold the roof for three minutes, descend and use a WC in groups of one or two', () => {
