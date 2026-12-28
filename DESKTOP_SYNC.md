@@ -92,12 +92,12 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 ## Vale–Voss saga recovery
 
-**Not implemented or deployed on this branch.** The earlier web session lost
-its runtime with uncommitted changes. Its partial test and source excerpts are
-not a complete implementation and do not establish that the features work.
-The existing Toilet Blow targets a special NPC beside a WC directly; it is not
-the engine-room valve sequence below. Do not mark the saga as synced to desktop
-until its source revision and desktop port have been verified.
+**The encounters are not implemented or deployed.** The earlier web session
+lost its runtime with uncommitted changes. Its partial test and source excerpts
+are not a complete implementation and do not establish that the features work.
+The standalone Toilet Blow valve and Marcus's grenade upgrade are implemented
+locally; neither handles saga characters yet. Do not mark the saga as synced to
+desktop until its source revision and desktop port have been verified.
 
 The latest requested design supersedes earlier conflicting details:
 
@@ -133,9 +133,10 @@ The latest requested design supersedes earlier conflicting details:
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
   to retaliation after six seconds unless the assailant is hit and refocuses.
   Marcus and Star Patrol need their requested Hide-and-shoot cover training;
-  Marcus also needs a grenade improvement. Maintain existing combat and
-  interruption rules rather than bypassing them.
-- Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
+  Marcus's locally implemented grenade improvement must be extended to the saga
+  enemies. Maintain existing combat and interruption rules rather than bypassing them.
+- The basic Toilet Blow valve is implemented locally, but its saga-character
+  reactions are not yet implemented or verified. Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
   Poo-tion. A trained staff member operates the engine-room pipe valve, with a
   10-second cooldown. Tier 1 selects a random toilet; tier 2 selects a chosen
   toilet. Focus the toilet: shake for three seconds, leak and show “Shit door

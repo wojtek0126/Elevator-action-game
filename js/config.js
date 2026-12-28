@@ -59,6 +59,7 @@
   const STAFF_HIDEOUT_FLOOR = 1;
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
+  const TOILET_VALVE = { floor: -1, x: 46, cooldown: 10, seconds: 6, joy: 1000 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const DIVINE_RESET_COST = 3333;
   const STAFF_STORE = { floor: -1, x: 320 };
@@ -260,6 +261,7 @@
     patrolMinigun: { name: 'Patrol Minigun', price: 600, requires: 'starPatrol', icon: '🔫', desc: 'Star Patrol fires twice as fast. Uses twice the firing stamina.' },
     valeRolls: { name: 'Marcus Vale II: Combat Rolls', price: 300, unlock: 5, icon: '🛡️', desc: 'Marcus automatically avoids 80% of explosion damage with a combat roll costing 6 stamina.' },
     valeRocket: { name: 'Marcus Vale III: Rocket Launcher', price: 600, unlock: 5, requires: 'valeRolls', icon: '🚀', desc: 'Marcus fires animated rockets with a giant explosion and 100 damage per direct hit.' },
+    valeGrenades: { name: 'Marcus Vale: Grenades', price: 300, unlock: 5, icon: '💣', desc: 'Order Marcus to throw a grenade at a nearby hostile alien or Slimey. Three-second fuse, 25 damage, 10 stamina and 15-second cooldown. The blast can harm others.' },
     patrolMartialArts: { name: 'Star Patrol Training: Kudarate and Hudo', price: 300, requires: 'starPatrol', icon: '🥋', desc: 'Cosmic martial arts training raises Star Patrol alien knockout chances from 50% to 75%.' },
     patrolGrenades: { name: 'Patrol Grenades', price: 300, requires: 'starPatrol', icon: '💣', desc: 'Throw a grenade at an alien within 60 pixels. Three-second fuse, 25 damage in a 30-pixel radius; friendly fire injures. Costs 10 stamina; 15-second cooldown.' },
     patrolBomb: { name: 'Patrol Bomb', price: 450, requires: 'starPatrol', icon: '💣', desc: 'Place a bomb within 16 pixels. Six-second fuse, 55-pixel radius. Instantly kills aliens; friendly fire injures only. Costs 20 stamina; 30-second cooldown.' },
@@ -283,6 +285,8 @@
     autoRecovery: { name: 'Automatic Staff Recovery', price: 1200, unlock: 2, icon: '☕', desc: 'At 25% stamina, staff buy coffee, then use a recovery chair until at least 75% before resuming their orders.' },
     survivalInstinct: { name: 'Staff Training: Survival Instinct', price: 150, icon: '🛡️', desc: 'Train the selected staff member to avoid B2 and its cars. Purchased separately for each staff member.' },
     dumpAPoo: { name: 'Staff Training: Dump-a-poo', price: 150, icon: '💩', desc: 'Train the selected staff member to drop poo down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Trained staff can also use Toilet Blow on a special NPC beside a working WC.' },
+    toiletValve1: { name: 'Toilet Blow Valve I', price: 250, icon: '🚽', desc: 'Train the selected Dump-a-poo worker to use the B1 valve on a random toilet. Requires Canteen Connection and Poo-tion.' },
+    toiletValve2: { name: 'Toilet Blow Valve II', price: 400, icon: '🚽', desc: 'Train this worker to choose the toilet affected by the B1 valve.' },
     dumpAPee: { name: 'Staff Training: Dump-a-pee', price: 150, icon: '💧', desc: 'Train the selected staff member to drop pee down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Can be combined with Dump-a-poo on the same corpse.' },
     multitasking1: { name: 'Staff Training: Multitasking Tier 1', price: 150, icon: '📋', desc: 'Train this staff member to queue up to 3 orders, including the current order.' },
     multitasking2: { name: 'Staff Training: Multitasking Tier 2', price: 300, requires: 'multitasking1', icon: '📋', desc: 'Train this staff member to queue up to 6 orders; requires their Tier 1.' },
@@ -714,7 +718,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, TOILET_VALVE, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, ELEVATOR_TUNING_SECONDS, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

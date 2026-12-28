@@ -475,6 +475,95 @@ test('Vale rolls reduce grenade damage by 80% for six stamina and rockets deal 1
   assert.equal(sim.serialize(s), sim.serialize(loaded));
 });
 
+test('Marcus throws grenades only on player order and preserves the fuse across saves', () => {
+  const { s, boss, manager } = setup();
+  Object.assign(boss, { mode: 'eating', phaseT: 0, laserT: 100, grenadeT: 12 });
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 40, fireT: 100 });
+  assert.equal(sim.throwValeGrenade(s, 'incident', boss.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'valeGrenades').ok, true);
+  tick(s, 0.1);
+  assert.equal(s.valeGrenades.length, 0);
+  const stamina = s.vale.stamina;
+  assert.equal(sim.throwValeGrenade(s, 'incident', boss.id).ok, true);
+  assert.equal(s.vale.stamina, stamina - 10);
+  assert.equal(sim.throwValeGrenade(s, 'incident', boss.id).ok, false);
+  const loaded = sim.deserialize(sim.serialize(s));
+  tick(s, 3.05);
+  tick(loaded, 3.05);
+  assert.equal(boss.hp, 975);
+  assert.equal(s.valeGrenades.length, 0);
+  assert.equal(sim.serialize(s), sim.serialize(loaded));
+});
+
+test('Marcus cannot throw at out-of-range or invalid targets', () => {
+  const { s, boss, manager } = setup();
+  assert.equal(sim.buyUpgrade(s, 'valeGrenades').ok, true);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 61 });
+  assert.equal(sim.throwValeGrenade(s, 'incident', boss.id).ok, false);
+  assert.equal(sim.throwValeGrenade(s, 'alien', boss.id).ok, false);
+  assert.equal(s.valeGrenades.length, 0);
+  assert.equal(s.vale.stamina, 200);
+});
+
+test('Marcus grenade state migrates from old saves and rejects invalid fuses', () => {
+  const { s, boss, manager } = setup();
+  assert.equal(sim.buyUpgrade(s, 'valeGrenades').ok, true);
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 40 });
+  const old = JSON.parse(sim.serialize(s));
+  delete old.valeGrenades;
+  delete old.vale.grenadeT;
+  const restored = sim.deserialize(JSON.stringify(old));
+  assert.deepEqual(restored.valeGrenades, []);
+  assert.equal(restored.vale.grenadeT, 0);
+  assert.equal(sim.throwValeGrenade(s, 'incident', boss.id).ok, true);
+  const damaged = JSON.parse(sim.serialize(s));
+  damaged.valeGrenades[0].remaining = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(damaged)), /Invalid or incompatible save/);
+});
+
+test('Marcus grenades damage hostile aliens and attribute the defeat to him', () => {
+  const s = sim.createState(723);
+  s.day = 2;
+  s.holidayRollDay = 2;
+  s.minutes = config.TUNING.invasionStartSeconds * config.TUNING.gameMinutesPerSecond;
+  sim.step(s, 0, { noPeople: true });
+  s.day = 5;
+  s.holidayRollDay = s.porkArrivalDay = 5;
+  s.valeUnlocked = true;
+  s.money = 10000;
+  assert.equal(sim.buyUpgrade(s, 'valeGrenades').ok, true);
+  assert.equal(sim.callMarcusVale(s, s.crew[0].id).ok, true);
+  const alien = s.invasion.aliens.find((a) => a.type === 'curvinox');
+  Object.assign(alien, { floor: 4, x: 200, state: 'active', mode: 'wander', tf: 4, tx: 200, hp: 10 });
+  Object.assign(s.vale, { floor: 4, x: 160, fireT: 100 });
+  assert.equal(sim.throwValeGrenade(s, 'alien', alien.id).ok, true);
+  s.valeGrenades[0].remaining = 0.05;
+  tick(s, 0.05);
+  assert.equal(alien.state, 'dead');
+  assert.ok(s.casualties.some((entry) => entry.cause.includes('Marcus Vale')));
+  assert.equal(s.achievements.unlocked['alienKill:grenade'], true);
+});
+
+test('Marcus grenades damage nearby staff without harming those outside the blast', () => {
+  const { s, boss, manager } = setup();
+  assert.ok(sim.buyUpgrade(s, 'valeGrenades').ok);
+  assert.ok(sim.callMarcusVale(s, manager.id).ok);
+  Object.assign(boss, { mode: 'eating', phaseT: 0, laserT: 100, grenadeT: 12 });
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 40, fireT: 100 });
+  const [near, far] = s.crew.slice(1, 3);
+  Object.assign(near, { floor: boss.floor, x: boss.x + 30, state: 'idle', hp: 100 });
+  Object.assign(far, { floor: boss.floor, x: boss.x + 31, state: 'idle', hp: 100 });
+  assert.ok(sim.throwValeGrenade(s, 'incident', boss.id).ok);
+  s.valeGrenades[0].remaining = 1e-8;
+  sim.step(s, 0, quiet);
+  assert.equal(boss.hp, 975);
+  assert.equal(near.hp, 75);
+  assert.equal(far.hp, 100);
+});
+
 test('new save fields migrate and corrupt boss, grenade and Vale values are rejected', () => {
   const { s } = setup();
   const old = JSON.parse(sim.serialize(sim.createState(720)));

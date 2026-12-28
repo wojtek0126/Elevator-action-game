@@ -24,6 +24,11 @@
     'CALL MARCUS VALE · $1000': 'WEZWIJ MARCUSA VALE · $1000',
     'Marcus Vale II: Combat Rolls': 'Marcus Vale II: Przewroty bojowe',
     'Marcus Vale III: Rocket Launcher': 'Marcus Vale III: Wyrzutnia rakiet',
+    'Marcus Vale: Grenades': 'Marcus Vale: Granaty',
+    'Order Marcus to throw a grenade at a nearby hostile alien or Slimey. Three-second fuse, 25 damage, 10 stamina and 15-second cooldown. The blast can harm others.': 'Rozkaż Marcusowi rzucić granat w pobliskiego wrogiego kosmitę lub Oślizga. Trzysekundowy lont, 25 obrażeń, 10 energii i 15 sekund odnowienia. Wybuch może zranić inne osoby.',
+    'Marcus: throw grenade': 'Marcus: rzuć granat',
+    'Marcus Vale threw a grenade.': 'Marcus Vale rzucił granat.',
+    'Marcus cannot throw: check the upgrade, target, range, stamina and cooldown.': 'Marcus nie może rzucić: sprawdź ulepszenie, cel, zasięg, energię i czas odnowienia.',
     'Marcus automatically avoids 80% of explosion damage with a combat roll costing 6 stamina.': 'Marcus automatycznie unika 80% obrażeń od wybuchu przewrotem kosztującym 6 energii.',
     'Marcus fires animated rockets with a giant explosion and 100 damage per direct hit.': 'Marcus strzela animowanymi rakietami z wielkim wybuchem i 100 obrażeniami przy bezpośrednim trafieniu.',
     'Marcus Vale training unlocks after his tower encounter.': 'Szkolenie Marcusa Vale odblokowuje się po jego scenie w wieżowcu.',
@@ -508,6 +513,19 @@
     'Spot Celebrity ghost': 'Zauważ ducha celebryty',
     'Spot Daniel S. ghost': 'Zauważ ducha Daniela S.',
     'Spot Slimey ghost': 'Zauważ ducha Oślizga',
+    'Toilet Blow Valve I': 'Zawór toaletowy I',
+    'Toilet Blow Valve II': 'Zawór toaletowy II',
+    'Train the selected Dump-a-poo worker to use the B1 valve on a random toilet. Requires Canteen Connection and Poo-tion.': 'Przeszkol wybranego pracownika z Kupozrzutem, by używał zaworu na B1 na losowej toalecie. Wymaga Połączenia stołówki i Kupoołki.',
+    'Train this worker to choose the toilet affected by the B1 valve.': 'Przeszkol pracownika, by wybierał toaletę obsługiwaną zaworem na B1.',
+    'Requires Dump-a-poo, Canteen Connection and Poo-tion.': 'Wymaga Kupozrzutu, Połączenia stołówki i Kupoołki.',
+    'Toilet Blow: random WC': 'Toaletowy wybuch: losowa toaleta',
+    'Toilet Blow: WC': 'Toaletowy wybuch: toaleta',
+    'REQUIRES DUMP-A-POO, CANTEEN CONNECTION AND POO-TION': 'WYMAGA KUPOZRZUTU, POŁĄCZENIA STOŁÓWKI I KUPOOŁKI',
+    'REQUIRES DUMP-A-POO, CANTEEN CONNECTION, POO-TION AND PREVIOUS TIER': 'WYMAGA KUPOZRZUTU, POŁĄCZENIA STOŁÓWKI, KUPOOŁKI I POPRZEDNIEGO POZIOMU',
+    'The toilet valve or selected WC is unavailable.': 'Zawór lub wybrana toaleta jest niedostępna.',
+    'The toilet valve is shaking a WC!': 'Zawór wstrząsa toaletą!',
+    'Shit door have stuck': 'Gówniane drzwi się zacięły',
+    'The toilet valve burst the WC: +1000 joy!': 'Zawór wysadził toaletę: +1000 radości!',
     'Spot': 'Zauważ',
     'Defeat Curvinox': 'Pokonaj Curvinoxa',
     'Defeat Scoorvol': 'Pokonaj Scoorvola',
@@ -2071,6 +2089,9 @@
       if (key === 'divineReset') return choose(
         'Use the B1 magic switch for $3,333, or have purchased the former Divine Reset improvement.',
         'Użyj magicznego przełącznika na B1 za 3 333 $ albo posiadaj dawne ulepszenie Boski reset.');
+      if (key === 'toiletValve1' || key === 'toiletValve2') return choose(
+        'Train an individual staff member in Dump-a-poo, purchase Canteen Connection and Poo-tion, then buy this valve tier for that worker. Tier II requires Tier I.',
+        'Przeszkol pracownika w Kupozrzucie, kup Połączenie stołówki i Kupoołkę, a następnie kup ten poziom zaworu dla tego pracownika. Poziom II wymaga poziomu I.');
       const def = C.UPGRADES[key];
       let text = choose(`Purchase ${name} in Improvements.`, `Kup ulepszenie ${name}.`);
       if (def.unlock) text += choose(` Available from shift ${def.unlock}.`, ` Dostępne od zmiany ${def.unlock}.`);
@@ -2122,7 +2143,7 @@
         accident: ['A Doodlosaur must die in a curiosity accident.', 'Doodlosaurus musi zginąć w wypadku spowodowanym ciekawością.'],
         patrolGun: ['An alien must die from Star Patrol gunfire, including the invasion finale.', 'Kosmita musi zginąć od strzałów Gwiezdnego Patrolu, także podczas finału inwazji.'],
         cqc: ['A level-3 Star Patrol member must complete a CQC execution.', 'Członek Gwiezdnego Patrolu na poziomie 3 musi ukończyć egzekucję w zwarciu.'],
-        grenade: ['Purchase Patrol Grenades and kill an alien with a grenade. Normal weapon cooldowns apply.', 'Kup Granaty patrolu i zabij kosmitę granatem. Obowiązuje zwykły czas odnowienia broni.'],
+        grenade: ['Purchase Patrol Grenades or Marcus Vale: Grenades and kill an alien with a grenade. Normal weapon cooldowns apply.', 'Kup Granaty patrolu lub Granaty Marcusa Vale i zabij kosmitę granatem. Obowiązuje zwykły czas odnowienia broni.'],
         shaft: ['Drop a knocked-out alien down the service shaft without a bomb.', 'Zrzuć nieprzytomnego kosmitę do szybu serwisowego bez bomby.'],
         bomb: ['Purchase Patrol Bomb and kill an alien with a bomb. Normal weapon cooldowns apply.', 'Kup Bombę patrolu i zabij kosmitę bombą. Obowiązuje zwykły czas odnowienia broni.'],
         dynamite: ['Purchase Patrol Back-Dynamite and kill an alien with dynamite. Normal weapon cooldowns apply.', 'Kup Dynamit na plecy i zabij kosmitę dynamitem. Obowiązuje zwykły czas odnowienia broni.'],
@@ -2188,7 +2209,7 @@
       'event:porkDrop': ['Have a staff member or the coroner drop Porkhead down the service shaft from the top floor.', 'Niech pracownik lub koroner zrzuci Czywege z najwyższego piętra do szybu windy towarowej.'],
       'event:dumpAPoo': ['Train a staff member and successfully land Dump-a-poo on a corpse they dropped down the shaft.', 'Przeszkol pracownika i traf kupą w ciało, które zrzucił do szybu.'],
       'event:dumpAPee': ['Train a staff member and successfully land Dump-a-pee on a corpse they dropped down the shaft.', 'Przeszkol pracownika i traf siku w ciało, które zrzucił do szybu.'],
-      'event:toiletBlow': ['Train a staff member and use Toilet Blow on a special NPC beside a working WC.', 'Przeszkol pracownika i użyj Toaletowego ciosu na specjalnym NPC przy działającej toalecie.'],
+      'event:toiletBlow': ['Train a staff member and use Toilet Blow on a special NPC beside a working WC, or burst a WC using the trained valve operator.', 'Przeszkol pracownika i użyj Toaletowego ciosu na specjalnym NPC przy działającej toalecie albo wysadź toaletę przeszkolonym operatorem zaworu.'],
       'event:children': ['After the Grinch steals a present, let the crying children reach him and start a scuffle.', 'Gdy Grinch ukradnie prezent, pozwól płaczącym dzieciom dotrzeć do niego i rozpocząć bójkę.'],
       'event:furniture': ['Wait for a tier 2 or higher ghost to throw furniture.', 'Poczekaj, aż duch co najmniej 2. poziomu rzuci meblem.'],
       'event:crossedRays': ['Send at least two Spectral Cleanup fighters against the same ghost; their rays can cross randomly.', 'Wyślij co najmniej dwóch łowców duchów przeciw temu samemu duchowi; ich promienie mogą losowo się skrzyżować.'],

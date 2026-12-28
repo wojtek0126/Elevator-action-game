@@ -2226,6 +2226,14 @@
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
       }
+      {
+        const x = C.TOILET_VALVE.x;
+        const y = floorTop(C.TOILET_VALVE.floor);
+        px(w, x - 6, y + 13, 12, 3, '#687a76');
+        px(w, x - 2, y + 7, 4, 12, '#a44236');
+        px(w, x - 5, y + 8, 10, 2, '#c85c49');
+        px(w, x - 1, y + 5, 2, 7, '#c85c49');
+      }
       if (s.upgrades.cabinHeaters || s.upgrades.cabinCooling) {
         const x = C.TEMPERATURE_PANEL.x;
         const y = floorTop(C.TEMPERATURE_PANEL.floor);
@@ -2440,6 +2448,18 @@
           for (let drop = 0; drop < 4; drop++) {
             const phase = (Math.floor(t * 12) + drop * 3) % 12;
             px(w, toilet.x + (drop % 2 ? 9 + phase : -11 - phase), y + 8 + phase % 8, 2, 2, '#6d4c41');
+          }
+        }
+        if (s.toiletValveSequence?.floor === toilet.floor) {
+          const y = floorTop(toilet.floor);
+          const shake = Math.round(Math.sin(t * 35) * 2);
+          drawWcDoor(w, toilet.x + shake, y, true);
+          if (s.toiletValveSequence.remaining <= 3) {
+            text(w, KOE.locale?.t('Shit door have stuck') || 'Shit door have stuck', toilet.x - 38, y - 5, '#ffca80');
+            for (let drop = 0; drop < 4; drop++) {
+              const phase = (Math.floor(t * 12) + drop * 3) % 12;
+              px(w, toilet.x + (drop % 2 ? 9 + phase : -11 - phase), y + 8 + phase % 8, 2, 2, '#6d4c41');
+            }
           }
         }
         const captor = s.invasion?.aliens.find((a) => a.state === 'active' &&
@@ -3924,6 +3944,14 @@
         px(g, x - 5, y - 8, 10, 4, '#85683d');
         px(g, x - 2, y - 11, 4, 3, '#aac16b');
         text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 20, '#ffb96b');
+      }
+      for (const grenade of s.valeGrenades || []) {
+        const progress = Math.min(1, (3 - grenade.remaining) / 0.65);
+        const x = grenade.fromX + (grenade.x - grenade.fromX) * progress;
+        const y = feetY(grenade.floor) - 4 - Math.sin(progress * Math.PI) * 12;
+        px(g, x - 3, y - 4, 6, 5, '#46583d');
+        px(g, x - 1, y - 6, 2, 2, '#c7bf85');
+        text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 13, '#ffb96b');
       }
       const m = s.vale;
       if (m && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {

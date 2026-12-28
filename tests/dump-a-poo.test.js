@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/config.js');
 require('../js/sim.js');
-const { sim, config } = globalThis.KOE;
+require('../js/render.js');
+const { sim, config, render } = globalThis.KOE;
 const advance = (s, dt) => sim.advance(s, dt, { noPeople: true, noIncidents: true });
 
 function setup() {
@@ -195,4 +196,130 @@ test('Dump-a-pee training combines with Dump-a-poo on one corpse for separate jo
     event.text.includes('Dump-a-pee landed on the corpse: "rest in piss" +1000 joy!')));
   assert.equal(actionFor('dumpAPoo'), undefined);
   assert.equal(actionFor('dumpAPee'), undefined);
+});
+
+test('trained valve operator selects an installed WC and the burst survives a save', () => {
+  let { s, worker, other } = setup();
+  assert.equal(sim.buyUpgrade(s, 'toiletValve1', worker.id).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'canteenConnection').ok);
+  assert.ok(sim.buyUpgrade(s, 'pooPotion').ok);
+  assert.equal(sim.buyUpgrade(s, 'toiletValve2', worker.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'toiletValve1', other.id).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'toiletValve1', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'toiletValve2', worker.id).ok);
+  Object.assign(worker, { state: 'idle', floor: config.TOILET_VALVE.floor, x: config.TOILET_VALVE.x });
+  const action = sim.crewActions(s, worker.id, worker.floor, worker.x)
+    .find((item) => item.intent?.type === 'toiletValve' && item.intent.floor === 4);
+  assert.ok(action);
+  assert.ok(sim.performAction(s, worker.id, action));
+  advance(s, 0.1);
+  assert.equal(s.toiletValveSequence.floor, 4);
+  assert.ok(s.events.some((event) => event.toiletValveFocus && event.floor === 4));
+  assert.equal(sim.performAction(s, worker.id, action), false);
+  advance(s, 2);
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 4.1);
+  assert.equal(s.toiletValveSequence, undefined);
+  assert.ok(s.incidents.some((inc) => inc.floor === 4 && inc.type === 'toiletjam'));
+  assert.ok(s.incidents.some((inc) => inc.floor === 4 && inc.kind === 'dirty toilet' && inc.dirt.poo > 0));
+  assert.ok(s.incidents.some((inc) => inc.floor === 4 && inc.kind === 'poo burst'));
+  assert.equal(s.joyTotal, config.TOILET_VALVE.joy);
+  assert.equal(s.achievements.unlocked['event:toiletBlow'], true);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+  const joy = s.joyTotal;
+  advance(s, 4);
+  assert.equal(s.joyTotal, joy);
+});
+
+test('tier one valve chooses a working WC and refuses a chosen target', () => {
+  const { s, worker } = setup();
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'canteenConnection').ok);
+  assert.ok(sim.buyUpgrade(s, 'pooPotion').ok);
+  assert.ok(sim.buyUpgrade(s, 'toiletValve1', worker.id).ok);
+  Object.assign(worker, { state: 'idle', floor: config.TOILET_VALVE.floor, x: config.TOILET_VALVE.x });
+  assert.equal(sim.performAction(s, worker.id, { intent: { type: 'toiletValve', floor: 4 } }), false);
+  const spots = sim.toiletLocations(s);
+  for (const spot of spots.filter((item) => item.floor !== 4)) sim.addIncident(s, 'toiletjam', spot.floor, spot.x);
+  const action = sim.crewActions(s, worker.id, worker.floor, worker.x)
+    .find((item) => item.intent?.type === 'toiletValve');
+  assert.ok(sim.performAction(s, worker.id, action));
+  advance(s, 0.1);
+  assert.equal(s.toiletValveSequence.floor, 4);
+});
+
+test('valve journeys and timers validate on load and pause between shifts', () => {
+  let { s, worker } = setup();
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'canteenConnection').ok);
+  assert.ok(sim.buyUpgrade(s, 'pooPotion').ok);
+  assert.ok(sim.buyUpgrade(s, 'toiletValve1', worker.id).ok);
+  Object.assign(worker, { state: 'idle', floor: 0, x: 30 });
+  const action = sim.crewActions(s, worker.id, config.TOILET_VALVE.floor, config.TOILET_VALVE.x)
+    .find((item) => item.intent?.type === 'toiletValve');
+  assert.ok(sim.performAction(s, worker.id, action));
+  s = sim.deserialize(sim.serialize(s));
+  for (let t = 0; t < 100 && !s.toiletValveSequence; t += 0.1) advance(s, 0.1);
+  assert.ok(s.toiletValveSequence);
+  const save = JSON.parse(sim.serialize(s));
+  for (const invalid of [-1, 0, 7, 'bad']) {
+    const broken = structuredClone(save);
+    broken.toiletValveSequence.remaining = invalid;
+    assert.throws(() => sim.deserialize(JSON.stringify(broken)), /Invalid/);
+  }
+  const brokenFloor = structuredClone(save);
+  brokenFloor.toiletValveSequence.floor = 13;
+  assert.throws(() => sim.deserialize(JSON.stringify(brokenFloor)), /Invalid/);
+  const remaining = s.toiletValveSequence.remaining;
+  const cooldown = s.toiletValveCooldown;
+  s.dayEnded = true;
+  advance(s, 1);
+  assert.equal(s.toiletValveSequence.remaining, remaining);
+  assert.equal(s.toiletValveCooldown, cooldown);
+});
+
+test('multitasking queues a valve order and restores it from a save', () => {
+  let { s, worker } = setup();
+  for (const key of ['dumpAPoo', 'canteenConnection', 'pooPotion', 'toiletValve1', 'multitasking1'])
+    assert.ok(sim.buyUpgrade(s, key, worker.id).ok);
+  Object.assign(worker, { state: 'idle', floor: -1, x: 120 });
+  assert.ok(sim.moveCrewTo(s, worker.id, -1, 100));
+  const action = sim.crewActions(s, worker.id, -1, config.TOILET_VALVE.x)
+    .find((item) => item.intent?.type === 'toiletValve');
+  assert.ok(sim.queueCrewAction(s, worker.id, action).ok);
+  s = sim.deserialize(sim.serialize(s));
+  worker = s.crew.find((c) => c.id === worker.id);
+  assert.equal(worker.goalQueue.length, 1);
+  for (let t = 0; t < 30 && !s.toiletValveSequence; t += 0.1) advance(s, 0.1);
+  assert.ok(s.toiletValveSequence);
+});
+
+test('valve shakes and leaks without a concurrent Poo-tion', () => {
+  const previous = globalThis.document;
+  const rectangles = [];
+  const context = () => new Proxy({
+    fillRect(x, y, width, height) { rectangles.push({ x, y, width, height, color: this.fillStyle }); },
+    createRadialGradient: () => ({ addColorStop() {} }),
+  }, { get: (target, key) => key in target ? target[key] : () => {} });
+  globalThis.document = { createElement: () => ({ getContext: context }) };
+  try {
+    const { s } = setup();
+    const toilet = config.TOILETS.find((spot) => spot.floor === 4);
+    s.toiletValveSequence = { floor: toilet.floor, remaining: 5 };
+    const renderer = render.create({ width: 800, height: 600, getContext: context });
+    const y = render.feetY(toilet.floor);
+    const has = (color) => rectangles.some((r) => r.color === color &&
+      Math.abs(r.x - toilet.x) < 70 && r.y >= y - 35 && r.y <= y);
+    renderer.draw(s, 0, 0);
+    assert.ok(has('#ffb74d'), 'shaking occupied door is drawn');
+    assert.equal(has('#6d4c41'), false, 'leaks start only after three seconds');
+    rectangles.length = 0;
+    s.toiletValveSequence.remaining = 2;
+    renderer.draw(s, 0, 0);
+    assert.ok(has('#6d4c41'), 'leak is drawn');
+    assert.ok(has('#ffca80'), 'warning is drawn');
+  } finally {
+    globalThis.document = previous;
+  }
 });

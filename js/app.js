@@ -42,7 +42,7 @@
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'cabinHeaters', 'cabinHeaters2', 'cabinCooling', 'cabinCooling2', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
-  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation', 'valeRolls', 'valeRocket']);
+  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation', 'valeRolls', 'valeRocket', 'valeGrenades']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -217,6 +217,15 @@
         renderer.focusFloor(C.FLOORS - 1, ev.x);
         canvas.scrollIntoView({ block: 'nearest' });
         $('canvas-hint').textContent = 'Incoming roof strike! Watch the roof, then help the injured tenants.';
+      }
+      if (ev.toiletValveFocus && !state.over) {
+        tenantFocus = null;
+        trackedCctv = null;
+        trackedCrew = null;
+        trackedElevator = null;
+        renderer.focusFloor(ev.floor, ev.x);
+        canvas.scrollIntoView({ block: 'nearest' });
+        $('canvas-hint').textContent = locale.t('The toilet valve is shaking a WC!');
       }
       if (ev.towerFallFocus && !state.over) {
         trackedCrew = null;
@@ -1346,26 +1355,28 @@
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
+      const valveTier = /^toiletValve[12]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
-      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || ['dumpAPoo', 'dumpAPee'].includes(key) || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
+      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || ['dumpAPoo', 'dumpAPee'].includes(key) || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier || !!valveTier;
       const patrolTraining = key === 'patrolSelfPreservation';
-      const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
+      const owned = valveTier ? (trainee?.toiletValve || 0) >= valveTier : pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : ['dumpAPoo', 'dumpAPee'].includes(key) ? trainee?.[key] :
         key === 'fireInstinct' ? trainee?.fireInstinct : key === 'vendingTraining' ? trainee?.vendingTraining : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
+      const prerequisiteLocked = valveTier ? !trainee?.dumpAPoo || !state.upgrades.canteenConnection || !state.upgrades.pooPotion || (trainee?.toiletValve || 0) < valveTier - 1 : pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
-      const valeLocked = ['valeRolls', 'valeRocket'].includes(key) && !state.valeUnlocked;
+      const valeLocked = ['valeRolls', 'valeRocket', 'valeGrenades'].includes(key) && !state.valeUnlocked;
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked ||
         valeLocked;
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
+      const requiredLabel = valveTier === 1 ? 'REQUIRES DUMP-A-POO, CANTEEN CONNECTION AND POO-TION' :
+        valveTier === 2 ? 'REQUIRES DUMP-A-POO, CANTEEN CONNECTION, POO-TION AND PREVIOUS TIER' : pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
         multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
         key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
@@ -2587,6 +2598,7 @@
     if (selectedPatrol.size && !bodyTarget && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
+    const valveClick = floor === C.TOILET_VALVE.floor && Math.abs(point.x - C.TOILET_VALVE.x) < 14;
     const temperaturePanelClick = (state.upgrades.cabinHeaters || state.upgrades.cabinCooling) &&
       floor === C.TEMPERATURE_PANEL.floor && Math.abs(point.x - C.TEMPERATURE_PANEL.x) < 14;
     const divineClick = floor === C.DIVINE_SWITCH.floor &&
@@ -2599,10 +2611,22 @@
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(temperaturePanelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(divineClick && c.id === selectedCrew) &&
+      !(valveClick && c.id === selectedCrew && c.toiletValve) &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
       c.floor === floor && Math.abs(c.x - point.x) < 9);
     const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
+    if (state.vale && state.upgrades.valeGrenades) {
+      const boss = state.incidents.find((inc) => inc.type === 'slimey' && inc.hp > 0 &&
+        inc.mode !== 'landing' && inc.floor === floor && Math.abs(inc.x - point.x) < 20);
+      const alien = (state.invasion?.aliens || []).find((a) => a.state === 'active' &&
+        !['peselosaurus', 'grumpol'].includes(a.type) && a.floor === floor && Math.abs(a.x - point.x) < 16);
+      const target = boss || alien;
+      if (target) actions.unshift({
+        label: locale.t('Marcus: throw grenade'),
+        run: () => { showToast(locale.t(sim.throwValeGrenade(state, boss ? 'incident' : 'alien', target.id).msg)); updateUi(); },
+      });
+    }
     actions.unshift(...bodySnatchOptions(bodyTarget));
     if (crew && !victim) actions.unshift({
       label: 'Select ' + crew.name,

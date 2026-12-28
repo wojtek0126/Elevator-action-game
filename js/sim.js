@@ -1002,6 +1002,7 @@
       valeUnlocked: false,
       valeCallDay: 0,
       vale: null,
+      valeGrenades: [],
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -1763,6 +1764,48 @@
   function toiletUsable(s, spot) {
     return !spot.lockedBy && !toiletJammed(s, spot.floor) &&
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor);
+  }
+
+  function toiletValveReady(s, c) {
+    return c.toiletValve > 0 && c.dumpAPoo && s.upgrades.canteenConnection && s.upgrades.pooPotion &&
+      !s.toiletValveSequence && !(s.toiletValveCooldown > 0) && !s.over && !s.won && !s.dayEnded;
+  }
+
+  function startToiletValve(s, c, selectedFloor) {
+    if (!toiletValveReady(s, c) || c.floor !== C.TOILET_VALVE.floor ||
+        Math.abs(c.x - C.TOILET_VALVE.x) > 16) return false;
+    const choices = toiletLocations(s).filter((spot) => toiletUsable(s, spot));
+    const spot = selectedFloor === null ? (choices.length ? pick(s, choices) : null) :
+      c.toiletValve >= 2 && choices.find((item) => item.floor === selectedFloor);
+    if (!spot) return false;
+    s.toiletValveSequence = { floor: spot.floor, remaining: C.TOILET_VALVE.seconds };
+    s.toiletValveCooldown = C.TOILET_VALVE.cooldown;
+    emit(s, 'alarm', 'The toilet valve is shaking a WC!', { floor: spot.floor, x: spot.x, toiletValveFocus: true });
+    return true;
+  }
+
+  function updateToiletValve(s, dt) {
+    if (s.toiletValveCooldown > 0) {
+      s.toiletValveCooldown = Math.max(0, s.toiletValveCooldown - dt);
+      if (s.toiletValveCooldown < 1e-7) delete s.toiletValveCooldown;
+    }
+    const sequence = s.toiletValveSequence;
+    if (!sequence) return;
+    const before = sequence.remaining;
+    sequence.remaining = Math.max(0, sequence.remaining - dt);
+    const spot = toiletLocations(s).find((item) => item.floor === sequence.floor);
+    if (before > 3 && sequence.remaining <= 3) {
+      emit(s, 'alarm', 'Shit door have stuck', { floor: spot.floor, x: spot.x });
+    }
+    if (sequence.remaining > 1e-7) return;
+    pooPotionToilet(s, spot.floor);
+    if (!toiletJammed(s, spot.floor)) addIncident(s, 'toiletjam', spot.floor, spot.x);
+    addIncident(s, 'mess', spot.floor, Math.max(6, spot.x - 16), { kind: 'poo burst', foul: true, seenPeople: [] });
+    s.joyTotal += C.TOILET_VALVE.joy;
+    s.stats.joyDay += C.TOILET_VALVE.joy;
+    unlockAchievement(s, 'event:toiletBlow');
+    emit(s, 'good', 'The toilet valve burst the WC: +1000 joy!', { floor: spot.floor, x: spot.x });
+    delete s.toiletValveSequence;
   }
 
   function queueBrawl(s, p, queue) {
@@ -9698,6 +9741,13 @@
       } else clearCrewGoal(c);
       return;
     }
+    if (g?.intent?.type === 'toiletValve') {
+      if (!startToiletValve(s, c, g.intent.floor)) {
+        emit(s, 'alarm', 'The toilet valve or selected WC is unavailable.');
+      }
+      clearCrewGoal(c);
+      return;
+    }
     if (g?.intent?.type === 'scorecarderShaft') {
       const target = s.people.find((p) => p.id === g.intent.id && p.scorecarder && p.state === 'knockedOut' &&
         !p.scorecarderShaft && !p.escortedBy && !policeHoldingPerson(s, p));
@@ -10806,6 +10856,17 @@
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
     }
+    if (c.toiletValve && floor === C.TOILET_VALVE.floor && Math.abs(x - C.TOILET_VALVE.x) < 14) {
+      const spots = toiletLocations(s).filter((spot) => toiletUsable(s, spot));
+      const ready = toiletValveReady(s, c);
+      out.push({ icon: '🚽', label: 'Toilet Blow: random WC' +
+        (s.toiletValveCooldown > 0 ? ' (cooldown ' + Math.ceil(s.toiletValveCooldown) + ' s)' : ''), floor, x: C.TOILET_VALVE.x,
+        intent: { type: 'toiletValve', floor: null }, useful: ready && spots.length > 0 });
+      if (c.toiletValve >= 2) for (const spot of spots) out.push({
+        icon: '🚽', label: 'Toilet Blow: WC ' + floorLabel(spot.floor), floor, x: C.TOILET_VALVE.x,
+        intent: { type: 'toiletValve', floor: spot.floor }, useful: ready,
+      });
+    }
     if ((s.upgrades.cabinHeaters || s.upgrades.cabinCooling) && c.role === 'technician' &&
         floor === C.TEMPERATURE_PANEL.floor && Math.abs(x - C.TEMPERATURE_PANEL.x) < 14) {
       out.push({ icon: '🌡️', label: 'Use cabin temperature panel', floor, x: C.TEMPERATURE_PANEL.x, intent: { type: 'temperaturePanel' }, useful: true });
@@ -10904,7 +10965,7 @@
         const personal = action.drink || action.eat || action.calm || action.selfHeal || action.drop ||
           action.torch !== undefined || action.intent?.type === 'staffShower';
         if (personal && c.id !== selectedId && c.id !== clickedCrewId) continue;
-        if (action.useful === false && !['pooPotion', 'staffShower'].includes(action.intent?.type)) continue;
+        if (action.useful === false && !['pooPotion', 'staffShower', 'toiletValve'].includes(action.intent?.type)) continue;
         if (['toilet', 'meal'].includes(action.intent?.type) && c.goal?.intent?.type === action.intent.type) continue;
         if (action.intent?.type === 'use' && action.intent.inc !== undefined &&
             s.incidents.some((inc) => inc.id === action.intent.inc && inc.hidden)) continue;
@@ -11148,6 +11209,16 @@
       c.task = null;
       return commandCrew(s, c.id, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, action.intent);
     }
+    if (action.intent?.type === 'toiletValve') {
+      const target = action.intent.floor;
+      if (!toiletValveReady(s, c) || !(target === null || c.toiletValve >= 2 &&
+          toiletLocations(s).some((spot) => spot.floor === target && toiletUsable(s, spot))) ||
+          !toiletLocations(s).some((spot) => toiletUsable(s, spot))) {
+        emit(s, 'alarm', 'The toilet valve or selected WC is unavailable.');
+        return false;
+      }
+      return commandCrew(s, c.id, C.TOILET_VALVE.floor, C.TOILET_VALVE.x, { type: 'toiletValve', floor: target });
+    }
     if (action.torch !== undefined) {
       if (action.torch && c.torch) return false;
       if (!action.torch && !c.torch) return false;
@@ -11271,7 +11342,7 @@
     catchAnimal: ['person'], calmNpc: ['kind', 'id'], collectCelebrityBag: ['id'],
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
-    litter: ['action', 'stage', 'progress'], enginePanel: [], temperaturePanel: [], divineReset: [],
+    litter: ['action', 'stage', 'progress'], enginePanel: [], temperaturePanel: [], divineReset: [], toiletValve: ['floor'],
     emergencyLights: [], sit: ['seat'], toilet: [], meal: [], sleep: [], hide: [], staffShower: [],
     reviveDaniel: ['kind', 'id', 'useKit'], reviveChildren: ['id'], heal: ['crew'],
     clean: ['elev'], maint: ['elev'],
@@ -11300,6 +11371,8 @@
           !C.REST_CHAIRS.some((seat) => seat.floor === value.floor && seat.x === value.x))) return false;
     }
     if (intent.type === 'litter' && (!['empty', 'clean'].includes(intent.action) || intent.stage !== 'travel' || intent.progress !== 0)) return false;
+    if (intent.type === 'toiletValve' && (action.floor !== C.TOILET_VALVE.floor || action.x !== C.TOILET_VALVE.x ||
+        intent.floor !== null && ![...C.TOILETS, ...C.EXTRA_TOILETS].some((spot) => spot.floor === intent.floor))) return false;
     if (intent.type === 'calmNpc' && !['person', 'ghost'].includes(intent.kind)) return false;
     if (intent.type === 'reviveDaniel' && (!['person', 'incident'].includes(intent.kind) || typeof intent.useKit !== 'boolean')) return false;
     return true;
@@ -12625,10 +12698,26 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
-    if (['valeRolls', 'valeRocket'].includes(key) && (!s.valeUnlocked || s.over || s.won || s.dayEnded))
+    if (['valeRolls', 'valeRocket', 'valeGrenades'].includes(key) && (!s.valeUnlocked || s.over || s.won || s.dayEnded))
       return { ok: false, msg: 'Marcus Vale training unlocks after his tower encounter.' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
+    if (key === 'toiletValve1' || key === 'toiletValve2') {
+      const c = s.crew.find((member) => member.id === crewId);
+      const tier = key === 'toiletValve1' ? 1 : 2;
+      if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded)
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      if (!c.dumpAPoo || !s.upgrades.canteenConnection || !s.upgrades.pooPotion)
+        return { ok: false, msg: 'Requires Dump-a-poo, Canteen Connection and Poo-tion.' };
+      if ((c.toiletValve || 0) >= tier) return { ok: false, msg: 'Already owned' };
+      if ((c.toiletValve || 0) !== tier - 1) return { ok: false, msg: 'Train the previous tier first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.toiletValve = tier;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
     if (key === 'vendingTraining') {
       const c = s.crew.find((member) => member.id === crewId);
       if (!c || c.role !== 'technician' || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded) {
@@ -13030,6 +13119,7 @@
 
   function endShift(s) {
     s.vale = null;
+    s.valeGrenades = [];
     if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
       s.roofScars = [];
@@ -14999,7 +15089,7 @@
     return true;
   }
 
-  function alienExplosion(s, floor, x, type, owner, carrier) {
+  function alienExplosion(s, floor, x, type, owner, carrier, source = 'Star Patrol') {
     const weapon = PATROL_WEAPONS[type];
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     for (const a of liveAliens(s)) {
@@ -15017,7 +15107,7 @@
       if (!['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
         a.x = clamp(a.x + a.ragDir * 12, 6, C.WORLD_W - 6);
       }
-      if (a.hp === 0) killAlien(s, a, 'was caught in a Star Patrol explosion', owner, type);
+      if (a.hp === 0) killAlien(s, a, 'was caught in a ' + source + ' explosion', owner, type);
     }
     {
       const inBlast = (actor) => actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
@@ -15045,7 +15135,7 @@
         c.blastRagT = 0.6;
         blastCasualty(s, floor, c.x, 'crew', false);
       }
-      for (const member of s.invasion.patrol?.members || []) {
+      for (const member of s.invasion?.patrol?.members || []) {
         if (!inBlast(member) || member.lift?.phase === 'riding' || member.aboard) continue;
         if (member.hp <= 0) continue;
         member.hp = Math.max(1, member.hp - weapon.damage);
@@ -16799,9 +16889,29 @@
     s.valeCallDay = s.day;
     s.vale = { id: s.nextId++, name: 'Marcus Vale', phase: 'active', bossVisit: !!slimeyBoss(s) || !s.slimeyDefeated,
       hp: 200, stamina: 200, floor: 0, x: 10, face: 1, stairsT: 0, fireT: 0, rocketT: 0,
-      duckT: 0, rollT: 0, rockets: [] };
+      duckT: 0, rollT: 0, grenadeT: 0, rockets: [] };
     emit(s, 'good', 'Marcus Vale has arrived at the lobby.', { floor: 0, x: 10 });
     return { ok: true, msg: 'Marcus Vale called: $1000.' };
+  }
+
+  function throwValeGrenade(s, kind, id) {
+    const m = s.vale;
+    const target = kind === 'incident' ? s.incidents.find((inc) =>
+      inc.id === id && inc.type === 'slimey' && inc.hp > 0 && inc.mode !== 'landing') :
+      kind === 'alien' ? liveAliens(s).find((alien) =>
+        alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
+        !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
+    const weapon = PATROL_WEAPONS.grenade;
+    if (s.over || s.won || s.dayEnded || !m || m.phase !== 'active' || m.hp <= 0 ||
+        !s.upgrades.valeGrenades || m.grenadeT > 0 || m.stamina < weapon.stamina ||
+        !target || target.floor !== m.floor || Math.abs(target.x - m.x) > weapon.range) {
+      return { ok: false, msg: 'Marcus cannot throw: check the upgrade, target, range, stamina and cooldown.' };
+    }
+    m.stamina -= weapon.stamina;
+    m.grenadeT = weapon.cooldown;
+    s.valeGrenades.push({ floor: m.floor, x: target.x, fromX: m.x, remaining: weapon.fuse });
+    emit(s, 'good', 'Marcus Vale threw a grenade.', { floor: m.floor, x: m.x });
+    return { ok: true, msg: 'Marcus Vale threw a grenade.' };
   }
 
   function updateMarcusVale(s, dt) {
@@ -16810,6 +16920,7 @@
     m.duckT = Math.max(0, m.duckT - dt);
     m.rollT = Math.max(0, m.rollT - dt);
     m.rocketT = Math.max(0, m.rocketT - dt);
+    m.grenadeT = Math.max(0, m.grenadeT - dt);
     for (const rocket of m.rockets.slice()) {
       rocket.remaining -= dt;
       if (rocket.remaining > 1e-7) continue;
@@ -16874,6 +16985,17 @@
   }
 
   function updateSlimey(s, dt, opts) {
+    for (const grenade of s.valeGrenades.slice()) {
+      grenade.remaining -= dt;
+      if (grenade.remaining > 1e-7) continue;
+      s.valeGrenades.splice(s.valeGrenades.indexOf(grenade), 1);
+      for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
+          inc.mode !== 'landing' && inc.floor === grenade.floor &&
+          Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
+        damageSlimey(s, boss, PATROL_WEAPONS.grenade.damage);
+      }
+      alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
+    }
     const scheduledDay = s.slimeyLastDay + 7;
     if (scheduledDay <= T.lastDay && scheduledDay <= s.day &&
         (scheduledDay < s.day || s.minutes >= T.shiftMinutes / 2) && !opts.noIncidents &&
@@ -17159,6 +17281,7 @@
     }
     for (const d of s.dispensers) if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - dt);
     updateCoffeeMachines(s, dt);
+    updateToiletValve(s, dt);
     updateWaste(s, dt);
     for (const c of s.crew) {
       for (const kind of Object.keys(c.abilityCooldowns)) c.abilityCooldowns[kind] = Math.max(0, c.abilityCooldowns[kind] - dt);
@@ -17358,6 +17481,8 @@
       s.valeUnlocked ??= !!s.towerEncounterTriggered && (s.day > 5 || !!s.towerEncounter?.outcome);
       s.valeCallDay ??= 0;
       s.vale ??= null;
+      s.valeGrenades ??= [];
+      if (object(s.vale)) s.vale.grenadeT ??= 0;
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
         a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
       const timer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
@@ -17365,7 +17490,7 @@
         Number.isInteger(s.vale.id) && s.vale.id > 0 && s.vale.id < s.nextId &&
         ['active', 'hiding', 'leaving'].includes(s.vale.phase) && typeof s.vale.bossVisit === 'boolean' &&
         timer(s.vale.hp, 200) && timer(s.vale.stamina, 200) &&
-        timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) &&
+        timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
         Number.isFinite(s.vale.fireT) && timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
         Array.isArray(s.vale.rockets) && s.vale.rockets.length <= 1 &&
         s.vale.rockets.every((r) => validPoint(r) && timer(r.remaining, 0.6) && r.remaining > 0 &&
@@ -17375,6 +17500,9 @@
           s.slimeyLastDay > s.day || s.slimeyLastDay % 7 !== 0 ||
           typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
           s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
+          !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
+          !s.valeGrenades.every((g) => validPoint(g) && Number.isFinite(g.fromX) &&
+            g.fromX >= 0 && g.fromX < C.WORLD_W && timer(g.remaining, 3) && g.remaining > 0) ||
           !Array.isArray(s.slimeyGrenades) || s.slimeyGrenades.length > 6 ||
           !s.slimeyGrenades.every((g) => validPoint(g) && Number.isInteger(g.id) && g.id > 0 &&
             g.id < s.nextId && timer(g.remaining, 3) && g.remaining > 0 &&
@@ -17797,6 +17925,10 @@
         c.fireInstinct === true && Number.isFinite(c.fireRefusalT) && c.fireRefusalT > 0 && c.fireRefusalT <= 3 &&
         ['You go first moron', 'You kidding me?'].includes(c.fireRefusal)) &&
       (c.dumpAPoo === undefined || typeof c.dumpAPoo === 'boolean') &&
+      (c.toiletValve === undefined || [1, 2].includes(c.toiletValve) && c.dumpAPoo === true) &&
+      (c.goal?.intent?.type !== 'toiletValve' || c.toiletValve > 0 &&
+        validQueuedAction({ floor: c.goal.floor, x: c.goal.x, intent: c.goal.intent }) &&
+        (c.goal.intent.floor === null || c.toiletValve === 2)) &&
       (c.dumpAPee === undefined || typeof c.dumpAPee === 'boolean') &&
       (c.dumpSitT === undefined || Number.isFinite(c.dumpSitT) && c.dumpSitT > 0 && c.dumpSitT <= 1.5) &&
       (c.lootLust === undefined || (c.role === 'manager' && typeof c.lootLust === 'boolean')) &&
@@ -18623,6 +18755,13 @@
         (s.invasion?.patrol?.members || []).every((m) => m.order?.type !== 'bodySnatch' || carriers.has(m.id));
     };
     if (!object(s) || (s.canteenSeatingVersion !== undefined && s.canteenSeatingVersion !== 1) ||
+        (s.toiletValveCooldown !== undefined && (!Number.isFinite(s.toiletValveCooldown) ||
+          s.toiletValveCooldown <= 0 || s.toiletValveCooldown > C.TOILET_VALVE.cooldown)) ||
+        (s.toiletValveSequence !== undefined && (!object(s.toiletValveSequence) ||
+          Object.keys(s.toiletValveSequence).length !== 2 ||
+          !Number.isFinite(s.toiletValveSequence.remaining) || s.toiletValveSequence.remaining <= 0 ||
+          s.toiletValveSequence.remaining > C.TOILET_VALVE.seconds ||
+          !toiletLocations(s).some((spot) => spot.floor === s.toiletValveSequence.floor))) ||
         (s.version !== 2 && s.version !== 3) || !validAmbulance() ||
         !validBodySnatches() ||
         !object(s.achievements) || !object(s.achievements.unlocked) ||
@@ -19032,7 +19171,7 @@
   }
 
   KOE.sim = {
-    callMarcusVale, returnSlimeyGrenade, slimeyMaxHp,
+    callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
     ACHIEVEMENTS, porkShaftFloor, incidentName,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,

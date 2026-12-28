@@ -154,7 +154,8 @@ async function exerciseUi() {
   click(cards()[0]);
   check(cards()[1].textContent.includes('LV 2') && cards()[1].textContent.includes('8/15 XP'), 'cumulative XP progress');
   click(cards()[1].querySelector('.crew-icon'));
-  check(document.querySelector('#special-forces-upgrade-list').children.length === 9, 'special forces upgrades');
+  check(document.querySelector('#special-forces-upgrade-list').textContent.includes('Patrol Minigun') &&
+    document.querySelector('#special-forces-upgrade-list').textContent.includes('Marcus Vale: Grenades'), 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
   click(cards()[1].querySelector('.crew-icon'), 0);
   const training = [...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
@@ -869,6 +870,36 @@ async function exerciseFireHeroUi() {
   check(KOE.locale.t('Burning casualty') !== 'Burning casualty', 'missing Polish casualty label');
 }
 
+async function exerciseToiletValveUi() {
+  const { state, renderer } = window.fixture;
+  const worker = state.crew.find((c) => c.role === 'manager');
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  Object.assign(state.upgrades, { canteenConnection: true, pooPotion: true });
+  Object.assign(worker, { state: 'idle', floor: -1, x: KOE.config.TOILET_VALVE.x, dumpAPoo: true, goal: null });
+  document.querySelector('[data-crew-focus="crew-' + worker.id + '"]').click();
+  const row = (tier) => [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((node) => node.querySelector('strong').textContent.endsWith('Toilet Blow Valve ' + tier));
+  check(!row('I').querySelector('button').disabled, 'tier I should be available');
+  check(row('II').querySelector('button').disabled, 'tier II should require tier I');
+  row('I').querySelector('button').click();
+  row('II').querySelector('button').click();
+  check(worker.toiletValve === 2, 'tier training failed');
+  renderer.focusFloor(-1, KOE.config.TOILET_VALVE.x);
+  const point = renderer.worldToScreen(KOE.config.TOILET_VALVE.x + 9, renderer.feetY(-1) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  const button = [...document.querySelectorAll('#context-menu button')]
+    .find((node) => node.textContent.includes('Toilet Blow: WC 4'));
+  check(button && !button.disabled, 'specific WC action missing');
+  button.click();
+  check(worker.goal?.intent?.type === 'toiletValve' && worker.goal.intent.floor === 4, 'valve order not issued');
+  window.fixture.advance(state, 0.1, { noPeople: true, noIncidents: true });
+  check(state.toiletValveSequence?.floor === 4, 'valve did not start');
+  window.fixture.frame(performance.now());
+  check(document.querySelector('#canvas-hint').textContent.includes('shaking a WC'), 'camera focus notification missing');
+}
+
 async function exerciseSlimeyControls() {
   const { state, renderer } = window.fixture;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -888,7 +919,19 @@ async function exerciseSlimeyControls() {
   const member = state.invasion.patrol.members[0];
   Object.assign(member, { floor: 4, x: 180 });
   state.slimeyGrenades.push({ id: state.nextId++, floor: 4, x: 180, remaining: 3 });
+  check(KOE.sim.buyUpgrade(state, 'valeGrenades').ok, 'Vale grenade upgrade unavailable');
+  Object.assign(state.vale, { floor: 4, x: 160, phase: 'active' });
   selectManager();
+  renderer.focusFloor(4, 200);
+  const point = renderer.worldToScreen(boss.x, renderer.feetY(boss.floor) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  const throwButton = [...document.querySelectorAll('#context-menu button')]
+    .find((button) => button.textContent === 'Marcus: throw grenade');
+  check(throwButton, 'Vale grenade target action missing');
+  throwButton.click();
+  check(state.valeGrenades.length === 1, 'Vale grenade order was not issued');
   const card = document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
   const returnButton = card.querySelector('[data-act="returnPoo"]');
   check(returnButton, 'no grenade return action within reach');
@@ -1972,4 +2015,8 @@ test('mobile double-taps issue crew and patrol commands without breaking single 
 
 test('Android Fire Hero UI trains individuals, targets fire and shows Patrol defaults', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseFireHeroUi, 'fireHeroUi', '412,915');
+});
+
+test('Toilet Blow valve can be trained and targeted through the UI', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseToiletValveUi, 'toiletValveUi');
 });
