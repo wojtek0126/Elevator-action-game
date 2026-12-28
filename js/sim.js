@@ -8,6 +8,10 @@
   const T = C.TUNING;
   const tripFloorCache = new Map();
   const ALIEN_NAMES = { curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' };
+  const UNIQUE_GHOSTS = {
+    bum: 'Bum ghost', santa: 'Santa ghost', blobfish: 'Blobfish ghost', dick: 'Dick ghost',
+    celebrity: 'Celebrity ghost', daniel: 'Daniel S. ghost', slimey: 'Slimey ghost',
+  };
   function incidentName(inc) {
     if (inc.type !== 'corpse') return C.INCIDENTS[inc.type].name;
     if (inc.sceneVictim && Object.values(ALIEN_NAMES).includes(inc.victim)) return 'Deceased alien';
@@ -66,6 +70,8 @@
     { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
     { id: 'catch:ghost', group: 'Milestones', label: 'Catch a ghost', reward: 100 },
     { id: 'catch:highGhost', group: 'Milestones', label: 'Catch a tier 3 or 4 ghost', reward: 500 },
+    ...Object.entries(UNIQUE_GHOSTS).map(([key, name]) =>
+      ({ id: 'ghost:' + key, group: 'Ghosts', label: 'Spot ' + name, reward: 100 })),
     ...['dog', 'chicken', 'duck', 'goose', 'reindeer', 'cat'].map((key) => ({ id: 'catch:' + key, group: 'Milestones', label: C.PERSON_KINDS[key]?.name || C.INCIDENTS[key].name, reward: 50, action: 'Catch' })),
     { id: 'toilet:1', group: 'Milestones', label: 'Clean a toilet', reward: 50 },
     { id: 'toilet:10', group: 'Milestones', label: 'Clean 10 toilets', reward: 100 },
@@ -137,7 +143,7 @@
       worker.state = 'idle';
       worker.mealRemaining = 0;
       worker.stains = { ...(worker.stains || {}), poo: true };
-      startBodilyAnimation(worker, 'poo');
+      startPooPotionAnimation(worker);
       startCrewShower(s, worker);
       s.joyTotal += 250;
       s.stats.joyDay += 250;
@@ -152,7 +158,7 @@
       alien.grumpol.t = 0;
       alien.grumpol.target = null;
       alien.stains = { ...(alien.stains || {}), poo: true };
-      startBodilyAnimation(alien, 'poo');
+      startPooPotionAnimation(alien);
       delete alien.canteenSeat;
       emit(s, 'alarm', 'Grumpol rushes back to the rocket!', { floor: alien.floor, x: alien.x });
       return { ok: true, msg: 'Poo-tion activated on Grumpol.' };
@@ -165,7 +171,7 @@
         visitor.pesel.poo = true;
         visitor.pesel.t = 0;
         visitor.stains = { ...(visitor.stains || {}), poo: true };
-        startBodilyAnimation(visitor, 'poo');
+        startPooPotionAnimation(visitor);
         delete visitor.canteenSeat;
       }
       emit(s, 'alarm', 'The Peselosaurus pair rushes back to their rocket!', { floor: alien.floor, x: alien.x });
@@ -176,7 +182,7 @@
       alien.alienMeal.phase = 'waiting';
       alien.alienMeal.timer = 0;
       alien.stains = { ...(alien.stains || {}), poo: true };
-      startBodilyAnimation(alien, 'poo');
+      startPooPotionAnimation(alien);
       const shower = s.showers.slice().sort((a, b) => Math.abs(a.floor - alien.floor) - Math.abs(b.floor - alien.floor))[0];
       alien.showerVisit = { phase: 'travel', floor: shower.floor, order: null, timer: 0 };
       s.joyTotal += 250;
@@ -191,7 +197,7 @@
       inc.bumShower.timer = 0;
       inc.bumShower.pooed = true;
       inc.stains = { ...(inc.stains || {}), poo: true };
-      startBodilyAnimation(inc, 'poo');
+      startPooPotionAnimation(inc);
       s.joyTotal += 250;
       s.stats.joyDay += 250;
       emit(s, 'alarm', 'The bum runs to the shower after the Poo-tion!', { floor: inc.floor, x: inc.x });
@@ -206,6 +212,7 @@
         person.scorecarderPotion = { phase: 'toilet', burst: rnd(s) < 0.25, trailT: 0 };
         person.dining.toilet = target.floor;
         diningTrip(s, person, 'toilet', target.floor);
+        startPooPotionAnimation(person);
         if (person.scorecarderPotion.burst) pooPotionMess(s, person, 'poo burst');
         s.joyTotal += 250;
         s.stats.joyDay += 250;
@@ -217,7 +224,7 @@
       person.dest = returnDest;
       person.state = 'walkOut';
       person.stains = { ...(person.stains || {}), poo: true };
-      startBodilyAnimation(person, 'poo');
+      startPooPotionAnimation(person);
       if (rnd(s) < 0.25) visitorAccident(s, person, 'poo', 'Poo-tion');
       startNPCWash(s, person);
       s.joyTotal += 250;
@@ -232,6 +239,7 @@
       return { ok: false, msg: 'Poo-tion only works on an available NPC while they are eating.' };
     }
     const target = pooPotionTarget(s, inc);
+    startPooPotionAnimation(inc);
     Object.assign(inc, {
       pooPotion: { phase: target.phase, targetFloor: target.floor, targetX: target.x, timer: 0,
         burst: rnd(s) < 0.25, trailT: 0 },
@@ -2071,7 +2079,16 @@
     person.bodilyT = T.bodilyAnimationSeconds;
   }
 
+  function startPooPotionAnimation(person) {
+    person.pooPotionBurstT = T.pooPotionBurstSeconds;
+    startBodilyAnimation(person, 'poo');
+  }
+
   function updateBodilyAnimation(person, dt) {
+    if (person.pooPotionBurstT > 0) {
+      person.pooPotionBurstT = Math.max(0, person.pooPotionBurstT - dt);
+      if (person.pooPotionBurstT < 1e-7) delete person.pooPotionBurstT;
+    }
     if (!(person.bodilyT > 0)) return;
     person.bodilyT = Math.max(0, person.bodilyT - dt);
     if (person.bodilyT < 1e-7) {
@@ -4085,6 +4102,9 @@
     }
     if (inc.timer && (type === 'intruder' || type === 'shadow') && s.upgrades.cctv) inc.timer *= 1.5;
     s.incidents.push(inc);
+    if (type === 'ghost' && Object.hasOwn(UNIQUE_GHOSTS, inc.identity)) {
+      unlockAchievement(s, 'ghost:' + inc.identity);
+    }
     if (type === 'slimey') {
       const ghost = addIncident(s, 'ghost', floor, x, {
         tier: 4, identity: 'slimey', haunting: false, slimeyGooGhost: true,
@@ -17897,9 +17917,12 @@
     const validStainContacts = (a) => a.stainContacts === undefined || validStainContactList(a.stainContacts);
     const validStains = (stains) => stains === undefined || (object(stains) &&
       Object.keys(stains).length > 0 && Object.keys(stains).every((key) => ['pee', 'vomit', 'poo'].includes(key) && stains[key] === true));
-    const validBodilyAnimation = (a) => a.bodilyT === undefined ? a.bodilyKind === undefined :
-      Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
-      ['pee', 'poo', 'vomit'].includes(a.bodilyKind);
+    const validBodilyAnimation = (a) => (a.pooPotionBurstT === undefined ||
+      Number.isFinite(a.pooPotionBurstT) && a.pooPotionBurstT > 0 &&
+      a.pooPotionBurstT <= T.pooPotionBurstSeconds) &&
+      (a.bodilyT === undefined ? a.bodilyKind === undefined :
+        Number.isFinite(a.bodilyT) && a.bodilyT > 0 && a.bodilyT <= T.bodilyAnimationSeconds &&
+        ['pee', 'poo', 'vomit'].includes(a.bodilyKind));
     const expectedStaff = createStaffRoster();
     const validStaff = Array.isArray(s.staff) && s.staff.length === expectedStaff.length &&
       s.staff.every((member, index) => object(member) &&

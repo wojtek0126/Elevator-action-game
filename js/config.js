@@ -605,6 +605,7 @@
     harasserCabPeeRate: 0.004,
     vomitAnimationSeconds: 0.8,
     bodilyAnimationSeconds: 1.5,
+    pooPotionBurstSeconds: 1.2,
     furnitureThrowSeconds: 12,
     furnitureFlightSeconds: 2,
     furnitureHitChance: 0.3,

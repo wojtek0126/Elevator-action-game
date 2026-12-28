@@ -6,6 +6,30 @@ require('../js/locale.js');
 const { sim, config, locale } = globalThis.KOE;
 const advance = (s, seconds) => sim.advance(s, seconds, { noPeople: true, noIncidents: true });
 
+test('unique ghost sightings unlock once and persist, but generic ghosts do not', () => {
+  const s = sim.createState(20);
+  s.day = 7;
+  s.slimeyTriggered = true;
+  sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  assert.equal(s.achievements.unlocked['ghost:bum'], undefined);
+  for (const [identity, tier] of [['bum', 3], ['santa', 4], ['blobfish', 2], ['dick', 2],
+    ['celebrity', 4], ['daniel', 3]]) {
+    sim.addIncident(s, 'ghost', 4, 200, { tier, identity });
+    assert.equal(s.achievements.unlocked['ghost:' + identity], true);
+  }
+  sim.addIncident(s, 'slimey', 4, 200);
+  assert.equal(s.achievements.unlocked['ghost:slimey'], true);
+  const money = s.money;
+  sim.addIncident(s, 'ghost', 4, 200, { tier: 3, identity: 'bum' });
+  assert.equal(s.money, money);
+  assert.deepEqual(sim.deserialize(sim.serialize(s)).achievements, s.achievements);
+  locale.setLanguage('pl');
+  try {
+    assert.equal(locale.t('Spot Slimey ghost'), 'Zauważ ducha Oślizga');
+    assert.match(locale.achievementDescription(sim.ACHIEVEMENTS.find((item) => item.id === 'ghost:slimey')), /duch/);
+  } finally { locale.setLanguage('en'); }
+});
+
 test('Polish alien achievement labels translate spotting and defeating, including future species', () => {
   locale.setLanguage('pl');
   try {

@@ -1,8 +1,9 @@
 # Dining, Poo-tion and showers: continuation
 
-This feature is **incomplete**. Do not treat this document as a description of
-currently implemented behavior. The implemented visitor schedule and existing
-Poo-tion are documented in README.md.
+The web implementation is present on `main`; README.md documents its player
+behavior. This file records integration details and balancing decisions for
+follow-up changes. The brown Poo-tion burst and drip animation is part of the
+saved actor state and fades without changing the existing bodily-fluid effects.
 
 ## Confirmed requirements
 
@@ -57,7 +58,8 @@ Poo-tion are documented in README.md.
   roaming; scripted hostage, card and invasion scenes retain their priority.
 - Canteen Connection enables staff favors; Poo-tion is a separate $150
   improvement requiring it and an installed shower. Old saves with Canteen
-  Connection retain Poo-tion access.
+  Connection retain Poo-tion access. Activation grants 250 joy, a short brown
+  burst and trailing drips; the visual timer survives saving and loading.
 - `js/sim.js`: visitor schedule and `updateHarasserRoutine` handle Blobfish and
   Dick; `updateSanta` handles Santa's meals and Poo-tion; person dining, crew
   meals and alien behaviors are separate state machines. The existing action
@@ -65,5 +67,12 @@ Poo-tion are documented in README.md.
   seated passengers. Extend actor lifecycles without bypassing interruption rules.
 - `js/render.js`: diners, crew, aliens, harassers and Santa have sitting
   support; showers and Santa's WC have their own animations.
-- Decide and document balanced prices, random probabilities, repair behavior,
-  and unavailable-shower fallback while preserving the confirmed requirements.
+- Balance and fallback decisions: Canteen Connection costs $900, Poo-tion $150,
+  and each shower $600. Eligible ordinary passenger detours occur 18% of the
+  time during meal windows; shower jams occur on 10% of completed uses; meals
+  last 15–60 game minutes. A finished shower is required before Poo-tion can be
+  activated. Busy or jammed showers use FIFO queues; technicians repair jams
+  and janitors clean shower dirt. Ordinary NPCs without a shower wash at a WC.
+  If all WCs are unavailable, Santa waits; other Poo-tioned harassers use the
+  nearest bin. Stained aliens and staff with a shower visit wait for an
+  available cabin.

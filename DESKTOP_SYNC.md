@@ -126,7 +126,8 @@ The latest requested design supersedes earlier conflicting details:
   after 30 seconds with 1 HP unless finished. The requested shaft drop and
   Dump-a-poo/pee actions must work with this state. The finale awards substantial
   money and joy and reduces SHP by 70%; exact unspecified rewards need
-  balancing. Add saga achievements and retain the established character
+  balancing. Add achievements when Bastard ghosts and Ditrich Voss's ghost
+  spawn, and achievements for the Bastards and Ditrich themselves. Retain the established character
   appearance, helicopter and focused cinematic effects.
 - Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker

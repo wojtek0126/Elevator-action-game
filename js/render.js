@@ -917,6 +917,20 @@
     }
   }
 
+  function drawPooPotionBurst(ctx, x, y, remaining, t, id) {
+    const age = C.TUNING.pooPotionBurstSeconds - remaining;
+    const radius = 2 + age * 7;
+    const phase = Math.floor(t * 12 + id) % 2;
+    const colors = ['#70442a', '#a16a38', '#d2a15c'];
+    for (let drop = 0; drop < 8; drop++) {
+      const angle = drop * Math.PI / 4 + phase * 0.12;
+      const dx = Math.round(Math.cos(angle) * radius);
+      const dy = Math.round(Math.sin(angle) * radius * 0.7);
+      px(ctx, x + dx, y - 10 + dy, drop % 3 === phase ? 2 : 1, 2, colors[drop % colors.length]);
+    }
+    px(ctx, x - 2, y - 12, 4, 3, colors[phase]);
+  }
+
   function drawBodilyPose(ctx, x, y, active, draw) {
     if (!active) return draw();
     ctx.save();
@@ -1272,6 +1286,7 @@
       px(ctx, c.x + 5, headY + Math.floor(t * 6) % 3, 1, 2, '#69c5ed');
     }
     if (c.bodilyT > 0) drawBodilyAction(ctx, c.x, y, c.face || 1, c.bodilyKind, t, false);
+    if (c.pooPotionBurstT > 0) drawPooPotionBurst(ctx, c.x, y, c.pooPotionBurstT, t, c.id);
     if (c.burned) drawBurningPerson(ctx, c.x, y, t);
     const x = Math.round(c.x);
     const f = c.face || 1;
@@ -2489,6 +2504,9 @@
             inc.type !== 'disruptor' && inc.lift?.phase !== 'riding') {
           drawBodilyAction(w, inc.x, feetY(inc.floor), inc.face || 1, inc.bodilyKind, t, false);
         }
+        if (inc.pooPotionBurstT > 0 && inc.lift?.phase !== 'riding') {
+          drawPooPotionBurst(w, inc.x, feetY(inc.floor), inc.pooPotionBurstT, t, inc.id);
+        }
         if (inc.stains?.poo && inc.lift?.phase !== 'riding') {
           const drip = Math.floor(t * 7 + inc.id) % 8;
           px(w, inc.x + 3, feetY(inc.floor) - 8 + drip, 1, 2, '#6d4c41');
@@ -2656,6 +2674,9 @@
         }
         if (p.bodilyT > 0 && p.state !== 'knockedOut') {
           drawBodilyAction(w, p.x, feetY(pf), p.face || 1, p.bodilyKind, t, !!C.PERSON_KINDS[p.kind]?.animal);
+        }
+        if (p.pooPotionBurstT > 0 && p.state !== 'knockedOut') {
+          drawPooPotionBurst(w, p.x, feetY(pf), p.pooPotionBurstT, t, p.id);
         }
         if (p.stains?.poo) {
           px(w, p.x + 2, feetY(pf) - 5 + Math.floor(t * 5) % 4, 2, 2, '#795239');
@@ -3296,6 +3317,7 @@
         px(g, a.x + 2, fy + 1 + Math.floor(t * 5) % 4, 1, 2, '#795239');
       }
       if (a.bodilyT > 0) drawBodilyAction(g, a.x, fy, a.face || 1, a.bodilyKind, t, false);
+      if (a.pooPotionBurstT > 0) drawPooPotionBurst(g, a.x, fy, a.pooPotionBurstT, t, a.id);
       if (a.dynamite) drawAttachedDynamite(g, a, t);
     }
 

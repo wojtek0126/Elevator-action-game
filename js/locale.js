@@ -500,6 +500,14 @@
     'Spot Doodlosaur': 'Zauważ Doodlosaurusa',
     'Spot Perveesaurus': 'Zauważ Perveesaurusa',
     'Spot Suckodoodler': 'Zauważ ścierwiouja',
+    'Ghosts': 'Duchy',
+    'Spot Bum ghost': 'Zauważ ducha bezdomnego',
+    'Spot Santa ghost': 'Zauważ ducha Mikołaja',
+    'Spot Blobfish ghost': 'Zauważ ducha Ryby glut',
+    'Spot Dick ghost': 'Zauważ ducha Dicka',
+    'Spot Celebrity ghost': 'Zauważ ducha celebryty',
+    'Spot Daniel S. ghost': 'Zauważ ducha Daniela S.',
+    'Spot Slimey ghost': 'Zauważ ducha Oślizga',
     'Spot': 'Zauważ',
     'Defeat Curvinox': 'Pokonaj Curvinoxa',
     'Defeat Scoorvol': 'Pokonaj Scoorvola',
@@ -2025,6 +2033,9 @@
     const [group, key] = achievement.id.split(':');
     const choose = (en, polish) => language === 'pl' ? polish : en;
     const name = t(achievement.label);
+    if (group === 'ghost') return choose(
+      'A ' + name.replace(/^Spot /, '') + ' must spawn. Capturing it is not required.',
+      'Musi pojawić się odpowiedni wyjątkowy duch. Schwytanie go nie jest wymagane.');
     if (group === 'roach') return key === 'clear' ? choose(
       'Have Bug Patrol finish spraying one infested elevator or floor tile. Calling the service alone is not enough.',
       'Patrol robali musi ukończyć oprysk jednej zarażonej windy lub pola. Samo wezwanie nie wystarczy.') : choose(

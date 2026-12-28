@@ -110,9 +110,15 @@ test('Poo-tion targets only an eating harasser and preserves its route', () => {
     assert.equal(s.joyTotal, joy + 250);
     assert.equal(s.stats.joyDay, 250);
     assert.equal(harasser.pooPotion.phase, 'toilet');
+    assert.equal(harasser.pooPotionBurstT, config.TUNING.pooPotionBurstSeconds);
+    assert.equal(harasser.bodilyKind, 'poo');
     assert.equal(harasser.routine, 'done');
     const restored = sim.deserialize(sim.serialize(s));
     assert.deepEqual(restored.incidents.find((item) => item.id === harasser.id).pooPotion, harasser.pooPotion);
+    assert.equal(restored.incidents.find((item) => item.id === harasser.id).pooPotionBurstT,
+      config.TUNING.pooPotionBurstSeconds);
+    advance(restored, config.TUNING.pooPotionBurstSeconds + 0.1);
+    assert.equal(restored.incidents.find((item) => item.id === harasser.id).pooPotionBurstT, undefined);
     for (let i = 0; i < 700 && harasser.pooPotion.phase !== 'shake'; i++) advance(s, 0.1);
     assert.equal(harasser.pooPotion.phase, 'shake');
     const savedShake = sim.deserialize(sim.serialize(s));
@@ -182,6 +188,7 @@ test('ordinary diners can be Poo-tioned only while eating and head to the instal
   assert.equal(activate(s, manager, p), true);
   assert.equal(s.joyTotal, before + 250);
   assert.equal(p.stains.poo, true);
+  assert.equal(p.pooPotionBurstT, config.TUNING.pooPotionBurstSeconds);
   assert.equal(p.dining.phase, 'shower');
   assert.equal(p.dining.shower, 10);
   assert.equal(p.dining.returnDest, 8);
@@ -265,6 +272,7 @@ test('aliens randomly dine seated, can be Poo-tioned and use the shared shower',
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   assert.equal(activate(s, manager, alien), true);
   assert.equal(alien.stains.poo, true);
+  assert.equal(alien.pooPotionBurstT, config.TUNING.pooPotionBurstSeconds);
   assert.equal(alien.showerVisit.phase, 'travel');
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   for (let i = 0; i < 3000 && alien.showerVisit; i++) advance(s, 0.1);
