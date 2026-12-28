@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 require('../js/config.js');
 require('../js/sim.js');
@@ -13,6 +15,22 @@ function arrive(seed = 731) {
   sim.step(state, 0.5, { noPeople: true });
   return state;
 }
+
+test('the shift-21 starter save starts with $30,000 and schedules the correct wave', () => {
+  const file = path.join(__dirname, '../saves/king-of-elevators-shift-21-30000.json');
+  const state = sim.deserialize(fs.readFileSync(file, 'utf8'));
+  assert.equal(state.day, 21);
+  assert.equal(state.minutes, 0);
+  assert.equal(state.money, 30000);
+  assert.equal(state.bastardWave.phase, 'complete');
+  assert.equal(state.bastardWave.day, 13);
+  assert.equal(state.slimeyLastDay, 14);
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  assert.equal(state.incidents.filter((inc) => inc.type === 'bastard').length, 6);
+  assert.equal(state.incidents.filter((inc) => inc.type === 'slimey').length, 0);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
 
 test('seven named Bastards arrive at 07:00 with the configured weapons and rappel dialogue', () => {
   const state = arrive();
