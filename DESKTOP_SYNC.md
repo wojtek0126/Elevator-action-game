@@ -173,9 +173,9 @@ staff member and uses the valve with tier-based toilet selection.
   and finish the shift once, without repeatedly running dawn effects. Check
   `endShift`, `nextDay`, the final campaign day and existing game-over rules.
 - The game clock advances by `T.gameMinutesPerSecond` per simulation second;
-  animation and cooldown timers often use simulation seconds. Confirm whether
-  the requested three-minute floor wait means game or real time before fixing
-  that conversion. Trigger 08:00 using the existing clock convention, not a
+  animation and cooldown timers often use simulation seconds. The requested
+  three-minute wait on each floor uses **in-game time**. Trigger 08:00 using
+  the existing clock convention, not a
   presumed absolute minute. Decide separately how save/load and time skips
   handle arrivals so each wave appears at most once.
 - Saves have explicit validation and legacy migration. Define and validate
