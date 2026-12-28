@@ -26,6 +26,83 @@ test('seven named Bastards arrive at 07:00 with the configured weapons and rappe
   assert.deepEqual(sim.deserialize(sim.serialize(state)).bastardWave, state.bastardWave);
 });
 
+test('shift 21 spawns four blue shotgun and two red machine-gun Bastards once', () => {
+  let state = sim.createState(730);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+  assert.equal(bastards.length, 6);
+  assert.deepEqual(bastards.map((inc) => inc.hp), [250, 250, 250, 250, 300, 300]);
+  assert.deepEqual(bastards.map((inc) => inc.bastard.weapon),
+    ['shotgun', 'shotgun', 'shotgun', 'shotgun', 'machinegun', 'machinegun']);
+  state = sim.deserialize(sim.serialize(state));
+  sim.step(state, 0, { noPeople: true });
+  assert.equal(state.incidents.filter((inc) => inc.type === 'bastard').length, 6);
+});
+
+test('a shift-21 Bastard produces a tier-two Slimey-style ghost after being killed', () => {
+  let state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  state.upgrades.starPatrol = true;
+  state.money = 100000;
+  sim.step(state, 0, { noPeople: true });
+  assert.equal(sim.callStarPatrol(state, state.crew[0].id).ok, true);
+  const captain = state.invasion.patrol.members[0];
+  state.invasion.patrol.phase = 'hunt';
+  Object.assign(captain, { floor: 29, x: 200 });
+  const target = state.incidents.find((inc) => inc.type === 'bastard');
+  Object.assign(target, { floor: 29, x: 210, hp: 1 });
+  Object.assign(target.bastard, { phase: 'floorWait', shotT: 3, waitT: 60, roamX: 210 });
+  state.bastardWave.phase = 'active';
+  assert.ok(sim.patrolCommand(state, captain.id, { type: 'npcShoot', kind: 'incident', target: target.id }).ok);
+  for (let i = 0; i < 200 && state.incidents.includes(target); i++) {
+    sim.advance(state, 0.1, { noPeople: true, noIncidents: true });
+  }
+  assert.ok(!state.incidents.includes(target));
+  const casualty = state.casualties.find((entry) => entry.actorId === target.id);
+  assert.equal(casualty.identity, 'bastard2');
+  assert.equal(casualty.tier, 2);
+  state = sim.deserialize(sim.serialize(state));
+  state.minutes = 18 * 60;
+  sim.shitHappens(state, 1000, 'test');
+  sim.step(state, 0.05, { noPeople: true });
+  const ghost = state.incidents.find((inc) => inc.id === state.casualties.find((entry) => entry.actorId === target.id).ghostId);
+  assert.ok(ghost?.slimeyGooGhost);
+  assert.equal(ghost.attackKind, 'slimeyGoo');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
+
+test('a shift-21 machine-gunner fires five 5-HP shots per second with Patrol accuracy', () => {
+  const state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  const gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'machinegun');
+  state.incidents = [gunner];
+  state.people = [];
+  state.crew.forEach((c) => { c.state = 'hidden'; });
+  const victim = state.crew[0];
+  Object.assign(victim, { state: 'idle', floor: -1, x: 200, hp: 10000 });
+  Object.assign(gunner, { floor: -1, x: 210 });
+  Object.assign(gunner.bastard, { phase: 'roam', shotT: 0, roamT: 8, roamX: 210 });
+  state.bastardWave.phase = 'active';
+  state.events = [];
+  const previous = C.BASTARD_WAVE.machinegun.hitChance;
+  try {
+    C.BASTARD_WAVE.machinegun.hitChance = 1;
+    for (let i = 0; i < 200; i++) {
+      Object.assign(victim, { state: 'idle', floor: -1, x: 200 });
+      sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+    }
+  } finally { C.BASTARD_WAVE.machinegun.hitChance = previous; }
+  const shots = state.events.filter((event) => event.sfx === 'gunfire').length;
+  assert.ok(shots >= 49 && shots <= 51);
+  assert.equal(10000 - victim.hp, shots * C.TUNING.patrolDamage);
+  assert.equal(previous, C.TUNING.patrolHitChance);
+});
+
 test('Bastards hold the roof for three minutes, descend and use a WC in groups of one or two', () => {
   const state = arrive(732);
   sim.advance(state, C.BASTARD_WAVE.rappelSeconds + 0.2, { noPeople: true, noIncidents: true });

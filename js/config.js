@@ -688,6 +688,7 @@
     stairsSecondsPerFloor: 2,
     pistol: { hp: 200, damage: 6, hitChance: 0.3, fireInterval: 1.2, range: 170 },
     shotgun: { hp: 250, damage: 15, hitChance: 0.3, fireInterval: 3, range: 48 },
+    machinegun: { hp: 300, damage: 5, hitChance: 0.3, fireInterval: 0.2, range: 170 },
     headshotChance: 0.05,
     toiletInterval: 45,
     toiletUseSeconds: 12,
@@ -699,6 +700,16 @@
       { name: 'Lord Side-Eye', weapon: 'pistol', look: 'lordSideEye' },
       { name: 'Duke Boomboom', weapon: 'shotgun', look: 'dukeBoomboom' },
       { name: 'Baron Blunderbuss', weapon: 'shotgun', look: 'baronBlunderbuss' },
+    ],
+    secondDay: 21,
+    secondArrivalMinute: 120,
+    secondMembers: [
+      { name: 'Blue Uniform: Orlov', weapon: 'shotgun', look: 'blue' },
+      { name: 'Blue Uniform: Sarek', weapon: 'shotgun', look: 'blue' },
+      { name: 'Blue Uniform: Jarek', weapon: 'shotgun', look: 'blue' },
+      { name: 'Blue Uniform: Miro', weapon: 'shotgun', look: 'blue' },
+      { name: 'Red Uniform: Koval', weapon: 'machinegun', look: 'red' },
+      { name: 'Red Uniform: Draz', weapon: 'machinegun', look: 'red' },
     ],
   };
 

@@ -3,6 +3,16 @@ const assert = require('node:assert/strict');
 require('../js/locale.js');
 const { locale } = globalThis.KOE;
 
+test('Polish shift-21 messages translate the roster, weapon and named blast victim', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('machinegun'), 'karabin maszynowy');
+  assert.match(locale.t('A black helicopter lands on the roof. Six blue and red Bastards rappel into the tower!'),
+    /Sześciu Drabów/);
+  assert.equal(locale.t('Koval is blasted out unconscious and covered in poo!'),
+    'Koval zostaje wyrzucony nieprzytomny i pokryty kupą!');
+  locale.setLanguage('en');
+});
+
 test('Polish event translations preserve names, money, severity and actionable emergency instructions', () => {
   locale.setLanguage('pl');
   const fine = locale.t('💢 Janusz is FURIOUS about the trip! Fined $125 and -150 joy.');

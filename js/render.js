@@ -4395,7 +4395,8 @@
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.type === 'bastard') {
-        const colors = [
+        const colors = inc.bastard.wave === 2 ?
+          [inc.bastard.weapon === 'shotgun' ? '#285fa5' : '#9d2533', '#263449', '#28201d'] : [
           ['#673b68', '#34263a', '#d2a37d'],
           ['#483552', '#20242d', '#a9795c'],
           ['#69735a', '#283630', '#d5a77e'],
@@ -4410,26 +4411,43 @@
           y -= Math.round(Math.min(1, inc.bastard.stairsT / T.stairsSecondsPerFloor) * FH);
           x = 8;
         }
+        const down = inc.bastard.blastDownT > 0;
+        const moving = !down && (inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
+          inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase === 'travel' ||
+          inc.bastard.toilet?.phase === 'return' ||
+          inc.bastard.phase === 'floorWait' && Math.abs(inc.x - inc.bastard.roamX) > 1);
         g.save();
+        if (inc.hurt > 0) g.translate(-(inc.face || 1) * Math.ceil(inc.hurt * 8), -1);
         drawHuman(g, x, y, [0, 0, 0], 'm', {
-          time: t, seed: inc.id, shirt: colors[0], pants: colors[1], hair: colors[2],
-          face: inc.face, profile: true, stairs: inc.bastard.phase === 'stairs',
-          walk: inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
-            inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase !== 'use' ? t * 18 + inc.id : 0,
+          time: t, seed: inc.id, shirt: inc.stains?.poo ? '#795239' : colors[0],
+          pants: colors[1], hair: colors[2], lying: down,
+          face: inc.face, profile: moving || inc.beam?.t > 0, stairs: inc.bastard.phase === 'stairs',
+          walk: moving ? t * 18 + inc.id : 0,
           big: inc.bastard.weapon === 'shotgun',
         });
         const face = inc.face || 1;
-        const gx = x + face * 5;
+        const length = inc.bastard.weapon === 'machinegun' ? 10 : inc.bastard.weapon === 'shotgun' ? 8 : 5;
+        const gx = face > 0 ? x + 5 : x - 5 - length;
         const gy = y - 10;
-        px(g, gx, gy, inc.bastard.weapon === 'shotgun' ? 8 : 5, 2, '#20232b');
-        px(g, gx + face * (inc.bastard.weapon === 'shotgun' ? 6 : 3), gy - 1, 2, 1, '#75808a');
-        if (inc.beam?.t > 0) {
-          px(g, Math.min(x, inc.beam.x), y - 9, Math.abs(inc.beam.x - x), 2, '#ffb74d');
-          px(g, Math.min(x, inc.beam.x), y - 9, Math.abs(inc.beam.x - x), 1, '#fff3b0');
+        if (!down) {
+          px(g, gx, gy, length, 2, '#20232b');
+          px(g, face > 0 ? gx + length - 2 : gx, gy - 1, 2, 1, '#75808a');
         }
+        if (inc.stains?.poo) {
+          px(g, x - 5, y - 5, 2, 2, '#68442d');
+          text(g, 'STINK', x - 10, y - 22, '#9ca85a');
+        }
+        if (inc.hurt > 0) px(g, x - 2, y - 10, 4, 3, '#ff6860');
         if (inc.bastard.toilet?.phase === 'use') text(g, 'WC', x - 4, y - 28, '#a5d6a7');
         bar(g, x - 12, y - 25, 24, inc.hp / C.BASTARD_WAVE[inc.bastard.weapon].hp, '#e34b43');
         g.restore();
+        if (inc.beam?.t > 0) {
+          const progress = Math.max(0, Math.min(1, 1 - inc.beam.t / 0.2));
+          const bulletX = inc.beam.ox + (inc.beam.x - inc.beam.ox) * progress;
+          const direction = Math.sign(inc.beam.x - inc.beam.ox) || 1;
+          px(g, bulletX - direction * 5, feetY(inc.beam.floor) - 9, 5, 1, '#cf9e4c');
+          px(g, bulletX, feetY(inc.beam.floor) - 9, 2, 1, '#fff1ac');
+        }
         return;
       }
       if (inc.type === 'slimey') {
@@ -4445,10 +4463,14 @@
           ['#436e9a', '#578bb8', '#4d79a2', '#345e85', '#294a70'],
         ][tier - 1];
         g.save();
-        g.translate(Math.round(inc.x + (critical ? Math.sin(t * 7) : 0)), feetY(inc.floor));
+        const moving = inc.moving && inc.mode !== 'eating';
+        const hit = inc.hurt > 0;
+        const face = inc.face || -1;
+        g.translate(Math.round(inc.x + (hit ? -face * inc.hurt * 10 : critical ? Math.sin(t * 7) : 0)),
+          feetY(inc.floor) - (moving ? Math.floor(t * 8) % 2 : Math.sin(t * 2 + inc.id) > 0.9 ? 1 : 0));
         g.scale(scale, critical ? scale * 0.85 : scale);
         const x = 0, y = 0, f = inc.face || -1;
-        const stride = inc.mode === 'eating' ? 0 : Math.floor(t * 3) % 2;
+        const stride = moving ? Math.floor(t * 8) % 2 : 0;
         px(g, x - 9, y - 4 + stride, 7, 4 - stride, '#323e23');
         px(g, x + 3, y - 4 - stride, 7, 4 + stride, '#323e23');
         px(g, x - 12, y - 15, 24, 12, colors[0]);
@@ -4458,6 +4480,15 @@
         px(g, x + 3, y - 19, 3, 2, '#f2df86');
         px(g, x - 4, y - 19, 1, 2, '#b73329');
         px(g, x + 4, y - 19, 1, 2, '#b73329');
+        if (moving || inc.beam?.t > 0) {
+          px(g, x - 5, y - 19, 11, 2, colors[2]);
+          px(g, x + f * 5, y - 19, 3, 2, '#f2df86');
+          px(g, x + f * 6, y - 19, 1, 2, '#b73329');
+          px(g, x + f * 9 - 1, y - 17, 4, 3, colors[1]);
+        } else if ((t + inc.id * 0.37) % 4.5 > 4.35) {
+          px(g, x - 5, y - 19, 3, 2, colors[2]);
+          px(g, x + 3, y - 19, 3, 2, colors[2]);
+        }
         px(g, x - 6, y - 15, 13, 2, '#303822');
         px(g, x - 4, y - 15, 2, 1, '#e6dc9c');
         px(g, x + 3, y - 15, 2, 1, '#e6dc9c');
@@ -4475,6 +4506,7 @@
         if (inc.mode === 'eating') {
           px(g, x + f * 10 - 3, y - 14, 6, 3, '#b68a4b');
         }
+        if (hit) px(g, x - 7, y - 18, 3, 2, '#ff8c73');
         bar(g, x - 14, y - 28, 28, inc.hp / maxHp, '#ce4739');
         g.restore();
         if (inc.beam?.t > 0) {
@@ -5085,11 +5117,21 @@
       const def = C.INCIDENTS[inc.type];
       if (inc.type === 'bastard' && inc.bastard.index === 0 && s.bastardWave?.phase === 'rappel') {
         const hx = 340, hy = 17 + Math.round(Math.sin(t * 3) * 1.5);
-        px(g, hx - 17, hy - 4, 34, 8, '#171b22');
-        px(g, hx - 10, hy - 7, 18, 3, '#343d48');
-        px(g, hx - 4, hy - 9, 8, 2, '#83909b');
-        px(g, hx - 28, hy - 1, 12, 2, '#303943');
-        px(g, hx + 16, hy - 1, 12, 2, '#303943');
+        const rotor = Math.abs(Math.sin(t * 75) * 50);
+        px(g, hx - 28, hy - 10, 53, 18, '#101721');
+        px(g, hx - 23, hy - 13, 39, 3, '#364554');
+        px(g, hx - 29, hy - 4, 58, 12, '#202c39');
+        px(g, hx + 16, hy - 7, 12, 8, '#6ca2ba');
+        px(g, hx - 11, hy - 6, 17, 12, '#10151e');
+        px(g, hx - 10, hy - 5, 14, 5, '#4a7186');
+        px(g, hx - 55, hy - 1, 28, 4, '#273746');
+        px(g, hx - 58, hy - 12, 5, 16, '#263342');
+        px(g, hx - 63, hy - 5, 15, 2, '#8d9aa5');
+        px(g, hx - 8, hy - 19, 4, 7, '#626e79');
+        px(g, hx - rotor, hy - 20, rotor * 2, 2, '#a5b2bd');
+        px(g, hx - 21, hy + 8, 3, 4, '#75818e');
+        px(g, hx + 15, hy + 8, 3, 4, '#75818e');
+        px(g, hx - 27, hy + 12, 52, 2, '#9ba6af');
         px(g, hx - 2, hy + 4, 1, 11, '#b8c2c9');
         px(g, hx + 4, hy + 4, 1, 11, '#b8c2c9');
         px(g, hx - 2, hy + 15, 1, 4, '#d5a276');

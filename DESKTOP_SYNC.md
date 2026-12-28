@@ -93,9 +93,10 @@ The boss art is procedural in the renderer; there are no new image files to copy
 ## Vale–Voss saga recovery
 
 The standalone Toilet Blow valve and Marcus's grenade upgrade were deployed
-in web commit `1b45d7c`; neither handles saga characters yet. Local ghost work
+in web commit `1b45d7c`. The valve can eject Bastards; Marcus's grenades do
+not yet target them. Existing ghost work
 adds casualty identities and sighting achievements for the three Bastard ghost
-tiers and Ditrich's ghost. Bastard ghosts use their normal tier abilities;
+tiers and Ditrich's ghost. Shift-21 Bastard ghosts use Slimey-style goo;
 Ditrich spits toxic vomit, creates rat infestations and haunts toilets, where a
 valve burst can remove him.
 
@@ -103,8 +104,8 @@ valve burst can remove him.
 arrival, floor and toilet behavior, combat/medical handling, visuals, UI support
 and save validation, with focused tests in `tests/bastard-wave.test.js`. Check
 the actual commit and Pages deployment before claiming it is deployed. The
-Shift 21 and Shift 33/Voss requirements below remain planned work; normal play
-cannot yet produce those later encounter casualties. Do not mark the saga as
+Shift 21 has an initial six-character encounter. Shifts 33 and 35 remain planned;
+normal play cannot yet produce the final encounter casualties. Do not mark the saga as
 synced to desktop until its source revision and desktop port have been verified.
 
 The latest accepted Shift 13 concept supersedes the older conflicting
@@ -126,16 +127,28 @@ Shift 13 details:
   fire with aliens, called police and Star Patrol; Marcus can also attack them.
 - Defeated Bastards produce tier-1 ghost casualties. The casualty ledger and
   existing ghost schedule remain authoritative for when those ghosts appear.
-- Shift 21 remains planned: seven red-uniformed assassins with 300 HP, larger
-  rewards and tier-2 ghosts, toilet visits and alien combat.
-- Shift 33 remains planned: three white-suited pistol users with 300 HP, three
-  shotgun users with 350 HP, and Ditrich Voss. Voss has a rocket launcher
-  (seven-tile range, 35 damage on the impact tile, 15 on the next tile and
-  ragdoll), grenades and fast machine-gun bursts (5% hit, 3 damage per hit).
+- Shift 21: four blue shotgun users with 250 HP and two red machine-gunners
+  with 300 HP. Machine guns match base Star Patrol fire rate, hit chance and
+  damage. Tier-2 ghosts use Slimey's animal-like appearance and goo attack.
+  Occupants of a bursting toilet are ejected, soiled and knocked out for
+  30 seconds; friendly-fire behavior is not yet implemented.
+- Shift 33 remains planned: two machine-gunners, two shotgun users, one grenade
+  user and Ditrich Voss (1,000 HP and visible armor). His rocket explodes on
+  contact: 30% full damage, 10% half damage, otherwise 10% damage, with knockback
+  and ragdolling. This supersedes the earlier roster and rocket damage model.
   Focus his arrival dialogue: “Finally Ya will alles gonna die” and “My bruda
-  will be proud!”. The other six produce tier-3 ghosts; Voss produces his
-  special tier-4 ghost, which can use toxic vomit, cause rat infestations and
+  will be proud!”. The other five produce tier-3 ghosts; Voss produces his
+  special ugly tier-4 ghost, which can use toxic vomit, cause rat infestations and
   haunt toilets. A toilet burst can finish the haunting ghost.
+- Shift 35 is the final wave, not a replacement for shift 33. Stage one repeats
+  the first Bastard wave; stage two follows immediately and brings Papa Voss
+  (2,000 HP, shotgun and grenades), Dietrich's twin Helmut Voss (military helmet;
+  Dietrich's stats, weapons and habits), and three machine-gunners. They visit
+  the canteen and toilets, sometimes returning to the roof with “we have blow in
+  da choppa” and “go to da choppa”; they also visit toilets to sniff cocaine.
+  Toilet-blown Bastards and bosses fire only one third as often with reduced
+  accuracy. If every shower is busy, they loop around, begging and crying
+  while fighting back. This wave and these behaviors are not yet implemented.
 - Local ghost balancing: toxic vomit deals 3 HP and leaves washable goo; the
   rat interval is 30 seconds; after 15 seconds Ditrich travels to a working WC
   and haunts it for 20 seconds. Those numbers were not specified in the recovery
@@ -148,14 +161,25 @@ Shift 13 details:
   balancing. Add achievements when Bastard ghosts and Ditrich Voss's ghost
   spawn, and achievements for the Bastards and Ditrich themselves. Retain the established character
   appearance, helicopter and focused cinematic effects.
+- Voss will not shoot people: after five minutes he goes to the canteen to eat.
+  Poo-tioning him awards 10,000 joy and sends him to the toilet; the valve then
+  triggers a longer, larger burst. His colleagues mistake him for a poo yeti
+  and attack; he sometimes shoots and otherwise bursts poo. After three seconds
+  he flees to working showers, pursued by the others. If he washes, the group
+  returns to the roof and descends again, two in-game minutes per floor. The
+  player can block this by breaking all showers. This sequence is unimplemented.
+- The requested “Bon voyage to Scoorvoala” improvement reduces the cost of
+  purging alien ghosts to $750. Purchase pricing and qualifying ghost identities
+  still need clarification.
 - Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
   to retaliation after six seconds unless the assailant is hit and refocuses.
   Marcus and Star Patrol need their requested Hide-and-shoot cover training;
   Marcus's grenade improvement must be extended to the saga
   enemies. Maintain existing combat and interruption rules rather than bypassing them.
-- The basic Toilet Blow valve is deployed, but its saga-character
-  reactions are not yet implemented or verified. Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
+- The basic Toilet Blow valve ejects any Bastards using the affected WC; the
+  later friendly-fire and Voss-specific reactions are not yet implemented.
+  Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
   Poo-tion. A trained staff member operates the engine-room pipe valve, with a
   10-second cooldown. Tier 1 selects a random toilet; tier 2 selects a chosen
   toilet. Focus the toilet: shake for three seconds, leak and show “Shit door

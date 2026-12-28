@@ -249,6 +249,37 @@ test('tier one valve chooses a working WC and refuses a chosen target', () => {
   assert.equal(s.toiletValveSequence.floor, 4);
 });
 
+test('a Bastard in the shaking WC is ejected soiled and knocked out across saves', () => {
+  let { s, worker } = setup();
+  for (const key of ['dumpAPoo', 'canteenConnection', 'pooPotion', 'toiletValve1', 'toiletValve2']) {
+    assert.ok(sim.buyUpgrade(s, key, worker.id).ok);
+  }
+  s.day = 13;
+  s.minutes = config.BASTARD_WAVE.arrivalMinute;
+  sim.step(s, 0, { noPeople: true });
+  s.bastardWave.phase = 'active';
+  const target = s.incidents.find((inc) => inc.type === 'bastard');
+  const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+  Object.assign(target, { floor: 4, x: toilet.x });
+  Object.assign(target.bastard, { phase: 'floorWait', waitT: 60, roamX: toilet.x,
+    toilet: { phase: 'use', floor: 4, x: toilet.x, remaining: 0.1, resumeX: toilet.x } });
+  Object.assign(worker, { state: 'idle', floor: config.TOILET_VALVE.floor, x: config.TOILET_VALVE.x });
+  const action = sim.crewActions(s, worker.id, worker.floor, worker.x)
+    .find((item) => item.intent?.type === 'toiletValve' && item.intent.floor === 4);
+  assert.ok(sim.performAction(s, worker.id, action));
+  advance(s, 3.1);
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 3.1);
+  const victim = s.incidents.find((inc) => inc.id === target.id);
+  assert.ok(victim.bastard.blastDownT > 29.8 && victim.bastard.blastDownT <= 30);
+  assert.equal(victim.stains.poo, true);
+  assert.equal(victim.x, toilet.x + 14);
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 30.1);
+  assert.equal(s.incidents.find((inc) => inc.id === target.id).bastard.blastDownT, undefined);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('valve journeys and timers validate on load and pause between shifts', () => {
   let { s, worker } = setup();
   assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);

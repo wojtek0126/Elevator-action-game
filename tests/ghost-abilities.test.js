@@ -74,7 +74,8 @@ test('saga casualty identities retain their ghost tiers and unlock sightings onl
     const ghost = restored.incidents.find((item) => item.id === entry.ghostId);
     assert.equal(ghost.identity, identity);
     assert.equal(ghost.tier, tier);
-    assert.equal(ghost.attackKind, ['fright', 'goo', 'stink', 'toxic'][tier - 1]);
+    assert.equal(ghost.attackKind, ['fright', 'slimeyGoo', 'stink', 'toxic'][tier - 1]);
+    if (identity === 'bastard2') assert.equal(ghost.slimeyGooGhost, true);
     assert.equal(restored.achievements.unlocked['ghost:' + identity], true);
   }
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(restored)));
