@@ -1,0 +1,154 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+require('../js/config.js');
+require('../js/sim.js');
+
+const { sim, config: C } = globalThis.KOE;
+
+function arrive(seed = 731) {
+  const state = sim.createState(seed);
+  state.day = C.BASTARD_WAVE.day;
+  state.minutes = C.BASTARD_WAVE.arrivalMinute - 1;
+  sim.step(state, 0.5, { noPeople: true });
+  return state;
+}
+
+test('seven named Bastards arrive at 07:00 with the configured weapons and rappel dialogue', () => {
+  const state = arrive();
+  const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+  assert.equal(state.bastardWave.phase, 'rappel');
+  assert.deepEqual(bastards.map((inc) => inc.bastard.name), C.BASTARD_WAVE.members.map((member) => member.name));
+  assert.equal(bastards.filter((inc) => inc.bastard.weapon === 'pistol').length, 5);
+  assert.equal(bastards.filter((inc) => inc.bastard.weapon === 'shotgun').length, 2);
+  assert.deepEqual(bastards.map((inc) => inc.hp), [200, 200, 200, 200, 200, 250, 250]);
+  assert.equal(state.events.some((event) => /Where is Voss\?/.test(event.text)), true);
+  assert.deepEqual(sim.deserialize(sim.serialize(state)).bastardWave, state.bastardWave);
+});
+
+test('Bastards hold the roof for three minutes, descend and use a WC in groups of one or two', () => {
+  const state = arrive(732);
+  sim.advance(state, C.BASTARD_WAVE.rappelSeconds + 0.2, { noPeople: true, noIncidents: true });
+  const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+  assert.ok(bastards.every((inc) => inc.bastard.phase === 'floorWait'));
+  assert.ok(bastards.every((inc) => inc.bastard.waitT > 59 && inc.bastard.waitT <= 60));
+
+  const spot = C.TOILETS[0];
+  for (const bastard of bastards) {
+    bastard.floor = spot.floor;
+    bastard.x = spot.x;
+    bastard.bastard.roamX = spot.x;
+    bastard.bastard.waitT = 60;
+  }
+  state.bastardWave.toiletT = 0;
+  sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  const group = bastards.filter((inc) => inc.bastard.toilet);
+  assert.ok(group.length >= 1 && group.length <= 2);
+  assert.ok(group.every((inc) => inc.bastard.toilet.floor === spot.floor));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
+
+test('a headshot kills an NPC and records the fatal headshot', () => {
+  const state = arrive(733);
+  sim.advance(state, C.BASTARD_WAVE.rappelSeconds + 0.2, { noPeople: true, noIncidents: true });
+  state.crew = [];
+  state.people = [];
+  const person = sim.spawnPerson(state, 1, 0, 'regular');
+  Object.assign(person, { floor: 29, x: 138, state: 'waiting', terror: undefined, dining: null });
+  const bastard = state.incidents.find((inc) => inc.type === 'bastard');
+  Object.assign(bastard, { floor: 29, x: 130, face: 1 });
+  Object.assign(bastard.bastard, { phase: 'floorWait', shotT: 0, waitT: 60, roamX: 130 });
+
+  const oldHitChance = C.BASTARD_WAVE.pistol.hitChance;
+  const oldHeadshotChance = C.BASTARD_WAVE.headshotChance;
+  try {
+    C.BASTARD_WAVE.pistol.hitChance = 1;
+    C.BASTARD_WAVE.headshotChance = 1;
+    sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  } finally {
+    C.BASTARD_WAVE.pistol.hitChance = oldHitChance;
+    C.BASTARD_WAVE.headshotChance = oldHeadshotChance;
+  }
+  assert.equal(state.people.includes(person), false);
+  assert.ok(state.casualties.some((casualty) => casualty.cause.includes('Headshot') && casualty.name === person.name));
+  assert.ok(state.incidents.some((inc) => inc.type === 'corpse' && inc.victim === person.name));
+});
+
+test('called police exchange fire with and damage a Bastard', () => {
+  const state = arrive(736);
+  const bastard = state.incidents.find((inc) => inc.type === 'bastard');
+  state.incidents = [bastard];
+  state.people = [];
+  state.crew = [];
+  state.bastardWave.phase = 'active';
+  Object.assign(bastard, { floor: 29, x: 150 });
+  Object.assign(bastard.bastard, { phase: 'roam', shotT: 5, roamT: 8, roamX: 150 });
+  state.money = 100000;
+  assert.equal(sim.callService(state, 'police').ok, true);
+  const officer = state.responders.find((responder) => responder.kind === 'police');
+  Object.assign(officer, { phase: 'work', floor: 29, x: 160, gunT: 0, inc: bastard.id });
+
+  sim.advance(state, 20, { noPeople: true, noIncidents: true });
+  assert.ok(!state.incidents.includes(bastard) || bastard.hp < C.BASTARD_WAVE.pistol.hp);
+});
+
+test('Star Patrol can be called for a Bastard-only encounter without existing alien state', () => {
+  const state = arrive(734);
+  state.upgrades.starPatrol = true;
+  state.money = 100000;
+  const manager = state.crew.find((member) => member.role === 'manager');
+  const result = sim.callStarPatrol(state, manager.id);
+  assert.equal(result.ok, true);
+  assert.ok(state.invasion.patrol);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
+
+test('Star Patrol defeats Bastards and the wave achievement waits for the last one', () => {
+  const state = arrive(737);
+  state.upgrades.starPatrol = true;
+  state.money = 100000;
+  assert.equal(sim.callStarPatrol(state, state.crew[0].id).ok, true);
+  const patrol = state.invasion.patrol;
+  patrol.phase = 'hunt';
+  const captain = patrol.members[0];
+  Object.assign(captain, { floor: 29, x: 200 });
+  state.bastardWave.phase = 'active';
+  const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+  for (const bastard of bastards) {
+    Object.assign(bastard, { floor: 29, x: 210, hp: 1 });
+    Object.assign(bastard.bastard, { phase: 'floorWait', shotT: 3, waitT: 60, roamX: 210 });
+  }
+  const shoot = (target) => {
+    assert.equal(sim.patrolCommand(state, captain.id, { type: 'npcShoot', kind: 'incident', target: target.id }).ok, true);
+    for (let i = 0; i < 200 && state.incidents.includes(target); i++) {
+      sim.advance(state, 0.1, { noPeople: true, noIncidents: true });
+    }
+    assert.ok(!state.incidents.includes(target));
+  };
+  shoot(bastards[0]);
+  assert.ok(!state.achievements.unlocked['event:bastardDefeat']);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+  for (const bastard of bastards.slice(1)) shoot(bastard);
+  assert.equal(state.achievements.unlocked['event:bastardDefeat'], true);
+  assert.ok(state.casualties.some((casualty) => casualty.name === bastards[0].bastard.name));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+});
+
+test('an active Bastard encounter keeps the shift open until the wave is resolved', () => {
+  const state = arrive(735);
+  state.minutes = C.TUNING.shiftMinutes - 0.01;
+  state.bastardWave.phase = 'active';
+  state.incidents.filter((inc) => inc.type === 'bastard').forEach((inc) => {
+    inc.bastard.phase = 'floorWait';
+    inc.bastard.waitT = 60;
+  });
+  sim.advance(state, 0.01, { noPeople: true, noIncidents: true });
+  assert.equal(state.minutes, C.TUNING.shiftMinutes);
+  assert.equal(state.dayEnded, false);
+  assert.equal(state.bastardWave.overtime, true);
+
+  state.incidents = state.incidents.filter((inc) => inc.type !== 'bastard');
+  sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  assert.equal(state.dayEnded, true);
+  assert.equal(state.bastardWave.phase, 'complete');
+});

@@ -57,6 +57,191 @@ test('special death rules determine tiers, identity and attacks, including legac
   }
 });
 
+test('saga casualty identities retain their ghost tiers and unlock sightings only on spawn', () => {
+  const s = sim.createState(44);
+  const identities = [['bastard1', 1], ['bastard2', 2], ['bastard3', 3], ['ditrichVoss', 4]];
+  for (const [identity, tier] of identities) {
+    s.casualties.push({ name: identity, category: 'special', floor: 4, x: 200, cause: 'Died',
+      day: 1, minute: 0, tier, ghost: 'pending', actorId: null, specialType: identity, identity });
+    assert.equal(s.achievements.unlocked['ghost:' + identity], undefined);
+  }
+  const restored = sim.deserialize(sim.serialize(s));
+  restored.minutes = 18 * 60;
+  sim.shitHappens(restored, 4000, 'test');
+  sim.advance(restored, 0.05, { noPeople: true });
+  for (const [identity, tier] of identities) {
+    const entry = restored.casualties.find((item) => item.identity === identity);
+    const ghost = restored.incidents.find((item) => item.id === entry.ghostId);
+    assert.equal(ghost.identity, identity);
+    assert.equal(ghost.tier, tier);
+    assert.equal(ghost.attackKind, ['fright', 'goo', 'stink', 'toxic'][tier - 1]);
+    assert.equal(restored.achievements.unlocked['ghost:' + identity], true);
+  }
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(restored)));
+  const broken = JSON.parse(sim.serialize(s));
+  broken.casualties[0].tier = 4;
+  assert.throws(() => sim.deserialize(JSON.stringify(broken)), /Invalid/);
+});
+
+test('Ditrich’s ghost spits damaging toxic vomit at people and staff', () => {
+  for (const kind of ['person', 'crew']) {
+    let hit = false;
+    for (let seed = 0; seed < 100 && !hit; seed++) {
+      const s = sim.createState(seed);
+      s.minutes = 18 * 60;
+      s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+      const target = kind === 'person' ? sim.spawnPerson(s, 4, 8, 'regular') : s.crew[0];
+      Object.assign(target, { floor: 4, x: 215, state: kind === 'person' ? 'waiting' : 'idle', hp: 100 });
+      const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 4, identity: 'ditrichVoss' });
+      ghost.attackCooldown = 0;
+      sim.step(s, 0, quiet);
+      if (!ghost.attackT) continue;
+      hit = true;
+      assert.equal(target.hp, 100 - C.VOSS_GHOST.toxicDamage);
+      assert.equal(target.ghostGoo, true);
+      assert.equal(target.stains.vomit, true);
+      assert.equal(ghost.attackKind, 'toxic');
+      assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    }
+    assert.ok(hit, 'no hit found for ' + kind);
+  }
+});
+
+test('lethal toxic vomit creates an ordinary treatable injury', () => {
+  let scene;
+  for (let seed = 0; seed < 100 && !scene; seed++) {
+    const current = encounter('ditrichVoss', 4, seed);
+    current.person.hp = 3;
+    sim.step(current.s, 0, quiet);
+    if (current.ghost.attackT > 0) scene = current;
+  }
+  assert.ok(scene);
+  assert.equal(scene.person.hp, 0);
+  assert.equal(scene.person.state, 'injured');
+  assert.ok(scene.s.incidents.some((inc) => inc.type === 'injury' && inc.id === scene.person.injury));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(scene.s)));
+});
+
+test('Ditrich’s ghost infests rats and can be destroyed while haunting a WC', () => {
+  let s = sim.createState(44);
+  s.minutes = 18 * 60;
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+  const worker = s.crew[0];
+  Object.assign(worker, { state: 'idle', floor: -1, x: C.TOILET_VALVE.x });
+  for (const key of ['dumpAPoo', 'canteenConnection', 'pooPotion', 'toiletValve1', 'toiletValve2'])
+    assert.ok(sim.buyUpgrade(s, key, worker.id).ok);
+  const toilet = C.TOILETS.find((spot) => spot.floor === 4);
+  let ghost = sim.addIncident(s, 'ghost', toilet.floor, toilet.x, { tier: 4, identity: 'ditrichVoss' });
+  const other = sim.addIncident(s, 'ghost', toilet.floor, toilet.x, { tier: 1, identity: 'bastard1' });
+  ghost.vossRatT = 0.05;
+  ghost.vossToilet.remaining = 0.05;
+  sim.advance(s, 0.05, quiet);
+  assert.equal(ghost.vossToilet.phase, 'haunting');
+  assert.ok(s.incidents.some((inc) => inc.type === 'ratinfestation' && inc.floor === toilet.floor));
+  assert.ok(s.incidents.some((inc) => inc.kind === 'dirty toilet' && inc.floor === toilet.floor));
+  s = sim.deserialize(sim.serialize(s));
+  ghost = s.incidents.find((inc) => inc.identity === 'ditrichVoss');
+  const action = sim.crewActions(s, worker.id, -1, C.TOILET_VALVE.x)
+    .find((item) => item.intent?.type === 'toiletValve' && item.intent.floor === toilet.floor);
+  assert.ok(sim.performAction(s, worker.id, action));
+  sim.advance(s, 3.1, quiet);
+  assert.ok(s.toiletValveSequence);
+  const loaded = sim.deserialize(sim.serialize(s));
+  sim.advance(s, 3.1, quiet);
+  sim.advance(loaded, 3.1, quiet);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  assert.ok(!s.incidents.some((inc) => inc.id === ghost.id));
+  assert.ok(s.incidents.some((inc) => inc.id === other.id));
+});
+
+test('Ditrich’s haunting ends naturally and never bursts on a different floor', () => {
+  const s = sim.createState(44);
+  s.minutes = 18 * 60;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+  const toilet = C.TOILETS.find((spot) => spot.floor === 4);
+  const ghost = sim.addIncident(s, 'ghost', toilet.floor, toilet.x, { tier: 4, identity: 'ditrichVoss' });
+  ghost.vossToilet.remaining = 0.05;
+  sim.advance(s, 0.05, quiet);
+  assert.equal(ghost.vossToilet.phase, 'haunting');
+  s.toiletValveSequence = { floor: 17, remaining: 0.05 };
+  s.toiletValveCooldown = 4;
+  sim.advance(s, 0.05, quiet);
+  assert.ok(s.incidents.includes(ghost));
+  sim.advance(s, C.VOSS_GHOST.toiletDuration, quiet);
+  assert.equal(ghost.vossToilet.phase, 'waiting');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('calming Ditrich interrupts his WC haunting before the valve bursts', () => {
+  const s = sim.createState(44);
+  s.minutes = 18 * 60;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+  const toilet = C.TOILETS.find((spot) => spot.floor === 4);
+  const ghost = sim.addIncident(s, 'ghost', toilet.floor, toilet.x, { tier: 4, identity: 'ditrichVoss' });
+  ghost.vossToilet.remaining = 0.05;
+  sim.advance(s, 0.05, quiet);
+  const manager = s.crew[0];
+  Object.assign(manager, { state: 'idle', floor: 4, x: toilet.x });
+  for (let i = 0; i < 200 && !(ghost.calmT > 0); i++) {
+    manager.item = { type: 'holywater', uses: 1 };
+    assert.ok(sim.applyItem(s, manager, { inc: ghost.id }));
+  }
+  assert.ok(ghost.calmT > 0);
+  s.toiletValveSequence = { floor: 4, remaining: 0.05 };
+  s.toiletValveCooldown = 4;
+  sim.advance(s, 0.05, quiet);
+  assert.ok(s.incidents.includes(ghost));
+  assert.equal(ghost.vossToilet.phase, 'waiting');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Ditrich’s trip to a WC survives saving and aborts if the toilet jams', () => {
+  const s = sim.createState(44);
+  s.minutes = 18 * 60;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+  const ghost = sim.addIncident(s, 'ghost', 10, 100, { identity: 'ditrichVoss' });
+  ghost.vossToilet.remaining = 0.05;
+  sim.advance(s, 0.1, quiet);
+  assert.equal(ghost.vossToilet.phase, 'travel');
+  const loaded = sim.deserialize(sim.serialize(s));
+  sim.advance(s, 0.5, quiet);
+  sim.advance(loaded, 0.5, quiet);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  const floor = ghost.vossToilet.floor;
+  const spot = sim.toiletLocations(s).find((item) => item.floor === floor);
+  sim.addIncident(s, 'toiletjam', floor, spot.x);
+  sim.advance(s, 0.05, quiet);
+  assert.equal(ghost.vossToilet.phase, 'waiting');
+  assert.equal(ghost.vossToilet.floor, null);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('Ditrich ghost visit state migrates and rejects corrupted timers and locations', () => {
+  const s = sim.createState(44);
+  s.minutes = 18 * 60;
+  const ghost = sim.addIncident(s, 'ghost', 4, 200, { tier: 4, identity: 'ditrichVoss' });
+  const legacy = JSON.parse(sim.serialize(s));
+  const old = legacy.incidents.find((inc) => inc.id === ghost.id);
+  delete old.vossToilet;
+  delete old.vossRatT;
+  old.attackKind = 'fright';
+  const migrated = sim.deserialize(JSON.stringify(legacy)).incidents.find((inc) => inc.id === ghost.id);
+  assert.equal(migrated.attackKind, 'toxic');
+  assert.equal(migrated.vossToilet.phase, 'waiting');
+  for (const corrupt of [
+    (item) => { item.vossRatT = -1; },
+    (item) => { item.vossToilet.phase = 'missing'; },
+    (item) => { item.vossToilet.floor = 4; },
+    (item) => { item.vossToilet.remaining = -1; },
+    (item) => { item.tier = 3; },
+  ]) {
+    const broken = JSON.parse(sim.serialize(s));
+    corrupt(broken.incidents.find((inc) => inc.id === ghost.id));
+    assert.throws(() => sim.deserialize(JSON.stringify(broken)), /Invalid/);
+  }
+});
+
 test('celebrity deaths create tier four ghosts and roster deaths retain their profession and look', () => {
   for (const kind of ['celebrity', 'staff']) {
     const s = sim.createState(44);

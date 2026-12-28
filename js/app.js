@@ -693,11 +693,13 @@
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
       !state.upgrades.starPatrol ||
-      (!state.incidents.some((i) => i.type === 'slimey') && (!state.invasion || state.invasion.phase === 'done')) ||
+      (!state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0) &&
+        (!state.invasion || state.invasion.phase === 'done')) ||
       (!!state.invasion?.patrol && !(state.invasion.patrol.phase === 'gone' &&
-        (state.invasion.patrol.retreat ? state.invasion.patrol.t >= 60 : state.incidents.some((i) => i.type === 'slimey')))) ||
+        (state.invasion.patrol.retreat ? state.invasion.patrol.t >= 60 :
+          state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0)))) ||
       state.money < C.TUNING.starPatrolCost;
-    $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and a running alien invasion. Costs $' + C.TUNING.starPatrolCost + '.';
+    $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and an active alien or Bastard encounter. Costs $' + C.TUNING.starPatrolCost + '.';
     $('call-marcus-vale').disabled = !c || c.role !== 'manager' || unavailable || !!state.over ||
       state.dayEnded || state.won || !state.valeUnlocked || !!state.vale ||
       state.valeCallDay === state.day || state.money < C.TUNING.valeCost;
@@ -761,7 +763,7 @@
     updateShop();
   }
 
-  const emergencyFor = { slimey: 'police', corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', porkhead: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
+  const emergencyFor = { slimey: 'police', bastard: 'police', corpse: 'coroner', petcorpse: 'petCoroner', trapped: 'rescue', injury: 'ambulance', intruder: 'police', robber: 'police', bum: 'police', drunk: 'police', drugvisitor: 'police', furious: 'police', scumbag: 'police', blobfish: 'police', dick: 'police', porkhead: 'police', santa: 'police', grinch: 'police', roofdamage: 'buildingrepair', fire: 'firebrigade', ghost: 'exorcist', shadow: 'exorcist', possessed: 'exorcist' };
   const securityFirstTypes = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch'];
   function availableSecurity(inc) {
     return state.crew.filter((c) => c.role === 'security' && sim.canHelp(c, inc) && c.state !== 'down' && c.state !== 'hospital');
@@ -777,6 +779,7 @@
   }
   function emergencyServiceFor(inc) {
     const def = C.INCIDENTS[inc.type];
+    if (inc.type === 'bastard') return 'police';
     if (inc.type === 'dispenserfault' && !incidentCandidates(inc).length) return 'vendingrepair';
     if (inc.type === 'slimey') return 'police';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? null : 'firebrigade';
@@ -793,6 +796,7 @@
   function incidentActionLabel(inc) {
     if (inc.type === 'dispenserfault' && emergencyServiceFor(inc) === 'vendingrepair') return 'REPAIR SERVICE';
     if (inc.type === 'slimey') return 'POLICE';
+    if (inc.type === 'bastard') return 'POLICE';
     if (inc.type === 'burning') return incidentCandidates(inc).length ? 'EXTINGUISH' : 'FIRE BRIGADE';
     if (inc.type === 'roaches') return 'BUG PATROL';
     if (inc.type === 'ratinfestation') return 'RODENT CONTROL';
@@ -1014,7 +1018,11 @@
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
         inc.type === 'ghost' ? inc.staffGhost ? locale.t(C.STAFF_PROFESSIONS[inc.identity].name) + ' ghost' :
-          inc.slimeyGooGhost ? locale.t('Slimey Ghost') : C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
+          inc.slimeyGooGhost ? locale.t('Slimey Ghost') :
+            ['bastard1', 'bastard2', 'bastard3', 'ditrichVoss'].includes(inc.identity) ?
+              locale.t(({ bastard1: 'Bastard ghost I', bastard2: 'Bastard ghost II',
+                bastard3: 'Bastard ghost III', ditrichVoss: 'Ditrich Voss ghost' })[inc.identity]) :
+              C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
       const assigned = state.crew.filter((c) =>
         (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
           (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
@@ -1044,6 +1052,8 @@
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
         inc.type === 'ghost' ? (inc.staffGhost ? ' · ' + locale.t('Harmless staff spirit; roams its workplace') :
+          inc.identity === 'ditrichVoss' ? ' · ' + locale.t('Toxic vomit, rats and toilet haunting') +
+            (inc.vossToilet.phase === 'haunting' ? ' · ' + locale.t('Haunting WC') : '') :
           inc.slimeyGooGhost ? ' · ' + locale.t('Spits stinky green goo') :
             ' · ' + locale.t('Ghost ability') + ': ' + locale.t(inc.attackKind || 'fright')) +
           (inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' +
@@ -1060,10 +1070,12 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey'].includes(inc.type)) {
+      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(inc.type)) {
         if (inc.type === 'slimey' && inc.tier > 1) detail += ' · ' + locale.t(['', '', 'Yellow', 'Red', 'Blue'][inc.tier]);
+        if (inc.type === 'bastard') detail += ' · ' + locale.t(inc.bastard.weapon);
         detail += ' · HP: ' + (inc.type === 'slimey' ? Math.ceil(inc.hp) : inc.hp) + '/' + (inc.type === 'slimey' ? sim.slimeyMaxHp(inc) :
-          inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
+          inc.type === 'bastard' ? C.BASTARD_WAVE[inc.bastard.weapon].hp :
+            inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
@@ -1769,11 +1781,13 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'bastard', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
-      key: 'incident:' + inc.id, agent: inc, name: inc.sceneVictim ? inc.victim : inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : C.INCIDENTS[inc.type].name, person: false,
+      key: 'incident:' + inc.id, agent: inc, name: inc.sceneVictim ? inc.victim :
+        inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name :
+          inc.type === 'bastard' ? inc.bastard.name : C.INCIDENTS[inc.type].name, person: false,
     }))).concat((state.invasion?.aliens || []).filter((alien) => !['dead', 'arrested'].includes(alien.state)).map((alien) => ({
       key: 'alien:' + alien.id, agent: alien, name: alien.name || 'Alien', person: false,
     })), (state.invasion?.patrol?.members || []).filter((member) => member.hp > 0 && state.invasion.patrol.phase !== 'gone').map((member) => ({
@@ -2258,11 +2272,12 @@
         run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
       });
       if (activeTarget) {
-        if (target.type !== 'slimey') add('npcKnockout', 'Knock out NPC');
-        if (target.type !== 'slimey' && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey'].includes(target.type)) {
+        if (!['slimey', 'bastard'].includes(target.type)) add('npcKnockout', 'Knock out NPC');
+        if (!['slimey', 'bastard'].includes(target.type) && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(target.type)) {
           add('npcShoot', ['blobfish', 'dick'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
-            target.type === 'slimey' ? 'Shoot Slimey' : target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
+            target.type === 'slimey' ? 'Shoot Slimey' : target.type === 'bastard' ? 'Shoot ' + target.bastard.name :
+              target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
         }
       }
       if (kind === 'incident' && target.type === 'porkhead' && state.upgrades.patrolDynamite) options.push({

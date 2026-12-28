@@ -60,6 +60,7 @@
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
   const TOILET_VALVE = { floor: -1, x: 46, cooldown: 10, seconds: 6, joy: 1000 };
+  const VOSS_GHOST = { toiletWait: 15, toiletDuration: 20, ratInterval: 30, toxicDamage: 3 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const DIVINE_RESET_COST = 3333;
   const STAFF_STORE = { floor: -1, x: 320 };
@@ -181,7 +182,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'slimey'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'slimey', 'bastard'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -419,6 +420,7 @@
     grinch: { shp: 0, name: 'Grinch', icon: '🎁', role: 'security', work: 5, desc: 'A green present thief has one 50% arrival chance per shift. He steals Christmas presents, making children cry and generating SHP, then runs from police. Send security or use Knockout with a level-5 manager or level-3 security guard.' },
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },
     slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.' },
+    bastard: { shp: 0, name: 'Bastard', icon: '🔫', role: null, work: 0, desc: 'Seven armed troublemakers arrive by helicopter on shift 13. They search the floors, use the toilets in small groups and shoot at people and other combatants.' },
     towerSaboteur: { shp: 0, name: 'Silas Voss', icon: '⚠️', role: null, work: 0, desc: 'A saboteur pursued by the tower engineer.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
@@ -677,6 +679,29 @@
     comboCoolEvery: 10, // while cooling, lose one multiplier tier this often
   };
 
+  const BASTARD_WAVE = {
+    day: 13,
+    arrivalMinute: 60,
+    rappelSeconds: 5,
+    topWaitSeconds: 60,
+    floorWaitSeconds: 60,
+    stairsSecondsPerFloor: 2,
+    pistol: { hp: 200, damage: 6, hitChance: 0.3, fireInterval: 1.2, range: 170 },
+    shotgun: { hp: 250, damage: 15, hitChance: 0.3, fireInterval: 3, range: 48 },
+    headshotChance: 0.05,
+    toiletInterval: 45,
+    toiletUseSeconds: 12,
+    members: [
+      { name: 'The Velvet Viper', weapon: 'pistol', look: 'velvetViper' },
+      { name: 'Count Cringula', weapon: 'pistol', look: 'countCringula' },
+      { name: 'Doctor Dreadful', weapon: 'pistol', look: 'doctorDreadful' },
+      { name: 'The Plot Twist', weapon: 'pistol', look: 'plotTwist' },
+      { name: 'Lord Side-Eye', weapon: 'pistol', look: 'lordSideEye' },
+      { name: 'Duke Boomboom', weapon: 'shotgun', look: 'dukeBoomboom' },
+      { name: 'Baron Blunderbuss', weapon: 'shotgun', look: 'baronBlunderbuss' },
+    ],
+  };
+
   // SUUUPER events fire when the SUPER bar is fully loaded.
   const SUPER_EVENTS = {
     golden: { name: 'GOLDEN HOUR', icon: '🌟', desc: 'All trips give double joy for 40 s!' },
@@ -718,7 +743,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, TOILET_VALVE, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, TOILET_VALVE, VOSS_GHOST, BASTARD_WAVE, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, ELEVATOR_TUNING_SECONDS, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

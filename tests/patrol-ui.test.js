@@ -965,6 +965,23 @@ async function exerciseSlimeyGroup() {
   renderer.draw(state, 0, 0);
 }
 
+async function exerciseSagaGhosts() {
+  const { state, renderer, frame } = window.fixture;
+  state.minutes = 18 * 60;
+  const ghost = KOE.sim.addIncident(state, 'ghost', 4, 200, { identity: 'ditrichVoss' });
+  renderer.focusFloor(4, 200);
+  renderer.draw(state, 0, 0);
+  frame(performance.now() + 1000);
+  const list = document.querySelector('#incident-list');
+  if (!list.textContent.includes('Ditrich Voss ghost') ||
+      !list.textContent.includes('Toxic vomit, rats and toilet haunting')) throw new Error('Ditrich ghost card missing');
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 2000);
+  if (!list.textContent.includes('Duch Ditricha Vossa') ||
+      !list.textContent.includes('Toksyczne wymioty')) throw new Error('Polish Ditrich ghost card missing');
+  if (ghost.tier !== 4) throw new Error('Ditrich ghost tier missing');
+}
+
 async function exerciseRaperozaurus() {
   const { state, renderer, createState, frame } = window.fixture;
   const encounter = createState(68);
@@ -1951,6 +1968,10 @@ test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chr
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
+});
+
+test('Ditrich ghost has a localized incident card and renders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSagaGhosts, 'sagaGhosts');
 });
 
 test('Raperozaurus and graffiti render with localized incident name', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

@@ -1632,6 +1632,11 @@
     } else if (identity === 'bum') {
       px(ctx, x - 5, top - 1, 10, 2, '#625a3b');
       for (let i = 0; i < 4; i++) px(ctx, x - 5 + i * 3, top + 4 + Math.floor(t * 5 + i) % 8, 1, 2, '#241a12');
+    } else if (['bastard1', 'bastard2', 'bastard3', 'ditrichVoss'].includes(identity)) {
+      const uniform = identity === 'bastard1' ? '#303940' : identity === 'bastard2' ? '#9c3438' : '#e5e3d6';
+      px(ctx, x - 5, top + 1, 10, 2, '#292a30');
+      px(ctx, x - 4, top + 12, 9, 3, uniform);
+      if (identity === 'ditrichVoss') px(ctx, x - 2, top + 14, 5, 2, '#bd4845');
     } else if (['ceo', 'celebrity'].includes(identity)) {
       px(ctx, x - 5, top + 4, 11, 2, '#252133');
       px(ctx, x, top + 12, 2, 5, '#c6b072');
@@ -4389,6 +4394,44 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.type === 'bastard') {
+        const colors = [
+          ['#673b68', '#34263a', '#d2a37d'],
+          ['#483552', '#20242d', '#a9795c'],
+          ['#69735a', '#283630', '#d5a77e'],
+          ['#79534c', '#302e37', '#e4bc96'],
+          ['#405f76', '#273344', '#bd8d68'],
+          ['#7e5d2f', '#3e3327', '#d5a276'],
+          ['#6b4141', '#32272c', '#c89776'],
+        ][inc.bastard.index];
+        let x = inc.x;
+        let y = feetY(inc.floor);
+        if (inc.bastard.phase === 'stairs') {
+          y -= Math.round(Math.min(1, inc.bastard.stairsT / T.stairsSecondsPerFloor) * FH);
+          x = 8;
+        }
+        g.save();
+        drawHuman(g, x, y, [0, 0, 0], 'm', {
+          time: t, seed: inc.id, shirt: colors[0], pants: colors[1], hair: colors[2],
+          face: inc.face, profile: true, stairs: inc.bastard.phase === 'stairs',
+          walk: inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
+            inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase !== 'use' ? t * 18 + inc.id : 0,
+          big: inc.bastard.weapon === 'shotgun',
+        });
+        const face = inc.face || 1;
+        const gx = x + face * 5;
+        const gy = y - 10;
+        px(g, gx, gy, inc.bastard.weapon === 'shotgun' ? 8 : 5, 2, '#20232b');
+        px(g, gx + face * (inc.bastard.weapon === 'shotgun' ? 6 : 3), gy - 1, 2, 1, '#75808a');
+        if (inc.beam?.t > 0) {
+          px(g, Math.min(x, inc.beam.x), y - 9, Math.abs(inc.beam.x - x), 2, '#ffb74d');
+          px(g, Math.min(x, inc.beam.x), y - 9, Math.abs(inc.beam.x - x), 1, '#fff3b0');
+        }
+        if (inc.bastard.toilet?.phase === 'use') text(g, 'WC', x - 4, y - 28, '#a5d6a7');
+        bar(g, x - 12, y - 25, 24, inc.hp / C.BASTARD_WAVE[inc.bastard.weapon].hp, '#e34b43');
+        g.restore();
+        return;
+      }
       if (inc.type === 'slimey') {
         if (inc.mode === 'landing') return;
         const tier = inc.tier || 1;
@@ -5040,6 +5083,18 @@
       if (inc.type === 'santa' && inc.santaWcT > 0 && !(inc.knockoutT > 0)) return;
       if (inc.type === 'grinch' || inc.type === 'towerEngineer' || inc.type === 'towerSaboteur') return;
       const def = C.INCIDENTS[inc.type];
+      if (inc.type === 'bastard' && inc.bastard.index === 0 && s.bastardWave?.phase === 'rappel') {
+        const hx = 340, hy = 17 + Math.round(Math.sin(t * 3) * 1.5);
+        px(g, hx - 17, hy - 4, 34, 8, '#171b22');
+        px(g, hx - 10, hy - 7, 18, 3, '#343d48');
+        px(g, hx - 4, hy - 9, 8, 2, '#83909b');
+        px(g, hx - 28, hy - 1, 12, 2, '#303943');
+        px(g, hx + 16, hy - 1, 12, 2, '#303943');
+        px(g, hx - 2, hy + 4, 1, 11, '#b8c2c9');
+        px(g, hx + 4, hy + 4, 1, 11, '#b8c2c9');
+        px(g, hx - 2, hy + 15, 1, 4, '#d5a276');
+        px(g, hx + 4, hy + 15, 1, 4, '#d5a276');
+      }
       const harasser = ['blobfish', 'dick', 'porkhead', 'santa'].includes(inc.type);
       let x = inc.x;
       let y = feetY(inc.floor) - 22;
@@ -5068,6 +5123,15 @@
       const iconX = inc.type === 'marauder' ? x + 14 : x;
       g.drawImage(emoji(def.icon, 10), Math.round(iconX - 5), Math.round(y - 5 + bob));
       if (inc.type === 'ghost') text(g, 'T' + inc.tier, x + 7, y - 2, C.GHOST_TIERS[inc.tier].color);
+      if (inc.type === 'bastard') {
+        const labelW = textW(inc.bastard.name);
+        const labelX = x + labelW + 14 < C.WORLD_W ? x + 12 : Math.max(2, x - labelW - 12);
+        text(g, inc.bastard.name, labelX, y - 1 + bob, '#ffcf7a');
+        bar(g, labelX, y + 7, Math.min(36, labelW), inc.hp / C.BASTARD_WAVE[inc.bastard.weapon].hp, '#e34b43');
+        if (inc.bastard.sayT > 0 && inc.bastard.say) {
+          alienBubble(g, x, feetY(inc.floor) - 36, KOE.locale ? KOE.locale.t(inc.bastard.say) : inc.bastard.say, '#6d2532');
+        }
+      }
       // deadline loading bar (drains) and work progress bar (fills)
       if (inc.timer !== null && def.deadline) bar(g, x - 7, y + 7, 14, inc.timer / (def.deadline * (inc.timerMax ? 1 : 1)), inc.paused ? '#90a4ae' : '#ff5252', '#3a0000');
       if (def.work > 0 && inc.progress > 0 && !harasser && inc.type !== 'daniel') bar(g, x - 7, y + 11, 14, inc.progress / def.work, '#4caf50', '#0a2a0a');
