@@ -103,6 +103,42 @@ test('a shift-21 machine-gunner fires five 5-HP shots per second with Patrol acc
   assert.equal(previous, C.TUNING.patrolHitChance);
 });
 
+test('a toilet-blown Bastard fires one third as often with half accuracy until clean', () => {
+  let state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  let gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'machinegun');
+  gunner.bastard.toiletBlown = true;
+  gunner.stains = { poo: true };
+  state = sim.deserialize(sim.serialize(state));
+  gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'machinegun');
+  state.incidents = [gunner];
+  state.people = [];
+  state.crew.forEach((c) => { c.state = 'hidden'; });
+  const victim = state.crew[0];
+  Object.assign(victim, { state: 'idle', floor: -1, x: 200, hp: 10000 });
+  Object.assign(gunner, { floor: -1, x: 210 });
+  Object.assign(gunner.bastard, { phase: 'roam', shotT: 0, roamT: 8, roamX: 210 });
+  state.bastardWave.phase = 'active';
+  state.events = [];
+  const previous = C.BASTARD_WAVE.machinegun.hitChance;
+  try {
+    C.BASTARD_WAVE.machinegun.hitChance = 1;
+    for (let i = 0; i < 600; i++) {
+      Object.assign(victim, { state: 'idle', floor: -1, x: 200 });
+      sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+    }
+  } finally { C.BASTARD_WAVE.machinegun.hitChance = previous; }
+  const shots = state.events.filter((event) => event.sfx === 'gunfire').length;
+  const hits = (10000 - victim.hp) / C.TUNING.patrolDamage;
+  assert.ok(shots >= 49 && shots <= 51);
+  assert.ok(hits >= 15 && hits <= 35);
+  delete gunner.stains.poo;
+  sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  assert.equal(gunner.bastard.toiletBlown, undefined);
+});
+
 test('Bastards hold the roof for three minutes, descend and use a WC in groups of one or two', () => {
   const state = arrive(732);
   sim.advance(state, C.BASTARD_WAVE.rappelSeconds + 0.2, { noPeople: true, noIncidents: true });

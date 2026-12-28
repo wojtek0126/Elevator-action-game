@@ -624,6 +624,20 @@
       'Coffin purged. This casualty will no longer produce ghosts.' };
   }
 
+  function purgeSlimeyGhost(s, id) {
+    if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Ghosts can only be purged during an active shift.' };
+    if (!s.upgrades.bonVoyageScoorvoala) return { ok: false, msg: 'Buy Bon voyage to Scoorvoala first.' };
+    const ghost = s.incidents.find((inc) => inc.id === id && inc.type === 'ghost' &&
+      inc.identity === 'slimey' && inc.slimeyGooGhost === true);
+    if (!ghost) return { ok: false, msg: 'Select an active Slimey companion ghost.' };
+    if (s.money < T.slimeyGhostPurgePrice) return { ok: false, msg: 'Not enough money to purge this ghost.' };
+    s.money -= T.slimeyGhostPurgePrice;
+    s.stats.moneyDay -= T.slimeyGhostPurgePrice;
+    resolveIncident(s, ghost, 'purged to Scoorvoala');
+    emit(s, 'good', 'Slimey ghost purged to Scoorvoala!', { floor: ghost.floor, x: ghost.x });
+    return { ok: true, msg: 'Slimey ghost purged to Scoorvoala!' };
+  }
+
   // Something bad happened: add Shit Happens Points and kill the happy streak.
   function shitHappens(s, pts, why) {
     if (!pts) return;
@@ -1820,6 +1834,7 @@
       target.bastard.toilet = null;
       target.bastard.blastDownT = 30;
       target.bastard.blastJustHit = true;
+      target.bastard.toiletBlown = true;
       target.x = Math.min(C.WORLD_W - 8, spot.x + 14);
       target.stains = { ...(target.stains || {}), poo: true };
       emit(s, 'gore', null, { floor: spot.floor, x: spot.x, words: ['POO!', 'SPLAT!'] });
@@ -12972,7 +12987,7 @@
         s.construction && s.construction.phase !== 'done') {
       return { ok: false, msg: 'Another building project is already underway.' };
     }
-    const cost = improvementPrice(s, u.price);
+    const cost = u.fixedPrice ? u.price : improvementPrice(s, u.price);
     if (s.money < cost) return { ok: false, msg: 'Not enough money' };
     s.money -= cost;
     s.upgrades[key] = true;
@@ -17550,9 +17565,10 @@
     const target = bastardTargets(s, bastard)[0];
     if (!target) return;
     const weapon = C.BASTARD_WAVE[state.weapon];
-    state.shotT = weapon.fireInterval;
+    const impaired = state.toiletBlown && bastard.stains?.poo;
+    state.shotT = weapon.fireInterval * (impaired ? C.BASTARD_WAVE.toiletBlownFireIntervalMultiplier : 1);
     bastard.face = Math.sign(target.x - bastard.x) || bastard.face || 1;
-    const hit = rnd(s) < weapon.hitChance;
+    const hit = rnd(s) < weapon.hitChance * (impaired ? C.BASTARD_WAVE.toiletBlownAccuracyMultiplier : 1);
     bastard.beam = { floor: bastard.floor, ox: bastard.x, x: target.x + (hit ? 0 : (rnd(s) < 0.5 ? -1 : 1) * 18), t: 0.2, hit };
     emit(s, 'sfx', null, { sfx: 'gunfire', floor: bastard.floor, x: bastard.x });
     if (hit) damageBastardOpponent(s, bastard, target, weapon.damage);
@@ -17587,6 +17603,7 @@
 
   function updateBastardMember(s, bastard, dt) {
     const state = bastard.bastard;
+    if (state.toiletBlown && !bastard.stains?.poo) delete state.toiletBlown;
     bastard.hurt = Math.max(0, (bastard.hurt || 0) - dt);
     if (bastard.beam) bastard.beam.t = Math.max(0, bastard.beam.t - dt);
     if (state.sayT > 0) state.sayT = Math.max(0, state.sayT - dt);
@@ -18652,10 +18669,12 @@
         Number.isInteger(i.floor) && ['rappel', 'floorWait', 'stairsWalk', 'stairs', 'roam'].includes(i.bastard.phase) &&
         validEncounterTimer(i.bastard.waitT, C.BASTARD_WAVE.topWaitSeconds) &&
         validEncounterTimer(i.bastard.stairsT, T.stairsSecondsPerFloor) &&
-        validEncounterTimer(i.bastard.shotT, C.BASTARD_WAVE.shotgun.fireInterval) &&
+        validEncounterTimer(i.bastard.shotT, C.BASTARD_WAVE.shotgun.fireInterval *
+          C.BASTARD_WAVE.toiletBlownFireIntervalMultiplier) &&
         validEncounterTimer(i.bastard.roamT, 8) && Number.isFinite(i.bastard.roamX) &&
         (i.bastard.blastDownT === undefined || validEncounterTimer(i.bastard.blastDownT, 30) && i.bastard.blastDownT > 0) &&
         (i.bastard.blastJustHit === undefined || i.bastard.blastJustHit === true && i.bastard.blastDownT > 0) &&
+        (i.bastard.toiletBlown === undefined || i.bastard.toiletBlown === true) &&
         i.bastard.roamX >= 0 && i.bastard.roamX < C.WORLD_W &&
         (i.bastard.say === null || typeof i.bastard.say === 'string') &&
         validEncounterTimer(i.bastard.sayT, 2.4) &&
@@ -19702,7 +19721,7 @@
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
-    }, purgeCoffin, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    }, purgeCoffin, purgeSlimeyGhost, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,

@@ -982,6 +982,29 @@ async function exerciseSagaGhosts() {
   if (ghost.tier !== 4) throw new Error('Ditrich ghost tier missing');
 }
 
+async function exerciseSlimeyPurge() {
+  const { state, frame } = window.fixture;
+  const boss = KOE.sim.addIncident(state, 'slimey', 4, 200);
+  const bastardGhost = KOE.sim.addIncident(state, 'ghost', 4, 220, {
+    identity: 'bastard2', slimeyGooGhost: true, slimeyBossId: null,
+  });
+  frame(performance.now() + 1000);
+  const row = [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((item) => item.textContent.includes('Bon voyage to Scoorvoala'));
+  if (!row || !row.querySelector('button').textContent.includes('1,000')) throw new Error('Fixed-price improvement missing');
+  row.querySelector('button').click();
+  const purge = document.querySelector('[data-incident-focus="purge-slimey-ghost-' + boss.ghostId + '"]');
+  if (!purge || !purge.textContent.includes('750')) throw new Error('Slimey ghost purge button missing');
+  if (document.querySelector('[data-incident-focus="purge-slimey-ghost-' + bastardGhost.id + '"]')) {
+    throw new Error('Bastard ghost must not have a Slimey purge button');
+  }
+  const money = state.money;
+  purge.click();
+  if (state.money !== money - 750 || state.incidents.some((inc) => inc.id === boss.ghostId)) {
+    throw new Error('Slimey ghost purge did not charge and remove the selected ghost');
+  }
+}
+
 async function exerciseRaperozaurus() {
   const { state, renderer, createState, frame } = window.fixture;
   const encounter = createState(68);
@@ -1972,6 +1995,10 @@ test('Slimey group UI displays each color and scaled health', { skip: !fs.exists
 
 test('Ditrich ghost has a localized incident card and renders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSagaGhosts, 'sagaGhosts');
+});
+
+test('Slimey ghost purge is available only for eligible ghosts', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseSlimeyPurge, 'slimeyPurge');
 });
 
 test('Raperozaurus and graffiti render with localized incident name', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

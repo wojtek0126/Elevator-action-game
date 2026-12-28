@@ -27,6 +27,43 @@ function hit(identity, tier, predicate = () => true, victimKind) {
   assert.fail('No seeded attack found for ' + identity);
 }
 
+test('Bon voyage purges only a selected Slimey companion for $750 and survives saves', () => {
+  let s = sim.createState(44);
+  s.day = 20;
+  s.money = 2000;
+  s.slimeyTriggered = true;
+  const boss = sim.addIncident(s, 'slimey', 4, 200);
+  const ghostId = boss.ghostId;
+  const bastardGhost = sim.addIncident(s, 'ghost', 4, 220, {
+    identity: 'bastard2', slimeyGooGhost: true, slimeyBossId: null,
+  });
+  const person = sim.spawnPerson(s, 4, 8, 'regular');
+  person.frozenBy = ghostId;
+  person.freezeT = 0;
+  assert.equal(sim.purgeSlimeyGhost(s, ghostId).ok, false);
+  const beforePurchase = s.money;
+  assert.equal(sim.buyUpgrade(s, 'bonVoyageScoorvoala').ok, true);
+  assert.equal(s.money, beforePurchase - 1000 + 200);
+  s.money = 749;
+  assert.equal(sim.purgeSlimeyGhost(s, ghostId).ok, false);
+  s.money = 750;
+  assert.equal(sim.purgeSlimeyGhost(s, bastardGhost.id).ok, false);
+  s.dayEnded = true;
+  assert.equal(sim.purgeSlimeyGhost(s, ghostId).ok, false);
+  s.dayEnded = false;
+  assert.equal(s.money, 750);
+  assert.equal(sim.purgeSlimeyGhost(s, ghostId).ok, true);
+  assert.equal(s.money, 0);
+  assert.equal(person.frozenBy, null);
+  assert.ok(s.incidents.includes(bastardGhost));
+  assert.ok(s.incidents.includes(boss));
+  assert.equal(sim.purgeSlimeyGhost(s, ghostId).ok, false);
+  s = sim.deserialize(sim.serialize(s));
+  assert.equal(s.upgrades.bonVoyageScoorvoala, true);
+  assert.ok(!s.incidents.some((inc) => inc.id === ghostId));
+  assert.ok(s.incidents.some((inc) => inc.id === bastardGhost.id));
+});
+
 test('special death rules determine tiers, identity and attacks, including legacy ledgers', () => {
   const s = sim.createState(44);
   for (const [identity, tier, attack] of [

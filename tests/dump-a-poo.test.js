@@ -272,9 +272,11 @@ test('a Bastard in the shaking WC is ejected soiled and knocked out across saves
   advance(s, 3.1);
   const victim = s.incidents.find((inc) => inc.id === target.id);
   assert.ok(victim.bastard.blastDownT > 29.8 && victim.bastard.blastDownT <= 30);
+  assert.equal(victim.bastard.toiletBlown, true);
   assert.equal(victim.stains.poo, true);
   assert.equal(victim.x, toilet.x + 14);
   s = sim.deserialize(sim.serialize(s));
+  assert.equal(s.incidents.find((inc) => inc.id === target.id).bastard.toiletBlown, true);
   advance(s, 30.1);
   assert.equal(s.incidents.find((inc) => inc.id === target.id).bastard.blastDownT, undefined);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));

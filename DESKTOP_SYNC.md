@@ -135,7 +135,8 @@ Shift 13 details:
 - Shift 33 remains planned: two machine-gunners, two shotgun users, one grenade
   user and Ditrich Voss (1,000 HP and visible armor). His rocket explodes on
   contact: 30% full damage, 10% half damage, otherwise 10% damage, with knockback
-  and ragdolling. This supersedes the earlier roster and rocket damage model.
+  and ragdolling. A full hit deals 35 HP, as confirmed by the user; Helmut uses
+  the same rocket damage. This supersedes the earlier roster and damage model.
   Focus his arrival dialogue: “Finally Ya will alles gonna die” and “My bruda
   will be proud!”. The other five produce tier-3 ghosts; Voss produces his
   special ugly tier-4 ghost, which can use toxic vomit, cause rat infestations and
@@ -146,9 +147,11 @@ Shift 13 details:
   Dietrich's stats, weapons and habits), and three machine-gunners. They visit
   the canteen and toilets, sometimes returning to the roof with “we have blow in
   da choppa” and “go to da choppa”; they also visit toilets to sniff cocaine.
-  Toilet-blown Bastards and bosses fire only one third as often with reduced
-  accuracy. If every shower is busy, they loop around, begging and crying
-  while fighting back. This wave and these behaviors are not yet implemented.
+  Toilet-blown Bastards and bosses fire only one third as often with half their
+  normal hit chance until washed, as confirmed by the user. This firing penalty
+  is implemented for existing Bastards; their shower visits are not yet
+  implemented. If every shower is busy, they loop around, begging and crying
+  while fighting back. Shift 35 and its shower behavior are not yet implemented.
 - Local ghost balancing: toxic vomit deals 3 HP and leaves washable goo; the
   rat interval is 30 seconds; after 15 seconds Ditrich travels to a working WC
   and haunts it for 20 seconds. Those numbers were not specified in the recovery
@@ -168,9 +171,9 @@ Shift 13 details:
   he flees to working showers, pursued by the others. If he washes, the group
   returns to the roof and descends again, two in-game minutes per floor. The
   player can block this by breaking all showers. This sequence is unimplemented.
-- The requested “Bon voyage to Scoorvoala” improvement reduces the cost of
-  purging alien ghosts to $750. Purchase pricing and qualifying ghost identities
-  still need clarification.
+- “Bon voyage to Scoorvoala” costs $1,000 once and purges a selected active
+  Slimey companion ghost for $750. The user confirmed that Slimey-like Bastard
+  ghosts are excluded. This is separate from the $10,000 coffin purge.
 - Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
   to retaliation after six seconds unless the assailant is hit and refocuses.

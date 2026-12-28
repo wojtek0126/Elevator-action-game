@@ -1018,7 +1018,7 @@
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
         inc.type === 'ghost' ? inc.staffGhost ? locale.t(C.STAFF_PROFESSIONS[inc.identity].name) + ' ghost' :
-          inc.slimeyGooGhost ? locale.t('Slimey Ghost') :
+          inc.slimeyGooGhost && inc.identity === 'slimey' ? locale.t('Slimey Ghost') :
             ['bastard1', 'bastard2', 'bastard3', 'ditrichVoss'].includes(inc.identity) ?
               locale.t(({ bastard1: 'Bastard ghost I', bastard2: 'Bastard ghost II',
                 bastard3: 'Bastard ghost III', ditrichVoss: 'Ditrich Voss ghost' })[inc.identity]) :
@@ -1115,6 +1115,18 @@
         serviceButton.title = reason;
         serviceButton.addEventListener('click', () => respondTo(inc));
         row.querySelector('.incident-actions').insertBefore(serviceButton, row.querySelector('.focus-incident'));
+      }
+      if (inc.type === 'ghost' && inc.identity === 'slimey' && inc.slimeyGooGhost && state.upgrades.bonVoyageScoorvoala) {
+        const purge = document.createElement('button');
+        purge.type = 'button';
+        purge.textContent = locale.t('PURGE SLIMEY GHOST') + ' · ' + money(C.TUNING.slimeyGhostPurgePrice);
+        purge.dataset.incidentFocus = 'purge-slimey-ghost-' + inc.id;
+        purge.disabled = !!state.over || state.won || state.dayEnded || state.money < C.TUNING.slimeyGhostPurgePrice;
+        purge.addEventListener('click', () => {
+          showToast(sim.purgeSlimeyGhost(state, inc.id).msg);
+          updateUi();
+        });
+        row.querySelector('.incident-actions').insertBefore(purge, row.querySelector('.focus-incident'));
       }
       if (['corpse', 'petcorpse'].includes(inc.type)) {
         const morgueButton = document.createElement('button');
@@ -1384,7 +1396,7 @@
       const valeLocked = ['valeRolls', 'valeRocket', 'valeGrenades'].includes(key) && !state.valeUnlocked;
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked ||
         valeLocked;
-      const cost = sim.improvementPrice(state, item.price);
+      const cost = item.fixedPrice ? item.price : sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
       const requiredLabel = valveTier === 1 ? 'REQUIRES DUMP-A-POO, CANTEEN CONNECTION AND POO-TION' :
