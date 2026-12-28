@@ -19,6 +19,106 @@ function setup() {
   return { s, worker, other, corpse };
 }
 
+function setupValve() {
+  const { s, worker, other } = setup();
+  Object.assign(worker, { state: 'idle', floor: config.TOILET_BLOW_VALVE.floor, x: config.TOILET_BLOW_VALVE.x });
+  return { s, worker, other };
+}
+
+function valveAction(s, worker, floor = null) {
+  return { intent: { type: 'valveToiletBlow', toiletFloor: floor } };
+}
+
+test('valve training is individual and requires the previous tier and all prerequisites', () => {
+  const { s, worker, other } = setupValve();
+  assert.equal(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  s.upgrades.canteenConnection = true;
+  assert.equal(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok, false);
+  s.upgrades.pooPotion = true;
+  assert.equal(sim.buyUpgrade(s, 'toiletBlow2', worker.id).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok);
+  assert.equal(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok, false);
+  assert.equal(sim.buyUpgrade(s, 'toiletBlow1', other.id).ok, false);
+  assert.ok(sim.buyUpgrade(s, 'toiletBlow2', worker.id).ok);
+  assert.equal(worker.toiletBlowTier, 2);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('the valve chooses a random installed toilet, saves during its scene and respects cooldown', () => {
+  let { s, worker } = setupValve();
+  worker.dumpAPoo = true;
+  s.upgrades.canteenConnection = s.upgrades.pooPotion = true;
+  assert.ok(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok);
+  assert.equal(sim.performAction(s, worker.id, valveAction(s, worker, 4)), false);
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker)));
+  const target = { floor: s.toiletBlow.floor, x: s.toiletBlow.x };
+  assert.ok(sim.toiletLocations(s).some((spot) => spot.floor === target.floor && spot.x === target.x));
+  assert.equal(sim.performAction(s, worker.id, valveAction(s, worker)), false);
+  advance(s, 2.95);
+  assert.equal(s.toiletBlow.phase, 'shake');
+  advance(s, 0.05);
+  assert.equal(s.toiletBlow.phase, 'leak');
+  s = sim.deserialize(sim.serialize(s));
+  worker = s.crew.find((c) => c.id === worker.id);
+  const joy = s.joyTotal;
+  advance(s, 3);
+  assert.equal(s.toiletBlow, null);
+  assert.equal(s.joyTotal, joy + 1000);
+  assert.ok(s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === target.floor && inc.x === target.x));
+  assert.ok(s.incidents.some((inc) => inc.kind === 'dirty toilet' && inc.floor === target.floor && inc.dirt.poo === 100));
+  assert.ok(s.incidents.some((inc) => inc.kind === 'poo splatter' && inc.floor === target.floor));
+  assert.equal(s.achievements.unlocked['event:toiletBlow'], undefined);
+  assert.equal(sim.performAction(s, worker.id, valveAction(s, worker)), false);
+  advance(s, 4.05);
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker)));
+});
+
+test('tier two targets only installed toilets and finishes a scene crossing the end of shift', () => {
+  let { s, worker } = setupValve();
+  worker.dumpAPoo = true;
+  s.upgrades.canteenConnection = s.upgrades.pooPotion = true;
+  assert.ok(sim.buyUpgrade(s, 'toiletBlow1', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'toiletBlow2', worker.id).ok);
+  const extra = config.EXTRA_TOILETS[0];
+  assert.equal(sim.performAction(s, worker.id, valveAction(s, worker, extra.floor)), false);
+  s.upgrades[extra.upgrade] = true;
+  s.minutes = config.TUNING.shiftMinutes - 3;
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker, extra.floor)));
+  advance(s, 2);
+  assert.equal(s.dayEnded, false);
+  assert.equal(s.minutes, config.TUNING.shiftMinutes);
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 5);
+  assert.equal(s.dayEnded, true);
+  assert.equal(s.toiletBlow, null);
+  assert.ok(s.incidents.some((inc) => inc.type === 'toiletjam' && inc.floor === extra.floor));
+  assert.equal(s.summary.joy, 1000);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
+test('valve save migration accepts old saves but rejects invalid cooldowns and scenes', () => {
+  const { s, worker } = setupValve();
+  const old = JSON.parse(sim.serialize(s));
+  delete old.toiletBlow;
+  delete old.toiletBlowCooldown;
+  const restored = sim.deserialize(JSON.stringify(old));
+  assert.equal(restored.toiletBlow, null);
+  assert.equal(restored.toiletBlowCooldown, 0);
+  const invalid = JSON.parse(sim.serialize(s));
+  invalid.toiletBlowCooldown = null;
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  worker.dumpAPoo = true;
+  worker.toiletBlowTier = 1;
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker)));
+  const badScene = JSON.parse(sim.serialize(s));
+  badScene.toiletBlow.phase = 'leak';
+  assert.throws(() => sim.deserialize(JSON.stringify(badScene)));
+  badScene.toiletBlow.phase = 'shake';
+  badScene.toiletBlow.floor = 5;
+  assert.throws(() => sim.deserialize(JSON.stringify(badScene)));
+});
+
 test('trained dropper can launch once, follow the flight through a save, and earn joy and cash', () => {
   let { s, worker, other, corpse } = setup();
   const action = () => sim.crewActions(s, worker.id, corpse.floor, corpse.x).find((a) => a.intent?.type === 'dumpAPoo');

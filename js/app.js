@@ -1346,16 +1346,19 @@
       const multitaskingTier = /^multitasking[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
+      const toiletBlowTier = /^toiletBlow[12]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
-      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || ['dumpAPoo', 'dumpAPee'].includes(key) || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
+      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || ['dumpAPoo', 'dumpAPee'].includes(key) || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier || !!toiletBlowTier;
       const patrolTraining = key === 'patrolSelfPreservation';
-      const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
+      const owned = toiletBlowTier ? (trainee?.toiletBlowTier || 0) >= toiletBlowTier : pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
         key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : ['dumpAPoo', 'dumpAPee'].includes(key) ? trainee?.[key] :
         key === 'fireInstinct' ? trainee?.fireInstinct : key === 'vendingTraining' ? trainee?.vendingTraining : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
-      const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
+      const prerequisiteLocked = toiletBlowTier ? !trainee?.dumpAPoo || !state.upgrades.canteenConnection ||
+        !state.upgrades.pooPotion || (trainee?.toiletBlowTier || 0) < toiletBlowTier - 1 :
+        pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
@@ -1365,7 +1368,8 @@
       const cost = sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
-      const requiredLabel = pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
+      const requiredLabel = toiletBlowTier ? 'REQUIRES DUMP-A-POO, POO-TION AND PREVIOUS TIER' :
+        pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
         multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
         key === 'managerCarRespect2' ? 'REQUIRES CAR RESPECT TIER 1' :
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
@@ -2557,6 +2561,11 @@
       return;
     }
     const headHit = crewHeadAt(point, floor);
+    const valveOperator = state.crew.find((c) => c.id === selectedCrew);
+    const valveClick = floor === C.TOILET_BLOW_VALVE.floor &&
+      Math.abs(point.x - C.TOILET_BLOW_VALVE.x) < 14 &&
+      valveOperator?.toiletBlowTier && valveOperator.floor === floor &&
+      Math.abs(valveOperator.x - C.TOILET_BLOW_VALVE.x) <= 16;
     if (headHit && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       toggleCrewSelect(headHit.id);
       closeMenu();
@@ -2567,7 +2576,7 @@
     const sprayingHead = headHit && sprayer?.item?.type === 'bugspray' && headHit.ghostRoaches &&
       sim.crewActions(state, sprayer.id, floor, point.x).some((action) =>
         action.intent?.type === 'use' && action.intent.crew === headHit.id);
-    if (headHit && !sprayingHead) {
+    if (headHit && !sprayingHead && !(valveClick && headHit.id === selectedCrew)) {
       trackedCctv = null;
       selectPatrol(null);
       extraSelected.clear();
@@ -2599,6 +2608,7 @@
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(temperaturePanelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(divineClick && c.id === selectedCrew) &&
+      !(valveClick && c.id === selectedCrew) &&
       !((dispenserClick || cabinetClick) && c.id === selectedCrew) &&
       c.floor === floor && Math.abs(c.x - point.x) < 9);
     const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };

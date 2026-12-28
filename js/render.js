@@ -2211,6 +2211,13 @@
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
       }
+      if (s.crew.some((c) => c.toiletBlowTier)) {
+        const x = C.TOILET_BLOW_VALVE.x, y = floorTop(C.TOILET_BLOW_VALVE.floor);
+        px(w, x - 8, y + 13, 16, 3, '#777a70');
+        px(w, x - 2, y + 8, 4, 10, '#a7a69a');
+        px(w, x - 5, y + 6, 10, 3, s.toiletBlowCooldown > 0 ? '#a84c36' : '#dbab47');
+        text(w, 'VALVE', x - 9, y + 1, '#d7c498');
+      }
       if (s.upgrades.cabinHeaters || s.upgrades.cabinCooling) {
         const x = C.TEMPERATURE_PANEL.x;
         const y = floorTop(C.TEMPERATURE_PANEL.floor);
@@ -2415,6 +2422,15 @@
           const y = feetY(toilet.floor);
           drawWcDoor(w, toilet.x, floorTop(toilet.floor), true);
           text(w, occupied + '/' + C.WC.capacity, toilet.x - 4, y - 22, occupied === C.WC.capacity ? '#ef9a9a' : '#ffcc80');
+        }
+        if (s.toiletBlow?.floor === toilet.floor && s.toiletBlow.x === toilet.x) {
+          const y = floorTop(toilet.floor);
+          const shake = Math.round(Math.sin(t * 35) * 2);
+          drawWcDoor(w, toilet.x + shake, y, true);
+          if (s.toiletBlow.phase === 'leak') {
+            px(w, toilet.x - 8, y + 19, 16, 3, '#704328');
+            px(w, toilet.x + 7, y + 14 + Math.floor(t * 5) % 4, 3, 5, '#8e613b');
+          }
         }
         if (s.incidents.some((inc) => inc.floor === toilet.floor && inc.pooPotion?.phase === 'shake') ||
             s.people.some((p) => p.floor === toilet.floor && p.scorecarderPotion?.phase === 'toilet' &&

@@ -1894,6 +1894,44 @@ async function exerciseVendingTraining() {
   check(row().querySelector('button').textContent === 'OWNED', 'training purchase is not shown as owned');
 }
 
+async function exerciseToiletBlowValve() {
+  const { state, renderer } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const worker = state.crew.find((c) => c.role === 'manager');
+  Object.assign(worker, { state: 'idle', hp: 100, floor: -1, x: KOE.config.TOILET_BLOW_VALVE.x,
+    goal: null, task: null, dumpAPoo: true });
+  Object.assign(state.upgrades, { canteenConnection: true, pooPotion: true });
+  document.querySelector('[data-crew-focus="crew-' + worker.id + '"]').click();
+  const row = (tier) => [...document.querySelectorAll('#shop-list .shop-row')]
+    .find((node) => node.querySelector('strong').textContent.endsWith('Toilet Blow ' + tier));
+  check(!row('I').querySelector('button').disabled && row('II').querySelector('button').disabled,
+    'valve training prerequisites');
+  row('I').querySelector('button').click();
+  check(worker.toiletBlowTier === 1 && row('I').querySelector('button').textContent === 'OWNED',
+    'tier one not assigned to worker');
+  row('II').querySelector('button').click();
+  check(worker.toiletBlowTier === 2, 'tier two not assigned to worker');
+  renderer.focusFloor(-1, worker.x);
+  const point = renderer.worldToScreen(worker.x, renderer.feetY(-1) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  const open = () => renderer.canvas.dispatchEvent(new PointerEvent('pointerup', {
+    bubbles: true, button: 0, clientX: rect.left + point.x, clientY: rect.top + point.y,
+  }));
+  open();
+  const choices = [...document.querySelectorAll('#context-menu button')]
+    .filter((node) => node.textContent.includes('Toilet Blow: floor'));
+  check(choices.length === KOE.sim.toiletLocations(state).length, 'valve menu did not offer installed toilets');
+  choices[0].click();
+  check(state.toiletBlow?.floor === KOE.sim.toiletLocations(state)[0].floor, 'valve did not target chosen floor');
+  open();
+  check([...document.querySelectorAll('#context-menu button')]
+    .some((node) => node.textContent.includes('cooldown') && node.disabled), 'cooldown not shown');
+}
+
+test('valve shop and canvas controls operate for the selected worker', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseToiletBlowValve, 'toiletBlowValve');
+});
+
 test('Slimey achievements show their appearance rules', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyAchievements, 'slimeyAchievements');
 });

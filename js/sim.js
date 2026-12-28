@@ -995,6 +995,8 @@
       valeCallDay: 0,
       vale: null,
       valeGrenades: [],
+      toiletBlow: null,
+      toiletBlowCooldown: 0,
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -10601,6 +10603,46 @@
     return true;
   }
 
+  function startValveToiletBlow(s, c, floor) {
+    const valve = C.TOILET_BLOW_VALVE;
+    if (s.over || s.won || s.dayEnded || s.toiletBlow || s.toiletBlowCooldown > 0 ||
+        !c.toiletBlowTier || c.floor !== valve.floor || Math.abs(c.x - valve.x) > 16 ||
+        !['idle', 'walk'].includes(c.state) || c.terror || c.frozenBy) {
+      return { ok: false, msg: 'Toilet Blow requires trained staff at the valve and a ready mechanism.' };
+    }
+    const toilets = toiletLocations(s);
+    const toilet = c.toiletBlowTier >= 2 ? toilets.find((spot) => spot.floor === floor) :
+      floor === null ? pick(s, toilets) : null;
+    if (!toilet) return { ok: false, msg: 'Choose an installed toilet.' };
+    s.toiletBlow = { floor: toilet.floor, x: toilet.x, phase: 'shake', t: 0 };
+    s.toiletBlowCooldown = 10;
+    emit(s, 'alarm', c.name + ': Say hello!', { floor: toilet.floor, x: toilet.x, towerSceneFocus: true });
+    return { ok: true, msg: 'Toilet Blow activated.' };
+  }
+
+  function updateValveToiletBlow(s, dt) {
+    s.toiletBlowCooldown = Math.max(0, s.toiletBlowCooldown - dt);
+    const scene = s.toiletBlow;
+    if (!scene) return;
+    scene.t += dt;
+    if (scene.phase === 'shake' && scene.t >= 3 - 1e-7) {
+      scene.t = Math.max(3, scene.t);
+      scene.phase = 'leak';
+      emit(s, 'alarm', 'Shit door have stuck', { floor: scene.floor, x: scene.x, towerSceneFocus: true });
+    }
+    if (scene.t < 6 - 1e-7) return;
+    soilToilet(s, scene.floor, true);
+    dirtyToilet(s, scene.floor).dirt.poo = 100;
+    if (!toiletJammed(s, scene.floor)) addIncident(s, 'toiletjam', scene.floor, scene.x);
+    addIncident(s, 'mess', scene.floor, scene.x - 12, { kind: 'poo splatter', foul: true });
+    s.joyTotal += 1000;
+    s.stats.joyDay += 1000;
+    s.toiletBlow = null;
+    emit(s, 'good', 'Toilet Blow burst the WC: +1000 joy!', {
+      floor: scene.floor, x: scene.x, towerSceneFocus: true,
+    });
+  }
+
   function crewActions(s, crewId, floor, x) {
     const c = s.crew.find((k) => k.id === crewId);
     if (!c || c.hp <= 0 || c.state === 'dead' || c.state === 'hidden' || c.state === 'down' || c.state === 'hospital' || c.state === 'sleeping' || c.exhausted) return [];
@@ -10787,6 +10829,19 @@
     if (s.upgrades.engineRoom && c.role === 'technician' && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
       out.push({ icon: '⚙️', label: 'Use engine-room panel', floor, x: C.ENGINE_PANEL.x, intent: { type: 'enginePanel' }, useful: true });
     }
+    if (c.toiletBlowTier && c.floor === C.TOILET_BLOW_VALVE.floor &&
+        Math.abs(c.x - C.TOILET_BLOW_VALVE.x) <= 16 && floor === C.TOILET_BLOW_VALVE.floor &&
+        Math.abs(x - C.TOILET_BLOW_VALVE.x) < 14) {
+      const options = c.toiletBlowTier >= 2 ? toiletLocations(s) : [null];
+      for (const toilet of options) out.push({
+        icon: '🚽', label: (toilet ? 'Toilet Blow: floor ' + floorLabel(toilet.floor) : 'Toilet Blow: random toilet') +
+          (s.toiletBlowCooldown > 0 ? ' (cooldown ' + Math.ceil(s.toiletBlowCooldown) + ' s)' : ''),
+        floor, x: C.TOILET_BLOW_VALVE.x,
+        intent: { type: 'valveToiletBlow', toiletFloor: toilet ? toilet.floor : null },
+        useful: !s.toiletBlow && s.toiletBlowCooldown <= 0 &&
+          ['idle', 'walk'].includes(c.state) && !c.terror && !c.frozenBy,
+      });
+    }
     if ((s.upgrades.cabinHeaters || s.upgrades.cabinCooling) && c.role === 'technician' &&
         floor === C.TEMPERATURE_PANEL.floor && Math.abs(x - C.TEMPERATURE_PANEL.x) < 14) {
       out.push({ icon: '🌡️', label: 'Use cabin temperature panel', floor, x: C.TEMPERATURE_PANEL.x, intent: { type: 'temperaturePanel' }, useful: true });
@@ -10883,9 +10938,9 @@
       for (const action of crewActions(s, c.id, floor, x)) {
         if (action.restockKind !== undefined) continue;
         const personal = action.drink || action.eat || action.calm || action.selfHeal || action.drop ||
-          action.torch !== undefined || action.intent?.type === 'staffShower';
+          action.torch !== undefined || ['staffShower', 'valveToiletBlow'].includes(action.intent?.type);
         if (personal && c.id !== selectedId && c.id !== clickedCrewId) continue;
-        if (action.useful === false && !['pooPotion', 'staffShower'].includes(action.intent?.type)) continue;
+        if (action.useful === false && !['pooPotion', 'staffShower', 'valveToiletBlow'].includes(action.intent?.type)) continue;
         if (['toilet', 'meal'].includes(action.intent?.type) && c.goal?.intent?.type === action.intent.type) continue;
         if (action.intent?.type === 'use' && action.intent.inc !== undefined &&
             s.incidents.some((inc) => inc.id === action.intent.inc && inc.hidden)) continue;
@@ -10965,6 +11020,11 @@
       return true;
     }
     if (c.state === 'hidden') return false;
+    if (action.intent?.type === 'valveToiletBlow') {
+      const result = startValveToiletBlow(s, c, action.intent.toiletFloor);
+      if (!result.ok) emit(s, 'alarm', result.msg);
+      return result.ok;
+    }
     if (action.intent?.type === 'staffShower') {
       const shower = s.showers.slice().sort((a, b) =>
         Math.abs(a.floor - c.floor) - Math.abs(b.floor - c.floor))[0];
@@ -12691,6 +12751,22 @@
       if (s.money < cost) return { ok: false, msg: 'Not enough money' };
       s.money -= cost;
       c[key] = true;
+      unlockAchievement(s, 'upgrade:' + key);
+      return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
+    }
+    if (key === 'toiletBlow1' || key === 'toiletBlow2') {
+      const c = s.crew.find((member) => member.id === crewId);
+      const tier = key === 'toiletBlow1' ? 1 : 2;
+      if (!c || c.hp <= 0 || ['dead', 'hospital', 'down'].includes(c.state) || s.over || s.won || s.dayEnded)
+        return { ok: false, msg: 'Select a living staff member during an active shift.' };
+      if (!c.dumpAPoo || !s.upgrades.canteenConnection || !s.upgrades.pooPotion)
+        return { ok: false, msg: 'Toilet Blow requires Dump-a-poo, Canteen Connection and Poo-tion.' };
+      if ((c.toiletBlowTier || 0) >= tier) return { ok: false, msg: 'Already owned' };
+      if ((c.toiletBlowTier || 0) !== tier - 1) return { ok: false, msg: 'Train the previous tier first.' };
+      const cost = improvementPrice(s, u.price);
+      if (s.money < cost) return { ok: false, msg: 'Not enough money' };
+      s.money -= cost;
+      c.toiletBlowTier = tier;
       unlockAchievement(s, 'upgrade:' + key);
       return { ok: true, msg: u.name + ' trained: ' + c.name + '.' };
     }
@@ -17158,6 +17234,14 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    if (s.minutes >= T.shiftMinutes && s.toiletBlow) {
+      updateValveToiletBlow(s, dt);
+      if (!s.toiletBlow) {
+        fadeGhostsAtDawn(s);
+        endShift(s);
+      }
+      return;
+    }
     cleanupCanteenSeats(s);
     updateMultitasking(s);
     const before = new Map(s.crew.concat(s.people, s.invasion?.aliens || [], s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
@@ -17166,6 +17250,7 @@
       stairsDir: a.stairsDir, scuffleGrinch: a.scuffleGrinch }));
     updateStains(s, before);
     s.sprayT = Math.max(0, s.sprayT - dt);
+    updateValveToiletBlow(s, dt);
     syncFireLockdown(s);
     if (s.upgrades.autoFireSystems && s.upgrades.fireSystems && s.sprinklerDay !== s.day &&
         s.incidents.some((inc) => inc.type === 'fire' && C.FLOOR_TYPES[inc.floor] !== 'servers')) {
@@ -17187,7 +17272,7 @@
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
     updateGhostAfflictions(s, dt);
-    if (s.minutes >= T.shiftMinutes - 1e-7) fadeGhostsAtDawn(s);
+    if (s.minutes >= T.shiftMinutes - 1e-7 && !s.toiletBlow) fadeGhostsAtDawn(s);
     if (!opts.noIncidents) updateGhostSpawns(s);
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
@@ -17264,7 +17349,7 @@
     for (const p of s.people) if (p.scorecarderPotion && !p.dining) delete p.scorecarderPotion;
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
-      endShift(s);
+      if (!s.toiletBlow) endShift(s);
     }
   }
 
@@ -17373,6 +17458,8 @@
       s.valeCallDay ??= 0;
       s.vale ??= null;
       s.valeGrenades ??= [];
+      s.toiletBlow ??= null;
+      if (s.toiletBlowCooldown === undefined) s.toiletBlowCooldown = 0;
       if (object(s.vale)) s.vale.grenadeT ??= 0;
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
         a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
@@ -17391,6 +17478,14 @@
           s.slimeyLastDay > s.day || s.slimeyLastDay % 7 !== 0 ||
           typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
           s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
+          !timer(s.toiletBlowCooldown, 10) ||
+          s.toiletBlow !== null && (!object(s.toiletBlow) ||
+            s.won || s.dayEnded ||
+            !C.TOILETS.concat(C.EXTRA_TOILETS.filter((spot) => s.upgrades?.[spot.upgrade] &&
+              !(s.construction?.type === 'toilet' && s.construction.upgrade === spot.upgrade && s.construction.phase !== 'done')))
+              .some((spot) => spot.floor === s.toiletBlow.floor && spot.x === s.toiletBlow.x) ||
+            !['shake', 'leak'].includes(s.toiletBlow.phase) || !timer(s.toiletBlow.t, 6) ||
+            s.toiletBlow.t >= 6 || (s.toiletBlow.phase === 'shake') !== (s.toiletBlow.t < 3)) ||
           !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
           !s.valeGrenades.every((g) => validPoint(g) && Number.isFinite(g.fromX) &&
             g.fromX >= 0 && g.fromX < C.WORLD_W && timer(g.remaining, 3) && g.remaining > 0) ||
@@ -17800,6 +17895,8 @@
       (c.showerCooldownT === undefined || Number.isFinite(c.showerCooldownT) &&
         c.showerCooldownT > 0 && c.showerCooldownT <= T.staffShowerCooldown) &&
       (c.fireHero === undefined || Number.isInteger(c.fireHero) && c.fireHero >= 0 && c.fireHero <= 4) &&
+      (c.toiletBlowTier === undefined || Number.isInteger(c.toiletBlowTier) && c.toiletBlowTier >= 1 &&
+        c.toiletBlowTier <= 2 && c.dumpAPoo === true) &&
       (c.vendingTraining === undefined || c.vendingTraining === true && c.role === 'technician') &&
       (c.bugExpert === undefined || Number.isInteger(c.bugExpert) && c.bugExpert >= 1 && c.bugExpert <= 3) &&
       (c.ratExpert === undefined || Number.isInteger(c.ratExpert) && c.ratExpert >= 1 && c.ratExpert <= 3) &&

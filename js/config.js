@@ -59,6 +59,7 @@
   const STAFF_HIDEOUT_FLOOR = 1;
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
+  const TOILET_BLOW_VALVE = { floor: -1, x: 50 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const DIVINE_RESET_COST = 3333;
   const STAFF_STORE = { floor: -1, x: 320 };
@@ -285,6 +286,8 @@
     survivalInstinct: { name: 'Staff Training: Survival Instinct', price: 150, icon: '🛡️', desc: 'Train the selected staff member to avoid B2 and its cars. Purchased separately for each staff member.' },
     dumpAPoo: { name: 'Staff Training: Dump-a-poo', price: 150, icon: '💩', desc: 'Train the selected staff member to drop poo down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Trained staff can also use Toilet Blow on a special NPC beside a working WC.' },
     dumpAPee: { name: 'Staff Training: Dump-a-pee', price: 150, icon: '💧', desc: 'Train the selected staff member to drop pee down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Can be combined with Dump-a-poo on the same corpse.' },
+    toiletBlow1: { name: 'Staff Training: Toilet Blow I', price: 150, icon: '🚽', desc: 'Requires Dump-a-poo, Canteen Connection and Poo-tion. Operate the engine-room valve to burst a random toilet for 1,000 joy. Ten-second cooldown.' },
+    toiletBlow2: { name: 'Staff Training: Toilet Blow II', price: 300, icon: '🚽', desc: 'Requires Toilet Blow I on this staff member. Choose which installed toilet the engine-room valve bursts.' },
     multitasking1: { name: 'Staff Training: Multitasking Tier 1', price: 150, icon: '📋', desc: 'Train this staff member to queue up to 3 orders, including the current order.' },
     multitasking2: { name: 'Staff Training: Multitasking Tier 2', price: 300, requires: 'multitasking1', icon: '📋', desc: 'Train this staff member to queue up to 6 orders; requires their Tier 1.' },
     multitasking3: { name: 'Staff Training: Multitasking Tier 3', price: 450, requires: 'multitasking2', icon: '📋', desc: 'Train this staff member to queue up to 9 orders; requires their Tier 2.' },
@@ -714,7 +717,7 @@
   };
 
   KOE.config = {
-    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
+    ROOF_EVENTS, FIRE_CAUSES, LOUNGES, REST_CHAIRS, FIRE_EXTINGUISHERS, TOILETS, EXTRA_TOILETS, SHOWER, WC, CANTEEN, ENGINE_PANEL, TOILET_BLOW_VALVE, DIVINE_SWITCH, DIVINE_RESET_COST, STAFF_STORE, TEMPERATURE_PANEL, BIN_X, LITTER_LIFT_X, BIN_CAPACITY, WASTE_BAG_SECONDS, RESTOCK_SECONDS, EXTINGUISH_SECONDS,
     SUPER_EVENTS,
     FLOORS, MIN_FLOOR, FLOOR_H, ROOF_H, UNDER_H, WORLD_W, WORLD_H,
     FLOOR_TYPES, FLOOR_INFO, ELEVATORS, PARTS, MODELS, ROLES, MYSTERY_PRICE, TUNING_PRICES, ELEVATOR_TUNING_SECONDS, RARE_CABIN_ABILITIES, CABIN_ABILITIES, MYSTERY_NAMES, CONSTRUCTION,

@@ -92,7 +92,7 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 ## Vale–Voss saga recovery
 
-**The encounters and valve sequence are not implemented.** The earlier web
+**The encounters and their valve interactions are not implemented.** The earlier web
 session lost its runtime with uncommitted changes. Its partial test and source
 excerpts are not a complete implementation and do not establish that the
 features work. The existing Toilet Blow targets a special NPC beside a WC
@@ -104,6 +104,16 @@ The recovery branch adds Marcus's player-ordered grenade upgrade against
 Slimey and hostile aliens; it does not yet target Bastards or Voss. Its game
 controls, fuse, cooldown and save migration must be extended to those targets
 when the encounter is integrated. See README for the current behavior.
+
+The recovery branch also contains an initial standalone engine-room valve:
+individual training, random or selected installed toilets, a ten-second
+cooldown, shake/leak/burst effects, toilet damage and save restoration.
+Its provisional prices are $150 and $300, and a burst awards 1,000 joy.
+If the sequence crosses shift end, the remaining scene finishes before the
+shift summary; the rest of the simulation is paused during that brief delay.
+The valve does **not** yet affect Bastards, Voss or his ghost, and does not
+implement their dialogue or friendly fire. The saga, its overtime and the
+desktop port remain unfinished; do not deploy this branch as the completed saga.
 
 The latest requested design supersedes earlier conflicting details:
 
