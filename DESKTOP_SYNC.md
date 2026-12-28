@@ -151,20 +151,23 @@ Shift 13 details:
   normal hit chance until washed, as confirmed by the user. This firing penalty
   is implemented for existing Bastards; their shower visits are not yet
   implemented. If every shower is busy, they loop around, begging and crying
-  while fighting back. Shift 35 and its shower behavior are not yet implemented.
+  while fighting back. If a boss washes, the surviving second-stage group returns
+  to the roof. Shift 35 and its shower behavior are not yet implemented.
 - Local ghost balancing: toxic vomit deals 3 HP and leaves washable goo; the
   rat interval is 30 seconds; after 15 seconds Ditrich travels to a working WC
   and haunts it for 20 seconds. Those numbers were not specified in the recovery
   notes. His ghost follows the ordinary night-only ghost schedule and the
   casualty ledger's existing spawn-credit rules.
-- At zero HP, Voss is incapacitated rather than immediately dead and wakes
-  after 30 seconds with 1 HP unless finished. The requested shaft drop and
-  Dump-a-poo/pee actions must work with this state. The finale awards substantial
+- At zero HP, Dietrich, Helmut and Papa Voss are incapacitated rather than
+  immediately dead and wake after 30 seconds with 1 HP unless finished. The
+  user confirmed that a shaft drop or Dump-a-poo/pee action finishes them.
+  These actions must work with this state. The finale awards substantial
   money and joy and reduces SHP by 70%; exact unspecified rewards need
   balancing. Add achievements when Bastard ghosts and Ditrich Voss's ghost
   spawn, and achievements for the Bastards and Ditrich themselves. Retain the established character
   appearance, helicopter and focused cinematic effects.
-- Voss will not shoot people: after five minutes he goes to the canteen to eat.
+- Voss will not shoot civilian bystanders: after five in-game minutes he goes
+  to the canteen to eat.
   The user clarified that Dietrich and Helmut can shoot defenders who attack
   them, but not civilian bystanders, before the poo-yeti confrontation.
   Poo-tioning him awards 10,000 joy and sends him to the toilet; the valve then
@@ -172,7 +175,9 @@ Shift 13 details:
   and attack; he sometimes shoots and otherwise bursts poo. After three seconds
   he flees to working showers, pursued by the others. If he washes, the group
   returns to the roof and descends again, two in-game minutes per floor. The
-  player can block this by breaking all showers. This sequence is unimplemented.
+  player can block this by breaking all showers. If all showers are unavailable
+  or none exist, the soiled bosses circle and fight until a shower becomes usable
+  or they are defeated. This sequence is unimplemented.
 - “Bon voyage to Scoorvoala” costs $1,000 once and purges a selected active
   Slimey companion ghost for $750. The user confirmed that Slimey-like Bastard
   ghosts are excluded. This is separate from the $10,000 coffin purge.
