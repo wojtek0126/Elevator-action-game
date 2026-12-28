@@ -92,18 +92,16 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 ## Vale–Voss saga recovery
 
-**The encounters and their valve interactions are not implemented.** The earlier web
-session lost its runtime with uncommitted changes. Its partial test and source
-excerpts are not a complete implementation and do not establish that the
-features work. The existing Toilet Blow targets a special NPC beside a WC
-directly; it is not the engine-room valve sequence below. Do not mark the saga
-as synced to desktop until its source revision and desktop port have been
-verified.
+**The saga is incomplete and must not be deployed as finished.** The recovery
+branch has an experimental implementation of the three wave rosters and
+partial combat, save/load, rendering and overtime. It is not a complete
+encounter. The existing special-NPC Toilet Blow remains separate from the
+engine-room valve. Do not mark the saga as synced to desktop until the
+completed source revision and desktop port have been verified.
 
-The recovery branch adds Marcus's player-ordered grenade upgrade against
-Slimey and hostile aliens; it does not yet target Bastards or Voss. Its game
-controls, fuse, cooldown and save migration must be extended to those targets
-when the encounter is integrated. See README for the current behavior.
+The recovery branch adds Marcus's player-ordered grenade upgrade. Its simulation
+accepts Bastard and Voss targets, but the complete controls and combat
+integration still need verification. See README for the established behavior.
 
 The recovery branch also contains an initial standalone engine-room valve:
 individual training, random or selected installed toilets, a ten-second
@@ -111,9 +109,18 @@ cooldown, shake/leak/burst effects, toilet damage and save restoration.
 Its provisional prices are $150 and $300, and a burst awards 1,000 joy.
 If the sequence crosses shift end, the remaining scene finishes before the
 shift summary; the rest of the simulation is paused during that brief delay.
-The valve does **not** yet affect Bastards, Voss or his ghost, and does not
-implement their dialogue or friendly fire. The saga, its overtime and the
-desktop port remain unfinished; do not deploy this branch as the completed saga.
+If a Bastard or Voss is already using the affected toilet, the burst ejects
+them unconscious and soiled; their ordinary health is preserved. Tests cover
+the blast, save/load, and Voss's recovery. Normal assassin toilet visits,
+friendly fire and the ghost interaction are not implemented. Initial tests
+cover the wave rosters, Patrol/police fire, Voss's zero-HP recovery and one
+overtime scenario; these do not establish full saga correctness.
+
+Remaining work includes correct floor-by-floor searching and evacuation,
+natural toilet visits, friendly-fire dialogue and combat, Voss's full weapons
+and finishers, tiered ghosts, vehicle interactions, cover training, complete
+controls/localization, and full save/load and gameplay validation. The desktop
+port and installer for this saga have not been produced.
 
 The latest requested design supersedes earlier conflicting details:
 
@@ -126,8 +133,12 @@ The latest requested design supersedes earlier conflicting details:
   noncombat services attempt to flee to the basement. Police, Star Patrol and
   Marcus can fight them, and cars can hit them. A defeated assassin produces a
   tier-1 ghost and cash and joy rewards.
-- Shift 21: seven different, red-uniformed assassins have 300 HP, larger
-  rewards and tier-2 ghosts. When not fighting, they sometimes visit toilets
+- Shift 21: six assassins: four blue-uniformed shotgun users with 250 HP,
+  and two red-uniformed machine-gunners with 300 HP. Their machine guns use
+  Star Patrol's base fire rate, accuracy and damage (5 shots/second, 30%, 5 HP).
+  Their tier-2 ghosts use Slimey's crawling animal appearance and stinky-goo
+  attacks. This supersedes the earlier seven-red-assassin roster.
+  When not fighting, they sometimes visit toilets
   for 30 seconds with their requested dialogue. They fight laser-equipped
   aliens. The wave follows the same roof-to-basement search pattern.
 - Shift 33: three white-suited pistol users have 300 HP, three shotgun users
@@ -212,6 +223,13 @@ staff member and uses the valve with tier-based toilet selection.
   results and baseline failures; do not describe an untested branch as deployed.
   Once the feature is verified, port the coherent changes to desktop with its
   own tests, source/target revision ledger and installer build.
+
+The recovery renderer now includes Bastard and Slimey idle, directional moving
+and hit poses, an animated helicopter with cockpit, tail and landing skids, and
+short travelling Bastard bullets instead of full-length shot beams. Bullet
+motion is visual; hit resolution still uses the existing simulation rolls.
+Existing active wave-two saves keep their roster; newly spawned waves use the
+revised six-person composition.
 
 ## Raperozaurus port notes
 

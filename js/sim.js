@@ -64,6 +64,11 @@
     { id: 'event:children', group: 'Events', label: 'Children fight the Grinch', reward: 100 },
     { id: 'event:furniture', group: 'Events', label: 'Ghost throws furniture', reward: 100 },
     { id: 'event:crossedRays', group: 'Events', label: 'Crossed spectral rays', reward: 500 },
+    ...[1, 2, 3].flatMap((wave) => [
+      { id: 'saga:wave' + wave, group: 'Events', label: 'Encounter assassin wave ' + wave, reward: 100 },
+      { id: 'saga:wave' + wave + ':clear', group: 'Events', label: 'Defeat assassin wave ' + wave, reward: 500 },
+    ]),
+    { id: 'saga:voss', group: 'Events', label: 'Defeat Ditrich Voss', reward: 1000 },
     { id: 'catch:ghost', group: 'Milestones', label: 'Catch a ghost', reward: 100 },
     { id: 'catch:highGhost', group: 'Milestones', label: 'Catch a tier 3 or 4 ghost', reward: 500 },
     ...['dog', 'chicken', 'duck', 'goose', 'reindeer', 'cat'].map((key) => ({ id: 'catch:' + key, group: 'Milestones', label: C.PERSON_KINDS[key]?.name || C.INCIDENTS[key].name, reward: 50, action: 'Catch' })),
@@ -522,6 +527,8 @@
   }
 
   function casualtyTier(category, identity) {
+    if (identity === 'voss') return 4;
+    if (/^bastard[123]$/.test(identity)) return Number(identity.slice(-1));
     if (category === 'staff' && Object.prototype.hasOwnProperty.call(C.STAFF_PROFESSIONS, identity)) return 1;
     if (['santa', 'celebrity', 'towerEngineer'].includes(identity)) return 4;
     if (['daniel', 'bum'].includes(identity)) return 3;
@@ -530,7 +537,8 @@
 
   function ghostAttackKind(identity, tier) {
     if (Object.prototype.hasOwnProperty.call(C.STAFF_PROFESSIONS, identity)) return 'fright';
-    if (identity === 'slimey') return 'slimeyGoo';
+    if (identity === 'voss') return 'vossToxic';
+    if (identity === 'slimey' || identity === 'bastard2') return 'slimeyGoo';
     if (identity === 'bum') return 'roaches';
     if (['santa', 'blobfish'].includes(identity)) return 'goo';
     if (['dick', 'celebrity'].includes(identity)) return 'stink';
@@ -572,6 +580,7 @@
       const x = profession && Number.isFinite(employee?.workX) ? employee.workX : casualty.x;
       casualty.ghostId = addIncident(s, 'ghost', floor, x,
         { tier: casualty.tier, identity: casualty.identity || casualty.specialType || casualty.category,
+          ...(casualty.identity === 'bastard2' ? { slimeyGooGhost: true, slimeyBossId: casualty.actorId } : {}),
           ...(profession ? { staffGhost: true, staffFloors: profession.floors.slice(),
             staffHomeX: x, staffTargetFloor: floor, staffTargetX: x,
             staffRoamT: rint(s, 6, 14), staffStepT: 0 } : {}),
@@ -995,6 +1004,7 @@
       valeCallDay: 0,
       vale: null,
       valeGrenades: [],
+      bastardSaga: { triggered: [], overtime: false, helicopter: null },
       toiletBlow: null,
       toiletBlowCooldown: 0,
       alienInvasionTriggered: false,
@@ -4075,7 +4085,8 @@
       });
       if (data?.slimeyGooGhost === true) Object.assign(inc, {
         slimeyGooGhost: true, slimeyBossId: data.slimeyBossId,
-        identity: 'slimey', tier: 4, haunting: false, attackKind: 'slimeyGoo',
+        identity: data.identity === 'bastard2' ? 'bastard2' : 'slimey',
+        tier: data.identity === 'bastard2' ? 2 : 4, haunting: false, attackKind: 'slimeyGoo',
         attackCooldown: data.attackCooldown ?? T.ghostAttackInterval,
       });
       if (s.day >= T.basementShift && !data?.staffGhost && !data?.slimeyGooGhost) {
@@ -7265,6 +7276,7 @@
     }
     for (const inc of s.incidents.slice()) {
       if (s.incidents.indexOf(inc) === -1) continue;
+      if (inc.type === 'bastard' || inc.type === 'voss') continue;
       if (inc.securityEscort !== undefined) {
         const guard = s.crew.find((c) => c.id === inc.securityEscort);
         if (!guard || guard.hp <= 0 || guard.exhausted || guard.terror ||
@@ -9021,6 +9033,38 @@
         }
         continue;
       }
+      if (r.kind === 'police' && ['bastard', 'voss'].includes(inc?.type) &&
+          ['travel', 'work'].includes(r.phase)) {
+        r.hp ??= 100;
+        if (r.beam) r.beam.t = Math.max(0, r.beam.t - dt);
+        if (inc.knockoutT > 0 || inc.hp <= 0) continue;
+        if (r.floor !== inc.floor || Math.abs(r.x - inc.x) > T.patrolRange) {
+          r.phase = 'travel';
+          travelResponder(s, r, inc.floor, clamp(inc.x - 24, 8, C.WORLD_W - 8), dt);
+          continue;
+        }
+        r.phase = 'work';
+        if (!inc.policeAttempted) {
+          inc.policeAttempted = true;
+          if (rnd(s) < 0.5) {
+            inc.knockoutT = 30;
+            inc.knockoutCause = 'police';
+            inc.mode = 'down';
+            emit(s, 'good', 'Police knocked out ' + inc.name + ' for 30 seconds.', { floor: inc.floor, x: inc.x });
+            continue;
+          }
+          emit(s, 'alarm', 'Police could not knock out ' + inc.name + ' and opened fire!', { floor: inc.floor, x: inc.x });
+        }
+        r.gunT = (r.gunT || 0) - dt;
+        if (r.gunT <= 0) {
+          r.gunT = 1;
+          const hit = rnd(s) < 0.3;
+          r.beam = { floor: r.floor, ox: r.x, x: inc.x + (hit ? 0 : 16), t: 0.18, hit };
+          emit(s, 'sfx', null, { sfx: 'gunfire', floor: r.floor, x: r.x });
+          if (hit) applyBastardDamage(s, inc, 5, 'Police revolver');
+        }
+        continue;
+      }
       if (r.phase === 'escort' || r.phase === 'leaving' || r.phase === 'box') {
         if (r.phase === 'escort' && inc && r.porkDrop && r.porkDrop.stage !== 'delivery') {
           const drop = r.porkDrop;
@@ -9999,10 +10043,11 @@
   }
 
   function canKnockout(c, inc) {
-    return [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(inc.type) &&
+    const assassin = ['bastard', 'voss'].includes(inc.type);
+    return [...HARASSER_TYPES, ...HOLIDAY_TYPES, 'bastard', 'voss'].includes(inc.type) &&
       !inc.escortedBy && !inc.detained && inc.lift?.phase !== 'riding' && !(inc.knockoutT > 0) && c.hp > 0 &&
       !c.exhausted && !(c.terrified > 0) &&
-      (inc.type === 'porkhead' || c.role === 'security' && c.level >= 3 || c.role === 'manager' &&
+      (assassin || inc.type === 'porkhead' || c.role === 'security' && c.level >= 3 || c.role === 'manager' &&
         (HARASSER_TYPES.includes(inc.type) || c.level >= 5));
   }
 
@@ -10016,6 +10061,13 @@
     c.stamina -= T.knockoutStamina;
     c.strikeT = 0.8;
     c.strikeFace = Math.sign(inc.x - c.x) || c.face || 1;
+    if (['bastard', 'voss'].includes(inc.type) && rnd(s) >= 0.6) {
+      inc.retaliationT = 6;
+      inc.retaliationCrew = c.id;
+      emit(s, 'alarm', c.name + ' failed to knock out ' + inc.name + '. Watch for retaliation in six seconds!',
+        { floor: inc.floor, x: inc.x });
+      return true;
+    }
     inc.knockoutT = T.danielKnockoutSeconds;
     inc.knockoutCause = 'crew';
     inc.progress = 0;
@@ -10614,7 +10666,11 @@
     const toilet = c.toiletBlowTier >= 2 ? toilets.find((spot) => spot.floor === floor) :
       floor === null ? pick(s, toilets) : null;
     if (!toilet) return { ok: false, msg: 'Choose an installed toilet.' };
-    s.toiletBlow = { floor: toilet.floor, x: toilet.x, phase: 'shake', t: 0 };
+    const victim = s.incidents.find((inc) => ['bastard', 'voss'].includes(inc.type) &&
+      inc.hp > 0 && inc.floor === toilet.floor && Math.abs(inc.x - toilet.x) <= 8 &&
+      inc.mode === 'toilet');
+    s.toiletBlow = { floor: toilet.floor, x: toilet.x, phase: 'shake', t: 0,
+      victimId: victim?.id ?? null };
     s.toiletBlowCooldown = 10;
     emit(s, 'alarm', c.name + ': Say hello!', { floor: toilet.floor, x: toilet.x, towerSceneFocus: true });
     return { ok: true, msg: 'Toilet Blow activated.' };
@@ -10624,6 +10680,12 @@
     s.toiletBlowCooldown = Math.max(0, s.toiletBlowCooldown - dt);
     const scene = s.toiletBlow;
     if (!scene) return;
+    if (scene.victimId === null) {
+      const victim = s.incidents.find((inc) => ['bastard', 'voss'].includes(inc.type) &&
+        inc.hp > 0 && inc.floor === scene.floor && Math.abs(inc.x - scene.x) <= 8 &&
+        inc.mode === 'toilet');
+      if (victim) scene.victimId = victim.id;
+    }
     scene.t += dt;
     if (scene.phase === 'shake' && scene.t >= 3 - 1e-7) {
       scene.t = Math.max(3, scene.t);
@@ -10635,6 +10697,23 @@
     dirtyToilet(s, scene.floor).dirt.poo = 100;
     if (!toiletJammed(s, scene.floor)) addIncident(s, 'toiletjam', scene.floor, scene.x);
     addIncident(s, 'mess', scene.floor, scene.x - 12, { kind: 'poo splatter', foul: true });
+    const victim = s.incidents.find((inc) => inc.id === scene.victimId &&
+      ['bastard', 'voss'].includes(inc.type) && inc.hp > 0);
+    if (victim) {
+      victim.floor = scene.floor;
+      victim.x = scene.x + 14;
+      delete victim.toiletT;
+      victim.mode = 'down';
+      victim.knockoutT = 30;
+      victim.toiletBlowSoiled = true;
+      victim.toiletBlowJustHit = true;
+      victim.say = 'It is me you idiots';
+      victim.sayT = 2;
+      emit(s, 'gore', null, { floor: scene.floor, x: scene.x, words: ['POO!', 'SPLAT!'] });
+      emit(s, 'alarm', victim.name + ' is blasted out of the toilet, unconscious and covered in poo!', {
+        floor: scene.floor, x: victim.x, towerSceneFocus: true,
+      });
+    }
     s.joyTotal += 1000;
     s.stats.joyDay += 1000;
     s.toiletBlow = null;
@@ -14912,7 +14991,8 @@
 
   const PATROL_SIGHT = 110;
   const PATROL_INTIMIDATE_STAMINA = 20;
-  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35, slimey: T.slimeyHp };
+  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35,
+    slimey: T.slimeyHp, bastard: 350, voss: 500 };
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
@@ -14925,7 +15005,7 @@
         allowTransit && ['riding', 'trapped', 'stairs'].includes(person.state)));
     if (kind === 'incident') {
       const inc = s.incidents.find((item) => item.id === id &&
-        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS, 'slimey'].includes(item.type) &&
+        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS, 'slimey', 'bastard', 'voss'].includes(item.type) &&
         !(item.type === 'slimey' && item.mode === 'landing') &&
         !item.hidden && !item.detained && !item.escortedBy && !item.terror && !item.frozenBy &&
         !item.patrolFlee && !item.porkShaft && !item.porkCarrier &&
@@ -15013,6 +15093,10 @@
 
   function killShootableNpc(s, target) {
     if (target.type === 'slimey') { defeatSlimey(s, target); return; }
+    if (target.type === 'bastard' || target.type === 'voss') {
+      defeatBastard(s, target, 'Star Patrol gunfire');
+      return;
+    }
     if (target.type === 'grinch') dropGrinchPresents(s, target);
     const floor = target.floor, x = target.x, victim = C.INCIDENTS[target.type].name;
     recordCasualty(s, victim, 'special', floor, x, 'Shot', target.id, target.type);
@@ -15024,6 +15108,280 @@
     emit(s, 'alarm', target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
       BULLY_PAIR.includes(target.type) ? 'Star Patrol shot ' + victim + '. Call the coroner!' :
         'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
+  }
+
+  const BASTARD_WAVES = [13, 21, 33];
+  const BASTARD_NAMES = [
+    ['Black Suit: Renz', 'Black Suit: Malk', 'Black Suit: Davor', 'Black Suit: Kres', 'Black Suit: Niko', 'Black Suit: Havel', 'Black Suit: Brix'],
+    ['Blue Uniform: Orlov', 'Blue Uniform: Sarek', 'Blue Uniform: Jarek', 'Blue Uniform: Miro', 'Red Uniform: Koval', 'Red Uniform: Draz'],
+    ['White Suit: Arno', 'White Suit: Lenz', 'White Suit: Marko', 'White Suit: Varek', 'White Suit: Tomas', 'White Suit: Bork', 'Ditrich Voss'],
+  ];
+
+  function activeBastards(s, wave) {
+    return s.incidents.filter((inc) => ['bastard', 'voss'].includes(inc.type) &&
+      inc.wave === wave && inc.hp > 0 && !inc.defeated);
+  }
+
+  function spawnBastardWave(s, day) {
+    const wave = BASTARD_WAVES.indexOf(day) + 1;
+    if (wave < 1 || s.bastardSaga.triggered.includes(day)) return;
+    s.bastardSaga.triggered.push(day);
+    s.bastardSaga.helicopter = { day, t: 0 };
+    const names = BASTARD_NAMES[wave - 1];
+    names.forEach((name, index) => {
+      const voss = wave === 3 && index === 6;
+      const weapon = wave === 2 ? index < 4 ? 'shotgun' : 'machinegun' :
+        voss ? 'rocket' : index < (wave === 3 ? 3 : 5) ? 'pistol' : 'shotgun';
+      const hp = voss ? 500 : wave === 1 ? 250 : wave === 2 ? index < 4 ? 250 : 300 : index < 3 ? 300 : 350;
+      addIncident(s, voss ? 'voss' : 'bastard', C.FLOORS - 1,
+        330 + index * 6, {
+          name, wave, weapon, hp, maxHp: hp,
+          mode: 'arrival', arrivalT: 3, waitT: 0, targetFloor: C.FLOORS - 1,
+          stairsT: 0, shotT: 0, face: -1,
+        });
+    });
+    const line = wave === 3 ? 'Ditrich Voss: Finally Ya will alles gonna die. My bruda will be proud!' :
+      'The ' + (wave === 1 ? 'black-suited' : 'blue-and-red-uniformed') + ' Bastards have arrived by helicopter.';
+    emit(s, 'alarm', line, { floor: C.FLOORS - 1, x: 350, towerSceneFocus: true });
+    unlockAchievement(s, 'saga:wave' + wave);
+  }
+
+  function finishBastard(s, target, cause) {
+    const floor = target.floor, x = target.x;
+    const reward = target.wave === 1 ? 250 : target.wave === 2 ? 500 : 1000;
+    const joy = target.wave === 1 ? 250 : target.wave === 2 ? 500 : 1500;
+    const identity = target.type === 'voss' ? 'voss' : 'bastard' + target.wave;
+    target.defeated = true;
+    recordCasualty(s, target.name, 'special', floor, x, cause, target.id, identity, identity);
+    clearIncidentAssignments(s, target);
+    s.incidents.splice(s.incidents.indexOf(target), 1);
+    const corpse = addIncident(s, 'corpse', floor, x, { victim: target.name, crewVictim: null, sceneVictim: true, timer: null });
+    retargetAttachedDynamite(s, target, corpse);
+    s.money += reward;
+    s.stats.moneyDay += reward;
+    s.joyTotal += joy;
+    s.stats.joyDay += joy;
+    emit(s, 'good', target.name + ' defeated: +$' + reward + ', +' + joy + ' joy.', { floor, x });
+    emit(s, 'float', '+$' + reward, { floor, x, color: '#ffd700' });
+    if (target.type === 'voss') {
+      s.shp = Math.round(s.shp * 0.3);
+      s.divineShpOffset = Math.round((s.divineShpOffset || 0) * 0.3);
+      unlockAchievement(s, 'saga:voss');
+      emit(s, 'good', 'Ditrich Voss defeated. SHP reduced by 70%.', { floor, x, towerSceneFocus: true });
+    }
+    const waveLeft = activeBastards(s, target.wave).length;
+    if (!waveLeft) unlockAchievement(s, 'saga:wave' + target.wave + ':clear');
+    return corpse;
+  }
+
+  function defeatBastard(s, target, cause) {
+    if (target.type === 'voss') {
+      target.hp = 0;
+      target.mode = 'down';
+      target.knockoutT = 30;
+      target.knockoutCause = 'voss';
+      target.vossWakeT = 30;
+      emit(s, 'alarm', 'Ditrich Voss is down. Finish him before he wakes!', {
+        floor: target.floor, x: target.x, towerSceneFocus: true,
+      });
+      return;
+    }
+    finishBastard(s, target, cause);
+  }
+
+  function applyBastardDamage(s, target, damage, cause) {
+    if (target.hp <= 0) {
+      if (target.type === 'voss') finishBastard(s, target, cause);
+      return;
+    }
+    target.hp = Math.max(0, target.hp - damage);
+    target.hurt = 0.35;
+    delete target.retaliationT;
+    delete target.retaliationCrew;
+    if (target.hp <= 0) defeatBastard(s, target, cause);
+  }
+
+  function sagaTarget(s, bastard) {
+    const candidates = [];
+    for (const p of s.people) {
+      if (p.floor !== bastard.floor || p.hp <= 0 || p.abandoned || p.escortedBy ||
+          ['riding', 'trapped', 'stairs', 'injured', 'knockedOut', 'fleeLobby'].includes(p.state) ||
+          C.PERSON_KINDS[p.kind]?.animal) continue;
+      candidates.push({ target: p, kind: 'person' });
+    }
+    for (const c of s.crew) if (c.floor === bastard.floor && c.hp > 0 &&
+        !['hidden', 'hospital', 'sleeping', 'dead', 'down', 'riding', 'stairs'].includes(c.state)) {
+      candidates.push({ target: c, kind: 'crew' });
+    }
+    for (const r of s.responders) if (r.floor === bastard.floor &&
+        !['departing', 'leaving', 'knockedOut'].includes(r.phase)) candidates.push({ target: r, kind: 'responder' });
+    for (const m of s.invasion?.patrol?.members || []) if (m.floor === bastard.floor &&
+        m.state === 'active' && m.hp > 0 && !m.aboard) candidates.push({ target: m, kind: 'patrol' });
+    if (s.vale && s.vale.phase === 'active' && s.vale.hp > 0 && s.vale.floor === bastard.floor) {
+      candidates.push({ target: s.vale, kind: 'vale' });
+    }
+    if (bastard.wave >= 2) for (const alien of liveAliens(s)) {
+      if (alien.floor === bastard.floor && alien.state === 'active' && alien.hp > 0 && !alien.lift) {
+        candidates.push({ target: alien, kind: 'alien' });
+      }
+    }
+    const priority = candidates.filter(({ target }) =>
+      target.role === 'manager' || target.kind === 'manager' || target.name === 'Marcus Vale');
+    const pool = priority.length ? priority : candidates;
+    return pool.sort((a, b) => Math.abs(a.target.x - bastard.x) - Math.abs(b.target.x - bastard.x))[0] || null;
+  }
+
+  function hitByBastard(s, shooter, entry) {
+    const { target, kind } = entry;
+    const damage = shooter.type === 'voss' ? 3 : shooter.weapon === 'machinegun' ? T.patrolDamage :
+      shooter.weapon === 'shotgun' ? 12 : 6;
+    if (kind === 'person') {
+      target.hp = Math.max(0, target.hp - damage);
+      target.hurt = Math.max(target.hurt || 0, 0.6);
+      if (target.hp <= 0) {
+        if (target.staffId !== undefined) staffDeath(s, target, 'was shot by ' + shooter.name, { floor: target.floor, x: target.x });
+        else visitorDeath(s, target, target.name, target.floor, target.x, null, null, 'Shot by ' + shooter.name);
+      } else if (target.staffId !== undefined) {
+        const crew = s.crew.find((member) => member.id === target.staffId);
+        if (crew) crew.hp = Math.max(1, crew.hp - damage);
+      }
+    } else if (kind === 'crew') {
+      target.hp = Math.max(1, target.hp - damage);
+      target.hurt = Math.max(target.hurt || 0, 0.6);
+    } else if (kind === 'responder' || kind === 'patrol') {
+      target.hp = Math.max(0, (target.hp ?? 100) - damage);
+      if (target.hp === 0) target.phase = 'knockedOut';
+    } else if (kind === 'vale') slimeyDamageActor(s, target, damage, true);
+    else if (kind === 'alien') {
+      target.hp = Math.max(0, target.hp - damage);
+      if (shooter.weapon === 'machinegun') {
+        target.ragT = 0.4;
+        target.ragDir = Math.sign(target.x - shooter.x) || 1;
+        if (!target.heldBy) target.x = clamp(target.x + target.ragDir, 6, C.WORLD_W - 6);
+        emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: target.ragDir, big: target.hp <= 0 });
+      }
+      if (!target.hp) killAlien(s, target, 'was shot by ' + shooter.name, shooter.id, 'patrolGun');
+    }
+  }
+
+  function updateBastardSaga(s, dt, opts) {
+    if (!opts.noIncidents && BASTARD_WAVES.includes(s.day) &&
+        s.minutes >= 120 - 1e-7 && !s.bastardSaga.triggered.includes(s.day)) spawnBastardWave(s, s.day);
+    if (s.bastardSaga.helicopter) {
+      s.bastardSaga.helicopter.t += dt;
+      if (s.bastardSaga.helicopter.t >= 4) s.bastardSaga.helicopter = null;
+    }
+    for (const actor of s.incidents.filter((inc) => inc.type === 'bastard' || inc.type === 'voss')) {
+      actor.hurt = Math.max(0, (actor.hurt || 0) - dt);
+      actor.moving = false;
+      if (actor.beam) actor.beam.t = Math.max(0, actor.beam.t - dt);
+      if (actor.toiletBlowJustHit) {
+        delete actor.toiletBlowJustHit;
+        continue;
+      }
+      if (actor.type === 'voss' && actor.vossWakeT > 0) {
+        actor.vossWakeT = Math.max(0, actor.vossWakeT - dt);
+        if (!actor.vossWakeT) {
+          actor.hp = 1;
+          actor.mode = 'roaming';
+          delete actor.vossWakeT;
+          delete actor.knockoutT;
+          delete actor.knockoutCause;
+          emit(s, 'alarm', 'Ditrich Voss wakes with 1 HP!', { floor: actor.floor, x: actor.x, towerSceneFocus: true });
+        }
+        continue;
+      }
+      if (actor.retaliationT > 0) {
+        actor.retaliationT = Math.max(0, actor.retaliationT - dt);
+        if (!actor.retaliationT) {
+          const victim = s.crew.find((c) => c.id === actor.retaliationCrew && c.hp > 0);
+          if (victim) hitByBastard(s, actor, { target: victim, kind: 'crew' });
+          delete actor.retaliationCrew;
+        }
+      }
+      if (actor.knockoutT > 0) {
+        actor.knockoutT = Math.max(0, actor.knockoutT - dt);
+        if (!actor.knockoutT) {
+          actor.mode = 'roaming';
+          delete actor.knockoutT;
+          delete actor.knockoutCause;
+        }
+      }
+      if (actor.mode === 'toilet') {
+        if (s.toiletBlow?.floor === actor.floor && s.toiletBlow.x === actor.x &&
+            (s.toiletBlow.victimId === null || s.toiletBlow.victimId === actor.id)) continue;
+        actor.toiletT = Math.max(0, (actor.toiletT || 30) - dt);
+        if (!actor.toiletT) {
+          actor.mode = 'roaming';
+          actor.x = Math.min(C.WORLD_W - 8, actor.x + 14);
+        }
+        continue;
+      }
+      if (actor.mode === 'arrival') {
+        actor.arrivalT = Math.max(0, actor.arrivalT - dt);
+        if (!actor.arrivalT) {
+          actor.mode = 'stairs';
+          actor.targetFloor = Math.max(C.MIN_FLOOR, actor.floor - 1);
+          actor.stairsT = 0;
+        }
+        continue;
+      }
+      if (actor.hp <= 0 || actor.knockoutT > 0 || actor.mode === 'down') continue;
+      if (actor.floor > C.MIN_FLOOR) {
+        actor.moving = true;
+        actor.mode = 'stairs';
+        actor.stairsT += dt;
+        if (actor.stairsT >= 1 - 1e-7) {
+          actor.floor--;
+          actor.stairsT = 0;
+          actor.targetFloor = Math.max(C.MIN_FLOOR, actor.floor - 1);
+        }
+        continue;
+      }
+      actor.mode = 'roaming';
+      const prey = sagaTarget(s, actor);
+      if (!prey) {
+        actor.targetId = null;
+        actor.targetKind = null;
+        actor.roamT = Math.max(0, (actor.roamT || 0) - dt);
+        if (!actor.roamT) {
+          actor.roamT = 2;
+          actor.targetX = rint(s, 30, C.WORLD_W - 30);
+        }
+        actor.moving = Math.abs(actor.targetX - actor.x) > 1;
+        walk(actor, actor.targetX, T.walkSpeed * 0.55, dt, s);
+        continue;
+      }
+      actor.targetId = prey.target.id;
+      actor.targetKind = prey.kind;
+      const shotgun = actor.weapon === 'shotgun';
+      const machinegun = actor.weapon === 'machinegun';
+      const range = shotgun ? 48 : machinegun ? T.patrolRange : actor.type === 'voss' ? 210 : 160;
+      actor.face = Math.sign(prey.target.x - actor.x) || actor.face || 1;
+      if (Math.abs(prey.target.x - actor.x) > range) {
+        actor.moving = true;
+        walk(actor, prey.target.x, T.walkSpeed * 0.65, dt, s);
+        continue;
+      }
+      actor.shotT = Math.max(0, actor.shotT - dt);
+      if (actor.shotT <= 1e-7) {
+        actor.shotT = machinegun ? T.patrolFireInterval : actor.type === 'voss' ? 0.12 : 0.8;
+        const hit = rnd(s) < (actor.type === 'voss' ? 0.05 :
+          machinegun ? T.patrolHitChance : shotgun ? 0.2 : 0.3);
+        emit(s, 'sfx', null, { sfx: 'gunfire', floor: actor.floor, x: actor.x });
+        actor.beam = { x: prey.target.x + (hit ? 0 : rint(s, 10, 25)) * (rnd(s) < 0.5 ? -1 : 1),
+          ox: actor.x + actor.face * 9, floor: actor.floor, t: 0.18, hit };
+        if (hit) hitByBastard(s, actor, prey);
+      }
+    }
+    if (s.minutes >= T.shiftMinutes - 1e-7 &&
+        s.incidents.some((inc) => ['bastard', 'voss'].includes(inc.type))) {
+      s.bastardSaga.overtime = true;
+    }
+    if (s.bastardSaga.overtime && !s.incidents.some((inc) => ['bastard', 'voss'].includes(inc.type))) {
+      s.bastardSaga.overtime = false;
+      emit(s, 'good', 'The assassin threat is over. The shift can end.');
+    }
   }
 
   const PATROL_WEAPONS = {
@@ -15614,9 +15972,11 @@
             emit(s, 'sfx', null, { sfx: 'gunfire', floor: m.floor, x: m.x });
             m.beam = { x: target.x + (hit ? 0 : 20), ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };
             if (hit) {
-              target.hp = Math.max(0, target.hp - T.patrolDamage);
+              if (['bastard', 'voss'].includes(target.type)) {
+                applyBastardDamage(s, target, T.patrolDamage, 'Star Patrol fire');
+              } else target.hp = Math.max(0, target.hp - T.patrolDamage);
               emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: m.face, big: target.hp === 0 });
-              if (!target.hp) {
+              if (!target.hp && !['bastard', 'voss'].includes(target.type)) {
                 killShootableNpc(s, target);
                 m.order = null;
                 break;
@@ -16781,6 +17141,7 @@
 
   function damageSlimey(s, boss, damage) {
     boss.hp = Math.max(0, boss.hp - damage);
+    boss.hurt = 0.35;
     if (!boss.hp) defeatSlimey(s, boss);
   }
 
@@ -16865,7 +17226,7 @@
   function throwValeGrenade(s, kind, id) {
     const m = s.vale;
     const target = kind === 'incident' ? s.incidents.find((inc) =>
-      inc.id === id && inc.type === 'slimey' && inc.hp > 0 && inc.mode !== 'landing') :
+      inc.id === id && ['slimey', 'bastard', 'voss'].includes(inc.type) && inc.hp > 0 && inc.mode !== 'landing') :
       kind === 'alien' ? liveAliens(s).find((alien) =>
         alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
         !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
@@ -16962,6 +17323,10 @@
           Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
         damageSlimey(s, boss, PATROL_WEAPONS.grenade.damage);
       }
+      for (const target of s.incidents.filter((inc) => ['bastard', 'voss'].includes(inc.type) &&
+          inc.hp > 0 && inc.floor === grenade.floor && Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
+        applyBastardDamage(s, target, PATROL_WEAPONS.grenade.damage, 'Marcus Vale grenade');
+      }
       alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
     }
     const scheduledDay = s.slimeyLastDay + 7;
@@ -16998,7 +17363,10 @@
       }
     }
     for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0)) {
+      boss.hurt = Math.max(0, (boss.hurt || 0) - dt);
+      const floor = boss.floor, x = boss.x;
       updateSlimeyBoss(s, boss, dt);
+      boss.moving = boss.floor !== floor || Math.abs(boss.x - x) > 0.01;
     }
     updateMarcusVale(s, dt);
   }
@@ -17234,7 +17602,7 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
-    if (s.minutes >= T.shiftMinutes && s.toiletBlow) {
+    if (s.minutes >= T.shiftMinutes && s.toiletBlow && !s.bastardSaga.overtime) {
       updateValveToiletBlow(s, dt);
       if (!s.toiletBlow) {
         fadeGhostsAtDawn(s);
@@ -17270,14 +17638,19 @@
     coolDown(s, dt);
     updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
-    s.minutes += dt * T.gameMinutesPerSecond;
+    s.minutes = Math.min(T.shiftMinutes, s.minutes + dt * T.gameMinutesPerSecond);
     updateGhostAfflictions(s, dt);
-    if (s.minutes >= T.shiftMinutes - 1e-7 && !s.toiletBlow) fadeGhostsAtDawn(s);
+    if (s.minutes >= T.shiftMinutes - 1e-7 &&
+        s.incidents.some((inc) => ['bastard', 'voss'].includes(inc.type))) {
+      s.bastardSaga.overtime = true;
+    }
+    if (s.minutes >= T.shiftMinutes - 1e-7 && !s.toiletBlow && !s.bastardSaga.overtime) fadeGhostsAtDawn(s);
     if (!opts.noIncidents) updateGhostSpawns(s);
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
     updateSlimey(s, dt, opts);
+    updateBastardSaga(s, dt, opts);
     if (!opts.noPeople) {
       updateStaffSchedule(s);
       spawnPeople(s, dt);
@@ -17349,7 +17722,7 @@
     for (const p of s.people) if (p.scorecarderPotion && !p.dining) delete p.scorecarderPotion;
     if (s.minutes >= T.shiftMinutes - 1e-7) {
       s.minutes = T.shiftMinutes;
-      if (!s.toiletBlow) endShift(s);
+      if (!s.toiletBlow && !s.bastardSaga.overtime) endShift(s);
     }
   }
 
@@ -17376,7 +17749,7 @@
     const numbers = (value, keys) => object(value) && keys.every((key) => Number.isFinite(value[key]));
     const position = (value) => numbers(value, ['x', 'floor']) && value.floor >= -2 && value.floor < C.FLOORS;
     const validGhostIdentity = (identity) => typeof identity === 'string' &&
-      (['generic', 'npc', 'special', 'staff', 'patrol', 'scorecarder'].includes(identity) ||
+      (['generic', 'npc', 'special', 'staff', 'patrol', 'scorecarder', 'bastard1', 'bastard2', 'bastard3', 'voss'].includes(identity) ||
         known(C.PERSON_KINDS, identity) || known(C.INCIDENTS, identity) ||
         known(C.ROLES, identity) || known(C.STAFF_PROFESSIONS, identity));
     const validGhostLook = (look) => look === undefined || Array.isArray(look) && look.length === 3 &&
@@ -17460,6 +17833,13 @@
       s.valeGrenades ??= [];
       s.toiletBlow ??= null;
       if (s.toiletBlowCooldown === undefined) s.toiletBlowCooldown = 0;
+      if (s.toiletBlow && s.toiletBlow.victimId === undefined) s.toiletBlow.victimId = null;
+      if (s.bastardSaga === undefined) {
+        s.bastardSaga = {
+          triggered: BASTARD_WAVES.filter((day) => day < s.day || day === s.day && s.minutes >= 120),
+          overtime: false, helicopter: null,
+        };
+      }
       if (object(s.vale)) s.vale.grenadeT ??= 0;
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
         a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
@@ -17485,7 +17865,17 @@
               !(s.construction?.type === 'toilet' && s.construction.upgrade === spot.upgrade && s.construction.phase !== 'done')))
               .some((spot) => spot.floor === s.toiletBlow.floor && spot.x === s.toiletBlow.x) ||
             !['shake', 'leak'].includes(s.toiletBlow.phase) || !timer(s.toiletBlow.t, 6) ||
-            s.toiletBlow.t >= 6 || (s.toiletBlow.phase === 'shake') !== (s.toiletBlow.t < 3)) ||
+            s.toiletBlow.t >= 6 || (s.toiletBlow.phase === 'shake') !== (s.toiletBlow.t < 3) ||
+            !(s.toiletBlow.victimId === null || Number.isInteger(s.toiletBlow.victimId) &&
+              s.toiletBlow.victimId > 0 && s.toiletBlow.victimId < s.nextId)) ||
+          !object(s.bastardSaga) || !Array.isArray(s.bastardSaga.triggered) ||
+          s.bastardSaga.triggered.some((day) => !BASTARD_WAVES.includes(day) || day > s.day) ||
+          new Set(s.bastardSaga.triggered).size !== s.bastardSaga.triggered.length ||
+          typeof s.bastardSaga.overtime !== 'boolean' ||
+          !(s.bastardSaga.helicopter === null || object(s.bastardSaga.helicopter) &&
+            BASTARD_WAVES.includes(s.bastardSaga.helicopter.day) &&
+            s.bastardSaga.triggered.includes(s.bastardSaga.helicopter.day) &&
+            timer(s.bastardSaga.helicopter.t, 4) && s.bastardSaga.helicopter.t < 4) ||
           !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
           !s.valeGrenades.every((g) => validPoint(g) && Number.isFinite(g.fromX) &&
             g.fromX >= 0 && g.fromX < C.WORLD_W && timer(g.remaining, 3) && g.remaining > 0) ||
@@ -18143,6 +18533,9 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validIncident = (i) => position(i) && validBurnFields(i) && validCanteenSeat(i.canteenSeat) && numbers(i, ['id', 'age', 'progress']) &&
+      (!['bastard', 'voss', 'slimey'].includes(i.type) ||
+        (i.hurt === undefined || Number.isFinite(i.hurt) && i.hurt >= 0 && i.hurt <= 0.35) &&
+        (i.moving === undefined || typeof i.moving === 'boolean')) &&
       (i.burnVictim === undefined || ['burning', 'injury'].includes(i.type) && validBurnRef(i.burnVictim)) &&
       (i.type !== 'burning' || validBurnRef(i.burnVictim) &&
         (i.rollElapsed === undefined || Number.isFinite(i.rollElapsed) && i.rollElapsed >= 0 && i.rollElapsed < 3) &&
@@ -18151,7 +18544,7 @@
         Number.isFinite(i.spreadT) && i.spreadT >= 0 && i.spreadT < T.burningSpreadSeconds &&
         burnVictim(s, i.burnVictim)?.burning === true) &&
       (!Object.hasOwn(SHOOTABLE_NPC_HP, i.type) || Number.isFinite(i.hp) &&
-        (i.hp > 0 || i.hp === 0 && i.burnInjury !== undefined) &&
+        (i.hp > 0 || i.hp === 0 && (i.burnInjury !== undefined || i.type === 'voss' && i.vossWakeT > 0)) &&
         i.hp <= (i.type === 'slimey' ? slimeyMaxHp(i) : SHOOTABLE_NPC_HP[i.type])) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
         Number.isInteger(i.patrolFlee.from) && i.patrolFlee.from === i.floor &&
@@ -18208,8 +18601,10 @@
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
       (i.knockoutCause === undefined || (i.knockoutT > 0 &&
         (i.knockoutCause === 'towerShootout' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
-          i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type) ||
-          i.knockoutCause === 'patrol' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
+          i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES, 'bastard', 'voss'].includes(i.type) ||
+          i.knockoutCause === 'patrol' && [...DANIEL_SPECIAL_INCIDENTS, 'bastard', 'voss'].includes(i.type) ||
+          i.knockoutCause === 'police' && ['bastard', 'voss'].includes(i.type) ||
+          i.knockoutCause === 'voss' && i.type === 'voss' ||
           i.knockoutCause === 'victim' && i.type === 'porkhead' ||
           i.knockoutCause === 'ghost' && i.type === 'santa' ||
           i.knockoutCause === 'santa' && i.type === 'ghost' ||
@@ -18223,10 +18618,38 @@
           Number.isInteger(i.responder) && Array.isArray(s.responders) &&
           s.responders.some((r) => r.id === i.responder && r.kind === 'police' && r.inc === i.id &&
             ['arriving', 'travel', 'work', 'escort'].includes(r.phase))))) &&
-      (i.knockoutT === undefined || ((DANIEL_SPECIAL_INCIDENTS.includes(i.type) || i.type === 'ghost') &&
+      (i.knockoutT === undefined || ((DANIEL_SPECIAL_INCIDENTS.includes(i.type) || i.type === 'ghost' ||
+        i.type === 'bastard' || i.type === 'voss') &&
         Number.isFinite(i.knockoutT) && i.knockoutT > 0 &&
         i.knockoutT <= (i.type === 'ghost' ? T.danielGhostKnockoutSeconds : T.danielKnockoutSeconds) &&
         (i.type !== 'ghost' || (!i.hidden && i.progress >= 0 && i.progress < C.INCIDENTS.ghost.work)))) &&
+      (i.type !== 'bastard' && i.type !== 'voss' || (
+        Number.isInteger(i.wave) && i.wave >= 1 && i.wave <= 3 &&
+        (i.type === 'voss' ? i.wave === 3 && i.weapon === 'rocket' :
+          ['pistol', 'shotgun', 'machinegun'].includes(i.weapon)) &&
+        typeof i.name === 'string' && i.name.length > 0 &&
+        Number.isFinite(i.maxHp) && i.maxHp > 0 &&
+        Number.isFinite(i.hp) && i.hp >= 0 && i.hp <= i.maxHp &&
+        ['arrival', 'stairs', 'roaming', 'toilet', 'down'].includes(i.mode) &&
+        Number.isFinite(i.arrivalT) && i.arrivalT >= 0 && i.arrivalT <= 3 &&
+        Number.isFinite(i.waitT) && i.waitT >= 0 && i.waitT <= 1 &&
+        Number.isInteger(i.targetFloor) && i.targetFloor >= C.MIN_FLOOR && i.targetFloor < C.FLOORS &&
+        Number.isFinite(i.stairsT) && i.stairsT >= 0 && i.stairsT < 1 &&
+        Number.isFinite(i.shotT) && i.shotT >= 0 && i.shotT <= 1 &&
+        (i.targetId === undefined || i.targetId === null || Number.isInteger(i.targetId) &&
+          i.targetId > 0 && i.targetId < s.nextId) &&
+        (i.targetKind === undefined || i.targetKind === null || ['person', 'crew', 'responder', 'patrol', 'vale', 'alien'].includes(i.targetKind)) &&
+        (i.toiletBlowSoiled === undefined || i.toiletBlowSoiled === true) &&
+        (i.toiletBlowJustHit === undefined || i.toiletBlowJustHit === true && i.knockoutT > 0) &&
+        (i.policeAttempted === undefined || typeof i.policeAttempted === 'boolean') &&
+        (i.retaliationT === undefined || timer(i.retaliationT, 6) && i.retaliationT > 0 &&
+          Number.isInteger(i.retaliationCrew) && s.crew.some((c) => c.id === i.retaliationCrew)) &&
+        (i.retaliationT !== undefined || i.retaliationCrew === undefined) &&
+        (i.toiletT === undefined || i.mode === 'toilet' && Number.isFinite(i.toiletT) &&
+          i.toiletT >= 0 && i.toiletT <= 30) &&
+        (i.vossWakeT === undefined || i.type === 'voss' && Number.isFinite(i.vossWakeT) &&
+          i.vossWakeT > 0 && i.vossWakeT <= 30 && i.hp === 0 && i.mode === 'down') &&
+        (i.mode !== 'down' || i.knockoutT > 0 || i.type === 'voss' && i.vossWakeT > 0))) &&
       (i.danielKnockoutT === undefined || (i.type === 'injury' && Number.isInteger(i.personVictim) &&
         ['light', 'medium'].includes(i.severity) && Number.isFinite(i.danielKnockoutT) &&
         i.danielKnockoutT > 0 && i.danielKnockoutT <= T.danielKnockoutSeconds)) &&
@@ -18390,7 +18813,7 @@
       (i.staffId === undefined || (validStaff && i.type === 'corpse' && i.sceneVictim === true &&
         s.staff.some((m) => m.id === i.staffId && m.dead && m.name === i.victim))) &&
       (i.sceneVictim === undefined || (i.sceneVictim === true && i.type === 'corpse' && i.crewVictim === null &&
-        (i.staffId !== undefined || i.policeVictim === true || i.visitorDeath === true || ['Silas Voss', 'Scorecarder', ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
+        (i.staffId !== undefined || i.policeVictim === true || i.visitorDeath === true || ['Silas Voss', 'Scorecarder', ...BASTARD_NAMES.flat(), ...['blobfish', 'dick', 'porkhead', ...HOLIDAY_TYPES].map((type) => C.INCIDENTS[type].name), ...Object.values(ALIEN_NAMES)].includes(i.victim)))) &&
       (i.type !== 'dispenserfault' || (Number.isInteger(i.dispenser) && s.dispensers?.[i.dispenser]?.broken === true &&
         s.dispensers[i.dispenser].floor === i.floor && s.dispensers[i.dispenser].x === i.x)) &&
       (i.type !== 'corpse' || ((Number.isInteger(i.crewVictim) || i.sceneVictim === true) && typeof i.victim === 'string' && i.timer === null && i.age >= 0)) &&
@@ -18408,7 +18831,8 @@
           Number.isFinite(i.staffRoamT) && i.staffRoamT >= 0 && i.staffRoamT <= 14 &&
           Number.isFinite(i.staffStepT) && i.staffStepT >= 0 && i.staffStepT < T.ghostFloatSeconds) &&
         (i.slimeyGooGhost === undefined || i.slimeyGooGhost === true &&
-          i.identity === 'slimey' && i.tier === 4 && i.attackKind === 'slimeyGoo' &&
+          (i.identity === 'slimey' && i.tier === 4 || i.identity === 'bastard2' && i.tier === 2) &&
+          i.attackKind === 'slimeyGoo' &&
           Number.isInteger(i.slimeyBossId) && i.slimeyBossId > 0 && i.slimeyBossId < s.nextId) &&
         (i.attackCooldown === undefined || Number.isFinite(i.attackCooldown) &&
           i.attackCooldown >= 0 && i.attackCooldown <= T.ghostAttackInterval) &&
@@ -18654,7 +19078,7 @@
           (m.order.type !== 'npcShoot' || m.order.kind === 'incident') &&
           (m.order.kind !== 'person' || !s.people.some((p) => p.id === m.order.target && !PATROL_PERSON_KINDS.includes(p.kind))) &&
           (m.order.kind !== 'incident' || !s.incidents.some((inc) => inc.id === m.order.target &&
-            (!(DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || inc.type === 'slimey') || inc.person !== undefined ||
+            (!(DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || ['slimey', 'bastard', 'voss'].includes(inc.type)) || inc.person !== undefined ||
               m.order.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, inc.type)))))) &&
       (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
         Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&

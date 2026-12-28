@@ -2425,11 +2425,15 @@
         }
         if (s.toiletBlow?.floor === toilet.floor && s.toiletBlow.x === toilet.x) {
           const y = floorTop(toilet.floor);
-          const shake = Math.round(Math.sin(t * 35) * 2);
+          const shakePower = s.toiletBlow.phase === 'leak' ? 5 : 2;
+          const shake = Math.round(Math.sin(t * (s.toiletBlow.phase === 'leak' ? 48 : 35)) * shakePower);
           drawWcDoor(w, toilet.x + shake, y, true);
           if (s.toiletBlow.phase === 'leak') {
             px(w, toilet.x - 8, y + 19, 16, 3, '#704328');
-            px(w, toilet.x + 7, y + 14 + Math.floor(t * 5) % 4, 3, 5, '#8e613b');
+            for (let drop = 0; drop < 5; drop++) {
+              const phase = (Math.floor(t * 10) + drop * 3) % 10;
+              px(w, toilet.x + (drop % 2 ? 8 + phase : -9 - phase), y + 10 + phase, 2, 3, '#8e613b');
+            }
           }
         }
         if (s.incidents.some((inc) => inc.floor === toilet.floor && inc.pooPotion?.phase === 'shake') ||
@@ -3886,6 +3890,30 @@
     }
 
     function drawSlimeyEncounter(g, s, t) {
+      const helicopter = s.bastardSaga?.helicopter;
+      if (helicopter) {
+        const progress = helicopter.t / 4;
+        const x = 350 + (progress < 0.25 ? (0.25 - progress) * 280 :
+          progress > 0.75 ? (progress - 0.75) * 360 : 0);
+        const y = feetY(C.FLOORS - 1) - 40 - Math.sin(progress * Math.PI) * 8;
+        const rotor = Math.sin(t * 75) * 55;
+        px(g, x - 28, y - 15, 53, 22, '#101721');
+        px(g, x - 23, y - 18, 39, 4, '#364554');
+        px(g, x - 29, y - 9, 58, 12, '#202c39');
+        px(g, x + 16, y - 12, 12, 10, '#6ca2ba');
+        px(g, x + 18, y - 11, 7, 3, '#afd2df');
+        px(g, x - 11, y - 11, 17, 16, '#10151e');
+        px(g, x - 10, y - 10, 14, 6, '#4a7186');
+        px(g, x - 55, y - 6, 28, 4, '#273746');
+        px(g, x - 58, y - 17, 5, 18, '#263342');
+        px(g, x - 63, y - 10, 15, 2, '#8d9aa5');
+        px(g, x - 8, y - 25, 4, 10, '#626e79');
+        px(g, x - Math.abs(rotor), y - 27, Math.abs(rotor) * 2, 2, '#a5b2bd');
+        px(g, x - 21, y + 7, 3, 7, '#75818e');
+        px(g, x + 15, y + 7, 3, 7, '#75818e');
+        px(g, x - 27, y + 14, 52, 2, '#9ba6af');
+        px(g, x - 52, y - 9, 2, 2, Math.floor(t * 6) % 2 ? '#ff4444' : '#792727');
+      }
       for (const flight of returnedPoo) {
         const progress = flight.age / 0.6;
         const x = flight.fromX + (flight.x - flight.fromX) * progress;
@@ -4363,6 +4391,52 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.type === 'bastard' || inc.type === 'voss') {
+        const colors = inc.type === 'voss' ? ['#e7e5df', '#27252b'] :
+          inc.wave === 2 ? [inc.weapon === 'shotgun' ? '#285fa5' : '#9d2533', '#263449'] :
+            inc.wave === 3 ? ['#f1f0e9', '#33343a'] : ['#171a20', '#3a3030'];
+        const y = feetY(inc.floor);
+        const down = inc.knockoutT > 0 || inc.mode === 'down';
+        const face = inc.face || -1;
+        const bob = down ? 0 : Math.sin(t * 2 + inc.id) > 0.9 ? 1 : 0;
+        g.save();
+        if (inc.hurt > 0 && !down) g.translate(-face * Math.ceil(inc.hurt * 8), -1);
+        if (inc.toiletBlowSoiled) {
+          px(g, inc.x - 8, y - 10 + bob, 16, 8, '#795239');
+          px(g, inc.x - 6, y - 14, 12, 5, '#8c6543');
+          px(g, inc.x - 3, y - 11, 3, 2, '#4d3021');
+          px(g, inc.x + 5, y - 16, 2, 2, '#91a34e');
+        }
+        drawHuman(g, inc.x, y + bob, [1, 1, 2], 'm', {
+          lying: down, time: t, seed: inc.id, face,
+          profile: inc.moving || inc.beam?.t > 0, stairs: inc.mode === 'stairs',
+          walk: inc.moving && !down ? t * 18 : 0,
+          shirt: inc.toiletBlowSoiled ? '#795239' : colors[0],
+          pants: colors[1], hair: '#28201d',
+        });
+        if (!down) {
+          const length = inc.weapon === 'shotgun' ? 13 : inc.weapon === 'machinegun' ? 15 : 7;
+          const recoil = inc.beam?.t > 0 ? -face * 2 : 0;
+          px(g, inc.x + recoil + (face < 0 ? -length - 2 : 2), y - 8, length, 2, '#62717b');
+          px(g, inc.x + face * 3 + recoil, y - 7, 2, 3, '#252b32');
+          if (inc.hurt > 0) px(g, inc.x - 2, y - 10, 4, 3, '#ff6860');
+          if (inc.beam?.t > 0.13) px(g, inc.x + face * (length + 3), y - 9, 3, 3, '#fff3a4');
+        }
+        if (inc.toiletBlowSoiled) {
+          px(g, inc.x - 3, y - 5, 2, 2, '#68442d');
+          px(g, inc.x + 4, y - 7, 2, 2, '#68442d');
+          text(g, 'STINK', inc.x - 10, y - 22, '#9ca85a');
+        }
+        g.restore();
+        if (inc.beam?.t > 0) {
+          const progress = Math.min(1, Math.max(0, 1 - inc.beam.t / 0.18));
+          const x = inc.beam.ox + (inc.beam.x - inc.beam.ox) * progress;
+          const direction = Math.sign(inc.beam.x - inc.beam.ox) || face;
+          px(g, x - direction * 5, feetY(inc.beam.floor) - 9, 5, 1, '#cf9e4c');
+          px(g, x, feetY(inc.beam.floor) - 9, 2, 1, '#fff1ac');
+        }
+        return;
+      }
       if (inc.type === 'slimey') {
         if (inc.mode === 'landing') return;
         const tier = inc.tier || 1;
@@ -4376,10 +4450,14 @@
           ['#436e9a', '#578bb8', '#4d79a2', '#345e85', '#294a70'],
         ][tier - 1];
         g.save();
-        g.translate(Math.round(inc.x + (critical ? Math.sin(t * 7) : 0)), feetY(inc.floor));
+        const moving = inc.moving && inc.mode !== 'eating';
+        const hit = inc.hurt > 0;
+        const face = inc.face || -1;
+        g.translate(Math.round(inc.x + (hit ? -face * inc.hurt * 10 : critical ? Math.sin(t * 7) : 0)),
+          feetY(inc.floor) - (moving ? Math.floor(t * 8) % 2 : Math.sin(t * 2 + inc.id) > 0.9 ? 1 : 0));
         g.scale(scale, critical ? scale * 0.85 : scale);
         const x = 0, y = 0, f = inc.face || -1;
-        const stride = inc.mode === 'eating' ? 0 : Math.floor(t * 3) % 2;
+        const stride = moving ? Math.floor(t * 8) % 2 : 0;
         px(g, x - 9, y - 4 + stride, 7, 4 - stride, '#323e23');
         px(g, x + 3, y - 4 - stride, 7, 4 + stride, '#323e23');
         px(g, x - 12, y - 15, 24, 12, colors[0]);
@@ -4389,6 +4467,15 @@
         px(g, x + 3, y - 19, 3, 2, '#f2df86');
         px(g, x - 4, y - 19, 1, 2, '#b73329');
         px(g, x + 4, y - 19, 1, 2, '#b73329');
+        if (moving || inc.beam?.t > 0) {
+          px(g, x - 5, y - 19, 11, 2, colors[2]);
+          px(g, x + f * 5, y - 19, 3, 2, '#f2df86');
+          px(g, x + f * 6, y - 19, 1, 2, '#b73329');
+          px(g, x + f * 9 - 1, y - 17, 4, 3, colors[1]);
+        } else if ((t + inc.id * 0.37) % 4.5 > 4.35) {
+          px(g, x - 5, y - 19, 3, 2, colors[2]);
+          px(g, x + 3, y - 19, 3, 2, colors[2]);
+        }
         px(g, x - 6, y - 15, 13, 2, '#303822');
         px(g, x - 4, y - 15, 2, 1, '#e6dc9c');
         px(g, x + 3, y - 15, 2, 1, '#e6dc9c');
@@ -4405,6 +4492,10 @@
         }
         if (inc.mode === 'eating') {
           px(g, x + f * 10 - 3, y - 14, 6, 3, '#b68a4b');
+        }
+        if (hit) {
+          px(g, x - 7, y - 18, 3, 2, '#ff8c73');
+          px(g, x + f * 10, y - 12, 3, 2, '#ff8c73');
         }
         bar(g, x - 14, y - 28, 28, inc.hp / maxHp, '#ce4739');
         g.restore();

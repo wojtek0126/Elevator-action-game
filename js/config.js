@@ -181,7 +181,7 @@
   const SERVICES = {
     rescue: { name: 'Rescue Team', icon: '🚒', price: 70, delay: 15, handles: ['trapped'] },
     ambulance: { name: 'Ambulance', icon: '🚑', price: 60, delay: 18, handles: ['injury'] },
-    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'slimey'] },
+    police: { name: 'Police', icon: '🚓', price: 50, delay: 22, handles: ['intruder', 'robber', 'bum', 'drunk', 'furious', 'drugvisitor', 'scumbag', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'slimey', 'bastard', 'voss'] },
     exorcist: { name: 'Father Exorcist', icon: '✝️', price: 120, delay: 30, handles: ['ghost', 'shadow', 'possessed'] },
     ghostbusters: { name: 'Spectral Cleanup Crew', icon: '🚐', price: 1200, delay: 15, handles: ['ghost'], desc: 'Fighters split across ghosts and team up when possible. Base success by tier: 90%, 80%, 65%, 30%. Defeated fighters flee.' },
     coroner: { name: 'Coroner', icon: '⚰️', price: 150, delay: 20, handles: ['corpse'] },
@@ -420,6 +420,8 @@
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },
     slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.' },
     towerSaboteur: { shp: 0, name: 'Silas Voss', icon: '⚠️', role: null, work: 0, desc: 'A saboteur pursued by the tower engineer.' },
+    bastard: { shp: 0, name: 'Bastard', icon: '🥷', role: null, work: 0, desc: 'Armed intruder searching the tower.' },
+    voss: { shp: 0, name: 'Ditrich Voss', icon: '🦹', role: null, work: 0, desc: 'Armed leader of the final assassin wave.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };
 

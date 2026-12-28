@@ -74,6 +74,54 @@ test('the valve chooses a random installed toilet, saves during its scene and re
   assert.ok(sim.performAction(s, worker.id, valveAction(s, worker)));
 });
 
+test('a hostile toilet occupant is blasted out unconscious, stained with poo and saved during the sequence', () => {
+  let { s, worker } = setupValve();
+  worker.dumpAPoo = true;
+  worker.toiletBlowTier = 2;
+  const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+  const target = sim.addIncident(s, 'bastard', toilet.floor, toilet.x, {
+    name: 'Red Uniform: Orlov', wave: 2, hp: 300, maxHp: 300, weapon: 'pistol', mode: 'toilet', toiletT: 30,
+    arrivalT: 0, waitT: 0, targetFloor: toilet.floor, stairsT: 0, shotT: 0,
+  });
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker, toilet.floor)));
+  assert.equal(s.toiletBlow.victimId, target.id);
+  advance(s, 3);
+  assert.equal(s.toiletBlow.phase, 'leak');
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 3);
+  const savedTarget = s.incidents.find((inc) => inc.id === target.id);
+  assert.equal(s.toiletBlow, null);
+  assert.equal(savedTarget.mode, 'down');
+  assert.equal(savedTarget.knockoutT, 30);
+  assert.equal(savedTarget.toiletBlowSoiled, true);
+  assert.equal(savedTarget.floor, toilet.floor);
+  assert.equal(savedTarget.x, toilet.x + 14);
+  assert.ok(s.events.some((event) => event.towerSceneFocus && event.floor === toilet.floor));
+  assert.ok(s.events.some((event) => event.words?.includes('SPLAT!')));
+});
+
+test('a toilet blast knocks out Voss without reducing his health to zero', () => {
+  let { s, worker } = setupValve();
+  worker.dumpAPoo = true;
+  worker.toiletBlowTier = 2;
+  const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+  const target = sim.addIncident(s, 'voss', toilet.floor, toilet.x, {
+    name: 'Ditrich Voss', wave: 3, hp: 300, maxHp: 500, weapon: 'rocket', mode: 'toilet', toiletT: 30,
+    arrivalT: 0, waitT: 0, targetFloor: toilet.floor, stairsT: 0, shotT: 0,
+  });
+  assert.ok(sim.performAction(s, worker.id, valveAction(s, worker, toilet.floor)));
+  advance(s, 6);
+  assert.equal(target.hp, 300);
+  assert.equal(target.knockoutT, 30);
+  assert.equal(target.toiletBlowSoiled, true);
+  s = sim.deserialize(sim.serialize(s));
+  advance(s, 30);
+  const recovered = s.incidents.find((inc) => inc.id === target.id);
+  assert.equal(recovered.hp, 300);
+  assert.notEqual(recovered.mode, 'down');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('tier two targets only installed toilets and finishes a scene crossing the end of shift', () => {
   let { s, worker } = setupValve();
   worker.dumpAPoo = true;

@@ -49,6 +49,57 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('Bastards animate idle, profiles, walking and hits with short travelling bullets', () => {
+  const h = harness();
+  try {
+    const actor = sim.addIncident(h.state, 'bastard', 2, 200, {
+      name: 'Blue Uniform: Orlov', wave: 2, weapon: 'shotgun', hp: 250, maxHp: 250,
+      mode: 'roaming', face: 1,
+    });
+    const idle = h.draw(1);
+    assert.ok(idle.some((rect) => rect.color === '#285fa5'));
+    assert.notDeepEqual(h.draw(4), idle);
+    actor.moving = true;
+    const moving = h.draw(1);
+    assert.notDeepEqual(moving, idle);
+    actor.face = -1;
+    assert.notDeepEqual(h.draw(1), moving);
+    actor.hurt = 0.35;
+    assert.ok(h.draw(1).some((rect) => rect.color === '#ff6860'));
+    actor.beam = { ox: 200, x: 300, floor: 2, t: 0.15, hit: true };
+    const first = h.draw(1).find((rect) => rect.color === '#fff1ac');
+    actor.beam.t = 0.05;
+    const before = sim.serialize(h.state);
+    const second = h.draw(1).find((rect) => rect.color === '#fff1ac');
+    assert.equal(first.width, 2);
+    assert.ok(second.x > first.x);
+    assert.equal(sim.serialize(h.state), before);
+  } finally { h.close(); }
+});
+
+test('Slimey has idle, directional walking and hit poses, and the chopper has animated rotors', () => {
+  const h = harness();
+  try {
+    const boss = sim.addIncident(h.state, 'slimey', 2, 200, { age: 20, mode: 'roaming', face: 1 });
+    const idle = h.draw(1);
+    assert.notDeepEqual(h.draw(4), idle);
+    boss.moving = true;
+    const moving = h.draw(1);
+    assert.notDeepEqual(moving, idle);
+    boss.face = -1;
+    assert.notDeepEqual(h.draw(1), moving);
+    boss.hurt = 0.35;
+    assert.ok(h.draw(1).some((rect) => rect.color === '#ff8c73'));
+    h.state.bastardSaga.helicopter = { day: 13, t: 2 };
+    const before = sim.serialize(h.state);
+    const rotor = h.draw(1).find((rect) => rect.color === '#a5b2bd');
+    const nextRotor = h.draw(1.1).find((rect) => rect.color === '#a5b2bd');
+    assert.ok(rotor && nextRotor);
+    assert.notEqual(rotor.width, nextRotor.width);
+    assert.equal(sim.serialize(h.state), before);
+  } finally { h.close(); }
+});
+
 test('Suckodoodler corpses retain the elephant alien sprite instead of a human body', () => {
   const h = harness();
   try {
