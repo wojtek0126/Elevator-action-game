@@ -1,3 +1,5 @@
+Start with [`HANDOFF.md`](HANDOFF.md) for current status and pending work.
+
 # Desktop synchronization
 
 This repository is the web game, not the desktop application.
