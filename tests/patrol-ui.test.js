@@ -154,7 +154,8 @@ async function exerciseUi() {
   click(cards()[0]);
   check(cards()[1].textContent.includes('LV 2') && cards()[1].textContent.includes('8/15 XP'), 'cumulative XP progress');
   click(cards()[1].querySelector('.crew-icon'));
-  check(document.querySelector('#special-forces-upgrade-list').children.length === 9, 'special forces upgrades');
+  check(document.querySelector('#special-forces-upgrade-list').textContent.includes('Patrol Minigun') &&
+    document.querySelector('#special-forces-upgrade-list').textContent.includes('Marcus Vale: Grenades'), 'special forces upgrades');
   check(!document.querySelector('#shop-list').textContent.includes('Patrol Minigun'), 'upgrade leaked into general shop');
   click(cards()[1].querySelector('.crew-icon'), 0);
   const training = [...document.querySelectorAll('#special-forces-upgrade-list .shop-row')]
@@ -888,7 +889,19 @@ async function exerciseSlimeyControls() {
   const member = state.invasion.patrol.members[0];
   Object.assign(member, { floor: 4, x: 180 });
   state.slimeyGrenades.push({ id: state.nextId++, floor: 4, x: 180, remaining: 3 });
+  check(KOE.sim.buyUpgrade(state, 'valeGrenades').ok, 'Vale grenade upgrade unavailable');
+  Object.assign(state.vale, { floor: 4, x: 160, phase: 'active' });
   selectManager();
+  renderer.focusFloor(4, 200);
+  const point = renderer.worldToScreen(boss.x, renderer.feetY(boss.floor) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  const throwButton = [...document.querySelectorAll('#context-menu button')]
+    .find((button) => button.textContent === 'Marcus: throw grenade');
+  check(throwButton, 'Vale grenade target action missing');
+  throwButton.click();
+  check(state.valeGrenades.length === 1, 'Vale grenade order was not issued');
   const card = document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
   const returnButton = card.querySelector('[data-act="returnPoo"]');
   check(returnButton, 'no grenade return action within reach');

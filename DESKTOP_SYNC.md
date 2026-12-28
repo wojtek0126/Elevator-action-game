@@ -92,12 +92,18 @@ The boss art is procedural in the renderer; there are no new image files to copy
 
 ## Vale–Voss saga recovery
 
-**Not implemented or deployed on this branch.** The earlier web session lost
-its runtime with uncommitted changes. Its partial test and source excerpts are
-not a complete implementation and do not establish that the features work.
-The existing Toilet Blow targets a special NPC beside a WC directly; it is not
-the engine-room valve sequence below. Do not mark the saga as synced to desktop
-until its source revision and desktop port have been verified.
+**The encounters and valve sequence are not implemented.** The earlier web
+session lost its runtime with uncommitted changes. Its partial test and source
+excerpts are not a complete implementation and do not establish that the
+features work. The existing Toilet Blow targets a special NPC beside a WC
+directly; it is not the engine-room valve sequence below. Do not mark the saga
+as synced to desktop until its source revision and desktop port have been
+verified.
+
+The recovery branch adds Marcus's player-ordered grenade upgrade against
+Slimey and hostile aliens; it does not yet target Bastards or Voss. Its game
+controls, fuse, cooldown and save migration must be extended to those targets
+when the encounter is integrated. See README for the current behavior.
 
 The latest requested design supersedes earlier conflicting details:
 
@@ -131,9 +137,9 @@ The latest requested design supersedes earlier conflicting details:
 - Police can shoot with revolvers (30% hit, 5 damage) or attempt a 50% knockout.
   Staff can attempt a 60% base knockout; a failed attempt exposes the attacker
   to retaliation after six seconds unless the assailant is hit and refocuses.
-  Marcus and Star Patrol need their requested Hide-and-shoot cover training;
-  Marcus also needs a grenade improvement. Maintain existing combat and
-  interruption rules rather than bypassing them.
+  Marcus and Star Patrol need their requested Hide-and-shoot cover training.
+  Marcus's grenade improvement must be integrated with the new enemies.
+  Maintain existing combat and interruption rules rather than bypassing them.
 - Toilet Blow requires individual training, Dump-a-poo, Canteen Connection and
   Poo-tion. A trained staff member operates the engine-room pipe valve, with a
   10-second cooldown. Tier 1 selects a random toilet; tier 2 selects a chosen

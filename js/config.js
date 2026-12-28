@@ -260,6 +260,7 @@
     patrolMinigun: { name: 'Patrol Minigun', price: 600, requires: 'starPatrol', icon: '🔫', desc: 'Star Patrol fires twice as fast. Uses twice the firing stamina.' },
     valeRolls: { name: 'Marcus Vale II: Combat Rolls', price: 300, unlock: 5, icon: '🛡️', desc: 'Marcus automatically avoids 80% of explosion damage with a combat roll costing 6 stamina.' },
     valeRocket: { name: 'Marcus Vale III: Rocket Launcher', price: 600, unlock: 5, requires: 'valeRolls', icon: '🚀', desc: 'Marcus fires animated rockets with a giant explosion and 100 damage per direct hit.' },
+    valeGrenades: { name: 'Marcus Vale: Grenades', price: 300, unlock: 5, icon: '💣', desc: 'Order Marcus to throw a grenade at a nearby hostile alien or Slimey. Three-second fuse, 25 damage, 10 stamina and 15-second cooldown. The blast can harm others.' },
     patrolMartialArts: { name: 'Star Patrol Training: Kudarate and Hudo', price: 300, requires: 'starPatrol', icon: '🥋', desc: 'Cosmic martial arts training raises Star Patrol alien knockout chances from 50% to 75%.' },
     patrolGrenades: { name: 'Patrol Grenades', price: 300, requires: 'starPatrol', icon: '💣', desc: 'Throw a grenade at an alien within 60 pixels. Three-second fuse, 25 damage in a 30-pixel radius; friendly fire injures. Costs 10 stamina; 15-second cooldown.' },
     patrolBomb: { name: 'Patrol Bomb', price: 450, requires: 'starPatrol', icon: '💣', desc: 'Place a bomb within 16 pixels. Six-second fuse, 55-pixel radius. Instantly kills aliens; friendly fire injures only. Costs 20 stamina; 30-second cooldown.' },

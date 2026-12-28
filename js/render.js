@@ -3903,6 +3903,14 @@
         px(g, x - 2, y - 11, 4, 3, '#aac16b');
         text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 20, '#ffb96b');
       }
+      for (const grenade of s.valeGrenades || []) {
+        const progress = Math.min(1, (3 - grenade.remaining) / 0.65);
+        const x = grenade.fromX + (grenade.x - grenade.fromX) * progress;
+        const y = feetY(grenade.floor) - 4 - Math.sin(progress * Math.PI) * 12;
+        px(g, x - 3, y - 4, 6, 5, '#46583d');
+        px(g, x - 1, y - 6, 2, 2, '#c7bf85');
+        text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 13, '#ffb96b');
+      }
       const m = s.vale;
       if (m && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {
         const y = feetY(m.floor), x = m.x;

@@ -994,6 +994,7 @@
       valeUnlocked: false,
       valeCallDay: 0,
       vale: null,
+      valeGrenades: [],
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -12605,7 +12606,7 @@
   function buyUpgrade(s, key, crewId) {
     const u = C.UPGRADES[key];
     if (!u) return { ok: false, msg: 'Invalid' };
-    if (['valeRolls', 'valeRocket'].includes(key) && (!s.valeUnlocked || s.over || s.won || s.dayEnded))
+    if (['valeRolls', 'valeRocket', 'valeGrenades'].includes(key) && (!s.valeUnlocked || s.over || s.won || s.dayEnded))
       return { ok: false, msg: 'Marcus Vale training unlocks after his tower encounter.' };
     if (key === 'patrolSelfPreservation') return trainPatrolSelfPreservation(s, crewId);
     if (key === 'divineReset') return { ok: false, msg: 'The magic switch is already available on B1.' };
@@ -13010,6 +13011,7 @@
 
   function endShift(s) {
     s.vale = null;
+    s.valeGrenades = [];
     if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
       s.roofScars = [];
@@ -14979,7 +14981,7 @@
     return true;
   }
 
-  function alienExplosion(s, floor, x, type, owner, carrier) {
+  function alienExplosion(s, floor, x, type, owner, carrier, source = 'Star Patrol') {
     const weapon = PATROL_WEAPONS[type];
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     for (const a of liveAliens(s)) {
@@ -14997,7 +14999,7 @@
       if (!['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
         a.x = clamp(a.x + a.ragDir * 12, 6, C.WORLD_W - 6);
       }
-      if (a.hp === 0) killAlien(s, a, 'was caught in a Star Patrol explosion', owner, type);
+      if (a.hp === 0) killAlien(s, a, 'was caught in a ' + source + ' explosion', owner, type);
     }
     {
       const inBlast = (actor) => actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
@@ -15025,7 +15027,7 @@
         c.blastRagT = 0.6;
         blastCasualty(s, floor, c.x, 'crew', false);
       }
-      for (const member of s.invasion.patrol?.members || []) {
+      for (const member of s.invasion?.patrol?.members || []) {
         if (!inBlast(member) || member.lift?.phase === 'riding' || member.aboard) continue;
         if (member.hp <= 0) continue;
         member.hp = Math.max(1, member.hp - weapon.damage);
@@ -16779,9 +16781,29 @@
     s.valeCallDay = s.day;
     s.vale = { id: s.nextId++, name: 'Marcus Vale', phase: 'active', bossVisit: !!slimeyBoss(s) || !s.slimeyDefeated,
       hp: 200, stamina: 200, floor: 0, x: 10, face: 1, stairsT: 0, fireT: 0, rocketT: 0,
-      duckT: 0, rollT: 0, rockets: [] };
+      duckT: 0, rollT: 0, grenadeT: 0, rockets: [] };
     emit(s, 'good', 'Marcus Vale has arrived at the lobby.', { floor: 0, x: 10 });
     return { ok: true, msg: 'Marcus Vale called: $1000.' };
+  }
+
+  function throwValeGrenade(s, kind, id) {
+    const m = s.vale;
+    const target = kind === 'incident' ? s.incidents.find((inc) =>
+      inc.id === id && inc.type === 'slimey' && inc.hp > 0 && inc.mode !== 'landing') :
+      kind === 'alien' ? liveAliens(s).find((alien) =>
+        alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
+        !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
+    const weapon = PATROL_WEAPONS.grenade;
+    if (s.over || s.won || s.dayEnded || !m || m.phase !== 'active' || m.hp <= 0 ||
+        !s.upgrades.valeGrenades || m.grenadeT > 0 || m.stamina < weapon.stamina ||
+        !target || target.floor !== m.floor || Math.abs(target.x - m.x) > weapon.range) {
+      return { ok: false, msg: 'Marcus cannot throw: check the upgrade, target, range, stamina and cooldown.' };
+    }
+    m.stamina -= weapon.stamina;
+    m.grenadeT = weapon.cooldown;
+    s.valeGrenades.push({ floor: m.floor, x: target.x, fromX: m.x, remaining: weapon.fuse });
+    emit(s, 'good', 'Marcus Vale threw a grenade.', { floor: m.floor, x: m.x });
+    return { ok: true, msg: 'Marcus Vale threw a grenade.' };
   }
 
   function updateMarcusVale(s, dt) {
@@ -16790,6 +16812,7 @@
     m.duckT = Math.max(0, m.duckT - dt);
     m.rollT = Math.max(0, m.rollT - dt);
     m.rocketT = Math.max(0, m.rocketT - dt);
+    m.grenadeT = Math.max(0, m.grenadeT - dt);
     for (const rocket of m.rockets.slice()) {
       rocket.remaining -= dt;
       if (rocket.remaining > 1e-7) continue;
@@ -16854,6 +16877,17 @@
   }
 
   function updateSlimey(s, dt, opts) {
+    for (const grenade of s.valeGrenades.slice()) {
+      grenade.remaining -= dt;
+      if (grenade.remaining > 1e-7) continue;
+      s.valeGrenades.splice(s.valeGrenades.indexOf(grenade), 1);
+      for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
+          inc.mode !== 'landing' && inc.floor === grenade.floor &&
+          Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
+        damageSlimey(s, boss, PATROL_WEAPONS.grenade.damage);
+      }
+      alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
+    }
     const scheduledDay = s.slimeyLastDay + 7;
     if (scheduledDay <= T.lastDay && scheduledDay <= s.day &&
         (scheduledDay < s.day || s.minutes >= T.shiftMinutes / 2) && !opts.noIncidents &&
@@ -17338,6 +17372,8 @@
       s.valeUnlocked ??= !!s.towerEncounterTriggered && (s.day > 5 || !!s.towerEncounter?.outcome);
       s.valeCallDay ??= 0;
       s.vale ??= null;
+      s.valeGrenades ??= [];
+      if (object(s.vale)) s.vale.grenadeT ??= 0;
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
         a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
       const timer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
@@ -17345,7 +17381,7 @@
         Number.isInteger(s.vale.id) && s.vale.id > 0 && s.vale.id < s.nextId &&
         ['active', 'hiding', 'leaving'].includes(s.vale.phase) && typeof s.vale.bossVisit === 'boolean' &&
         timer(s.vale.hp, 200) && timer(s.vale.stamina, 200) &&
-        timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) &&
+        timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
         Number.isFinite(s.vale.fireT) && timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
         Array.isArray(s.vale.rockets) && s.vale.rockets.length <= 1 &&
         s.vale.rockets.every((r) => validPoint(r) && timer(r.remaining, 0.6) && r.remaining > 0 &&
@@ -17355,6 +17391,9 @@
           s.slimeyLastDay > s.day || s.slimeyLastDay % 7 !== 0 ||
           typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
           s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
+          !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
+          !s.valeGrenades.every((g) => validPoint(g) && Number.isFinite(g.fromX) &&
+            g.fromX >= 0 && g.fromX < C.WORLD_W && timer(g.remaining, 3) && g.remaining > 0) ||
           !Array.isArray(s.slimeyGrenades) || s.slimeyGrenades.length > 6 ||
           !s.slimeyGrenades.every((g) => validPoint(g) && Number.isInteger(g.id) && g.id > 0 &&
             g.id < s.nextId && timer(g.remaining, 3) && g.remaining > 0 &&
@@ -19009,7 +19048,7 @@
   }
 
   KOE.sim = {
-    callMarcusVale, returnSlimeyGrenade, slimeyMaxHp,
+    callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
     ACHIEVEMENTS, porkShaftFloor, incidentName,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,

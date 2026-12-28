@@ -42,7 +42,7 @@
   let crewUpdatePending = false;
   let incidentUpdatePending = false;
   const elevatorUpgradeKeys = new Set(['engineRoom', 'engineOverride1', 'cabinHeaters', 'cabinHeaters2', 'cabinCooling', 'cabinCooling2', 'muzak', 'lube', 'scales', 'managerOverride1', 'managerOverride2', 'staffOverride', 'roofFans1', 'roofFans2', 'roofFans3', 'extraElevatorStop']);
-  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation', 'valeRolls', 'valeRocket']);
+  const patrolUpgradeKeys = new Set(['patrolMinigun', 'patrolMartialArts', 'patrolGrenades', 'patrolBomb', 'patrolDynamite', 'patrolPooMine', 'patrolSelfPreservation', 'valeRolls', 'valeRocket', 'valeGrenades']);
   const cabinAbilityNames = { oxygen: 'Oxygen regeneration', temperature: 'Temperature regulation', joy: 'Passenger joy', clean: 'Slow cleaning', repair: 'Slow repair',
     unjammable: 'Unjammable', claustro: 'Claustrophobic-friendly', fire: 'Fire-immune', cold: 'Cold-immune',     grandpa: 'Grandpa-friendly', seraphim: 'Seraphim-glassed', unbreacable: 'Unbrea-cable' };
   const tuningNames = { speed: 'Speed', oxygen: 'Oxygen', music: 'Music', motor: 'Motor', cable: 'Cable', brakes: 'Brakes', doors: 'Doors' };
@@ -1359,7 +1359,7 @@
         (multitaskingTier ? (trainee?.multitasking || 0) < multitaskingTier - 1 :
         (item.requires && !state.upgrades[item.requires])) ||
         (key === 'managerCarRespect2' && !(trainee?.carRespect >= 1));
-      const valeLocked = ['valeRolls', 'valeRocket'].includes(key) && !state.valeUnlocked;
+      const valeLocked = ['valeRolls', 'valeRocket', 'valeGrenades'].includes(key) && !state.valeUnlocked;
       const locked = (item.unlock && state.day < item.unlock) || crewLocked || prerequisiteLocked ||
         valeLocked;
       const cost = sim.improvementPrice(state, item.price);
@@ -2603,6 +2603,17 @@
       c.floor === floor && Math.abs(c.x - point.x) < 9);
     const context = { floor, x: point.x, selectedId: selectedCrew, clickedCrewId: crew?.id };
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
+    if (state.vale && state.upgrades.valeGrenades) {
+      const boss = state.incidents.find((inc) => inc.type === 'slimey' && inc.hp > 0 &&
+        inc.mode !== 'landing' && inc.floor === floor && Math.abs(inc.x - point.x) < 20);
+      const alien = (state.invasion?.aliens || []).find((a) => a.state === 'active' &&
+        !['peselosaurus', 'grumpol'].includes(a.type) && a.floor === floor && Math.abs(a.x - point.x) < 16);
+      const target = boss || alien;
+      if (target) actions.unshift({
+        label: locale.t('Marcus: throw grenade'),
+        run: () => { showToast(locale.t(sim.throwValeGrenade(state, boss ? 'incident' : 'alien', target.id).msg)); updateUi(); },
+      });
+    }
     actions.unshift(...bodySnatchOptions(bodyTarget));
     if (crew && !victim) actions.unshift({
       label: 'Select ' + crew.name,
