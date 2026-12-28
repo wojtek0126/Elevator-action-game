@@ -96,3 +96,103 @@ test('the achievement pays only on the first successful impact', () => {
   assert.equal(s.money, money);
   assert.equal(s.joyTotal, joy + 1000);
 });
+
+for (const type of ['blobfish', 'dick', 'porkhead', 'disruptor']) {
+  test('trained staff can use Toilet Blow on ' + config.INCIDENTS[type].name + ' beside a working WC', () => {
+    const { s, worker } = setup();
+    const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+    const target = type === 'disruptor' ? sim.spawnRandomIncident(s, type) :
+      sim.addIncident(s, type, toilet.floor, toilet.x + 20);
+    Object.assign(target, {
+      floor: toilet.floor, x: toilet.x + 20, targetFloor: toilet.floor, targetX: toilet.x + 20,
+      mode: type === 'disruptor' ? 'walk' : target.mode,
+    });
+    Object.assign(worker, { state: 'idle', floor: target.floor, x: target.x });
+    const action = () => sim.crewActions(s, worker.id, target.floor, target.x)
+      .find((item) => item.intent?.type === 'toiletBlow' && item.intent.id === target.id);
+
+    assert.equal(action(), undefined);
+    assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+    const jam = sim.addIncident(s, 'toiletjam', toilet.floor, toilet.x);
+    assert.equal(action(), undefined);
+    assert.equal(sim.performAction(s, worker.id, { intent: { type: 'toiletBlow', id: target.id } }), false);
+    s.incidents = s.incidents.filter((inc) => inc !== jam);
+    assert.ok(action());
+    assert.ok(sim.performAction(s, worker.id, action()));
+    advance(s, 0.1);
+
+    assert.equal(target.toiletBlowUsed, true);
+    assert.equal(target.stains.poo, true);
+    assert.ok(s.incidents.some((inc) => inc.type === 'mess' && inc.kind === 'dirty toilet' && inc.floor === toilet.floor));
+    assert.equal(s.joyTotal, 1000);
+    assert.equal(s.achievements.unlocked['event:toiletBlow'], true);
+  });
+}
+
+test('Toilet Blow is one-time per special NPC and its achievement reward survives a save', () => {
+  const { s, worker } = setup();
+  const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+  const target = sim.addIncident(s, 'blobfish', toilet.floor, toilet.x + 20);
+  Object.assign(worker, { state: 'idle', floor: target.floor, x: target.x });
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  const firstAction = sim.crewActions(s, worker.id, target.floor, target.x)
+    .find((item) => item.intent?.type === 'toiletBlow');
+  const beforeMoney = s.money;
+  assert.ok(sim.performAction(s, worker.id, firstAction));
+  advance(s, 0.1);
+  assert.ok(s.money >= beforeMoney + 300);
+
+  const saved = sim.deserialize(sim.serialize(s));
+  const savedTarget = saved.incidents.find((inc) => inc.id === target.id);
+  const savedWorker = saved.crew.find((c) => c.id === worker.id);
+  assert.equal(savedTarget.toiletBlowUsed, true);
+  assert.equal(sim.crewActions(saved, savedWorker.id, savedTarget.floor, savedTarget.x)
+    .some((item) => item.intent?.type === 'toiletBlow'), false);
+
+  const second = sim.addIncident(saved, 'dick', toilet.floor, toilet.x + 20);
+  Object.assign(savedWorker, { state: 'idle', floor: second.floor, x: second.x, goal: null });
+  const secondAction = sim.crewActions(saved, savedWorker.id, second.floor, second.x)
+    .find((item) => item.intent?.type === 'toiletBlow');
+  const money = saved.money;
+  const joy = saved.joyTotal;
+  assert.ok(sim.performAction(saved, savedWorker.id, secondAction));
+  advance(saved, 0.1);
+  assert.equal(saved.money, money);
+  assert.equal(saved.joyTotal, joy + 1000);
+});
+
+test('Dump-a-pee training combines with Dump-a-poo on one corpse for separate joy rewards', () => {
+  let { s, worker, corpse } = setup();
+  const actionFor = (type) => sim.crewActions(s, worker.id, corpse.floor, corpse.x)
+    .find((item) => item.intent?.type === type && item.intent.id === corpse.id);
+
+  assert.equal(actionFor('dumpAPee'), undefined);
+  assert.ok(sim.buyUpgrade(s, 'dumpAPoo', worker.id).ok);
+  assert.ok(sim.buyUpgrade(s, 'dumpAPee', worker.id).ok);
+  const initialJoy = s.joyTotal;
+  const pooAction = actionFor('dumpAPoo');
+  assert.ok(sim.performAction(s, worker.id, pooAction));
+  advance(s, 4.2);
+  assert.equal(corpse.dumpDone, true);
+  assert.equal(s.joyTotal, initialJoy + 1000);
+
+  const peeAction = actionFor('dumpAPee');
+  assert.ok(peeAction);
+  assert.ok(sim.performAction(s, worker.id, peeAction));
+  advance(s, 0.1);
+  assert.ok(corpse.peeFlight);
+  assert.equal(sim.callService(s, 'coroner').ok, false);
+  s = sim.deserialize(sim.serialize(s));
+  worker = s.crew.find((c) => c.id === worker.id);
+  corpse = s.incidents.find((inc) => inc.id === corpse.id);
+  advance(s, 4);
+
+  assert.equal(corpse.peeDone, true);
+  assert.equal(s.joyTotal, initialJoy + 2000);
+  assert.equal(s.achievements.unlocked['event:dumpAPoo'], true);
+  assert.equal(s.achievements.unlocked['event:dumpAPee'], true);
+  assert.ok(s.events.some((event) => event.dumpLanded === corpse.id &&
+    event.text.includes('Dump-a-pee landed on the corpse: "rest in piss" +1000 joy!')));
+  assert.equal(actionFor('dumpAPoo'), undefined);
+  assert.equal(actionFor('dumpAPee'), undefined);
+});

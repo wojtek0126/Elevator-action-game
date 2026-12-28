@@ -123,6 +123,26 @@ test('an interrupted shower occupant releases the cabin for the next person', ()
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 
+test('crew can order a recovery shower for health and stamina with a 60-second cooldown', () => {
+  const s = sim.createState(97);
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
+  const worker = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(worker, { state: 'idle', floor: 10, x: C.SHOWER.x, goal: null,
+    hp: 50, stamina: 20, stains: undefined });
+  const action = sim.crewActions(s, worker.id, worker.floor, worker.x)
+    .find((item) => item.intent?.type === 'staffShower');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  assert.equal(worker.showerCooldownT, C.TUNING.staffShowerCooldown);
+  assert.equal(sim.performAction(s, worker.id, action), false);
+  until(s, () => !worker.showerVisit, 80);
+  assert.ok(worker.hp >= 65 && worker.hp < 66);
+  assert.ok(worker.stamina >= 49 && worker.stamina <= 50);
+  assert.ok(worker.showerCooldownT > 0 && worker.showerCooldownT < C.TUNING.staffShowerCooldown);
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
+
 test('a Poo-tioned bum eats, visits a shower and brings roaches', () => {
   const s = sim.createState(95);
   s.money = 100000;

@@ -1511,9 +1511,10 @@
       identity === 'devops' ? -2 : (details.id || 0) % 3 - 1;
     const ghost = { ...base, width: Math.max(7, base.width + size), height: Math.max(9, base.height + Math.round(size / 2)) };
     ctx.globalAlpha = alpha;
-    const bob = Math.round(Math.sin(t * 3) * 2);
+    const bob = details.slimeyGooGhost ? Math.round(Math.sin(t * 8)) :
+      Math.round(Math.sin(t * 3) * 2);
     x = Math.round(x);
-    const top = Math.round(y - ghost.height - 3 + bob);
+    const top = Math.round(y - ghost.height + (details.slimeyGooGhost ? 1 : -3) + bob);
     const half = Math.floor(ghost.width / 2);
     for (let row = 0; row < ghost.height; row++) {
       const round = Math.sqrt(Math.max(0, 1 - Math.pow((row - ghost.height * 0.48) / (ghost.height * 0.52), 2)));
@@ -1583,12 +1584,21 @@
       px(ctx, x - 2, top + ghost.height - 2, 5, 2, '#44314b');
       px(ctx, x, top + ghost.height, 2, 3 + Math.floor(t * 3) % 2, '#a5b74c');
     }
-    const slime = identity === 'bum' ? '#b5a33c' : '#9abb6d';
-    for (let i = 0; i < 3; i++) {
-      const drip = Math.floor(t * 5 + i * 2) % 5;
-      px(ctx, x - half + 3 + i * Math.max(2, Math.floor(ghost.width / 4)), top + ghost.height - 3,
-        2, 3 + drip, slime);
-      px(ctx, x - half + 2 + i * 4, top + 8 + (i % 2) * 3, 2, 2, '#627e4b');
+    if (details.staffGhost) {
+      px(ctx, x - 2, top + ghost.height - 2, 4, 1, '#c5d7cf');
+    } else {
+      const slime = identity === 'bum' ? '#b5a33c' : '#9abb6d';
+      for (let i = 0; i < 3; i++) {
+        const drip = Math.floor(t * 5 + i * 2) % 5;
+        px(ctx, x - half + 3 + i * Math.max(2, Math.floor(ghost.width / 4)), top + ghost.height - 3,
+          2, 3 + drip, slime);
+        px(ctx, x - half + 2 + i * 4, top + 8 + (i % 2) * 3, 2, 2, '#627e4b');
+      }
+    }
+    if (details.slimeyGooGhost) {
+      const crawl = Math.floor(t * 10) % 2;
+      px(ctx, x - half - 3, top + ghost.height - 2 + crawl, 4, 2, ghost.shade);
+      px(ctx, x + half - 1, top + ghost.height - 2 - crawl, 4, 2, ghost.shade);
     }
     if (details.look) {
       const hair = ['#495464', '#776447', '#65846b', '#a0a0a8'][details.look[2] % 4];
@@ -2439,6 +2449,11 @@
           const y = feetY(KOE.sim.porkShaftFloor(inc.dumpFlight.t)) - 5;
           px(w, inc.x - 3, y - 3, 6, 5, '#704328');
           px(w, inc.x - 2, y - 5, 4, 2, '#986038');
+        }
+        if (inc.peeFlight) {
+          const y = feetY(KOE.sim.porkShaftFloor(inc.peeFlight.t)) - 5;
+          px(w, inc.x - 2, y - 4, 4, 6, '#d8c75b');
+          px(w, inc.x - 1, y - 6, 2, 2, '#f0e58b');
         }
         const fighting = KOE.sim.battleWorkers(s, inc).length > 0;
         if (fighting) {
@@ -4958,6 +4973,14 @@
         if (inc.dumpSplashT > 0) {
           const spread = Math.round((1 - inc.dumpSplashT) * 12);
           for (let i = 0; i < 4; i++) px(g, x + (i % 2 ? spread : -spread), y - 4 - i * 2, 2, 2, '#986038');
+        }
+      }
+      if (inc.peeDone) {
+        px(g, x - 5, y - 3, 10, 3, '#c7b64c');
+        px(g, x - 3, y - 6, 6, 2, '#e2d46c');
+        if (inc.peeSplashT > 0) {
+          const spread = Math.round((1 - inc.peeSplashT) * 12);
+          for (let i = 0; i < 4; i++) px(g, x + (i % 2 ? spread : -spread), y - 4 - i * 2, 2, 2, '#d8c75b');
         }
       }
     }

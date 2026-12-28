@@ -92,7 +92,7 @@ test('toolbox and technician maintenance use the same increasing parts price', (
 
 test('a modest 36-shift budget can reserve operating costs and invest selectively', () => {
   const s = sim.createState(1);
-  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting', 'survivalInstinct', 'dumpAPoo', 'managerCarRespect1', 'managerCarRespect2', 'lootLust'].includes(key) && !key.startsWith('spectral') && !key.startsWith('multitasking') && !key.startsWith('fireHero'));
+  const upgrades = Object.keys(config.UPGRADES).filter((key) => !['fireSystems', 'securityBooth', 'emergencyLighting', 'survivalInstinct', 'fireInstinct', 'dumpAPoo', 'dumpAPee', 'vendingTraining', 'managerCarRespect1', 'managerCarRespect2', 'lootLust', 'recallCrew', 'patrolSelfPreservation', 'valeRolls', 'valeRocket'].includes(key) && !/^(bugExpert|ratExpert)/.test(key) && !key.startsWith('spectral') && !key.startsWith('multitasking') && !key.startsWith('fireHero'));
   for (let day = 1; day <= config.TUNING.lastDay; day++) {
     assert.equal(s.day, day);
     // Thirty 60-joy trips and 100 SHP per shift, before upgrades or event rewards.
@@ -117,7 +117,7 @@ test('a modest 36-shift budget can reserve operating costs and invest selectivel
       budget >= sim.improvementPrice(s, config.UPGRADES[key].price));
     const cab = s.elevators.find((e) => !e.service && e.model === 'rattlebox');
     if (day % 3 === 0 && cab && budget >= sim.improvementPrice(s, config.MODELS.steady.price)) assert.equal(sim.buyModel(s, 'steady', cab.idx).ok, true);
-    else if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true);
+    else if (upgrade) assert.equal(sim.buyUpgrade(s, upgrade).ok, true, `shift ${day}: ${upgrade}`);
     if (day < config.TUNING.lastDay) sim.nextDay(s);
   }
   const owned = upgrades.filter((key) => s.upgrades[key]).length;
@@ -149,9 +149,9 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 42 + config.SHOWER.floors.length);
+  assert.equal(starters.length, 53 + config.SHOWER.floors.length);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
-    if (!item.unlock) continue;
+    if (!item.unlock || ['valeRolls', 'valeRocket'].includes(key)) continue;
     const s = sim.createState(3);
     s.money = 100000;
     if (item.requires) s.upgrades[item.requires] = true;

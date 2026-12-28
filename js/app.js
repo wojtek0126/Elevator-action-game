@@ -249,7 +249,9 @@
         trackedCctv = 'incident:' + ev.dumpFocus;
         updateCrew();
         updateElevators();
-        $('canvas-hint').textContent = locale.t('Following the falling poo down the service shaft.');
+        const falling = state.incidents.find((inc) => inc.id === ev.dumpFocus);
+        $('canvas-hint').textContent = locale.t(falling?.peeFlight ?
+          'Following the falling pee down the service shaft.' : 'Following the falling poo down the service shaft.');
         canvas.scrollIntoView({ block: 'nearest' });
       }
       if (ev.dumpLanded && trackedCctv === 'incident:' + ev.dumpLanded && !state.over) {
@@ -1002,7 +1004,8 @@
       const floorName = sim.floorLabel(Math.round(inc.floor));
       const deadline = Number.isFinite(inc.timer) && !inc.stabilized ? '<small class="incident-deadline">' + Math.ceil(inc.timer) + 's</small>' : '';
       const name = inc.type === 'injury' ? (inc.carAccident ? 'Car park accident · Pre-dead' : (inc.severity || 'serious') + ' injury') :
-        inc.type === 'ghost' ? C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
+        inc.type === 'ghost' ? inc.staffGhost ? locale.t(C.STAFF_PROFESSIONS[inc.identity].name) + ' ghost' :
+          inc.slimeyGooGhost ? locale.t('Slimey Ghost') : C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
       const assigned = state.crew.filter((c) =>
         (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
           (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
@@ -1031,7 +1034,9 @@
         inc.type === 'roofdamage' ? ' · ' + state.roofScars.length + ' hits · max durability ' + sim.durabilityCap(state) + ' · ' + (inc.responder === null ? 'Fire risk · repairs needed' : 'Repair at shift end') :
         inc.type === 'fire' ? ' · STAGE ' + inc.intensity + ' · ' + (inc.cause || 'Fire spreading') :
         inc.type === 'drugvisitor' ? ' · ' + inc.mode + ' · +SHP' :
-        inc.type === 'ghost' ? ' · ' + locale.t('Ghost ability') + ': ' + locale.t(inc.attackKind || 'fright') +
+        inc.type === 'ghost' ? (inc.staffGhost ? ' · ' + locale.t('Harmless staff spirit; roams its workplace') :
+          inc.slimeyGooGhost ? ' · ' + locale.t('Spits stinky green goo') :
+            ' · ' + locale.t('Ghost ability') + ': ' + locale.t(inc.attackKind || 'fright')) +
           (inc.basement ? ' · ' + (inc.hidden ? 'Hiding in basement' : inc.mode) + ' · ' +
             state.people.filter((p) => p.frozenBy === inc.id).length + ' frozen' : '') :
         inc.type === 'santa' ? ' · ' + (inc.santaWcT > 0 ? locale.t('Using WC') : inc.antic || inc.mode) + ' · ' + locale.t('Trees visited') + ': ' +
@@ -1342,12 +1347,12 @@
       const fireHeroTier = /^fireHero[1-4]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestTier = /^(bugExpert|ratExpert)[1-3]$/.test(key) ? Number(key.slice(-1)) : 0;
       const pestField = key.startsWith('bugExpert') ? 'bugExpert' : 'ratExpert';
-      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || key === 'dumpAPoo' || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
+      const individual = key === 'survivalInstinct' || key === 'fireInstinct' || key === 'vendingTraining' || ['dumpAPoo', 'dumpAPee'].includes(key) || respect || key === 'lootLust' || key === 'recallCrew' || !!multitaskingTier || !!fireHeroTier || !!pestTier;
       const patrolTraining = key === 'patrolSelfPreservation';
       const owned = pestTier ? (trainee?.[pestField] || 0) >= pestTier : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) >= fireHeroTier :
         patrolTraining ? patrolTrainee?.selfPreservation : multitaskingTier ? trainee?.multitasking >= multitaskingTier :
         respect ? trainee?.carRespect >= (key === 'managerCarRespect2' ? 2 : 1) :
-        key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : key === 'dumpAPoo' ? trainee?.dumpAPoo :
+        key === 'lootLust' ? trainee?.lootLust : key === 'recallCrew' ? trainee?.recallCrew : ['dumpAPoo', 'dumpAPee'].includes(key) ? trainee?.[key] :
         key === 'fireInstinct' ? trainee?.fireInstinct : key === 'vendingTraining' ? trainee?.vendingTraining : individual ? trainee?.survivalInstinct : state.upgrades[key];
       const crewLocked = item.crewLevel && !state.crew.some((c) => c.level >= item.crewLevel);
       const prerequisiteLocked = pestTier ? (trainee?.[pestField] || 0) < pestTier - 1 : fireHeroTier ? sim.fireHeroLevel(patrolTrainee || trainee) < fireHeroTier - 1 :
@@ -1772,8 +1777,9 @@
   }
 
   function focusCctv(target) {
-    if (target.agent.dumpFlight) {
-      renderer.focusFloor(sim.porkShaftFloor(target.agent.dumpFlight.t), target.agent.x);
+    const shaftFlight = target.agent.dumpFlight || target.agent.peeFlight;
+    if (shaftFlight) {
+      renderer.focusFloor(sim.porkShaftFloor(shaftFlight.t), target.agent.x);
       return true;
     }
     if (target.agent.scorecarderShaft) {
@@ -2939,7 +2945,7 @@
       }
       const fallingPork = state.incidents.find((inc) => porkFallTime(inc) !== null);
       const fallingScorecarder = state.people.find((p) => p.scorecarderShaft);
-      const fallingDump = state.incidents.find((inc) => inc.dumpFlight);
+      const fallingDump = state.incidents.find((inc) => inc.dumpFlight || inc.peeFlight);
       if (fallingDump) {
         trackedCctv = 'incident:' + fallingDump.id;
         focusCctv({ agent: fallingDump, person: false });
@@ -2953,7 +2959,8 @@
       if (state.over && state.over.location) renderer.focusGameOver(state.over.location);
       closeMenu();
       $('event-log').innerHTML = '';
-      $('canvas-hint').textContent = fallingDump ? locale.t('Following the falling poo down the service shaft.') :
+      $('canvas-hint').textContent = fallingDump ? locale.t(fallingDump.peeFlight ?
+        'Following the falling pee down the service shaft.' : 'Following the falling poo down the service shaft.') :
         fallingPork ? locale.t('Following Porkhead down the service shaft.') :
         fallingScorecarder ? locale.t('Following Scorecarder down the service shaft.') :
         trackedCctv ? 'Following Silas Voss down the service shaft.' :

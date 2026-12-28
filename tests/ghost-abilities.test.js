@@ -73,11 +73,74 @@ test('celebrity deaths create tier four ghosts and roster deaths retain their pr
     injury.timer = 0.01;
     const look = person.look.slice();
     sim.advance(s, 0.05, quiet);
-    assert.equal(s.casualties[0].tier, kind === 'celebrity' ? 4 : 3);
+    assert.equal(s.casualties[0].tier, kind === 'celebrity' ? 4 : 1);
     assert.equal(s.casualties[0].identity, kind === 'celebrity' ? 'celebrity' : 'devops');
     assert.deepEqual(s.casualties[0].look, look);
     assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   }
+});
+
+test('staff ghosts are tier one, harmless and roam only their profession workplaces', () => {
+  const s = sim.createState(47);
+  s.day = 10;
+  s.minutes = 18 * 60;
+  const ghost = sim.addIncident(s, 'ghost', 3, 120, {
+    tier: 1, identity: 'devops', haunting: false, staffGhost: true,
+    staffFloors: C.STAFF_PROFESSIONS.devops.floors, staffHomeX: 120,
+    staffTargetFloor: 3, staffTargetX: 120, staffRoamT: 0, staffStepT: 0,
+  });
+  const person = sim.spawnPerson(s, 3, 8, 'regular');
+  Object.assign(person, { floor: 3, x: 130, state: 'waiting', replan: 1000, hp: 100 });
+  ghost.attackCooldown = 0;
+  const saved = sim.deserialize(sim.serialize(s));
+  const loadedGhost = saved.incidents.find((inc) => inc.id === ghost.id);
+  assert.equal(loadedGhost.staffGhost, true);
+  assert.equal(loadedGhost.tier, 1);
+  assert.equal(loadedGhost.attackKind, 'fright');
+  sim.advance(saved, 0.05, quiet);
+  assert.equal(loadedGhost.attackT, 0);
+  assert.equal(saved.people[0].hp, 100);
+  assert.equal(loadedGhost.staffTargetFloor, 13);
+  sim.advance(saved, 4.1, quiet);
+  assert.equal(loadedGhost.floor, 13);
+  assert.ok(loadedGhost.staffFloors.includes(loadedGhost.floor));
+});
+
+test('Slimey ghosts hit people and pets for three HP and require a shower to wash off', () => {
+  let hit;
+  for (let seed = 0; seed < 100; seed++) {
+    const s = sim.createState(seed);
+    s.day = 7;
+    s.minutes = 18 * 60;
+    s.slimeyTriggered = true;
+    s.slimeyLastDay = 7;
+    s.holidayRollDay = s.porkArrivalDay = 7;
+    const boss = sim.addIncident(s, 'slimey', 4, 200);
+    const ghost = s.incidents.find((inc) => inc.type === 'ghost' && inc.slimeyBossId === boss.id);
+    const pet = sim.spawnPerson(s, 4, 8, 'dog');
+    Object.assign(pet, { floor: 4, x: 100, state: 'waiting', replan: 1000 });
+    ghost.attackCooldown = 0;
+    const hp = pet.hp;
+    sim.advance(s, 0.05, quiet);
+    if (pet.slimeyGoo) {
+      hit = { s, ghost, pet, hp };
+      break;
+    }
+  }
+  assert.ok(hit, 'a seeded Slimey ghost hit should be possible');
+  assert.equal(hit.pet.hp, hit.hp - 3);
+  assert.equal(hit.pet.ghostGoo, true);
+  assert.equal(hit.pet.stains.vomit, true);
+  assert.equal(hit.ghost.tier, 4);
+  assert.equal(hit.ghost.attackKind, 'slimeyGoo');
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(hit.s)));
+
+  hit.s.showers.push({ floor: 10, dirt: {} });
+  hit.pet.terror = undefined;
+  hit.pet.floor = 10;
+  hit.pet.x = C.SHOWER.x;
+  sim.advance(hit.s, 0.05, quiet);
+  assert.equal(hit.pet.dining?.washing, true);
 });
 
 test('named characters killed by fire retain their ghost tiers and Daniel cannot return', () => {

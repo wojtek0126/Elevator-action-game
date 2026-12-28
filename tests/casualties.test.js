@@ -115,7 +115,7 @@ test('a third-shift encounter rolls once at night with the correct tier range', 
       s.porkArrivalDay = day;
       s.porkLunchDay = day;
       sim.advance(s, 0.05, { noPeople: true });
-      const ghosts = s.incidents.filter((inc) => inc.type === 'ghost');
+      const ghosts = s.incidents.filter((inc) => inc.type === 'ghost' && !inc.slimeyGooGhost);
       if (!ghosts.length) misses++;
       ghosts.forEach((ghost) => {
         assert.ok(ghost.tier >= 1 && ghost.tier <= maxTier);
@@ -123,7 +123,7 @@ test('a third-shift encounter rolls once at night with the correct tier range', 
       });
       assert.equal(s.ghostEncounterDay, day);
       sim.advance(s, 0.05, { noPeople: true });
-      assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, ghosts.length);
+      assert.equal(s.incidents.filter((inc) => inc.type === 'ghost' && !inc.slimeyGooGhost).length, ghosts.length);
     }
     assert.ok(misses > 0 && misses < 100);
     assert.deepEqual([...seen].sort(), Array.from({ length: maxTier }, (_, i) => i + 1));

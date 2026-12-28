@@ -912,8 +912,11 @@ async function exerciseSlimeyGroup() {
   window.fixture.frame(performance.now() + 1000);
   const cards = [...document.querySelectorAll('#incident-list .incident-card')]
     .map((card) => card.textContent).filter((text) => text.includes('Slimey'));
-  if (cards.length !== 3 || cards.filter((text) => text.includes('Blue') && text.includes('/1225')).length !== 2 ||
-      cards.filter((text) => text.includes('Yellow') && text.includes('/1070')).length !== 1) {
+  const bosses = cards.filter((text) => text.includes('HP:'));
+  const slimeyGhosts = cards.filter((text) => text.includes('Ghost tier 4'));
+  if (bosses.length !== 3 || slimeyGhosts.length !== 3 ||
+      bosses.filter((text) => text.includes('Blue') && text.includes('/1225')).length !== 2 ||
+      bosses.filter((text) => text.includes('Yellow') && text.includes('/1070')).length !== 1) {
     throw new Error('Final encounter cards do not show each boss color and maximum HP: ' + cards.join(' | '));
   }
   renderer.draw(state, 0, 0);
@@ -1581,6 +1584,7 @@ async function exerciseDumpFall() {
     shaftDropper: state.crew[0].id,
   });
   state.crew[0].dumpAPoo = true;
+  state.crew[0].dumpAPee = true;
   renderer.focusFloor(body.floor, shaftX);
   const point = renderer.worldToScreen(shaftX, renderer.feetY(body.floor) - 4);
   const rect = renderer.canvas.getBoundingClientRect();
@@ -1589,6 +1593,8 @@ async function exerciseDumpFall() {
   }));
   check([...document.querySelectorAll('#context-menu button')].some((button) => button.textContent.includes('Load a dump')),
     'corpse menu does not offer Dump-a-poo');
+  check([...document.querySelectorAll('#context-menu button')].some((button) => button.textContent.includes('Load a pee')),
+    'corpse menu does not offer Dump-a-pee');
   document.querySelector('#context-menu').hidden = true;
   body.dumpFlight = { t: 1.5 };
   state.upgrades.cctv = false;
@@ -1604,6 +1610,20 @@ async function exerciseDumpFall() {
   }
   check(document.querySelector('#canvas-hint').textContent.includes('poo'), 'poo tracking hint missing');
   delete body.dumpFlight;
+  body.dumpDone = true;
+  body.peeFlight = { t: 1.5 };
+  state.events = [{ kind: 'info', floor: 29, x: shaftX, dumpFocus: body.id }];
+  window.fixture.frame(performance.now() + 32);
+  for (const t of [0.2, 1.5, 2.8]) {
+    body.peeFlight.t = t;
+    renderer.focusFloor(5, shaftX);
+    window.fixture.frame(performance.now() + 16);
+    const actualY = renderer.view.cy;
+    renderer.focusFloor(sim.porkShaftFloor(t), shaftX);
+    check(Math.abs(actualY - renderer.view.cy) < 1e-6, 'camera did not follow the falling pee');
+  }
+  check(document.querySelector('#canvas-hint').textContent.includes('pee'), 'pee tracking hint missing');
+  delete body.peeFlight;
   state.events = [{ kind: 'good', floor: KOE.config.MIN_FLOOR, x: shaftX, dumpLanded: body.id }];
   window.fixture.frame(performance.now() + 32);
   const landingY = renderer.view.cy;
@@ -1613,18 +1633,19 @@ async function exerciseDumpFall() {
   const saved = createState(72);
   sim.addIncident(saved, 'corpse', KOE.config.MIN_FLOOR, shaftX, {
     victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
-    shaftDropper: saved.crew[0].id, dumpFlight: { t: 1.75 },
+    shaftDropper: saved.crew[0].id, dumpDone: true, peeFlight: { t: 1.75 },
   });
   const input = document.querySelector('#load-file');
   const files = new DataTransfer();
-  files.items.add(new File([sim.serialize(saved)], 'dump.json', { type: 'application/json' }));
+  files.items.add(new File([sim.serialize(saved)], 'pee.json', { type: 'application/json' }));
   input.files = files.files;
   window.confirm = () => true;
   input.dispatchEvent(new Event('change'));
   await new Promise((resolve) => setTimeout(resolve, 100));
   const loadedY = renderer.view.cy;
   renderer.focusFloor(sim.porkShaftFloor(1.75), shaftX);
-  check(Math.abs(loadedY - renderer.view.cy) < 1e-6, 'loaded poo flight did not restore camera focus');
+  check(Math.abs(loadedY - renderer.view.cy) < 1e-6, 'loaded pee flight did not restore camera focus');
+  check(document.querySelector('#canvas-hint').textContent.includes('pee'), 'loaded pee flight hint missing');
 }
 
 async function exerciseDispenserWait() {
@@ -1941,7 +1962,7 @@ test('Scorecarder fall is followed and fits inside the shaft, including after lo
   await runUiTest(exerciseScorecarderFall, 'scorecarderFallTest');
 });
 
-test('Dump-a-poo flight is followed, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+test('Dump-a-poo and pee flights are followed, including after loading', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseDumpFall, 'dumpFallTest');
 });
 
