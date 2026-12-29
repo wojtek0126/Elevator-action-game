@@ -17,6 +17,18 @@
   const canteenSeated = (actor) => actor.floor !== C.CANTEEN.floor || !!actor.canteenSeat &&
     actor.canteenSeat.seat !== null && actor.x === actor.canteenSeat.seat;
 
+  function corridorSpin(ctx, x, y, angle, width, top, bottom, hop = 0) {
+    const height = bottom - top;
+    const half = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height) / 2;
+    const available = FH - 2;
+    const scale = Math.min(1, available / (2 * half));
+    const clearance = Math.max(0, available - 2 * half * scale);
+    ctx.translate(x, y - half * scale - Math.min(hop, clearance));
+    ctx.scale(scale, scale);
+    ctx.rotate(angle);
+    ctx.translate(-x, -(y + (top + bottom) / 2));
+  }
+
   // ---------- tiny 3x5 bitmap font ----------
   const GLYPHS = {
     0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001',
@@ -1247,10 +1259,8 @@
   function drawCrew(ctx, c, y, t, knockoutAge) {
     if (c.fireRollT > 0) {
       ctx.save();
-      ctx.translate(c.x, y - 4);
-      ctx.rotate((c.face || 1) * (1 - c.fireRollT / 0.6) * Math.PI * 2);
-      ctx.translate(-c.x, -(y - 4));
-      const headY = drawCrew(ctx, { ...c, fireRollT: 0 }, y, t, knockoutAge);
+      corridorSpin(ctx, c.x, y, (c.face || 1) * (1 - c.fireRollT / 0.6) * Math.PI * 2, 20, -19, 1);
+      const headY = drawCrew(ctx, { ...c, fireRollT: 0, blastRagT: 0 }, y, t, knockoutAge);
       ctx.restore();
       return headY;
     }
@@ -2013,6 +2023,13 @@
         px(g, ex.x - r, ex.y - 3, r * 2, 6, ex.poo ? '#70442a' : '#f17935');
         px(g, ex.x - 3, ex.y - r, 6, r * 2, ex.poo ? '#a16a38' : '#ffc44f');
         px(g, ex.x - 4, ex.y - 4, 8, 8, ex.poo ? '#d2a15c' : '#fff0a0');
+        if (!ex.poo) {
+          for (let j = -2; j <= 2; j++) {
+            const height = Math.max(1, Math.round((1 - p) * (5 + (2 - Math.abs(j)) * 3)));
+            px(g, ex.x + j * 4 - 2, ex.y - height, 4, height, '#f04b20');
+            px(g, ex.x + j * 4 - 1, ex.y - Math.ceil(height * 0.6), 2, Math.ceil(height * 0.6), '#ffdc58');
+          }
+        }
         for (let j = 0; j < 3; j++) {
           const dx = ex.dir * (5 + j * 4 + p * (18 + j * 5));
           const dy = -p * (15 + j * 5) + p * p * 25;
@@ -3294,9 +3311,9 @@
       } else if (a.flip > 0) {
         const prog = 1 - a.flip;
         g.save();
-        g.translate(Math.round(a.x), fy - 8);
-        g.rotate(-f * Math.PI * 2 * prog);
-        g.translate(-Math.round(a.x), -(fy - 8) - Math.round(Math.sin(prog * Math.PI) * 14));
+        const large = a.type === 'grumpol' || a.type === 'peselosaurus';
+        corridorSpin(g, Math.round(a.x), fy, -f * Math.PI * 2 * prog,
+          large ? 30 : 24, large ? -35 : -24, 1, Math.sin(prog * Math.PI) * 3);
         body(g, a, t);
         g.restore();
       } else if (a.ragT > 0 && a.state === 'active') {
@@ -3703,10 +3720,8 @@
       if (m.state === 'reviving') return;
       if (m.fireRollT > 0) {
         g.save();
-        g.translate(x0, y - 4);
-        g.rotate((m.face || 1) * (1 - m.fireRollT / 0.6) * Math.PI * 2);
-        g.translate(-x0, -(y - 4));
-        drawPatrolMember(g, s, { ...m, fireRollT: 0 }, t);
+        corridorSpin(g, x0, y, (m.face || 1) * (1 - m.fireRollT / 0.6) * Math.PI * 2, 24, -19, 1);
+        drawPatrolMember(g, s, { ...m, fireRollT: 0, rollT: 0, blastRagT: 0 }, t);
         g.restore();
         return;
       }
@@ -3746,9 +3761,7 @@
       const profile = walking || !!m.firing;
       if (m.rollT > 0) {
         g.save();
-        g.translate(x, y - 5);
-        g.rotate(f * (1 - m.rollT / 0.6) * Math.PI * 2);
-        g.translate(-x, -(y - 5));
+        corridorSpin(g, x, y, f * (1 - m.rollT / 0.6) * Math.PI * 2, 24, -19, 1);
       }
       const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
         skin: face, hair: suit, shirt: suit, pants: dark, time: t, seed: m.id,
@@ -3974,26 +3987,28 @@
         const y = feetY(m.floor), x = m.x;
         g.save();
         if (m.rollT > 0) {
-          g.translate(x, y - 5);
-          g.rotate((1 - m.rollT / 0.6) * Math.PI * 2);
-          g.translate(-x, -(y - 5));
+          corridorSpin(g, x, y, (m.face || 1) * (1 - m.rollT / 0.6) * Math.PI * 2, 28, -16, 1);
         }
         const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
           shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
           face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
           sitting: m.duckT > 0,
         });
-        px(g, x + m.face * 4 - 3, y - 8 + (m.duckT > 0 ? 2 : 0), s.upgrades.valeRocket ? 12 : 6, s.upgrades.valeRocket ? 4 : 2, '#384341');
+        const gunLength = s.upgrades.valeRocket ? 9 : 6;
+        const gunX = s.upgrades.valeRocket ? x + (m.face > 0 ? 4 : -4 - gunLength) : x + m.face * 4 - 3;
+        px(g, gunX, y - 8 + (m.duckT > 0 ? 2 : 0), gunLength, s.upgrades.valeRocket ? 4 : 2, '#384341');
         g.restore();
         bar(g, x - 7, headY - 7, 14, m.hp / 200, '#66bb6a');
         if (m.beam?.t > 0) px(g, Math.min(x, m.beam.x), y - 7, Math.abs(m.beam.x - x), 1, '#ffe27a');
         for (const rocket of m.rockets) {
           const progress = 1 - rocket.remaining / 0.6;
-          const rx = rocket.fromX + (rocket.x - rocket.fromX) * progress;
-          const ry = feetY(rocket.floor) - 9;
-          px(g, rx - 4, ry - 2, 8, 4, '#78806b');
-          px(g, rx + Math.sign(rocket.x - rocket.fromX) * 5, ry - 1, 2, 2, '#e3d4a7');
-          px(g, rx - Math.sign(rocket.x - rocket.fromX) * 9, ry - 1, 5, 2, '#ffb44a');
+          const dir = Math.sign(rocket.x - rocket.fromX) || 1;
+          const muzzle = rocket.fromX + dir * Math.min(13, Math.abs(rocket.x - rocket.fromX));
+          const rx = muzzle + (rocket.x - muzzle) * progress;
+          const ry = feetY(rocket.floor) - 6;
+          px(g, rx + (dir < 0 ? -4 : 0), ry - 1, 4, 2, '#78806b');
+          px(g, rx + dir * 4 - (dir < 0 ? 1 : 0), ry - 1, 1, 2, '#e3d4a7');
+          px(g, rx + (dir < 0 ? 0 : -3), ry, 3, 1, '#ffb44a');
         }
       }
       for (const officer of s.responders.filter((r) => r.kind === 'police' && r.beam?.t > 0)) {

@@ -36,6 +36,12 @@ Implemented follow-up changes in both trees:
 - Long improvement descriptions and purchase buttons wrap on web desktop,
   mobile and desktop port. Manual geometry checks passed at 390px/1280px.
 - Marcus no longer clips through the floor when ducking.
+- The work branch bounds crew/Patrol fire rolls, Patrol and Marcus combat
+  rolls, and alien trick flips within one corridor. Oversized rotating sprites
+  scale to fit; simultaneous fire/blast rolls use the fire-roll pose. Marcus's
+  smaller rocket starts at the launcher muzzle, and ordinary explosion cues
+  include flames without changing fire simulation or poo-blast colors. These
+  renderer changes have not been deployed.
 - Medic healing XP is awarded once per recent injury episode; the marker
   survives saves. Continuous Shadow damage reproduced an idle-medic XP loop,
   but the owner's exact shift-36 blackout occurrence remains unconfirmed.
