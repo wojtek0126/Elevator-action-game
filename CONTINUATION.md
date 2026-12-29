@@ -40,8 +40,8 @@ Implemented follow-up changes in both trees:
   rolls, and alien trick flips within one corridor. Oversized rotating sprites
   scale to fit; simultaneous fire/blast rolls use the fire-roll pose. Marcus's
   smaller rocket starts at the launcher muzzle, and ordinary explosion cues
-  include flames without changing fire simulation or poo-blast colors. These
-  renderer changes have not been deployed.
+  include flames without changing fire simulation or poo-blast colors. The web
+  renderer changes are deployed; see the deployment ledger below.
 - Medic healing XP is awarded once per recent injury episode; the marker
   survives saves. Continuous Shadow damage reproduced an idle-medic XP loop,
   but the owner's exact shift-36 blackout occurrence remains unconfirmed.
@@ -101,6 +101,26 @@ both sides, both room types, successful and failed returns, goo bombs, multiple
 occupants/nearby blast victims, interrupted travel, destroyed/missing targets,
 and old saves. Do not enable or advertise the improvement until the complete
 behavior is available and validated.
+
+### Implementation findings
+
+- `slimeyTargets` supplies both direct targeting and grenade/shell victims.
+  Excluding covered actors there globally would also make them immune to goo
+  and explosives. Separate gunfire eligibility from blast victim enumeration.
+- `bastardTargets` chooses targets for both firearms and grenade/rocket
+  launchers. A covered actor must be protected from firearm hits without
+  preventing eligible grenades from entering the occupied room. Shotgun
+  projectiles resolve later in `updateBastardShots`, so check cover at impact
+  as well as when an enemy chooses a target.
+- Normal hallway doors are rendered only above floor 0 at `LEFT_DOORS` and
+  `RIGHT_DOORS`; decorations or facilities can overlap their artwork.
+  `toiletLocations` accounts for installed extra toilets and hostage locks,
+  while `toiletOccupancy` and `toiletUsable` capture separate constraints.
+  Do not assume every coordinate or toilet is available for cover.
+- Marcus's current roster card is informational, not selectable. Patrol
+  selection short-circuits several canvas menus before normal crew actions;
+  cover controls must account for both mouse and touch without dispatching
+  commands to the previously selected crew member.
 
 ## Endless Night: issues and proposed solutions
 
@@ -188,3 +208,15 @@ in the deployment ledger; never infer success from a pushed commit.
 - The preview includes Fire Switch and wrapping Toilet Blow requirements.
   Endless Night, expanded Marcus/Patrol features and the newly approved
   Marcus loadout, weapon recoil and explosive ragdolls are still pending.
+
+### Later animation deployment
+
+- Web `main` commit `16c5ba47301be9304ee6c004ead869df6ef4d669` deployed
+  successfully via Pages workflow `52555316518`. This host could not resolve
+  the public Pages hostname for a post-deploy HTTP check.
+- Desktop game commit `90a595bd9e4f152a2fa3a6630488a1b026787f77` passed
+  Windows workflow `52555316908`, including `npm test` and the NSIS build.
+  Prerelease `desktop-preview-2026.12.29-r2` contains
+  `Elevator-King-1.0.0-Setup.exe` (121,042,255 bytes), SHA-256
+  `49c91546ed8a03800f644278d5098747a707442e5f535e61d53d00ec1ea0a120`.
+  Native Windows installation and uninstallation remain unverified.

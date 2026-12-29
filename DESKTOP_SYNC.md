@@ -101,8 +101,8 @@ seven-level persistent progression and abilities are **not implemented**.
 The current work branches also bound crew, Patrol and Marcus rolls and alien
 trick flips to the corridor, reduce Marcus's rocket and start it at the
 launcher muzzle, and add flames to ordinary explosion cues. They change only
-rendering, not damage or fire simulation. The desktop port is not released;
-see its `WEB_SYNC.md` for the source revision and checks.
+rendering, not damage or fire simulation. The desktop port is in preview
+`desktop-preview-2026.12.29-r2`; see its `WEB_SYNC.md` for revisions and checks.
 
 Port the future web changes as a coherent unit across simulation, save
 migration and validation, controls, rendering, localization and tests.
