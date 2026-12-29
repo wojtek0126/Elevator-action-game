@@ -94,6 +94,14 @@ function exerciseMenu() {
   const search = document.querySelector('#shop-search');
   const rows = [...shop.querySelectorAll('.shop-row')];
   check(search.getClientRects().length > 0 && rows.length > 1, 'mobile improvements search missing');
+  const row = rows[0], copy = row.querySelector('.shop-copy'), buy = row.querySelector('button');
+  copy.querySelector('small').textContent = 'A very long improvement description '.repeat(20) + 'unbreakable'.repeat(20);
+  buy.textContent = 'A VERY LONG PURCHASE REQUIREMENT '.repeat(4);
+  const rowRect = row.getBoundingClientRect(), copyRect = copy.getBoundingClientRect(), buyRect = buy.getBoundingClientRect();
+  check(row.scrollWidth <= row.clientWidth + 1 && copy.scrollWidth <= copy.clientWidth + 1 &&
+    buy.scrollWidth <= buy.clientWidth + 1 && buyRect.right <= rowRect.right + 1 &&
+    (buyRect.top >= copyRect.bottom - 1 || buyRect.left >= copyRect.right - 1),
+    'long improvement text overlaps or overflows');
   search.value = 'inspiration';
   search.dispatchEvent(new Event('input', { bubbles: true }));
   check(rows.some((row) => !row.hidden) && rows.some((row) => row.hidden) &&

@@ -40,6 +40,12 @@ do not replace desktop-specific files.
 - Star Patrol: allow grenades and planted bombs against bosses and humans, and
   allow dynamite attachment to them. Preserve the existing fuse, movement,
   friendly-fire and save/load behavior.
+- Poo mines: selected Patrol members should travel to a player-chosen planting
+  location, and aliens within three floors should be attracted. Existing
+  attraction excludes some scripted alien states and types; complete and test
+  those interactions without breaking their encounters. Bombs and existing
+  attached dynamite are rendered; check visibility for each newly supported
+  target.
 - Marcus Vale: put him in the crew section with crew-like appearance and
   controls. Give him seven levels, persistent XP across saves and later calls,
   Star Patrol's XP thresholds and XP for defeating enemies. Maximum HP and
@@ -60,6 +66,16 @@ must not count as kills or bypass Voss finishing. Patrol bombs deal 50 damage
 to bosses; humans use existing injury behavior. Preserve alien behavior.
 Keep old saves loadable, and test mid-action saves, target loss, interrupted
 actions, level caps, all three abilities, and web/desktop UI parity.
+
+## Medic XP loop report
+
+A reported desktop blackout caused an idle level-36 medic to repeatedly level
+up. A matching loop was reproduced when a Shadow continuously damaged a nearby
+patient: automatic healing awarded XP whenever the patient returned to full
+HP, including every simulation tick. The work-in-progress fix limits those
+awards during the same recent-damage episode and preserves the marker in saves.
+The original report did not identify a Shadow, so other causes remain possible;
+retain a save and note nearby incidents if it happens again.
 
 ## Changes shipped in this effort
 

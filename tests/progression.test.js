@@ -178,6 +178,31 @@ test('completed crew work awards XP once, including stabilization and cab cleani
   assert.equal(medic.xp, 10);
 });
 
+test('continuous shadow damage cannot repeatedly award idle medic healing XP during a blackout', () => {
+  const s = sim.createState(44);
+  s.day = 5;
+  s.blackout = 20;
+  s.crew.forEach((c, i) => Object.assign(c, { floor: 10 + i, x: 100, state: 'idle', goal: null, task: null }));
+  const medic = s.crew.find((c) => c.role === 'medic');
+  const patient = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(medic, { floor: 5, x: 200, level: 6, xp: 3000, bonusLevels: 30, bonusXp: 0, hp: 155, stamina: 155 });
+  Object.assign(patient, { floor: 5, x: 210, hp: 100 });
+  const shadow = sim.addIncident(s, 'shadow', 5, 200, { home: 200, phase: 0 });
+  advance(s, 2);
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(s, 3);
+  advance(restored, 3);
+  assert.equal(medic.xp, 3010);
+  assert.equal(medic.bonusLevels, 30);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  s.incidents.splice(s.incidents.indexOf(shadow), 1);
+  advance(s, 1);
+  patient.hp -= 5;
+  patient.hurt = 0.3;
+  advance(s, 1);
+  assert.equal(medic.xp, 3020, 'a later injury can still earn healing XP');
+});
+
 test('completed incident, healing, cleaning and maintenance tasks clear their status immediately', () => {
   const s = sim.createState(23);
   s.money = 10000;

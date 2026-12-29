@@ -100,6 +100,8 @@ seven-level persistent progression and abilities are **not implemented**.
 
 Port the future web changes as a coherent unit across simulation, save
 migration and validation, controls, rendering, localization and tests.
+The requested poo-mine changes also require testing attraction for scripted
+alien types and states, plus visible bombs and attached dynamite on new targets.
 Preserve the desktop menu, outro, rendering improvements, tiered coffin prices,
 installer and Electron shell. Check old and new saves and interrupted actions,
 and verify the desktop UI rather than assuming web-only tests establish parity.

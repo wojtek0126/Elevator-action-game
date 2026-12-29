@@ -312,7 +312,13 @@ async function exerciseUi() {
   option('Use dynamite').click();
   check(commands.at(-1).type === 'dynamite' && commands.at(-1).fuse === 120, 'dynamite command');
   document.querySelector('#patrol-mine').click();
-  check(commands.at(-1).type === 'mine' && !('target' in commands.at(-1)), 'mine command');
+  renderer.focusFloor(6, 250);
+  const minePoint = renderer.worldToScreen(250, renderer.feetY(6) - 8);
+  const mineRect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: mineRect.left + minePoint.x, clientY: mineRect.top + minePoint.y }));
+  check(commands.at(-1).type === 'mine' && commands.at(-1).floor === 6 &&
+    Math.abs(commands.at(-1).x - 250) < 1, 'mine destination command');
 
   const rightClick = (floor, x) => {
     renderer.focusFloor(floor, x);

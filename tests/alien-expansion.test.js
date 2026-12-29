@@ -583,7 +583,7 @@ test('an artificial poo mine attracts an active alien and detonates only after s
   const { s, p, m, a } = fight();
   s.upgrades.patrolPooMine = true;
   Object.assign(a, { state: 'active', floor: 4, x: m.x + 45, mode: 'wander', hp: 25 });
-  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine' }).ok, true);
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine', floor: m.floor, x: m.x }).ok, true);
   advance(s, 1);
   assert.equal(a.state, 'active');
   assert.ok(a.x < m.x + 45);
@@ -592,6 +592,33 @@ test('an artificial poo mine attracts an active alien and detonates only after s
   assert.equal(s.achievements.unlocked['alienKill:mine'], true);
   assert.equal(s.invasion.explosives.length, 0);
   assert.equal(p.members[0].say, 'tepe chuje');
+});
+
+test('a Patrol member travels to a chosen mine location and can save on the way', () => {
+  const { s, m } = fight();
+  s.upgrades.patrolPooMine = true;
+  m.stairsOnly = true;
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine', floor: 5, x: 260 }).ok, true);
+  assert.equal(s.invasion.explosives.length, 0);
+  advance(s, 0.1);
+  const restored = sim.deserialize(sim.serialize(s));
+  advance(s, 30);
+  advance(restored, 30);
+  assert.equal(s.invasion.explosives.length, 1);
+  assert.equal(s.invasion.explosives[0].x, 260);
+  assert.equal(s.invasion.explosives[0].floor, 5);
+  assert.equal(sim.serialize(restored), sim.serialize(s));
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine', floor: -99, x: 50 }).ok, false);
+});
+
+test('a mine planting order can be replaced before arrival', () => {
+  const { s, m } = fight();
+  s.upgrades.patrolPooMine = true;
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'mine', floor: 4, x: 260 }).ok, true);
+  assert.equal(sim.patrolCommand(s, m.id, { type: 'move', floor: 4, x: 100 }).ok, true);
+  advance(s, 4);
+  assert.equal(s.invasion.explosives.length, 0);
+  assert.equal(m.cooldowns.mine, 0);
 });
 
 test('Patrol ranks cap at nine and preserve XP and increased HP and stamina across deployments', () => {

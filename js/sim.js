@@ -11824,6 +11824,7 @@
       if (c.state !== 'meal') c.mealRemaining = 0;
       if (c.terrified > 0) c.terrified = Math.max(0, c.terrified - dt);
       if (c.hurt > 0) c.hurt -= dt;
+      if (!(c.hurt > 0)) delete c.healXpClaimed;
       if (c.buff > 0) c.buff -= dt;
       if (c.speedBurst > 0) c.speedBurst = Math.max(0, c.speedBurst - dt);
       if (c.state === 'hospital') {
@@ -12305,7 +12306,10 @@
         if (k.state === 'dead' || k.state === 'hidden' || k.state === 'down' || k.state === 'hospital' || k.state === 'sleeping' || k.state === 'riding') continue;
         k.hp = Math.min(crewMax(k), k.hp + 15 * dt * crewWork(s, m));
         if (k.hp === crewMax(k)) {
-          awardCrewXp(s, m);
+          if (!k.healXpClaimed) {
+            awardCrewXp(s, m);
+            if (k.hurt > 0) k.healXpClaimed = true;
+          }
           clearHealingAssignments(s, k);
         }
         else m.task = 'heal:' + k.id;
@@ -15775,7 +15779,7 @@
       if (lone.type !== 'doodlosaur') lone.mode = 'flee';
       lone.cornered = false;
       alienSay(lone, 'AAAH!', 2);
-      p.members.forEach((m) => { m.firing = false; if (!['drag', 'bodySnatch'].includes(m.order?.type)) m.order = null; patrolDropHeld(s, m); });
+      p.members.forEach((m) => { m.firing = false; if (!['drag', 'bodySnatch', 'plantMine'].includes(m.order?.type)) m.order = null; patrolDropHeld(s, m); });
       p.members[0].say = 'wstrzymac ogien!';
       p.members[0].sayT = 2.4;
       emit(s, 'good', 'Last alien left! Tytus can now ask it for a trick when he is close enough.');
@@ -15841,6 +15845,18 @@
         const before = m.x + m.floor * 1000;
         if (o.stairs && m.floor !== o.floor && !m.lift) m.stairsOnly = true;
         if (patrolMoveTo(s, m, o.floor, o.x, dt)) m.order = null;
+        if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
+        return;
+      }
+      if (o.type === 'plantMine') {
+        const before = m.x + m.floor * 1000;
+        if (patrolMoveTo(s, m, o.floor, o.x, dt)) {
+          if (inv.explosives.filter((item) => item.type === 'mine').length >= 8 ||
+              !deployPatrolWeapon(s, m, 'mine', { x: o.x })) {
+            emit(s, 'alarm', m.name + ' could not deploy mine. Check stamina, cooldown and target.');
+          }
+          m.order = null;
+        }
         if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
       }
@@ -16221,8 +16237,14 @@
       }
       if (cmd.type === 'mine') {
         if (s.invasion.explosives.filter((item) => item.type === 'mine').length >= 8) return { ok: false, msg: 'Eight mines are already deployed.' };
-        deployPatrolWeapon(s, m, 'mine');
-        return { ok: true, msg: 'Artificial poo mine deployed.' };
+        if (!Number.isInteger(cmd.floor) || cmd.floor < C.MIN_FLOOR || cmd.floor >= C.FLOORS ||
+            !Number.isFinite(cmd.x) || cmd.x < 0 || cmd.x > C.WORLD_W) {
+          return { ok: false, msg: 'Choose a valid mine location.' };
+        }
+        releasePatrolCarrier(s, id);
+        patrolDropHeld(s, m);
+        m.order = { type: 'plantMine', floor: cmd.floor, x: cmd.x };
+        return { ok: true, msg: m.name + ' is going to plant a poo mine.' };
       }
       if (cmd.type === 'dynamite' && cmd.kind === 'incident') {
         const target = patrolNpcTarget(s, 'incident', cmd.target, false, true);
@@ -18915,6 +18937,7 @@
       Number.isFinite(job.progress) && job.progress >= 0 && job.progress < C.EXTINGUISH_SECONDS &&
       (job.target === undefined || Number.isInteger(job.target) && job.target > 0 && job.target < s.nextId);
     const validCrew = (c) => position(c) && validGhostAfflictions(c) && validTerror(c) && validBodilyAnimation(c) && validBurnFields(c) &&
+      (c.healXpClaimed === undefined || c.healXpClaimed === true) &&
       (c.slimeyKnockoutT === undefined || Number.isFinite(c.slimeyKnockoutT) &&
         c.slimeyKnockoutT > 0 && c.slimeyKnockoutT <= 30 && c.state === 'down') &&
       (c.showerCooldownT === undefined || Number.isFinite(c.showerCooldownT) &&
@@ -19730,6 +19753,9 @@
       (!['alienKnockout', 'alienBin', 'alienShaft', 'alienShaftBomb'].includes(m.order?.type) ||
         m.state === 'active' && Number.isInteger(m.order.target) &&
         s.invasion.aliens.some((a) => a.id === m.order.target)) &&
+      (m.order?.type !== 'plantMine' || m.state === 'active' &&
+        Number.isInteger(m.order.floor) && m.order.floor >= C.MIN_FLOOR && m.order.floor < C.FLOORS &&
+        Number.isFinite(m.order.x) && m.order.x >= 0 && m.order.x <= C.WORLD_W) &&
       (!(m.order?.type === 'dynamite' && m.order.kind === 'incident') ||
         (m.state === 'active' && Number.isInteger(m.order.target) && m.order.target > 0 && m.order.target < s.nextId &&
           Number.isInteger(m.order.fuse) && m.order.fuse >= 3 && m.order.fuse <= 120 &&

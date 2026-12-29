@@ -29,6 +29,7 @@
   let toastTimer = 0;
   let dragging = null;
   let bodySnatchSelection = null;
+  let minePlacementMember = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
   let tenantFocus = null;
@@ -2241,7 +2242,6 @@
       if (state.upgrades.patrolGrenades) options.push({ label: 'Throw grenade · 3s fuse', run: () => patrolWeaponOrder('grenade', alien.id, 3) });
       if (state.upgrades.patrolBomb) options.push({ label: 'Drop bomb · 6s fuse', run: () => patrolWeaponOrder('bomb', alien.id, 6) });
       if (state.upgrades.patrolDynamite) options.push({ label: 'Use dynamite', fuse: true, run: (fuse) => patrolWeaponOrder('dynamite', alien.id, fuse) });
-      if (state.upgrades.patrolPooMine) options.push({ label: 'Place poo mine at member feet', run: () => patrolWeaponOrder('mine') });
     }
     if (p.holdFire && !p.finale && !['peselosaurus', 'grumpol'].includes(alien.type)) {
       options.push({
@@ -2555,6 +2555,13 @@
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    if (minePlacementMember !== null) {
+      const result = sim.patrolCommand(state, minePlacementMember, { type: 'mine', floor, x: point.x });
+      if (result.ok) minePlacementMember = null;
+      showToast(locale.t(result.msg));
+      updateCrew();
+      return;
+    }
     if (bodySnatchSelection) {
       const selection = bodySnatchSelection;
       bodySnatchSelection = null;
@@ -2680,6 +2687,11 @@
   }
 
   function handleCanvasTouch(event) {
+    if (minePlacementMember !== null) {
+      cancelPendingCanvasTap();
+      handleCanvasClick(event);
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
@@ -3290,6 +3302,10 @@
       }
       if (event.key === 'Escape') {
         closeMenu();
+        if (minePlacementMember !== null) {
+          minePlacementMember = null;
+          $('canvas-hint').textContent = locale.t('Poo mine placement cancelled.');
+        }
         if (bodySnatchSelection) {
           bodySnatchSelection = null;
           $('canvas-hint').textContent = 'Body Snatch cancelled.';
@@ -3569,7 +3585,13 @@
     if (gunfireEnabled) unlockGunfireAudio();
   });
   $('patrol-mine').addEventListener('click', () => {
-    if (state.invasion?.patrol?.phase === 'hunt' && state.upgrades.patrolPooMine) patrolWeaponOrder('mine');
+    const member = (state.invasion?.patrol?.members || []).find((m) =>
+      selectedPatrol.has(m.id) && m.state === 'active' && m.hp > 0);
+    if (state.invasion?.patrol?.phase === 'hunt' && state.upgrades.patrolPooMine && member) {
+      minePlacementMember = member.id;
+      closeMenu();
+      $('canvas-hint').textContent = locale.t('Choose a location for the poo mine · press Escape to cancel.');
+    }
   });
   $('difficulty').addEventListener('change', () => {
     showToast(sim.setDifficulty(state, $('difficulty').value).msg);

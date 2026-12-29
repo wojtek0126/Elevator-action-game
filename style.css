@@ -138,13 +138,13 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .fleet-actions button[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
 .fleet-status { color: var(--muted); font: 9px ui-monospace, monospace; }
 .fleet-status.broken, .incident-deadline { color: var(--red); }
-.shop-row { align-items: flex-start; }
+.shop-row { align-items: flex-start; flex-wrap: wrap; }
 .shop-row[hidden] { display: none; }
-.shop-copy { flex: 1; }
+.shop-copy { flex: 1 1 160px; }
 .shop-copy strong, .shop-copy small { display: block; }
 .shop-copy strong { font-size: 10px; }
 .shop-copy small { margin-top: 3px; color: var(--muted); font-size: 9px; line-height: 1.4; }
-.shop-row button { white-space: nowrap; }
+.shop-row button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .shop-section { border-bottom: 1px solid var(--line); padding-top: 2px; }
 .shop-section h3, .shop-heading { margin: 0; padding: 8px 12px; color: var(--mint); font-size: 12px; }
 .shop-summary { display: flex; align-items: center; justify-content: space-between; padding-right: 15px; }
