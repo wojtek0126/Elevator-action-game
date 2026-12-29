@@ -51,6 +51,12 @@ expanded Patrol explosives against all bosses/humans, and attraction of every
 eligible scripted alien to mines. The game still ends after shift 36.
 Do not advertise these as shipped.
 
+The owner added that Marcus should have multiple enemy-action options and
+selectable weapons using the Star Patrol model. They chose the full Star Patrol
+loadout (standard fire/minigun, grenades, bombs, dynamite and poo mines) in
+addition to Marcus's pistol and rocket launcher. This is a new approved
+requirement, not implemented yet.
+
 ## Endless Night: issues and proposed solutions
 
 | Issue | Solution and acceptance |
@@ -71,6 +77,7 @@ Do not advertise these as shipped.
 | Summon lacks persistent XP | Store XP outside the current summon. Award 5 once per actual defeated enemy; thresholds `[0, 10, 25, 45, 70, 100, 140]`, seven-level cap. No kill XP for temporary KO, ghost respawn or Voss downing. |
 | Stats and damage do not scale | Base 200 HP/stamina; +20 maxima per level above level 1, +1 pistol and +5 rocket/grenade damage. Shared calculations for UI/combat/validation; no unintended full heals. |
 | Not integrated with crew controls | Crew-like roster with XP, level, HP/stamina and orders; retain separate identity, avoid crew-only job paths. Test mouse/touch/keyboard/focus and long copy. |
+| Marcus has no explicit weapon/order selection | Reuse Star Patrol's target selection and explicit weapon-order model for pistol, rocket launcher, minigun, grenade, bomb, dynamite and poo mine. Show weapon availability, cost, cooldown and range before orders; retain Marcus-specific weapons/upgrades and validate target loss, movement and saves. |
 | Level 3 Kungfuriior absent | 25 stamina, 100% selected-target KO for 30 seconds including ghosts; angry pose. Boss/ghost KO is temporary and cannot bypass finishing. Validate target before charging. |
 | Level 5 Hide absent | 20 stamina; travel to door; restore 30 HP/stamina once on arrival, remain until ordered out; attackers drop targeting. Three-minute simulation cooldown. Save travel/hidden phases and cancellation. |
 | Level 7 Revival absent | 50 stamina; full HP; three-minute simulation cooldown. Define incapacitated use explicitly; prevent spam or resets through loading/re-summoning. |
