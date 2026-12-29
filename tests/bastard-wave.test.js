@@ -56,6 +56,21 @@ test('the $50,000 starter saves load at the requested shifts with appropriate en
   }
 });
 
+test('Marcus-unlocked starter saves retain $50,000 and let the manager call him', () => {
+  for (const day of [21, 33, 34, 36]) {
+    const file = path.join(__dirname, `../saves/king-of-elevators-shift-${day}-50000-marcus.json`);
+    const state = sim.deserialize(fs.readFileSync(file, 'utf8'));
+    assert.equal(state.day, day);
+    assert.equal(state.money, 50000);
+    assert.equal(state.valeUnlocked, true);
+    const manager = state.crew.find((member) => member.role === 'manager');
+    assert.equal(sim.callMarcusVale(state, manager.id).ok, true);
+    assert.equal(state.money, 49000);
+    assert.equal(state.vale.name, 'Marcus Vale');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+  }
+});
+
 test('seven named Bastards arrive at 07:00 with the configured weapons and rappel dialogue', () => {
   const state = arrive();
   const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
