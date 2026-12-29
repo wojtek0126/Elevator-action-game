@@ -32,6 +32,30 @@ test('the shift-21 starter save starts with $30,000 and schedules the correct wa
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
 });
 
+test('the $50,000 starter saves load at the requested shifts with appropriate encounters', () => {
+  for (const [day, slimeyLastDay, previousWaveDay, previousWaveNum] of [
+    [21, 14, 13, 1], [33, 28, 21, 2], [34, 28, 33, 3], [36, 35, 35, 5],
+  ]) {
+    const file = path.join(__dirname, `../saves/king-of-elevators-shift-${day}-50000.json`);
+    const state = sim.deserialize(fs.readFileSync(file, 'utf8'));
+    assert.equal(state.day, day);
+    assert.equal(state.minutes, 0);
+    assert.equal(state.money, 50000);
+    assert.equal(state.slimeyLastDay, slimeyLastDay);
+    assert.equal(state.bastardWave.phase, 'complete');
+    assert.equal(state.bastardWave.day, previousWaveDay);
+    assert.equal(state.bastardWave.num, previousWaveNum);
+    sim.step(state, 0, { noPeople: true });
+    assert.equal(state.incidents.filter((inc) => inc.type === 'slimey').length, 0);
+    state.minutes = day === 21 ? C.BASTARD_WAVE.secondArrivalMinute : C.BASTARD_WAVE.arrivalMinute;
+    sim.step(state, 0, { noPeople: true });
+    const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
+    assert.equal(bastards.length, day === 21 || day === 33 ? 6 : 0);
+    if (day === 33) assert.equal(bastards.at(-1).bastard.name, 'Dietrich Voss');
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
+  }
+});
+
 test('seven named Bastards arrive at 07:00 with the configured weapons and rappel dialogue', () => {
   const state = arrive();
   const bastards = state.incidents.filter((inc) => inc.type === 'bastard');
