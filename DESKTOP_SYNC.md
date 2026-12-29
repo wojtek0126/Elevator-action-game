@@ -426,3 +426,19 @@ title and incident collapse/expand was **not implemented in this source
 branch**. This web checkout did not contain the named intro shops. Do not
 invent a source patch for it or overwrite the desktop task's intro work.
 Web GitHub Pages deployment and desktop release publication remain separate.
+
+## Weapon grips, bullets and hit-reaction port
+
+Web source `fc152c0cea80ab84414dd5c4d9e9a9833f0712ba` is ported in desktop
+`8eb0c6c006b341657ea1bc6f2390ff57b33390d1`, both on the
+`copilot/marcus-patrol-implementation` work branch. Connecting weapon hands,
+Marcus's saved handgun projectiles with impact-time damage, and small hit
+flinches/blood effects are implemented. Desktop raster and artwork are retained.
+New `valeShots` state migrates from older saves; legacy beams remain visual-only.
+
+Focused checks: web 103 passed; desktop 105 passed; desktop four-times-raster
+animation suite 9 passed. Reactions are render-frame HP/knockout comparisons,
+not universal damage events; see `CONTINUATION.md` for limitations.
+Dedicated secret scanning, review and CodeQL tools were unavailable.
+These commits have not been deployed to Pages or packaged into a Windows
+release. Do not confuse this source port with the earlier r2 preview.

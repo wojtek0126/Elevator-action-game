@@ -220,3 +220,34 @@ in the deployment ledger; never infer success from a pushed commit.
   `Elevator-King-1.0.0-Setup.exe` (121,042,255 bytes), SHA-256
   `49c91546ed8a03800f644278d5098747a707442e5f535e61d53d00ec1ea0a120`.
   Native Windows installation and uninstallation remain unverified.
+
+### Weapon grips, Marcus bullets and hit reactions (not deployed)
+
+- Web gameplay commit: `fc152c0cea80ab84414dd5c4d9e9a9833f0712ba`.
+  Desktop port: `8eb0c6c006b341657ea1bc6f2390ff57b33390d1`.
+  Both are on `copilot/marcus-patrol-implementation`, not production.
+- Added visible connecting arms/hands for Marcus, Patrol, Bastards and invasion
+  police. Marcus's mirrored pistol and smaller launcher remain attached while
+  ducking, rolling and flinching; the rocket muzzle follows the new grip.
+- Marcus fires saved, traveling handgun bullets instead of beams. Damage is
+  applied after the 0.18-second flight, with existing damage, accuracy and fire
+  interval retained. Misses, targets that move away or change floors, and
+  elevator passengers are not hit. Bullets survive Marcus leaving and JSON
+  save/load. Old saves migrate; legacy beams remain visual-only and expire.
+- Added short horizontal flinches, impact flashes and small blood sprays for
+  normal character drawing paths: visitors, crew, responders, builders,
+  children, enemies, aliens, Patrol, police and Marcus. Alien/Slimey blood is
+  green; ghost/shadow effects are cyan. Low effects quality omits blood.
+- Reactions compare rendered HP and knockout/death state, without changing
+  simulation RNG or saves. A character damaged before its first draw, damage
+  fully healed between frames, and special carried/shaft-only poses may not
+  show the new reaction. This is not a simulation-wide damage-event system.
+- Focused web suite: 103 passed. Desktop counterpart: 105 passed; separate
+  four-times-raster animation suite: 9 passed. The rocket test now suppresses
+  incidental pistol fire to measure rocket damage alone. Browser canvas
+  inspection confirmed grips and blood particles.
+- Dedicated secret scanning, coordinated review and CodeQL were unavailable,
+  not passed. No new Pages deployment or Windows installer was produced for
+  these commits; the latest deployed builds remain those recorded above.
+- Door Combat, expanded Marcus progression/loadout, Endless Night and explosive
+  ragdolls remain pending.
