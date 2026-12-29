@@ -22,10 +22,45 @@ Previous conversations:
 | --- | --- |
 | Toilet Blow valve, Marcus grenades, Poo-tion splash | Deployed |
 | Bastard waves on shifts 13 and 21 | Deployed |
-| Shift 33 (Dietrich Voss) | Implemented |
-| Shift 35 (Papa and Helmut Voss) | Implemented |
+| Shift 33 (Dietrich Voss) | Deployed |
+| Shift 35 (Papa and Helmut Voss) | Deployed |
 | Endless Night finale | Not implemented; spec below |
-| Desktop port and installer | Not done for this work |
+| Desktop port and installer | Web changes through `eced1d2` ported to desktop `4059383`; installer built, not released |
+| Marcus and Star Patrol follow-up | Duck animation fixed; remaining requests not implemented |
+
+## Marcus and Star Patrol follow-up
+
+The ducking render fix is implemented in web commit `80b8fda` and desktop
+commit `d59c5d4`. The work below is **not implemented**. Implement on the web
+first, then port and verify on desktop using `DESKTOP_SYNC.md`; do not replace
+desktop-specific files.
+
+- Star Patrol: allow grenades and planted bombs against bosses and humans, and
+  allow dynamite attachment to them. Preserve the existing fuse, movement,
+  friendly-fire and save/load behavior.
+- Marcus Vale: put him in the crew section with crew-like appearance and
+  controls. Give him seven levels, persistent XP across saves and later calls,
+  Star Patrol's XP thresholds and XP for defeating enemies. Maximum HP and
+  stamina increase by 20 each per level; pistol damage increases by 1 and
+  rocket and grenade damage by 5 each per level. Marcus grenades and the
+  rocket upgrade already exist.
+- Level 3: **Kungfuriior**, costs 25 stamina and knocks out one selected
+  target, including ghosts, with 100% chance for 30 seconds; Marcus looks
+  angry. Level 5: **Hide**, costs 20 stamina, restores 30 HP and 30 stamina,
+  hides at a door until ordered out, and causes attackers to stop targeting
+  him. Level 7: **Revival**, costs 50 stamina, restores all HP and has a
+  three-minute cooldown.
+- Bastard shotgun slugs should visibly travel and show hits or misses at
+  their targets. Existing Bastard shots draw a short moving bullet, but damage
+  is applied immediately; verify visual timing against actual hit resolution.
+
+The user confirmed the +20 HP/stamina, Star Patrol XP thresholds and enemy
+defeat XP, one-target 30-second knockout, and persistent Marcus progression.
+The exact XP awarded for each enemy type, how temporary knockouts interact
+with special boss/ghost states, Hide's restoration timing and Revival's
+cooldown timebase need explicit decisions; do not silently invent them.
+Keep old saves loadable, and test mid-action saves, target loss, interrupted
+actions, level caps, all three abilities, and web/desktop UI parity.
 
 ## Changes shipped in this effort
 
@@ -50,7 +85,9 @@ Base: `08e99f0`. Use `git log 08e99f0..main` for full diffs.
   Reference only; do not merge.
 - `feat/vale-voss-saga-recovery` (web): older attempt, also superseded.
 - Desktop repository: `main` holds only the initial commit. The latest desktop
-  code is `feat/vale-voss-saga-recovery` (`2e88c9c`). Older backups:
+  development branch is `feat/vale-voss-saga-recovery`; check its remote head
+  before starting. The pre-sync backup is
+  `backup/pre-vale-voss-web-sync-20261229` (`2e88c9c`). Older backups:
   `backup/christmas-desktop-20261225` and `backup/pre-new-year-migration-20261225`.
   Take a new backup of `2e88c9c` before porting. No GitHub release exists.
 
@@ -72,6 +109,9 @@ Base: `08e99f0`. Use `git log 08e99f0..main` for full diffs.
 - Last full run (earlier): 1,140 passed, 4 failed (two in `economy`, one
   `fire-systems`, one `structural-damage`); they also fail on unmodified main.
 - Secret scanning, automated code review and CodeQL were not available.
+- The desktop Windows installer workflow succeeded for `4059383`:
+  https://github.com/wojtek0126/Elevator-king-desktop/actions/runs/52428634416.
+  Windows installation and uninstallation were not manually verified.
 
 ## Shifts 33 and 35
 

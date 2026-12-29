@@ -90,6 +90,25 @@ dependencies for this feature. Keep load order: config, locale, simulation,
 renderer, performance, application. Adapt relative paths to the desktop runtime.
 The boss art is procedural in the renderer; there are no new image files to copy.
 
+## Marcus and Star Patrol follow-up
+
+The complete pending specification and confirmed progression decisions are in
+[`HANDOFF.md`](HANDOFF.md#marcus-and-star-patrol-follow-up). Only the
+floor-safe Marcus duck animation has been implemented: web `80b8fda` and
+desktop `d59c5d4`. The remaining Patrol targeting, Marcus crew controls,
+seven-level persistent progression and abilities, and shotgun hit/miss
+visuals are **not implemented or synced**.
+
+Port the future web changes as a coherent unit across simulation, save
+migration and validation, controls, rendering, localization and tests.
+Preserve the desktop menu, outro, rendering improvements, tiered coffin prices,
+installer and Electron shell. Check old and new saves and interrupted actions,
+and verify the desktop UI rather than assuming web-only tests establish parity.
+Record exact web and desktop commits, checks and installer artifact when the
+work is actually complete. The current desktop base is
+`feat/vale-voss-saga-recovery`, with pre-sync backup
+`backup/pre-vale-voss-web-sync-20261229`.
+
 ## Vale–Voss saga recovery
 
 The standalone Toilet Blow valve and Marcus's grenade upgrade were deployed
