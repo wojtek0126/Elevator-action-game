@@ -179,13 +179,19 @@ non-explicit lovers feature (`spawnLovers`) and involves adults only.
 
 Ghost Imperator HP; what can damage the Imperator and werewolf; Roadworks price;
 whether "2 minutes" is real or in-game time; whether only casualty graves count.
+The owner authorized choosing balanced defaults for these unspecified details,
+including Imperator HP. Record the chosen values and test their interactions
+when implementing the finale; they have not yet been selected.
 
 ### Implementation notes
 
 - `C.TUNING.lastDay` is 36 and `endShift` sets `s.won` there. Save validation
   rejects later days, and shift achievements and roof scars derive from it.
-  Add shift 37 without breaking those or existing saves.
+  Add shift 37 without breaking those or existing saves. Also provide a safe,
+  explicit continuation for saves that already won at the end of shift 36;
+  do not silently reset or overwrite a player's completed save.
 - Shifts start at 06:00, so 1 AM is shift minute 1140.
 - Graves are purged with `purgeCoffin` ($10,000 each); decide how the player
   affords this if money runs short.
-- A credits screen does not exist yet.
+- The desktop version has an existing outro and credits sequence. Integrate
+  the finale with it rather than replacing desktop-specific presentation.
