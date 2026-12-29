@@ -134,3 +134,21 @@ dependencies, tests, builds NSIS and uploads `Elevator-King-Windows-11`.
 Watch completion, inspect actual artifact and publish installer with a release.
 A successful build is not native install verification. Record run IDs/assets
 in the deployment ledger; never infer success from a pushed commit.
+
+### 2026-12-29 deployment
+
+- Web production `main`: `6ef59139c052e802fc604c0f6edff0348c501c60`.
+  GitHub Pages deployment workflow `52551307083` succeeded.
+- Desktop game branch `feat/vale-voss-saga-recovery`:
+  `eba1eb4857b587a53f039ed853fe9bca3d654d9e`.
+  Windows workflow `52551310509` passed `npm test`, built NSIS and uploaded
+  `Elevator-King-Windows-11/Elevator-King-1.0.0-Setup.exe` (121,041,817 bytes).
+  SHA-256: `d57b35be9ea12615dc9f9e033990d78ec26ff00cb83ab628996da38e545e96aa`.
+- Installer is published as prerelease `desktop-preview-2026.12.29` in the
+  desktop repository. It is a preview; installation/uninstallation was not
+  manually checked on Windows.
+- Live Pages deployment succeeded, but this host could not resolve the public
+  site hostname for a post-deploy HTTP check. Confirm from a normal network.
+- The preview includes Fire Switch and wrapping Toilet Blow requirements.
+  Endless Night, expanded Marcus/Patrol features and the newly approved
+  Marcus loadout, weapon recoil and explosive ragdolls are still pending.
