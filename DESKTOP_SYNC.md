@@ -93,11 +93,10 @@ The boss art is procedural in the renderer; there are no new image files to copy
 ## Marcus and Star Patrol follow-up
 
 The complete pending specification and confirmed progression decisions are in
-[`HANDOFF.md`](HANDOFF.md#marcus-and-star-patrol-follow-up). Only the
-floor-safe Marcus duck animation has been implemented: web `80b8fda` and
-desktop `d59c5d4`. The remaining Patrol targeting, Marcus crew controls,
-seven-level persistent progression and abilities, and shotgun hit/miss
-visuals are **not implemented or synced**.
+[`HANDOFF.md`](HANDOFF.md#marcus-and-star-patrol-follow-up). The floor-safe
+Marcus duck animation and traveling shotgun slugs have been implemented in
+both source trees. The remaining Patrol targeting, Marcus crew controls and
+seven-level persistent progression and abilities are **not implemented**.
 
 Port the future web changes as a coherent unit across simulation, save
 migration and validation, controls, rendering, localization and tests.

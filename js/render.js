@@ -3917,6 +3917,13 @@
     }
 
     function drawSlimeyEncounter(g, s, t) {
+      for (const shot of s.bastardShots || []) {
+        const progress = 1 - shot.remaining / 0.2;
+        const x = shot.ox + (shot.x - shot.ox) * progress;
+        const direction = Math.sign(shot.x - shot.ox) || 1;
+        px(g, x - direction * 5, feetY(shot.floor) - 9, 5, 2, '#cf9e4c');
+        px(g, x, feetY(shot.floor) - 9, 3, 2, '#fff1ac');
+      }
       for (const flight of returnedPoo) {
         const progress = flight.age / 0.6;
         const x = flight.fromX + (flight.x - flight.fromX) * progress;

@@ -91,6 +91,21 @@ test('Bastards display moving, idle and hurt poses and short flying bullets', ()
   } finally { h.close(); }
 });
 
+test('shotgun slugs visibly travel toward their stored destination without a shooter', () => {
+  const h = harness();
+  try {
+    h.state.bastardShots = [{ floor: 2, ox: 100, x: 300, target: 1, name: 'Test',
+      hit: true, remaining: 0.15 }];
+    const first = h.draw().find((rect) => rect.color === '#fff1ac' && rect.width === 3);
+    h.state.bastardShots[0].remaining = 0.05;
+    const before = sim.serialize(h.state);
+    const second = h.draw().find((rect) => rect.color === '#fff1ac' && rect.width === 3);
+    assert.equal(first.x, 150);
+    assert.equal(second.x, 250);
+    assert.equal(sim.serialize(h.state), before);
+  } finally { h.close(); }
+});
+
 test('Slimey animates idle, directional movement and hit poses; helicopter rotor spins', () => {
   const h = harness();
   try {

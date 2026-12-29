@@ -26,14 +26,16 @@ Previous conversations:
 | Shift 35 (Papa and Helmut Voss) | Deployed |
 | Endless Night finale | Not implemented; spec below |
 | Desktop port and installer | Web changes through `eced1d2` ported to desktop `4059383`; installer built, not released |
-| Marcus and Star Patrol follow-up | Duck animation fixed; remaining requests not implemented |
+| Marcus and Star Patrol follow-up | Duck animation and shotgun projectiles implemented; Marcus progression, abilities and expanded Patrol explosives remain |
 
 ## Marcus and Star Patrol follow-up
 
 The ducking render fix is implemented in web commit `80b8fda` and desktop
-commit `d59c5d4`. The work below is **not implemented**. Implement on the web
-first, then port and verify on desktop using `DESKTOP_SYNC.md`; do not replace
-desktop-specific files.
+commit `d59c5d4`. Shotgun slugs now travel to their stored hit or miss
+destination and apply damage on impact; in-flight shots survive saves and
+shooter removal. The remaining work below is **not implemented**. Implement
+on the web first, then port and verify on desktop using `DESKTOP_SYNC.md`;
+do not replace desktop-specific files.
 
 - Star Patrol: allow grenades and planted bombs against bosses and humans, and
   allow dynamite attachment to them. Preserve the existing fuse, movement,
@@ -49,16 +51,13 @@ desktop-specific files.
   angry. Level 5: **Hide**, costs 20 stamina, restores 30 HP and 30 stamina,
   hides at a door until ordered out, and causes attackers to stop targeting
   him. Level 7: **Revival**, costs 50 stamina, restores all HP and has a
-  three-minute cooldown.
-- Bastard shotgun slugs should visibly travel and show hits or misses at
-  their targets. Existing Bastard shots draw a short moving bullet, but damage
-  is applied immediately; verify visual timing against actual hit resolution.
+  three-minute simulation-time cooldown. Hide also has a three-minute cooldown;
+  restoration happens once on arrival.
 
-The user confirmed the +20 HP/stamina, Star Patrol XP thresholds and enemy
-defeat XP, one-target 30-second knockout, and persistent Marcus progression.
-The exact XP awarded for each enemy type, how temporary knockouts interact
-with special boss/ghost states, Hide's restoration timing and Revival's
-cooldown timebase need explicit decisions; do not silently invent them.
+The agreed XP award is 5 per defeated enemy, with thresholds
+`[0, 10, 25, 45, 70, 100, 140]`. Boss and ghost knockouts are temporary and
+must not count as kills or bypass Voss finishing. Patrol bombs deal 50 damage
+to bosses; humans use existing injury behavior. Preserve alien behavior.
 Keep old saves loadable, and test mid-action saves, target loss, interrupted
 actions, level caps, all three abilities, and web/desktop UI parity.
 

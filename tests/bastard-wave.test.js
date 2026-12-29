@@ -160,6 +160,93 @@ test('a shift-21 machine-gunner fires five 5-HP shots per second with Patrol acc
   assert.equal(previous, C.TUNING.patrolHitChance);
 });
 
+test('shotgun slugs travel before dealing damage and survive saves and shooter removal', () => {
+  let state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  const gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'shotgun');
+  state.incidents = [gunner];
+  state.people = [];
+  state.crew.forEach((c) => { c.floor = 0; });
+  const victim = state.crew[0];
+  Object.assign(victim, { state: 'idle', floor: -1, x: 200, hp: 100 });
+  Object.assign(gunner, { floor: -1, x: 240 });
+  Object.assign(gunner.bastard, { phase: 'roam', shotT: 0, roamT: 8, roamX: 240 });
+  state.bastardWave.phase = 'active';
+  const previous = C.BASTARD_WAVE.shotgun.hitChance;
+  try {
+    C.BASTARD_WAVE.shotgun.hitChance = 1;
+    sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  } finally { C.BASTARD_WAVE.shotgun.hitChance = previous; }
+  assert.equal(state.bastardShots.length, 1);
+  assert.equal(victim.hp, 100);
+  const missingTarget = sim.deserialize(sim.serialize(state));
+  missingTarget.crew.shift();
+  assert.doesNotThrow(() => sim.advance(missingTarget, 0.2, { noPeople: true, noIncidents: true }));
+  assert.equal(missingTarget.bastardShots.length, 0);
+  const malformed = JSON.parse(sim.serialize(state));
+  malformed.bastardShots[0].remaining = -1;
+  assert.throws(() => sim.deserialize(JSON.stringify(malformed)), /Invalid or incompatible save/);
+  state = sim.deserialize(sim.serialize(state));
+  state.incidents = [];
+  sim.advance(state, 0.2, { noPeople: true, noIncidents: true });
+  assert.equal(state.crew[0].hp, 100 - C.BASTARD_WAVE.shotgun.damage);
+  assert.equal(state.bastardShots.length, 0);
+  sim.advance(state, 0.2, { noPeople: true, noIncidents: true });
+  assert.equal(state.crew[0].hp, 100 - C.BASTARD_WAVE.shotgun.damage);
+});
+
+test('shotgun slugs miss targets that move away before impact', () => {
+  const state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  const gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'shotgun');
+  state.incidents = [gunner];
+  state.crew.forEach((c) => { c.floor = 0; });
+  const victim = state.crew[0];
+  Object.assign(victim, { state: 'idle', floor: -1, x: 200, hp: 100 });
+  Object.assign(gunner, { floor: -1, x: 240 });
+  Object.assign(gunner.bastard, { phase: 'roam', shotT: 0, roamT: 8, roamX: 240 });
+  state.bastardWave.phase = 'active';
+  const previous = C.BASTARD_WAVE.shotgun.hitChance;
+  try {
+    C.BASTARD_WAVE.shotgun.hitChance = 1;
+    sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  } finally { C.BASTARD_WAVE.shotgun.hitChance = previous; }
+  assert.equal(state.bastardShots.length, 1);
+  victim.floor = 0;
+  sim.advance(state, 0.2, { noPeople: true, noIncidents: true });
+  assert.equal(victim.hp, 100);
+  assert.equal(state.bastardShots.length, 0);
+});
+
+test('missed shotgun slugs travel without injuring their target', () => {
+  const state = sim.createState(735);
+  state.day = 21;
+  state.minutes = C.BASTARD_WAVE.secondArrivalMinute;
+  sim.step(state, 0, { noPeople: true });
+  const gunner = state.incidents.find((inc) => inc.bastard?.weapon === 'shotgun');
+  state.incidents = [gunner];
+  state.crew.forEach((c) => { c.floor = 0; });
+  const victim = state.crew[0];
+  Object.assign(victim, { state: 'idle', floor: -1, x: 200, hp: 100 });
+  Object.assign(gunner, { floor: -1, x: 240 });
+  Object.assign(gunner.bastard, { phase: 'roam', shotT: 0, roamT: 8, roamX: 240 });
+  state.bastardWave.phase = 'active';
+  const previous = C.BASTARD_WAVE.shotgun.hitChance;
+  try {
+    C.BASTARD_WAVE.shotgun.hitChance = 0;
+    sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  } finally { C.BASTARD_WAVE.shotgun.hitChance = previous; }
+  assert.equal(state.bastardShots[0].hit, false);
+  assert.notEqual(state.bastardShots[0].x, victim.x);
+  sim.advance(state, 0.2, { noPeople: true, noIncidents: true });
+  assert.equal(victim.hp, 100);
+  assert.equal(state.bastardShots.length, 0);
+});
+
 test('Marcus grenades target Bastards and damage those in the blast across saves', () => {
   const state = arrive(736);
   state.valeUnlocked = true;

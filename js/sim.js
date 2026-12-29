@@ -1046,6 +1046,7 @@
       towerEncounterTriggered: false,
       towerEncounter: null,
       bastardWave: null,
+      bastardShots: [],
       slimeyTriggered: false,
       slimeyDefeated: false,
       slimeyLastDay: 0,
@@ -13352,6 +13353,7 @@
     }
     s.vale = null;
     s.valeGrenades = [];
+    s.bastardShots = [];
     if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
       s.roofScars = [];
@@ -17759,9 +17761,36 @@
     }
     if (Math.abs(target.x - bastard.x) > weapon.range) return;
     const hit = rnd(s) < weapon.hitChance * (impaired ? C.BASTARD_WAVE.toiletBlownAccuracyMultiplier : 1);
+    if (state.weapon === 'shotgun') {
+      s.bastardShots.push({
+        floor: bastard.floor, ox: bastard.x, x: target.x + (hit ? 0 : (rnd(s) < 0.5 ? -1 : 1) * 18),
+        target: target.id, name: state.name, remaining: 0.2, hit,
+      });
+      emit(s, 'sfx', null, { sfx: 'gunfire', floor: bastard.floor, x: bastard.x });
+      return;
+    }
     bastard.beam = { floor: bastard.floor, ox: bastard.x, x: target.x + (hit ? 0 : (rnd(s) < 0.5 ? -1 : 1) * 18), t: 0.2, hit };
     emit(s, 'sfx', null, { sfx: 'gunfire', floor: bastard.floor, x: bastard.x });
     if (hit) damageBastardOpponent(s, bastard, target, weapon.damage);
+  }
+
+  function updateBastardShots(s, dt) {
+    for (const shot of s.bastardShots.slice()) {
+      shot.remaining -= dt;
+      if (shot.remaining > 1e-7) continue;
+      s.bastardShots.splice(s.bastardShots.indexOf(shot), 1);
+      if (!shot.hit) continue;
+      const actors = [...s.people, ...s.crew, ...s.incidents, ...s.responders,
+        ...(s.invasion?.aliens || []), ...(s.invasion?.patrol?.members || []),
+        ...(s.invasion?.police?.officers || []), ...(s.vale ? [s.vale] : [])];
+      const target = actors.find((actor) => actor.id === shot.target);
+      if (!target || target.floor !== shot.floor || target.hp <= 0 ||
+          Math.abs(target.x - shot.x) > 8 || target.lift?.phase === 'riding' ||
+          target === s.vale && target.phase !== 'active' ||
+          ['hidden', 'riding', 'stairs', 'hospital', 'dead', 'departed'].includes(target.state)) continue;
+      damageBastardOpponent(s, { x: shot.ox, bastard: { name: shot.name, weapon: 'shotgun' } },
+        target, C.BASTARD_WAVE.shotgun.damage);
+    }
   }
 
   function launchBastardShell(s, bastard, target, kind, impaired) {
@@ -18264,6 +18293,7 @@
     updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
     updateSlimey(s, dt, opts);
+    updateBastardShots(s, dt);
     updateBastardWave(s, dt, opts);
     if (!opts.noPeople) {
       updateStaffSchedule(s);
@@ -18447,6 +18477,7 @@
       s.vale ??= null;
       s.valeGrenades ??= [];
       s.bastardWave ??= null;
+      s.bastardShots ??= [];
       if (s.bastardWave && s.bastardWave.num === undefined) {
         s.bastardWave.num = s.bastardWave.day === C.BASTARD_WAVE.secondDay ? 2 : 1;
       }
@@ -20004,6 +20035,13 @@
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
         !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
+        !Array.isArray(s.bastardShots) || !s.bastardShots.every((shot) =>
+          object(shot) && Number.isInteger(shot.floor) && shot.floor >= C.MIN_FLOOR &&
+          shot.floor < C.FLOORS && Number.isFinite(shot.ox) && shot.ox >= 0 && shot.ox < C.WORLD_W &&
+          Number.isFinite(shot.x) && Math.abs(shot.x) <= C.WORLD_W + 18 &&
+          Number.isInteger(shot.target) && shot.target > 0 && shot.target < s.nextId &&
+          typeof shot.name === 'string' && typeof shot.hit === 'boolean' &&
+          Number.isFinite(shot.remaining) && shot.remaining > 0 && shot.remaining <= 0.2) ||
         s.bastardWave !== null && (!object(s.bastardWave) ||
           ![C.BASTARD_WAVE.day, C.BASTARD_WAVE.secondDay, C.BASTARD_WAVE.thirdDay, C.BASTARD_WAVE.finalDay]
             .includes(s.bastardWave.day) || !['rappel', 'active', 'complete'].includes(s.bastardWave.phase) ||
