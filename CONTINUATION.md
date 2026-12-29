@@ -57,6 +57,15 @@ loadout (standard fire/minigun, grenades, bombs, dynamite and poo mines) in
 addition to Marcus's pistol and rocket launcher. This is a new approved
 requirement, not implemented yet.
 
+The owner also requested smaller firearms that visibly attach to the wielder's
+hand, rifle recoil plus a small shooter knockback while firing, and explosive
+ragdolls. This explicitly includes rockets, grenades, bombs, mines and dynamite:
+blast targets should sometimes launch up to two tile-heights, hit and bounce off
+the ceiling, then fall. This is explosive knockback, not ordinary gunfire
+ragdoll. Add bounded collision-aware simulation state and visible poses;
+save/load and deterministic tests must cover launch, ceiling bounce and landing.
+These changes are not implemented yet.
+
 ## Endless Night: issues and proposed solutions
 
 | Issue | Solution and acceptance |
@@ -82,6 +91,7 @@ requirement, not implemented yet.
 | Level 5 Hide absent | 20 stamina; travel to door; restore 30 HP/stamina once on arrival, remain until ordered out; attackers drop targeting. Three-minute simulation cooldown. Save travel/hidden phases and cancellation. |
 | Level 7 Revival absent | 50 stamina; full HP; three-minute simulation cooldown. Define incapacitated use explicitly; prevent spam or resets through loading/re-summoning. |
 | Multiple damage paths lack consistent attribution | Preserve existing hit chances/friendly fire, share source attribution across pistol/rocket/grenade and enemy types. Test thresholds, caps, lost targets, old saves and repeat summons. |
+| Weapons look detached and firing has no physical response | Scale firearm sprites down and anchor them to the wielder's hand; animate rifle recoil and small shooter displacement on shots. Cover Patrol, Marcus and other armed sprites, mirrored poses, animation and saves. |
 
 ## Star Patrol: issues and proposed solutions
 
@@ -92,6 +102,7 @@ requirement, not implemented yet.
 | New targets may lack visible charges | Render planted bombs, attached dynamite and fuse on each new human/boss target. Verify countdown/impact/position without mutating simulation in render. Existing supported targets already have visuals. |
 | Mine attraction skips scripted branches | Attract eligible active reachable aliens within three floors at safe priority. Do not interrupt locked toilets, hostage sequences, carrying, elevators, departure, burning, dead/KO states. Resume behavior when attraction ends; test scripted types separately. |
 | Commands may conflict with jobs or consume costs on failure | Check member availability, upgrade, stamina, cooldown, target and reachability before acceptance. Preserve selected-location placement and interrupted cleanup; save during travel/planting/attachment/fuse. |
+| Rockets, grenades, bombs, mines and dynamite do not launch blast targets | On eligible explosion hits, sometimes apply a bounded arc up to two tile-heights; collide with the ceiling, bounce, descend and land into existing ragdoll/recovery rules. Respect walls/floors, KO/death, scripted boss immunity and blast damage. Persist motion safely; test launch/bounce/landing across targets and save/load. |
 
 Implement and test shared behavior web-first, then port simulation, validation,
 UI, renderer and localization together. Test old saves and interrupted actions

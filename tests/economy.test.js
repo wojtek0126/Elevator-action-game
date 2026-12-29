@@ -149,9 +149,9 @@ test('shop prices rise faster later while ordinary prices keep their existing sc
 
 test('shop unlocks prevent early purchases and allow them on the advertised shift', () => {
   const starters = Object.values(config.UPGRADES).filter((item) => !item.crewLevel && !item.requires && (!item.unlock || item.unlock <= 1));
-  assert.equal(starters.length, 53 + config.SHOWER.floors.length);
+  assert.equal(starters.length, 57 + config.SHOWER.floors.length);
   for (const [key, item] of Object.entries(config.UPGRADES)) {
-    if (!item.unlock || ['valeRolls', 'valeRocket'].includes(key)) continue;
+    if (!item.unlock || ['valeRolls', 'valeRocket', 'valeGrenades'].includes(key)) continue;
     const s = sim.createState(3);
     s.money = 100000;
     if (item.requires) s.upgrades[item.requires] = true;
