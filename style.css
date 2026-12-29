@@ -144,6 +144,7 @@ details > summary { list-style: none; cursor: pointer; } details > summary::-web
 .shop-copy strong, .shop-copy small { display: block; }
 .shop-copy strong { font-size: 10px; }
 .shop-copy small { margin-top: 3px; color: var(--muted); font-size: 9px; line-height: 1.4; }
+.shop-copy .shop-requirements { color: var(--amber); }
 .shop-row button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .shop-section { border-bottom: 1px solid var(--line); padding-top: 2px; }
 .shop-section h3, .shop-heading { margin: 0; padding: 8px 12px; color: var(--mint); font-size: 12px; }

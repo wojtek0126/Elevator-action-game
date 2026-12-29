@@ -2219,7 +2219,7 @@
         px(w, x - 4, y + 11, 8, 2, '#c6e4da');
         px(w, x - 4, y + 13, 8, 1, '#6daba1');
       }
-      if (s.upgrades.engineRoom || s.fireLockdown) {
+      if (s.upgrades.engineRoom || s.upgrades.fireSwitch || s.fireLockdown) {
         const x = C.ENGINE_PANEL.x;
         const y = floorTop(C.ENGINE_PANEL.floor);
         const fault = s.upgrades.engineRoom && KOE.sim.engineFaults(s).length > 0;
@@ -2230,6 +2230,10 @@
         px(w, x + 1, y + 12, 3, 3, s.emergencyLightsActive ? '#80ed9b' :
           s.upgrades.engineRoom && s.engineOverrideActive ? '#80ed9b' : '#38594d');
         px(w, x - 3, y + 17, 7, 1, '#c2d1bd');
+        if (s.upgrades.fireSwitch) {
+          px(w, x + 7, y + 10, 7, 10, '#b52828');
+          px(w, x + 9, y + 12, 3, 4, '#ffcf9a');
+        }
       }
       {
         const x = C.TOILET_VALVE.x;

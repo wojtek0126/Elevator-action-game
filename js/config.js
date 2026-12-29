@@ -243,6 +243,7 @@
     advancedMedkits: { name: 'Advanced Medikit Supply', price: 900, icon: '🚑', desc: 'Unlock single-use Advanced Medikits in dispensers to revive knocked-down staff, whatever the cause.' },
     fireSystems: { name: 'Fire Systems', price: 1500, unlock: 1, icon: '🚿', desc: 'Activate ceiling sprinklers once per shift to extinguish every fire outside server rooms. Electrical server fires need foam or firefighters.' },
     autoFireSystems: { name: 'Automatic Fire Systems', price: 1200, requires: 'fireSystems', icon: '🚿', desc: 'Automatically activate sprinklers at the first non-server fire each shift.' },
+    fireSwitch: { name: 'Fire Switch', price: 1000, icon: '🚒', desc: 'Any crew member can use the B1 engine-room fire switch to call the Fire Brigade. Normal service fees apply.' },
     betterDispensers: { name: 'Better Dispensers', price: 900, icon: '📦', desc: 'Double the capacity of every dispenser item slot. Restock to fill the extra space.' },
     dispenserBios: { name: 'Dispenser BIOS Update', price: 600, icon: '💾', desc: 'Halve the chance of dispenser breakdowns caused by alien curiosity.' },
     betterCoffeeMachines: { name: 'Better Coffee Machines', price: 900, icon: '☕', desc: 'Coffee restores 30 stamina instead of 20; spills and breakdowns are less likely.' },

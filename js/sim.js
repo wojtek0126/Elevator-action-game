@@ -10197,6 +10197,13 @@
       const result = activateEmergencyLights(s, c.id);
       emit(s, result.ok ? 'good' : 'alarm', result.msg);
     }
+    if (g?.intent?.type === 'fireSwitch') {
+      const result = s.upgrades.fireSwitch && c.hp > 0 && c.stamina > 0 &&
+        !c.exhausted && c.floor === C.ENGINE_PANEL.floor &&
+        Math.abs(c.x - C.ENGINE_PANEL.x) <= 16 && !s.over && !s.won && !s.dayEnded ?
+        callService(s, 'firebrigade') : { ok: false, msg: 'The engine-room fire switch is unavailable.' };
+      emit(s, result.ok ? 'good' : 'alarm', result.msg);
+    }
     if (g && g.intent && g.intent.type === 'restockDispenser') {
       const task = g.intent;
       if (task.stage === 'collect') {
@@ -11095,6 +11102,11 @@
       out.push({ icon: '🔦', label: 'Switch on emergency lights', floor, x: C.ENGINE_PANEL.x,
         intent: { type: 'emergencyLights' }, useful: true });
     }
+    if (s.upgrades.fireSwitch && floor === C.ENGINE_PANEL.floor && Math.abs(x - C.ENGINE_PANEL.x) < 14) {
+      out.push({ icon: '🚒', label: 'Use fire switch: call Fire Brigade', floor, x: C.ENGINE_PANEL.x,
+        intent: { type: 'fireSwitch' }, useful: s.incidents.some((inc) =>
+          C.SERVICES.firebrigade.handles.includes(inc.type) && inc.responder === null) });
+    }
     C.REST_CHAIRS.filter((seat) => seat.floor === floor && Math.abs(seat.x - x) < 14).forEach((seat) => {
       out.push({ icon: '🪑', label: 'Sit and slowly recover stamina', floor, x: seat.x, intent: { type: 'sit', seat }, useful: loungeSafe(s, floor) && !seatOccupied(s, seat, c) });
     });
@@ -11429,6 +11441,15 @@
       emit(s, r.ok ? 'info' : 'alarm', r.msg);
       return r.ok;
     }
+    if (action.intent?.type === 'fireSwitch') {
+      if (!s.upgrades.fireSwitch) {
+        emit(s, 'alarm', 'Buy Fire Switch first.');
+        return false;
+      }
+      releaseCrewService(s, c, c.task);
+      c.task = null;
+      return commandCrew(s, c.id, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x, { type: 'fireSwitch' });
+    }
     if (action.intent?.type === 'emergencyLights') {
       if (!s.fireLockdown || s.emergencyLightsActive) return false;
       releaseCrewService(s, c, c.task);
@@ -11569,7 +11590,7 @@
     collectTip: ['id'], openGift: ['id'], openTreeGift: ['index'],
     extinguisher: ['index'], dispenser: ['index'], coffeeMachine: ['index'],
     litter: ['action', 'stage', 'progress'], enginePanel: [], temperaturePanel: [], divineReset: [], toiletValve: ['floor'],
-    emergencyLights: [], sit: ['seat'], toilet: [], meal: [], sleep: [], hide: [], staffShower: [],
+    emergencyLights: [], fireSwitch: [], sit: ['seat'], toilet: [], meal: [], sleep: [], hide: [], staffShower: [],
     reviveDaniel: ['kind', 'id', 'useKit'], reviveChildren: ['id'], heal: ['crew'],
     clean: ['elev'], maint: ['elev'],
   };

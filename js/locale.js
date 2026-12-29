@@ -3,6 +3,12 @@
   const K = (G.KOE = G.KOE || {});
   let language = 'en';
   const pl = {
+    'LOCKED': 'ZABLOKOWANE',
+    'Fire Switch': 'Włącznik straży pożarnej',
+    'Any crew member can use the B1 engine-room fire switch to call the Fire Brigade. Normal service fees apply.': 'Każdy członek ekipy może użyć włącznika w maszynowni B1, aby wezwać straż pożarną. Obowiązują zwykłe opłaty za usługę.',
+    'Use fire switch: call Fire Brigade': 'Użyj włącznika: wezwij straż pożarną',
+    'The engine-room fire switch is unavailable.': 'Włącznik straży pożarnej w maszynowni jest niedostępny.',
+    'Buy Fire Switch first.': 'Najpierw kup włącznik straży pożarnej.',
     'Bastard': 'Drab',
     'pistol': 'pistolet',
     'shotgun': 'strzelba',

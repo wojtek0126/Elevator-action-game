@@ -1400,6 +1400,7 @@
       const cost = item.fixedPrice ? item.price : sim.improvementPrice(state, item.price);
       const row = document.createElement('div');
       row.className = 'shop-row';
+      row.dataset.upgrade = key;
       const requiredLabel = valveTier === 1 ? 'REQUIRES DUMP-A-POO, CANTEEN CONNECTION AND POO-TION' :
         valveTier === 2 ? 'REQUIRES DUMP-A-POO, CANTEEN CONNECTION, POO-TION AND PREVIOUS TIER' : pestTier > 1 ? 'REQUIRES PREVIOUS TIER' : fireHeroTier > 1 ? 'REQUIRES FIRE HERO TIER ' + (fireHeroTier - 1) :
         multitaskingTier > 1 ? 'REQUIRES MULTITASKING TIER ' + (multitaskingTier - 1) :
@@ -1407,6 +1408,15 @@
         item.requires ? 'REQUIRES ' + C.UPGRADES[item.requires].name.toUpperCase() : '';
       row.innerHTML = '<span class="shop-copy"><strong>' + item.icon + ' ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(item.desc) + '</small></span><button type="button">' + (owned ? 'OWNED' : valeLocked ? 'COMPLETE MARCUS VALE SCENE' : locked ? prerequisiteLocked ? requiredLabel : crewLocked ? 'CREW LV ' + item.crewLevel : 'SHIFT ' + item.unlock : money(cost)) + '</button>';
       const button = row.querySelector('button');
+      if (!owned && !valeLocked && locked && prerequisiteLocked && requiredLabel) {
+        const requirements = document.createElement('small');
+        requirements.className = 'shop-requirements';
+        requirements.textContent = locale.t(requiredLabel);
+        row.querySelector('.shop-copy').appendChild(requirements);
+        button.textContent = locale.t('LOCKED');
+        button.setAttribute('aria-describedby', 'requirements-' + key);
+        requirements.id = 'requirements-' + key;
+      }
       button.disabled = owned || locked || state.money < cost ||
         (patrolTraining && (!patrolTrainee || patrolTrainee.state !== 'active' || state.invasion?.patrol?.phase !== 'hunt' || state.over || state.won || state.dayEnded)) ||
         (individual && (!trainee || trainee.hp <= 0 || state.over || state.won || state.dayEnded)) ||
@@ -2632,6 +2642,8 @@
     if (selectedPatrol.size && !bodyTarget && patrolMoveMenu(event, point, floor)) return;
     const panelClick = state.upgrades.engineRoom && floor === C.ENGINE_PANEL.floor &&
       Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
+    const fireSwitchClick = state.upgrades.fireSwitch && floor === C.ENGINE_PANEL.floor &&
+      Math.abs(point.x - C.ENGINE_PANEL.x) < 14;
     const valveClick = floor === C.TOILET_VALVE.floor && Math.abs(point.x - C.TOILET_VALVE.x) < 14;
     const temperaturePanelClick = (state.upgrades.cabinHeaters || state.upgrades.cabinCooling) &&
       floor === C.TEMPERATURE_PANEL.floor && Math.abs(point.x - C.TEMPERATURE_PANEL.x) < 14;
@@ -2643,6 +2655,7 @@
       Math.abs(c.x - point.x) < 9 && crewInjury(c));
     const crew = state.crew.find((c) => !['hospital', 'hidden', 'sleeping', 'riding', 'toilet'].includes(c.state) &&
       !(onShaft && c.id === selectedCrew) && !(panelClick && c.id === selectedCrew && c.role === 'technician') &&
+      !(fireSwitchClick && c.id === selectedCrew) &&
       !(temperaturePanelClick && c.id === selectedCrew && c.role === 'technician') &&
       !(divineClick && c.id === selectedCrew) &&
       !(valveClick && c.id === selectedCrew && c.toiletValve) &&

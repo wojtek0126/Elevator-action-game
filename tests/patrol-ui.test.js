@@ -880,11 +880,24 @@ async function exerciseToiletValveUi() {
   const { state, renderer } = window.fixture;
   const worker = state.crew.find((c) => c.role === 'manager');
   const check = (condition, message) => { if (!condition) throw new Error(message); };
-  Object.assign(state.upgrades, { canteenConnection: true, pooPotion: true });
-  Object.assign(worker, { state: 'idle', floor: -1, x: KOE.config.TOILET_VALVE.x, dumpAPoo: true, goal: null });
   document.querySelector('[data-crew-focus="crew-' + worker.id + '"]').click();
   const row = (tier) => [...document.querySelectorAll('#shop-list .shop-row')]
     .find((node) => node.querySelector('strong').textContent.endsWith('Toilet Blow Valve ' + tier));
+  for (const tier of ['I', 'II']) {
+    const upgrade = row(tier), button = upgrade.querySelector('button');
+    const requirements = upgrade.querySelector('.shop-requirements');
+    check(requirements && requirements.textContent.includes('REQUIRES') &&
+      button.textContent === 'LOCKED' && button.disabled &&
+      button.getAttribute('aria-describedby') === requirements.id,
+      'tier ' + tier + ' requirements are not associated with a short locked button');
+    const copy = upgrade.querySelector('.shop-copy').getBoundingClientRect(), action = button.getBoundingClientRect();
+    check(upgrade.scrollWidth <= upgrade.clientWidth &&
+      (action.left >= copy.right || action.top >= copy.bottom),
+      'tier ' + tier + ' requirements overlap or overflow');
+  }
+  Object.assign(state.upgrades, { canteenConnection: true, pooPotion: true });
+  Object.assign(worker, { state: 'idle', floor: -1, x: KOE.config.TOILET_VALVE.x, dumpAPoo: true, goal: null });
+  document.querySelector('[data-crew-focus="crew-' + worker.id + '"]').click();
   check(!row('I').querySelector('button').disabled, 'tier I should be available');
   check(row('II').querySelector('button').disabled, 'tier II should require tier I');
   row('I').querySelector('button').click();

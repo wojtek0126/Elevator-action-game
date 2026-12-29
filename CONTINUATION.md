@@ -92,6 +92,12 @@ on both versions; keep desktop-specific features intact.
 
 ## Validation and deployment recovery
 
+Latest owner addition: Fire Switch improvement, base price $1,000. Any crew
+role can travel to the B1 engine-room switch and call the existing Fire Brigade.
+Normal call fees, responders and firefighting behavior remain unchanged; the
+upgrade does not require the separate Engine Modifications purchase.
+Implemented in both source trees with saved travel and rejection coverage.
+
 Local full suites on 2026-12-29: web 1,161 passed, 5 failed, 1 cancelled;
 desktop 1,179 passed, 4 failed, 1 cancelled. Web failures reproduce on deployed
 base `59d8236`: two economy, one fire-systems, one structural-damage and

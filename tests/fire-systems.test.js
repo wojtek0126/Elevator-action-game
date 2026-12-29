@@ -15,6 +15,52 @@ function crewForRole(s, role) {
   return c;
 }
 
+test('Fire Switch sends a non-manager to B1 and calls the normal Fire Brigade after loading', () => {
+  let s = sim.createState(110);
+  s.money = 1000;
+  assert.equal(sim.buyUpgrade(s, 'fireSwitch').ok, true);
+  assert.equal(C.UPGRADES.fireSwitch.price, 1000);
+  assert.ok(s.money < 1000);
+  s.money = 1000;
+  const c = s.crew.find((member) => member.role === 'janitor');
+  s.achievements.unlocked['service:firebrigade'] = true;
+  Object.assign(c, { floor: C.ENGINE_PANEL.floor, x: C.ENGINE_PANEL.x - 30 });
+  fire(s, 5);
+  const action = sim.crewActions(s, c.id, C.ENGINE_PANEL.floor, C.ENGINE_PANEL.x)
+    .find((item) => item.intent?.type === 'fireSwitch');
+  assert.ok(action);
+  assert.equal(sim.performAction(s, c.id, action), true);
+  assert.equal(s.responders.length, 0);
+  s = sim.deserialize(sim.serialize(s));
+  s.money = 1000;
+  advance(s, 5);
+  assert.ok(s.responders.some((r) => r.kind === 'firebrigade'));
+  assert.equal(s.money, 1000 - C.SERVICES.firebrigade.price);
+  const money = s.money;
+  assert.equal(sim.performAction(s, c.id, action), true);
+  advance(s, 1);
+  assert.equal(s.money, money);
+});
+
+test('Fire Switch is locked before purchase and rejects calls without fires or cash', () => {
+  const s = sim.createState(111);
+  const c = s.crew.find((member) => member.role === 'medic');
+  const action = { intent: { type: 'fireSwitch' } };
+  Object.assign(c, { floor: C.ENGINE_PANEL.floor, x: C.ENGINE_PANEL.x });
+  assert.equal(sim.performAction(s, c.id, action), false);
+  s.upgrades.fireSwitch = true;
+  assert.equal(sim.performAction(s, c.id, action), true);
+  advance(s, 1);
+  assert.equal(s.responders.length, 0);
+  assert.ok(s.events.some((ev) => ev.kind === 'alarm'));
+  fire(s, 5);
+  s.money = 0;
+  assert.equal(sim.performAction(s, c.id, action), true);
+  advance(s, 1);
+  assert.equal(s.responders.length, 0);
+  assert.equal(s.money, 0);
+});
+
 test('two burning floors freeze every cabin, doors and riders until all fires are out', () => {
   const s = sim.createState(110);
   const manager = s.crew[0];
