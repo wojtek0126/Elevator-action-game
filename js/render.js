@@ -4063,18 +4063,19 @@
           const head = drawHuman(g, x, y, [0, 0, 0], 'm', {
             shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
             face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
-            sitting: m.duckT > 0,
+            sitting: m.duckT > 0 || m.manualHidden, angry: m.angryT > 0,
           });
           const face = m.face || 1;
-          const gunLength = s.upgrades.valeRocket ? 9 : 5;
+          const rocketEquipped = m.weapon === 'rocket' || m.weapon === 'auto' && s.upgrades.valeRocket;
+          const gunLength = rocketEquipped ? 9 : m.weapon === 'minigun' ? 8 : 5;
           const gunY = y - 8 + (m.duckT > 0 ? 2 : 0);
           const gunX = x + (face > 0 ? 3 : -3 - gunLength);
-          px(g, gunX, gunY, gunLength, s.upgrades.valeRocket ? 4 : 2, '#384341');
+          px(g, gunX, gunY, gunLength, rocketEquipped || m.weapon === 'minigun' ? 4 : 2, '#384341');
           drawWeaponHand(g, Math.round(x), gunY, face, 4, SKIN[0], '#245475');
           g.restore();
           return head;
         });
-        bar(g, x - 7, headY - 7, 14, m.hp / 200, '#66bb6a');
+        bar(g, x - 7, headY - 7, 14, m.hp / m.maxHp, '#66bb6a');
         if (m.beam?.t > 0) {
           drawValeBullet(g, { ...m.beam, ox: m.beam.ox ?? x }, m.beam.t);
         }

@@ -13,6 +13,16 @@ test('Polish shift-21 messages translate the roster, weapon and named blast vict
   locale.setLanguage('en');
 });
 
+test('Polish Marcus progression and ability controls are translated', () => {
+  locale.setLanguage('pl');
+  assert.equal(locale.t('MAX LEVEL'), 'MAKS. POZIOM');
+  assert.equal(locale.t('KUNGFURIIOR'), 'KUNGFURIIOR');
+  assert.equal(locale.t('ORDER OUT'), 'WYJDŹ Z UKRYCIA');
+  assert.equal(locale.t('Marcus Vale used Revival and restored all HP.'),
+    'Marcus Vale użył Wznowienia i odzyskał wszystkie PŻ.');
+  locale.setLanguage('en');
+});
+
 test('Polish event translations preserve names, money, severity and actionable emergency instructions', () => {
   locale.setLanguage('pl');
   const fine = locale.t('💢 Janusz is FURIOUS about the trip! Fined $125 and -150 joy.');

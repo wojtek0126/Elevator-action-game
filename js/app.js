@@ -16,6 +16,8 @@
   const extraSelected = new Set();
   const selectedPatrol = new Set();
   const crewFloorChoices = {};
+  let selectedValeTarget = '';
+  let selectedValeAttackTarget = '';
   let trackedCrew = null;
   let trackedElevator = null;
   let trackedCctv = null;
@@ -482,13 +484,93 @@
       });
       list.appendChild(button);
     });
-    if (state.vale) {
+    if (state.valeUnlocked) {
       const m = state.vale;
+      const level = sim.valeLevel(state.valeXp);
+      const thresholds = C.TUNING.valeXpThresholds;
+      const maxLevel = level === thresholds.length;
+      const earned = maxLevel ? 1 : state.valeXp - thresholds[level - 1];
+      const needed = maxLevel ? 1 : thresholds[level] - thresholds[level - 1];
+      const xp = maxLevel ? locale.t('MAX LEVEL') + ' · ' + state.valeXp + ' XP' :
+        earned + '/' + needed + ' XP ' + locale.t('TO LV') + ' ' + (level + 1);
+      const targets = m && level >= 3 ? sim.valeKnockoutTargets(state) : [];
+      const attackTargets = m ? sim.valeAttackTargets(state) : [];
+      if (!attackTargets.some((target) => target.kind + ':' + target.id === selectedValeAttackTarget)) {
+        selectedValeAttackTarget = attackTargets.length ? attackTargets[0].kind + ':' + attackTargets[0].id : '';
+      }
+      const selectedTarget = targets.some((target) => target.kind + ':' + target.id === selectedValeTarget) ?
+        selectedValeTarget : targets.length ? targets[0].kind + ':' + targets[0].id : '';
+      selectedValeTarget = selectedTarget;
       const card = document.createElement('div');
       card.className = 'crew-card patrol-card';
-      card.textContent = 'Marcus Vale · ' + locale.t(m.phase === 'hiding' ? 'In hiding · on call' :
-        m.phase === 'leaving' ? 'Returning to lobby' : 'Fighting') +
-        ' · HP ' + Math.ceil(m.hp) + '/200 · STA ' + Math.ceil(m.stamina) + '/200';
+      card.innerHTML = '<span class="crew-icon">🔧</span><span class="crew-copy"><strong>Marcus Vale · LV ' + level +
+        '</strong><small>' + escapeHtml(locale.t(!m ? 'Available to call' : m.phase === 'hiding' ? 'In hiding · on call' :
+          m.phase === 'leaving' ? 'Returning to lobby' : 'Fighting')) + '</small><span class="crew-xp">' + xp +
+        '</span><progress class="crew-progress" value="' + earned + '" max="' + needed +
+        '" aria-label="' + escapeHtml(locale.t('Marcus Vale level progress') + ': ' + xp) + '"></progress></span>' +
+        (m ? '<span class="crew-health">HP ' + Math.ceil(m.hp) + '/' + m.maxHp + '<br>STA ' +
+          Math.ceil(m.stamina) + '/' + m.maxStamina + '</span>' : '') +
+        (m ? '<span class="crew-conditions"><select data-crew-focus="vale-weapon" aria-label="' +
+          escapeHtml(locale.t('Marcus weapon')) + '"' +
+          (m.hp <= 0 || m.phase === 'leaving' ? ' disabled' : '') + '>' +
+          [['auto', 'Automatic weapon'], ['pistol', 'Pistol'], ...(state.upgrades.valeRocket ? [['rocket', 'Rocket launcher']] : []),
+            ...(state.upgrades.patrolMinigun ? [['minigun', 'Minigun']] : [])]
+            .map(([value, label]) => '<option value="' + value + '"' + (m.weapon === value ? ' selected' : '') +
+              '>' + escapeHtml(locale.t(label)) + '</option>').join('') + '</select></span>' : '') +
+        (m ? '<span class="crew-conditions"><select data-crew-focus="vale-attack-target" aria-label="' +
+          escapeHtml(locale.t('Marcus attack target')) + '">' +
+          attackTargets.map((target) => '<option value="' + target.kind + ':' + target.id + '"' +
+            (target.kind + ':' + target.id === selectedValeAttackTarget ? ' selected' : '') + '>' +
+            escapeHtml(target.name + ' · floor ' + target.floor) + '</option>').join('') +
+          '</select><button type="button" data-vale-act="attack"' +
+          (!attackTargets.length || m.hp <= 0 || m.phase === 'leaving' || m.manualHidden ? ' disabled' : '') +
+          '>' + escapeHtml(locale.t('ATTACK TARGET')) + '</button></span>' : '') +
+        (m && level >= 3 ? '<span class="crew-conditions"><select data-crew-focus="vale-target" aria-label="' +
+          escapeHtml(locale.t('Kungfuriior target')) + '">' +
+          targets.map((target) => '<option value="' + target.kind + ':' + target.id + '"' +
+            (target.kind + ':' + target.id === selectedTarget ? ' selected' : '') + '>' +
+            escapeHtml(target.name + ' · floor ' + target.floor) + '</option>').join('') +
+          '</select><button type="button" data-vale-act="kungfuriior"' +
+          (!targets.length || !['active', 'hiding'].includes(m.phase) || m.manualHidden || m.hp <= 0 ||
+            m.stamina < C.TUNING.valeKungfuriiorStamina ? ' disabled' : '') +
+          '>' + escapeHtml(locale.t('KUNGFURIIOR')) + '</button></span>' : '') +
+        (m && level >= 5 ? '<span class="crew-conditions"><button type="button" data-crew-focus="vale-hide" data-vale-act="' +
+          (m.manualHidden ? 'orderOut' : 'hide') + '"' +
+          (!m.manualHidden && (!['active', 'hiding'].includes(m.phase) || m.hp <= 0 ||
+            m.stamina < C.TUNING.valeHideStamina ||
+            state.valeAbilityCooldowns.hide > 0) ? ' disabled' : '') + '>' +
+          (m.manualHidden ? locale.t('ORDER OUT') : locale.t('HIDE') + (state.valeAbilityCooldowns.hide > 0 ?
+            ' · ' + Math.ceil(state.valeAbilityCooldowns.hide) + 's' : '')) + '</button>' +
+          (level >= 7 ? '<button type="button" data-crew-focus="vale-revival" data-vale-act="revival"' +
+            (state.valeAbilityCooldowns.revival > 0 || m.stamina < C.TUNING.valeRevivalStamina ||
+              (m.phase !== 'active' && m.phase !== 'hiding' && !m.woundedRetreat) ? ' disabled' : '') +
+            '>' + escapeHtml(locale.t('REVIVAL')) + (state.valeAbilityCooldowns.revival > 0 ?
+              ' · ' + Math.ceil(state.valeAbilityCooldowns.revival) + 's' : '') + '</button>' : '') +
+          '</span>' : '');
+      card.querySelector('[data-crew-focus="vale-target"]')?.addEventListener('change', (event) => {
+        selectedValeTarget = event.target.value;
+      });
+      card.querySelector('[data-crew-focus="vale-attack-target"]')?.addEventListener('change', (event) => {
+        selectedValeAttackTarget = event.target.value;
+      });
+      card.querySelector('[data-crew-focus="vale-weapon"]')?.addEventListener('change', (event) => {
+        showToast(locale.t(sim.selectValeWeapon(state, event.target.value).msg));
+        updateUi();
+      });
+      card.querySelectorAll('[data-vale-act]').forEach((button) => button.addEventListener('click', () => {
+        let result;
+        if (button.dataset.valeAct === 'attack' && selectedValeAttackTarget) {
+          const [kind, id] = selectedValeAttackTarget.split(':');
+          result = sim.orderValeAttack(state, kind, Number(id));
+        } else if (button.dataset.valeAct === 'kungfuriior' && selectedValeTarget) {
+          const [kind, id] = selectedValeTarget.split(':');
+          result = sim.useValeKungfuriior(state, kind, Number(id));
+        } else if (button.dataset.valeAct === 'hide') result = sim.useValeHide(state);
+        else if (button.dataset.valeAct === 'orderOut') result = sim.orderValeOut(state);
+        else if (button.dataset.valeAct === 'revival') result = sim.useValeRevival(state);
+        if (result) showToast(locale.t(result.msg));
+        updateUi();
+      }));
       list.appendChild(card);
     }
     if (patrol) {

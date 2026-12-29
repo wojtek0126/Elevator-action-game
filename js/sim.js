@@ -1053,6 +1053,8 @@
       slimeyGrenades: [],
       valeUnlocked: false,
       valeCallDay: 0,
+      valeXp: 0,
+      valeAbilityCooldowns: { hide: 0, revival: 0 },
       vale: null,
       valeGrenades: [],
       valeShots: [],
@@ -3006,6 +3008,7 @@
           emit(s, 'info', p.knockoutCause === 'darkness' ? p.name + ' recovered after panicking in the dark.' :
             ['furious', 'toiletBrawl'].includes(p.knockoutCause) ? p.name + ' recovered after the scuffle.' :
             p.knockoutCause === 'patrol' ? p.name + ' recovered from the Star Patrol knockout.' :
+            p.knockoutCause === 'vale' ? p.name + ' recovered after Kungfuriior.' :
             p.knockoutCause === 'manager' ? p.name + ' recovered from the manager’s knockout.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.knockoutCause === 'slimey' ? p.name + ' recovered after the encounter with Slimey.' :
@@ -7701,7 +7704,9 @@
               inc.progress = 0;
               clearIncidentAssignments(s, inc);
             }
-            emit(s, 'info', inc.knockoutCause === 'towerShootout' ?
+            emit(s, 'info', inc.knockoutCause === 'vale' ?
+              C.INCIDENTS[inc.type].name + ' recovered after Kungfuriior.' :
+              inc.knockoutCause === 'towerShootout' ?
               C.INCIDENTS[inc.type].name + ' recovered after the tower shootout.' :
               inc.knockoutCause === 'crew' || inc.knockoutCause === 'children' ||
               inc.knockoutCause === 'patrol' || inc.knockoutCause === 'victim' ||
@@ -14020,7 +14025,36 @@
     if (gained) emit(s, 'good', m.name + ' reached Star Patrol level ' + m.level + '!', { floor: m.floor, x: m.x });
   }
 
-  function killAlien(s, a, why, memberId, method) {
+  function valeLevel(xp) {
+    let level = 1;
+    while (level < T.valeXpThresholds.length && xp >= T.valeXpThresholds[level]) level++;
+    return level;
+  }
+
+  function valeMaxStat(xp) {
+    return 200 + (valeLevel(xp) - 1) * T.valeLevelBonus;
+  }
+
+  function valeDamage(xp, base, increase) {
+    return base + (valeLevel(xp) - 1) * increase;
+  }
+
+  function awardValeXp(s) {
+    const previous = valeLevel(s.valeXp);
+    s.valeXp = Math.min(T.valeXpThresholds[T.valeXpThresholds.length - 1], s.valeXp + T.valeKillXp);
+    const level = valeLevel(s.valeXp);
+    if (s.vale && level > previous) {
+      const gained = (level - previous) * T.valeLevelBonus;
+      s.vale.level = level;
+      s.vale.maxHp += gained;
+      s.vale.maxStamina += gained;
+      if (s.vale.hp > 0) s.vale.hp = Math.min(s.vale.maxHp, s.vale.hp + gained);
+      s.vale.stamina = Math.min(s.vale.maxStamina, s.vale.stamina + gained);
+      emit(s, 'good', 'Marcus Vale reached a new level!', { floor: s.vale.floor, x: s.vale.x });
+    }
+  }
+
+  function killAlien(s, a, why, memberId, method, source) {
     delete a.inBin;
     delete a.shaftDrop;
     for (const job of s.bodySnatches.slice()) {
@@ -14044,6 +14078,7 @@
     if (['peselosaurus', 'grumpol'].includes(a.type)) shitHappens(s, 500, 'killed an allied ' + ALIEN_NAMES[a.type]);
     else positiveTask(s, 0);
     awardPatrolXp(s, memberId);
+    if (source === 'vale') awardValeXp(s);
     a.hp = 0;
     if (a.type === 'raperozaurus') {
       s.money += 2000;
@@ -15242,11 +15277,11 @@
     return null;
   }
 
-  function patrolNpcKnockout(s, target, kind) {
+  function patrolNpcKnockout(s, target, kind, source = 'patrol') {
     if (kind === 'person') {
       delete target.ratFleeT;
       delete target.ratFleeX;
-      knockOutPerson(s, target, 'patrol');
+      knockOutPerson(s, target, source);
       if (['chatting', 'walkToSeat', 'sitting', 'visitorSpot'].includes(target.knockoutState)) {
         target.knockoutState = 'walkOut';
         target.tx = roomDoorX(s);
@@ -15258,7 +15293,7 @@
       }
     } else {
       target.knockoutT = T.danielKnockoutSeconds;
-      target.knockoutCause = 'patrol';
+      target.knockoutCause = source;
       target.progress = 0;
       if (target.type === 'grinch') dropGrinchPresents(s, target);
       if (target.type === 'santa') {
@@ -15273,7 +15308,8 @@
       }
       clearIncidentAssignments(s, target);
     }
-    emit(s, 'alarm', 'Star Patrol knocked out an NPC.', { floor: target.floor, x: target.x });
+    emit(s, 'alarm', source === 'vale' ? 'Marcus Vale knocked out an NPC.' :
+      'Star Patrol knocked out an NPC.', { floor: target.floor, x: target.x });
   }
 
   function patrolNpcFlee(s, target, kind, source = 'Tytus') {
@@ -15330,7 +15366,7 @@
         'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
   }
 
-  function killBastard(s, target, cause, finish = false) {
+  function killBastard(s, target, cause, finish = false, source) {
     if (!s.incidents.includes(target) || target.type !== 'bastard') return;
     const def = bastardDef(target);
     if (def.boss && !finish) {
@@ -15349,6 +15385,7 @@
     });
     retargetAttachedDynamite(s, target, corpse);
     if (wave === 1 && !waveBastards(s).length) unlockAchievement(s, 'event:bastardDefeat');
+    if (source === 'vale') awardValeXp(s);
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'Bastard corpse uncollected');
     emit(s, 'good', name + ' has been defeated. The casualty may return as a ghost.', { floor, x });
@@ -15387,6 +15424,8 @@
 
   function alienExplosion(s, floor, x, type, owner, carrier, source = 'Star Patrol') {
     const weapon = PATROL_WEAPONS[type];
+    const damage = weapon.damage + (source === 'Marcus Vale' ?
+      valeDamage(s.valeXp, 0, 5) : 0);
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     for (const a of liveAliens(s)) {
       if (a.floor !== floor || a.lift?.phase === 'riding' || Math.abs(a.x - x) > weapon.radius) continue;
@@ -15396,14 +15435,15 @@
         blastCasualty(s, a.floor, a.x, 'alien', false);
         emit(s, 'alienExplosion', null, { floor: a.floor, x: a.x, dir: 1, big: true, dismember: true });
       } else blastFountain(s, a.floor, a.x);
-      a.hp = type === 'bomb' || directHit ? 0 : Math.max(0, a.hp - weapon.damage);
+      a.hp = type === 'bomb' || directHit ? 0 : Math.max(0, a.hp - damage);
       a.ragT = 1.5;
       a.blastRagT = 0.6;
       a.ragDir = Math.sign(a.x - x) || 1;
       if (!['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
         a.x = clamp(a.x + a.ragDir * 12, 6, C.WORLD_W - 6);
       }
-      if (a.hp === 0) killAlien(s, a, 'was caught in a ' + source + ' explosion', owner, type);
+      if (a.hp === 0) killAlien(s, a, 'was caught in a ' + source + ' explosion', owner, type,
+        source === 'Marcus Vale' ? 'vale' : undefined);
     }
     {
       const inBlast = (actor) => actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
@@ -15426,7 +15466,7 @@
       for (const c of s.crew) {
         if (!inBlast(c) || heldHostage(s, c.id) || c.hp <= 0 ||
             ['hidden', 'riding', 'stairs', 'hospital', 'dead', 'down'].includes(c.state)) continue;
-        c.hp = Math.max(1, c.hp - weapon.damage);
+        c.hp = Math.max(1, c.hp - damage);
         c.hurt = Math.max(c.hurt || 0, 0.6);
         c.blastRagT = 0.6;
         blastCasualty(s, floor, c.x, 'crew', false);
@@ -15434,13 +15474,13 @@
       for (const member of s.invasion?.patrol?.members || []) {
         if (!inBlast(member) || member.lift?.phase === 'riding' || member.aboard) continue;
         if (member.hp <= 0) continue;
-        member.hp = Math.max(1, member.hp - weapon.damage);
+        member.hp = Math.max(1, member.hp - damage);
         member.blastRagT = 0.6;
         blastCasualty(s, floor, member.x, 'patrol', false);
       }
       if (s.vale && inBlast(s.vale) && s.vale.phase !== 'leaving' &&
           !(s.vale.phase === 'hiding' && s.vale.floor === C.STAFF_HIDEOUT_FLOOR && s.vale.x === C.STAFF_HIDEOUT_X)) {
-        slimeyDamageActor(s, s.vale, weapon.damage, true);
+        slimeyDamageActor(s, s.vale, damage, true);
       }
       for (const inc of s.incidents.slice()) {
         if (!inBlast(inc) || inc.escortedBy || inc.hidden || inc.lift?.phase === 'riding') continue;
@@ -17128,24 +17168,31 @@
     !(a.slimeyKnockoutT > 0) && !a.aboard && a.lift?.phase !== 'riding' &&
     !['hidden', 'riding', 'trapped', 'stairs', 'hospital', 'dead', 'down', 'sleeping', 'injured', 'knockedOut'].includes(a.state);
 
-  function defeatSlimey(s, boss) {
+  function defeatSlimey(s, boss, source) {
     resolveIncident(s, boss, 'defeated');
+    if (source === 'vale') awardValeXp(s);
     s.slimeyDefeated = true;
     unlockAchievement(s, 'alienDefeat:slimey');
     const remaining = !!slimeyBoss(s);
-    if (s.vale?.bossVisit && !remaining) s.vale.phase = 'leaving';
+    if (s.vale?.bossVisit && !remaining && !s.vale.woundedRetreat) {
+      s.vale.phase = 'leaving';
+      s.vale.manualHidden = false;
+      delete s.vale.hideOrder;
+      delete s.vale.attackOrder;
+    }
     emit(s, 'good', remaining ? 'One Slimey is defeated; the others remain!' :
       'Slimey is defeated! Marcus Vale can now be called once per shift.', { floor: boss.floor, x: boss.x });
   }
 
-  function damageSlimey(s, boss, damage) {
+  function damageSlimey(s, boss, damage, source) {
     boss.hp = Math.max(0, boss.hp - damage);
     boss.hurt = 0.35;
-    if (!boss.hp) defeatSlimey(s, boss);
+    if (!boss.hp) defeatSlimey(s, boss, source);
   }
 
   function slimeyDamageActor(s, actor, damage, explosion = false) {
     if (actor === s.vale) {
+      if (actor.manualHidden) return;
       if (explosion && s.upgrades.valeRolls && actor.stamina >= 6) {
         actor.stamina -= 6;
         actor.rollT = 0.6;
@@ -17174,6 +17221,9 @@
     }
     if (actor === s.vale && !actor.hp) {
       actor.phase = 'leaving';
+      actor.woundedRetreat = true;
+      delete actor.hideOrder;
+      delete actor.attackOrder;
       emit(s, 'alarm', 'Marcus Vale is wounded and retreating to the lobby.', { floor: actor.floor, x: actor.x });
     }
   }
@@ -17215,9 +17265,12 @@
     if (s.money < T.valeCost) return { ok: false, msg: 'Not enough money for Marcus Vale.' };
     s.money -= T.valeCost;
     s.valeCallDay = s.day;
+    const max = valeMaxStat(s.valeXp);
     s.vale = { id: s.nextId++, name: 'Marcus Vale', phase: 'active', bossVisit: !!slimeyBoss(s) || !s.slimeyDefeated,
-      hp: 200, stamina: 200, floor: 0, x: 10, face: 1, stairsT: 0, fireT: 0, rocketT: 0,
-      duckT: 0, rollT: 0, grenadeT: 0, rockets: [] };
+      level: valeLevel(s.valeXp), maxHp: max, maxStamina: max,
+      hp: max, stamina: max, floor: 0, x: 10, face: 1, stairsT: 0, fireT: 0, rocketT: 0,
+      duckT: 0, rollT: 0, grenadeT: 0, angryT: 0, manualHidden: false,
+      woundedRetreat: false, weapon: 'auto', rockets: [] };
     emit(s, 'good', 'Marcus Vale has arrived at the lobby.', { floor: 0, x: 10 });
     return { ok: true, msg: 'Marcus Vale called: $1000.' };
   }
@@ -17243,6 +17296,149 @@
     return { ok: true, msg: 'Marcus Vale threw a grenade.' };
   }
 
+  function selectValeWeapon(s, weapon) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 || m.phase === 'leaving')
+      return { ok: false, msg: 'Marcus is unavailable to change weapons.' };
+    if (!['auto', 'pistol', 'rocket', 'minigun'].includes(weapon))
+      return { ok: false, msg: 'Choose an available Marcus weapon.' };
+    if (weapon === 'rocket' && !s.upgrades.valeRocket)
+      return { ok: false, msg: 'Purchase the Marcus rocket upgrade first.' };
+    if (weapon === 'minigun' && !s.upgrades.patrolMinigun)
+      return { ok: false, msg: 'Purchase the Patrol Minigun upgrade first.' };
+    m.weapon = weapon;
+    return { ok: true, msg: 'Marcus changed weapons.' };
+  }
+
+  function valeAttackTargets(s) {
+    const incidents = s.incidents.filter((inc) => inc.hp > 0 &&
+      (inc.type === 'slimey' && inc.mode !== 'landing' ||
+        inc.type === 'bastard' && inc.bastard.phase !== 'rappel'))
+      .map((inc) => ({ kind: 'incident', id: inc.id, name: incidentName(inc), floor: inc.floor, x: inc.x }));
+    const aliens = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type) &&
+      a.state === 'active' && !a.lift && !a.hostage && !a.heldBy && !a.fallen)
+      .map((a) => ({ kind: 'alien', id: a.id, name: ALIEN_NAMES[a.type], floor: a.floor, x: a.x }));
+    return incidents.concat(aliens);
+  }
+
+  function orderValeAttack(s, kind, id) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 ||
+        !['active', 'hiding'].includes(m.phase) || m.manualHidden)
+      return { ok: false, msg: 'Marcus is unavailable for an attack order.' };
+    if (!valeAttackTargets(s).some((target) => target.kind === kind && target.id === id))
+      return { ok: false, msg: 'That Marcus attack target is no longer available.' };
+    delete m.hideOrder;
+    m.attackOrder = { kind, id };
+    m.phase = 'active';
+    return { ok: true, msg: 'Marcus is pursuing the selected target.' };
+  }
+
+  function valeKnockoutTargets(s) {
+    const incidents = s.incidents.filter((inc) => {
+      if (inc.hidden || inc.escortedBy || inc.detained || inc.knockoutT > 0 || policeHolding(s, inc)) return false;
+      if (inc.type === 'ghost') return !(inc.calmT > 0) && !inc.responder;
+      if (inc.type === 'bastard') return inc.hp > 0 && inc.bastard.phase !== 'rappel' &&
+        !(inc.bastard.downT > 0) && !(inc.bastard.blastDownT > 0);
+      if (inc.type === 'slimey') return inc.hp > 0 && inc.mode !== 'landing' && !(inc.valeKnockoutT > 0);
+      return DANIEL_SPECIAL_INCIDENTS.includes(inc.type) &&
+        !!patrolNpcTarget(s, 'incident', inc.id);
+    }).map((inc) => ({
+      kind: 'incident', id: inc.id, name: incidentName(inc), floor: inc.floor, x: inc.x,
+    }));
+    const aliens = liveAliens(s).filter((alien) => !['peselosaurus', 'grumpol'].includes(alien.type) &&
+      alien.state === 'active' && !alien.lift && !alien.heldBy &&
+      !alien.fallen && !alien.hostage && !alienReserved(s, alien)).map((alien) => ({
+      kind: 'alien', id: alien.id, name: ALIEN_NAMES[alien.type], floor: alien.floor, x: alien.x,
+    }));
+    const people = s.people.filter((person) => !!patrolNpcTarget(s, 'person', person.id))
+      .map((person) => ({ kind: 'person', id: person.id, name: person.name, floor: person.floor, x: person.x }));
+    return incidents.concat(aliens, people);
+  }
+
+  function useValeKungfuriior(s, kind, id) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || !['active', 'hiding'].includes(m.phase) ||
+        m.manualHidden || m.hp <= 0)
+      return { ok: false, msg: 'Marcus must be active to use Kungfuriior.' };
+    if (m.level < 3) return { ok: false, msg: 'Kungfuriior unlocks at Marcus Vale level 3.' };
+    if (m.stamina < T.valeKungfuriiorStamina)
+      return { ok: false, msg: 'Marcus needs 25 stamina to use Kungfuriior.' };
+    const target = valeKnockoutTargets(s).find((item) => item.kind === kind && item.id === id);
+    if (!target) return { ok: false, msg: 'That Kungfuriior target is no longer available.' };
+    const actor = kind === 'person' ? s.people.find((person) => person.id === id) :
+      kind === 'incident' ? s.incidents.find((inc) => inc.id === id) :
+      s.invasion?.aliens.find((alien) => alien.id === id);
+    if (kind === 'person' || kind === 'incident' && DANIEL_SPECIAL_INCIDENTS.includes(actor.type)) {
+      patrolNpcKnockout(s, actor, kind, 'vale');
+    } else if (actor.type === 'ghost') {
+      actor.hidden = false;
+      actor.knockoutT = T.valeKungfuriiorSeconds;
+      actor.knockoutCause = 'vale';
+      actor.progress = 0;
+      clearIncidentAssignments(s, actor);
+      releaseGhostVictims(s, actor);
+    } else if (actor.type === 'bastard') {
+      actor.bastard.blastDownT = T.valeKungfuriiorSeconds;
+      actor.bastard.blastJustHit = true;
+    } else if (actor.type === 'slimey') {
+      actor.valeKnockoutT = T.valeKungfuriiorSeconds;
+    } else {
+      knockOutAlien(s, actor, 'Alien knocked out by Kungfuriior.');
+    }
+    m.stamina -= T.valeKungfuriiorStamina;
+    m.angryT = 1;
+    emit(s, 'good', 'Marcus Vale used Kungfuriior.', { floor: target.floor, x: target.x });
+    return { ok: true, msg: 'Marcus Vale used Kungfuriior.' };
+  }
+
+  function useValeHide(s) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || !['active', 'hiding'].includes(m.phase) ||
+        m.manualHidden || m.hp <= 0)
+      return { ok: false, msg: 'Marcus must be active to hide.' };
+    if (m.level < 5) return { ok: false, msg: 'Hide unlocks at Marcus Vale level 5.' };
+    if (s.valeAbilityCooldowns.hide > 0)
+      return { ok: false, msg: 'Hide is recharging.' };
+    if (m.stamina < T.valeHideStamina) return { ok: false, msg: 'Marcus needs 20 stamina to hide.' };
+    const doors = C.LEFT_DOORS.concat(C.RIGHT_DOORS);
+    const x = doors.reduce((best, door) => Math.abs(door - m.x) < Math.abs(best - m.x) ? door : best, doors[0]);
+    m.stamina -= T.valeHideStamina;
+    m.phase = 'active';
+    delete m.attackOrder;
+    m.hideOrder = { floor: Math.max(1, m.floor), x };
+    s.valeAbilityCooldowns.hide = T.valeHideCooldownSeconds;
+    return { ok: true, msg: 'Marcus is moving to cover.' };
+  }
+
+  function orderValeOut(s) {
+    const m = s.vale;
+    if (!m?.manualHidden) return { ok: false, msg: 'Marcus is not in cover.' };
+    m.manualHidden = false;
+    m.phase = 'active';
+    m.target = null;
+    return { ok: true, msg: 'Marcus has left cover.' };
+  }
+
+  function useValeRevival(s) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m)
+      return { ok: false, msg: 'Marcus is unavailable for Revival.' };
+    if (m.level < 7) return { ok: false, msg: 'Revival unlocks at Marcus Vale level 7.' };
+    if (s.valeAbilityCooldowns.revival > 0) return { ok: false, msg: 'Revival is recharging.' };
+    if (m.stamina < T.valeRevivalStamina) return { ok: false, msg: 'Marcus needs 50 stamina for Revival.' };
+    if (m.phase !== 'active' && m.phase !== 'hiding' && !m.woundedRetreat)
+      return { ok: false, msg: 'Marcus cannot use Revival while leaving the building.' };
+    m.stamina -= T.valeRevivalStamina;
+    m.hp = m.maxHp;
+    if (m.woundedRetreat) {
+      m.woundedRetreat = false;
+      m.phase = 'active';
+    }
+    s.valeAbilityCooldowns.revival = T.valeRevivalCooldownSeconds;
+    return { ok: true, msg: 'Marcus Vale used Revival and restored all HP.' };
+  }
+
   function updateMarcusVale(s, dt) {
     const m = s.vale;
     if (!m) return;
@@ -17250,6 +17446,7 @@
     m.rollT = Math.max(0, m.rollT - dt);
     m.rocketT = Math.max(0, m.rocketT - dt);
     m.grenadeT = Math.max(0, m.grenadeT - dt);
+    m.angryT = Math.max(0, (m.angryT || 0) - dt);
     if (m.beam) m.beam.t = Math.max(0, m.beam.t - dt);
     for (const rocket of m.rockets.slice()) {
       rocket.remaining -= dt;
@@ -17261,22 +17458,50 @@
       const alien = s.invasion?.aliens.find((a) => a.id === rocket.target && a.state === 'active');
       const target = boss?.id === rocket.target ? boss : bastard || alien;
       if (target && target.floor === rocket.floor && Math.abs(target.x - rocket.x) <= 16) {
-        if (target === boss) damageSlimey(s, target, 100);
+        if (target === boss) damageSlimey(s, target, valeDamage(s.valeXp, 100, 5), 'vale');
         else if (target.type === 'bastard') {
-          target.hp = Math.max(0, target.hp - 100);
+          target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, 100, 5));
           target.hurt = 0.35;
-          if (!target.hp) killBastard(s, target, 'was hit by Marcus Vale');
+          if (!target.hp) killBastard(s, target, 'was hit by Marcus Vale', false, 'vale');
         }
         else {
-          target.hp = Math.max(0, target.hp - 100);
-          if (!target.hp) killAlien(s, target, 'was hit by Marcus Vale', null, 'patrolGun');
+          target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, 100, 5));
+          if (!target.hp) killAlien(s, target, 'was hit by Marcus Vale', null, 'patrolGun', 'vale');
         }
       }
     }
     m.stairsOnly = true;
+    if (m.manualHidden) {
+      m.phase = 'hiding';
+      m.target = null;
+      return;
+    }
+    if (m.hideOrder) {
+      if (actorMove(s, m, m.hideOrder.floor, m.hideOrder.x, dt,
+        T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55)) {
+        delete m.hideOrder;
+        m.manualHidden = true;
+        m.phase = 'hiding';
+        m.target = null;
+        m.hp = Math.min(m.maxHp, m.hp + T.valeHideRestore);
+        m.stamina = Math.min(m.maxStamina, m.stamina + T.valeHideRestore);
+      }
+      return;
+    }
     if (m.phase === 'leaving') {
       if (actorMove(s, m, 0, 10, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55)) s.vale = null;
       return;
+    }
+    let orderedEnemy = null;
+    if (m.attackOrder) {
+      const { kind, id } = m.attackOrder;
+      if (valeAttackTargets(s).some((target) => target.kind === kind && target.id === id)) {
+        orderedEnemy = kind === 'incident' ? s.incidents.find((inc) => inc.id === id) :
+          s.invasion.aliens.find((alien) => alien.id === id);
+      } else {
+        delete m.attackOrder;
+        emit(s, 'alarm', 'Marcus attack target is no longer available.', { floor: m.floor, x: m.x });
+      }
     }
     const boss = slimeyBoss(s);
     const target = boss?.mode !== 'landing' ? boss : null;
@@ -17285,11 +17510,11 @@
       Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0];
     const bastard = !target && !alien ? activeBastards(s).filter((inc) => inc.bastard.phase !== 'rappel')
       .sort((a, b) => Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0] : null;
-    const enemy = target || alien || bastard;
+    const enemy = orderedEnemy || target || alien || bastard;
     if (!enemy) {
       m.target = null;
       m.phase = 'hiding';
-      m.stamina = Math.min(200, m.stamina + dt * 3);
+      m.stamina = Math.min(m.maxStamina, m.stamina + dt * 3);
       actorMove(s, m, C.STAFF_HIDEOUT_FLOOR, C.STAFF_HIDEOUT_X, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
       return;
     }
@@ -17301,13 +17526,15 @@
         dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
       return;
     }
-    if (s.upgrades.valeRocket && !m.rocketT) {
+    const rocketEquipped = m.weapon === 'rocket' || m.weapon === 'auto' && s.upgrades.valeRocket;
+    if (rocketEquipped && !m.rocketT) {
       m.rocketT = 3;
       m.rockets.push({ floor: enemy.floor, x: enemy.x, fromX: m.x, target: enemy.id, remaining: 0.6 });
-    } else if (!s.upgrades.valeRocket) {
+    } else if (!rocketEquipped && (m.weapon !== 'minigun' || m.stamina > 0)) {
+      if (m.weapon === 'minigun') m.stamina = Math.max(0, m.stamina - T.patrolFireStamina * 2 * dt);
       m.fireT -= dt;
       while (m.fireT <= 0) {
-        m.fireT += T.patrolFireInterval;
+        m.fireT += T.patrolFireInterval / (m.weapon === 'minigun' ? 2 : 1);
         const hit = rnd(s) < T.patrolHitChance;
         s.valeShots.push({ floor: enemy.floor, x: enemy.x + (hit ? 0 : 20), ox: m.x,
           remaining: 0.18, yOff: m.duckT > 0 ? 5 : 7, target: enemy.id, hit });
@@ -17326,13 +17553,13 @@
         s.invasion?.aliens.find((a) => a.id === shot.target && a.state === 'active' && a.hp > 0);
       if (!target || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
           Math.abs(target.x - shot.x) > 8) continue;
-      if (target.type === 'slimey') damageSlimey(s, target, T.patrolDamage);
+      if (target.type === 'slimey') damageSlimey(s, target, valeDamage(s.valeXp, T.patrolDamage, 1), 'vale');
       else {
-        target.hp = Math.max(0, target.hp - T.patrolDamage);
+        target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, T.patrolDamage, 1));
         target.hurt = 0.35;
         if (!target.hp) {
-          if (target.type === 'bastard') killBastard(s, target, 'was shot by Marcus Vale');
-          else killAlien(s, target, 'was shot by Marcus Vale', null, 'patrolGun');
+          if (target.type === 'bastard') killBastard(s, target, 'was shot by Marcus Vale', false, 'vale');
+          else killAlien(s, target, 'was shot by Marcus Vale', null, 'patrolGun', 'vale');
         }
       }
     }
@@ -17347,13 +17574,13 @@
       for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
           inc.mode !== 'landing' && inc.floor === grenade.floor &&
           Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
-        damageSlimey(s, boss, PATROL_WEAPONS.grenade.damage);
+        damageSlimey(s, boss, valeDamage(s.valeXp, PATROL_WEAPONS.grenade.damage, 5), 'vale');
       }
       for (const bastard of activeBastards(s).filter((inc) => inc.floor === grenade.floor &&
           Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
-        bastard.hp = Math.max(0, bastard.hp - PATROL_WEAPONS.grenade.damage);
+        bastard.hp = Math.max(0, bastard.hp - valeDamage(s.valeXp, PATROL_WEAPONS.grenade.damage, 5));
         bastard.hurt = 0.35;
-        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale grenade explosion');
+        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale grenade explosion', false, 'vale');
       }
       alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
     }
@@ -17400,6 +17627,11 @@
   }
 
   function updateSlimeyBoss(s, boss, dt) {
+    if (boss.valeKnockoutT > 0) {
+      boss.valeKnockoutT = Math.max(0, boss.valeKnockoutT - dt);
+      if (boss.valeKnockoutT <= 0) delete boss.valeKnockoutT;
+      else return;
+    }
     boss.phaseT += dt;
     boss.meleeT = Math.max(0, boss.meleeT - dt);
     boss.grenadeT = Math.max(0, boss.grenadeT - dt);
@@ -18335,6 +18567,9 @@
     for (const c of s.crew) {
       for (const kind of Object.keys(c.abilityCooldowns)) c.abilityCooldowns[kind] = Math.max(0, c.abilityCooldowns[kind] - dt);
     }
+    for (const kind of Object.keys(s.valeAbilityCooldowns)) {
+      s.valeAbilityCooldowns[kind] = Math.max(0, s.valeAbilityCooldowns[kind] - dt);
+    }
     if (s.blackout > 0) s.blackout = Math.max(0, s.blackout - dt);
     if (s.superT > 0) s.superT = Math.max(0, s.superT - dt);
     if (s.superBoostT > 0) s.superBoostT = Math.max(0, s.superBoostT - dt);
@@ -18532,6 +18767,12 @@
       s.slimeyGrenades ??= [];
       s.valeUnlocked ??= !!s.towerEncounterTriggered && (s.day > 5 || !!s.towerEncounter?.outcome);
       s.valeCallDay ??= 0;
+      s.valeXp ??= 0;
+      s.valeAbilityCooldowns ??= { hide: 0, revival: 0 };
+      if (object(s.valeAbilityCooldowns)) {
+        s.valeAbilityCooldowns.hide ??= 0;
+        s.valeAbilityCooldowns.revival ??= 0;
+      }
       s.vale ??= null;
       s.valeGrenades ??= [];
       s.valeShots ??= [];
@@ -18540,16 +18781,42 @@
       if (s.bastardWave && s.bastardWave.num === undefined) {
         s.bastardWave.num = s.bastardWave.day === C.BASTARD_WAVE.secondDay ? 2 : 1;
       }
-      if (object(s.vale)) s.vale.grenadeT ??= 0;
+      if (object(s.vale)) {
+        s.vale.grenadeT ??= 0;
+        s.vale.level ??= valeLevel(s.valeXp);
+        s.vale.maxHp ??= valeMaxStat(s.valeXp);
+        s.vale.maxStamina ??= valeMaxStat(s.valeXp);
+        s.vale.manualHidden ??= false;
+        s.vale.woundedRetreat ??= false;
+        s.vale.angryT ??= 0;
+        s.vale.weapon ??= 'auto';
+      }
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
         a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
       const timer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
       const validVale = s.vale === null || object(s.vale) && validPoint(s.vale) &&
         Number.isInteger(s.vale.id) && s.vale.id > 0 && s.vale.id < s.nextId &&
         ['active', 'hiding', 'leaving'].includes(s.vale.phase) && typeof s.vale.bossVisit === 'boolean' &&
-        timer(s.vale.hp, 200) && timer(s.vale.stamina, 200) &&
+        s.vale.level === valeLevel(s.valeXp) && s.vale.maxHp === valeMaxStat(s.valeXp) &&
+        s.vale.maxStamina === valeMaxStat(s.valeXp) &&
+        ['auto', 'pistol', 'rocket', 'minigun'].includes(s.vale.weapon) &&
+        (s.vale.weapon !== 'rocket' || s.upgrades.valeRocket) &&
+        (s.vale.weapon !== 'minigun' || s.upgrades.patrolMinigun) &&
+        typeof s.vale.manualHidden === 'boolean' && (!s.vale.manualHidden || s.vale.phase === 'hiding') &&
+        (s.vale.woundedRetreat === false || s.vale.woundedRetreat === true &&
+          s.vale.phase === 'leaving' && s.vale.hp === 0) &&
+        (s.vale.hideOrder === undefined || object(s.vale.hideOrder) &&
+          Number.isInteger(s.vale.hideOrder.floor) && s.vale.hideOrder.floor >= 0 &&
+          s.vale.hideOrder.floor < C.FLOORS && Number.isFinite(s.vale.hideOrder.x) &&
+          s.vale.hideOrder.x >= 0 && s.vale.hideOrder.x < C.WORLD_W && !s.vale.manualHidden) &&
+        (s.vale.attackOrder === undefined || object(s.vale.attackOrder) &&
+          ['incident', 'alien'].includes(s.vale.attackOrder.kind) &&
+          Number.isInteger(s.vale.attackOrder.id) && s.vale.attackOrder.id > 0 &&
+          s.vale.attackOrder.id < s.nextId && !s.vale.manualHidden && s.vale.phase === 'active') &&
+        timer(s.vale.hp, s.vale.maxHp) && timer(s.vale.stamina, s.vale.maxStamina) &&
         timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
-        Number.isFinite(s.vale.fireT) && timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
+        Number.isFinite(s.vale.fireT) && timer(s.vale.angryT, 1) &&
+        timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
         (s.vale.beam == null || object(s.vale.beam) &&
           Number.isInteger(s.vale.beam.floor) && s.vale.beam.floor >= 0 && s.vale.beam.floor < C.FLOORS &&
           Number.isFinite(s.vale.beam.x) && timer(s.vale.beam.t, 0.18) &&
@@ -18561,6 +18828,10 @@
       if (typeof s.slimeyTriggered !== 'boolean' || typeof s.slimeyDefeated !== 'boolean' ||
           !Number.isInteger(s.slimeyLastDay) || s.slimeyLastDay < 0 ||
           s.slimeyLastDay > s.day || s.slimeyLastDay % 7 !== 0 ||
+          !Number.isInteger(s.valeXp) || s.valeXp < 0 ||
+          s.valeXp > T.valeXpThresholds[T.valeXpThresholds.length - 1] ||
+          !object(s.valeAbilityCooldowns) || !timer(s.valeAbilityCooldowns.hide, 180) ||
+          !timer(s.valeAbilityCooldowns.revival, 180) ||
           typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
           s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
           !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
@@ -19216,7 +19487,7 @@
           p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
       (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
-        (        ['santa', 'slimey', 'darkness', 'furious', 'patrol', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
+        (        ['santa', 'slimey', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
           p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
@@ -19293,6 +19564,8 @@
         (i.hp > 0 || i.hp === 0 && (i.burnInjury !== undefined || i.bastard?.downT > 0)) &&
         i.hp <= (i.type === 'slimey' ? slimeyMaxHp(i) : i.type === 'bastard' ? Infinity : SHOOTABLE_NPC_HP[i.type])) &&
       (i.type !== 'bastard' || validBastard(i)) &&
+      (i.valeKnockoutT === undefined || i.type === 'slimey' &&
+        validEncounterTimer(i.valeKnockoutT, T.valeKungfuriiorSeconds) && i.valeKnockoutT > 0) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
         Number.isInteger(i.patrolFlee.from) && i.patrolFlee.from === i.floor &&
         Number.isFinite(i.patrolFlee.stairs) && i.patrolFlee.stairs >= 0 && i.patrolFlee.stairs < T.stairsSecondsPerFloor)) &&
@@ -19348,6 +19621,7 @@
       known(C.INCIDENTS, i.type) && (i.timer === null || Number.isFinite(i.timer)) &&
       (i.knockoutCause === undefined || (i.knockoutT > 0 &&
         (i.knockoutCause === 'towerShootout' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
+          i.knockoutCause === 'vale' && (i.type === 'ghost' || DANIEL_SPECIAL_INCIDENTS.includes(i.type)) ||
           i.knockoutCause === 'crew' && [...HARASSER_TYPES, ...HOLIDAY_TYPES].includes(i.type) ||
           i.knockoutCause === 'patrol' && DANIEL_SPECIAL_INCIDENTS.includes(i.type) ||
           i.knockoutCause === 'victim' && i.type === 'porkhead' ||
@@ -20339,6 +20613,9 @@
 
   KOE.sim = {
     callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
+    valeLevel, valeMaxStat, selectValeWeapon, valeAttackTargets, orderValeAttack,
+    valeKnockoutTargets, useValeKungfuriior, useValeHide,
+    orderValeOut, useValeRevival,
     ACHIEVEMENTS, porkShaftFloor, incidentName, bastardMaxHp,
     bastardLook: (inc) => bastardDef(inc).look,
     useJoyConversion,

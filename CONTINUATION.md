@@ -52,10 +52,19 @@ type, added party hats are removed, and the outro uses a four-times backing
 canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
 stationary. White-outline correction needs native Windows verification.
 
-**Not implemented:** Endless Night, Marcus's persistent progression/abilities,
-expanded Patrol explosives against all bosses/humans, and attraction of every
-eligible scripted alien to mines. The game still ends after shift 36.
-Do not advertise these as shipped.
+**Still pending:** Endless Night, the expanded Marcus weapon loadout, expanded
+Patrol explosives against all bosses/humans, and attraction of every eligible
+scripted alien to mines. The game still ends after shift 36. Do not
+advertise pending features as shipped.
+
+This web revision implements
+Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,
+Hide, Revival, a crew-style roster card, attack-target orders, and selectable
+pistol, rocket and Patrol minigun. Existing saves retain automatic weapon
+selection; the minigun uses the Patrol upgrade and doubles fire rate and
+stamina consumption while firing. Focused Marcus, Slimey, Voss and localization
+tests pass. Marcus's Patrol bomb, dynamite and mine orders, fully selectable
+crew controls, and Endless Night remain unimplemented.
 
 The owner added that Marcus should have multiple enemy-action options and
 selectable weapons using the Star Patrol model. They chose the full Star Patrol
