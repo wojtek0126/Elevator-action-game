@@ -440,5 +440,10 @@ Focused checks: web 103 passed; desktop 105 passed; desktop four-times-raster
 animation suite 9 passed. Reactions are render-frame HP/knockout comparisons,
 not universal damage events; see `CONTINUATION.md` for limitations.
 Dedicated secret scanning, review and CodeQL tools were unavailable.
-These commits have not been deployed to Pages or packaged into a Windows
-release. Do not confuse this source port with the earlier r2 preview.
+Web revision `6ce52a7256180c46317df1c2baa016e76f13a822` deployed through
+Pages run `52561570948`; public HTTP verification was blocked by DNS.
+Desktop revision `01c190e5c9aca52375334af594769e2b841eefa1` passed Windows
+workflow `52561573063` and was published as prerelease
+`desktop-preview-2026.12.29-r3`. Installer SHA-256:
+`fc5a147e5b8757471227b5bf03ae83d7cd7c7b216ab8cbeb40ebdcfaaf204ccd`.
+Native installation and uninstallation were not verified.

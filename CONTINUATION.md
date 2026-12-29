@@ -221,11 +221,11 @@ in the deployment ledger; never infer success from a pushed commit.
   `49c91546ed8a03800f644278d5098747a707442e5f535e61d53d00ec1ea0a120`.
   Native Windows installation and uninstallation remain unverified.
 
-### Weapon grips, Marcus bullets and hit reactions (not deployed)
+### Weapon grips, Marcus bullets and hit reactions
 
 - Web gameplay commit: `fc152c0cea80ab84414dd5c4d9e9a9833f0712ba`.
   Desktop port: `8eb0c6c006b341657ea1bc6f2390ff57b33390d1`.
-  Both are on `copilot/marcus-patrol-implementation`, not production.
+  Both are also on `copilot/marcus-patrol-implementation`.
 - Added visible connecting arms/hands for Marcus, Patrol, Bastards and invasion
   police. Marcus's mirrored pistol and smaller launcher remain attached while
   ducking, rolling and flinching; the rocket muzzle follows the new grip.
@@ -247,7 +247,13 @@ in the deployment ledger; never infer success from a pushed commit.
   incidental pistol fire to measure rocket damage alone. Browser canvas
   inspection confirmed grips and blood particles.
 - Dedicated secret scanning, coordinated review and CodeQL were unavailable,
-  not passed. No new Pages deployment or Windows installer was produced for
-  these commits; the latest deployed builds remain those recorded above.
+  not passed. Web revision `6ce52a7256180c46317df1c2baa016e76f13a822`
+  deployed through Pages run `52561570948`; public HTTP verification was
+  blocked by hostname resolution. Desktop revision
+  `01c190e5c9aca52375334af594769e2b841eefa1` passed the full Windows workflow
+  `52561573063`. Prerelease `desktop-preview-2026.12.29-r3` contains the
+  121,043,285-byte installer (SHA-256
+  `fc5a147e5b8757471227b5bf03ae83d7cd7c7b216ab8cbeb40ebdcfaaf204ccd`).
+  Native Windows installation and uninstallation remain unverified.
 - Door Combat, expanded Marcus progression/loadout, Endless Night and explosive
   ragdolls remain pending.
