@@ -26,7 +26,8 @@ function harness() {
       scale(x, y) { multiply([x, 0, 0, y, 0, 0]); },
       rotate(a) { spinning = true; multiply([Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]); },
       fillRect(x, y, width, height) {
-        rectangles.push({ x, y, width, height, color: this.fillStyle });
+        rectangles.push({ x, y, width, height, color: this.fillStyle,
+          movedX: m[0] * x + m[2] * y + m[4], movedY: m[1] * x + m[3] * y + m[5] });
         if (!spinning) return;
         const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
           .map(([px, py]) => ({ x: m[0] * px + m[2] * py + m[4], y: m[1] * px + m[3] * py + m[5] }));
@@ -43,7 +44,7 @@ function harness() {
   state.invasion = { phase: 'active', t: 20, aliens: [] };
   return {
     state, renderer, rotated, rectangles,
-    draw() { rotated.length = 0; rectangles.length = 0; renderer.draw(state, 1, 0); },
+    draw(dt = 0) { rotated.length = 0; rectangles.length = 0; renderer.draw(state, 1, dt); },
     close() { globalThis.document = previous; },
   };
 }
@@ -159,5 +160,139 @@ test('explosions show flames without changing poo blast colors', () => {
     h.draw();
     assert.ok(h.rectangles.some((r) => r.color === '#70442a'));
     assert.ok(!h.rectangles.some((r) => r.color === '#f04b20'));
+  } finally { h.close(); }
+});
+
+test('Marcus holds both weapons in either hand while standing or ducking', () => {
+  const h = harness();
+  try {
+    const vale = { id: 500, floor: 2, x: 200, face: 1, hp: 200, duckT: 0, rollT: 0, stairsT: 0, rockets: [] };
+    h.state.vale = vale;
+    for (const rocket of [false, true]) for (const face of [-1, 1]) for (const duck of [0, 0.3]) {
+      h.state.upgrades.valeRocket = rocket;
+      Object.assign(vale, { face, duckT: duck });
+      h.draw();
+      const gun = h.rectangles.find((r) => r.color === '#384341' && r.width === (rocket ? 9 : 5));
+      const hand = h.rectangles.find((r) => r.color === '#f1c27d' &&
+        r.x === 200 + face * 4 - 1 && r.y === gun.y + 1 && r.width === 2);
+      assert.ok(hand, `missing attached hand, rocket=${rocket}, face=${face}, duck=${duck}`);
+      assert.ok(hand.x < gun.x + gun.width && hand.x + hand.width > gun.x);
+    }
+  } finally { h.close(); }
+});
+
+test('Marcus handgun bullets travel from the saved muzzle, not his current position', () => {
+  const h = harness();
+  try {
+    const vale = { id: 500, floor: 2, x: 200, face: 1, hp: 200, duckT: 0, rollT: 0, stairsT: 0, rockets: [] };
+    h.state.vale = vale;
+    for (const dir of [-1, 1]) {
+      vale.x = 200;
+      vale.face = dir;
+      h.state.valeShots = [{ floor: 2, ox: 200, x: 200 + dir * 100, remaining: 0.18, yOff: 7 }];
+      h.draw();
+      const first = h.rectangles.find((r) => r.color === '#ffe27a');
+      assert.equal(first.width, 2);
+      assert.equal(first.x + (dir < 0 ? 2 : 0), 200 + dir * 8);
+      vale.x = 240;
+      vale.floor = 3;
+      h.state.valeShots[0].remaining = 0.09;
+      h.draw();
+      const second = h.rectangles.find((r) => r.color === '#ffe27a');
+      assert.equal(second.x + (dir < 0 ? 2 : 0), 200 + dir * 54);
+      assert.equal(second.y, h.renderer.feetY(2) - 7);
+      h.state.vale = null;
+      h.draw();
+      assert.ok(h.rectangles.some((r) => r.color === '#ffe27a'), 'bullet survives its shooter leaving');
+      h.state.vale = vale;
+      vale.floor = 2;
+      h.state.valeShots = [];
+      h.draw();
+      assert.ok(!h.rectangles.some((r) => r.color === '#ffe27a'));
+    }
+  } finally { h.close(); }
+});
+
+test('damage produces a short flinch and a small blood spray, not healing or loading', () => {
+  const h = harness();
+  try {
+    const crew = sim.createState(20).crew[0];
+    Object.assign(crew, { floor: 2, x: 200, state: 'idle', face: 1 });
+    h.state.crew = [crew];
+    h.draw();
+    const hp = crew.hp;
+    crew.hp -= 5;
+    const before = sim.serialize(h.state);
+    h.draw();
+    assert.equal(h.renderer.view.gore.length, 4);
+    const spark = h.rectangles.find((r) => r.color === '#fff3a0' && r.width === 7);
+    assert.ok(spark);
+    assert.notEqual(spark.movedX, spark.x * (process.env.DESKTOP_DETAIL ? 4 : 1));
+    assert.equal(sim.serialize(h.state), before);
+    h.draw();
+    assert.equal(h.renderer.view.gore.length, 4, 'paused redraw must not add blood');
+    crew.hp = hp;
+    h.draw(0.35);
+    assert.ok(!h.rectangles.some((r) => r.color === '#fff3a0' && r.width === 7));
+    assert.equal(h.renderer.view.gore.length, 4, 'healing must not add blood');
+    h.state.crew = [{ ...crew, hp: hp - 20 }];
+    h.draw();
+    assert.equal(h.renderer.view.gore.length, 4, 'a newly loaded actor must not be treated as hit');
+  } finally { h.close(); }
+});
+
+test('hit reactions cover visitors, responders, allies, aliens and bosses at every effects quality', () => {
+  for (const quality of [0, 1, 2]) {
+    const h = harness();
+    try {
+      h.renderer.setQuality(quality);
+      const person = sim.spawnPerson(h.state, 2, 0, 'regular');
+      Object.assign(person, { floor: 2, x: 200, state: 'waiting', hp: 100 });
+      const responder = { id: 501, kind: 'police', floor: 2, x: 200, hp: 100, phase: 'work', state: 'idle' };
+      h.state.responders = [responder];
+      const alien = { id: 502, type: 'doodlosaur', floor: 2, x: 200, hp: 100, state: 'active', mode: 'party' };
+      h.state.invasion.aliens = [alien];
+      const vale = { id: 503, floor: 2, x: 200, face: 1, hp: 200, duckT: 0, rollT: 0, stairsT: 0, rockets: [] };
+      h.state.vale = vale;
+      const boss = sim.addIncident(h.state, 'slimey', 2, 200, { age: 20, mode: 'roaming', face: 1 });
+      const member = { id: 504, rank: 'captain', state: 'active', floor: 2, x: 200, face: 1, hp: 100, maxHp: 100 };
+      h.state.invasion.patrol = { phase: 'hunt', t: 20, members: [member] };
+      const bastard = sim.addIncident(h.state, 'bastard', 2, 200, {
+        hp: 250, face: 1, bastard: { ...config.BASTARD_WAVE.secondMembers[0], wave: 2, index: 0,
+          phase: 'floorWait', roamX: 200, stairsT: 0, toilet: null },
+      });
+      for (const actor of [person, responder, alien, vale, boss, member, bastard]) {
+        h.draw(0.35);
+        h.renderer.view.gore.length = 0;
+        actor.hp -= 1;
+        h.draw();
+        assert.ok(h.rectangles.some((r) => r.color === '#fff3a0' && r.width === 7), `no flinch for ${actor.type || actor.kind || 'Marcus'}`);
+        assert.equal(h.renderer.view.gore.length, quality === 0 ? 0 : quality === 1 ? 2 : 4);
+        if (quality > 0) assert.ok(h.renderer.view.gore.every((p) => p.c === (actor === alien || actor === boss ? '#38bb83' : '#d50000')));
+      }
+    } finally { h.close(); }
+  }
+});
+
+test('Patrol and enemy firearms retain a visible hand connection in both directions', () => {
+  const h = harness();
+  try {
+    const member = { id: 504, rank: 'captain', state: 'active', floor: 2, x: 200, face: 1, hp: 100, maxHp: 100 };
+    h.state.invasion.patrol = { phase: 'hunt', t: 20, members: [member] };
+    const bastard = sim.addIncident(h.state, 'bastard', 2, 250, {
+      hp: 250, face: 1, bastard: { ...config.BASTARD_WAVE.secondMembers[0], wave: 2, index: 0,
+        phase: 'floorWait', roamX: 250, stairsT: 0, toilet: null },
+    });
+    for (const face of [-1, 1]) for (const recoil of [0, 0.12]) {
+      member.face = bastard.face = face;
+      member.recoil = recoil;
+      h.draw();
+      const x = 200 - Math.round(face * (recoil ? 1.5 : 0));
+      const reach = recoil ? 2 : 4;
+      assert.ok(h.rectangles.some((r) => r.color === '#e8b894' && r.width === 2 &&
+        r.x === x + face * reach - 1 && r.y === h.renderer.feetY(2) - 5));
+      assert.ok(h.rectangles.some((r) => r.color === '#f1c27d' && r.width === 2 &&
+        r.x === 250 + face * 6 - 1 && r.y === h.renderer.feetY(2) - 9));
+    }
   } finally { h.close(); }
 });

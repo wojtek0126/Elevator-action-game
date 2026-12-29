@@ -457,7 +457,7 @@ test('Vale rolls reduce grenade damage by 80% for six stamina and rockets deal 1
   assert.equal(sim.buyUpgrade(s, 'valeRolls').ok, true);
   assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
   const m = s.vale;
-  Object.assign(m, { floor: boss.floor, x: boss.x - 20 });
+  Object.assign(m, { floor: boss.floor, x: boss.x - 20, fireT: 100 });
   s.slimeyGrenades.push({ id: s.nextId++, floor: m.floor, x: m.x, remaining: 0.05 });
   tick(s, 0.05);
   assert.equal(m.hp, 194);
@@ -473,6 +473,61 @@ test('Vale rolls reduce grenade damage by 80% for six stamina and rockets deal 1
   tick(loaded, 0.65);
   assert.equal(boss.hp, hp - 100);
   assert.equal(sim.serialize(s), sim.serialize(loaded));
+});
+
+test('Marcus handgun flight keeps origin and height across saves and damages only on impact', () => {
+  const { s, boss, manager } = setup();
+  Object.assign(boss, { mode: 'eating', laserT: 100, grenadeT: 12 });
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 40, duckT: 0.3 });
+  sim.step(s, 0, quiet);
+  const hp = boss.hp;
+  const shot = { ...s.valeShots[0] };
+  assert.equal(shot.ox, boss.x - 40);
+  assert.equal(shot.yOff, 5);
+  assert.equal(shot.remaining, 0.18);
+  assert.equal(boss.hp, hp);
+  s.valeShots[0].hit = true;
+  s.valeShots[0].x = boss.x;
+  const loaded = sim.deserialize(sim.serialize(s));
+  assert.deepEqual(loaded.valeShots, s.valeShots);
+  s.vale = loaded.vale = null;
+  tick(s, 0.1);
+  tick(loaded, 0.1);
+  assert.equal(boss.hp, hp);
+  tick(s, 0.1);
+  tick(loaded, 0.1);
+  assert.equal(boss.hp, hp - config.TUNING.patrolDamage);
+  assert.equal(s.valeShots.length, 0);
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+  const legacy = JSON.parse(sim.serialize(s));
+  delete legacy.valeShots;
+  assert.deepEqual(sim.deserialize(JSON.stringify(legacy)).valeShots, []);
+  legacy.valeShots = [{ ...shot, yOff: 99 }];
+  assert.throws(() => sim.deserialize(JSON.stringify(legacy)));
+});
+
+test('Marcus handgun misses and moved targets take no damage, and old beams expire while disengaging', () => {
+  const { s, boss, manager } = setup();
+  Object.assign(boss, { mode: 'eating', laserT: 100, grenadeT: 12 });
+  assert.equal(sim.callMarcusVale(s, manager.id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x - 40, fireT: 100,
+    beam: { floor: boss.floor, ox: boss.x - 40, x: boss.x, t: 0.18 } });
+  const hp = boss.hp;
+  s.valeShots = [{ floor: boss.floor, x: boss.x, ox: boss.x - 40, target: boss.id,
+    remaining: 0.1, yOff: 7, hit: false }];
+  tick(s, 0.1);
+  assert.equal(boss.hp, hp);
+  s.valeShots.push({ floor: boss.floor, x: boss.x - 20, ox: boss.x - 40, target: boss.id,
+    remaining: 0.1, yOff: 7, hit: true });
+  tick(s, 0.1);
+  assert.equal(boss.hp, hp);
+  const loaded = sim.deserialize(sim.serialize(s));
+  loaded.vale.beam.t = 0.18;
+  loaded.incidents = loaded.incidents.filter((inc) => inc.id !== boss.id);
+  tick(loaded, 0.2);
+  assert.equal(loaded.vale.phase, 'hiding');
+  assert.equal(loaded.vale.beam.t, 0);
 });
 
 test('Marcus throws grenades only on player order and preserves the fuse across saves', () => {

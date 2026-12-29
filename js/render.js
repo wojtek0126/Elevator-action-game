@@ -17,6 +17,11 @@
   const canteenSeated = (actor) => actor.floor !== C.CANTEEN.floor || !!actor.canteenSeat &&
     actor.canteenSeat.seat !== null && actor.x === actor.canteenSeat.seat;
 
+  function drawWeaponHand(ctx, x, y, face, reach, skin, sleeve) {
+    px(ctx, Math.min(x + face, x + face * reach), y + 1, reach, 2, sleeve);
+    px(ctx, x + face * reach - 1, y + 1, 2, 2, skin);
+  }
+
   function corridorSpin(ctx, x, y, angle, width, top, bottom, hop = 0) {
     const height = bottom - top;
     const half = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height) / 2;
@@ -1723,6 +1728,59 @@
 
     const view = { cx: C.WORLD_W / 2, cy: feetY(0) - 60, zoom: 3, selected: null, hover: null, floats: [], shake: 0, gore: [], splats: [], gorePop: [], alienExplosions: [], animalCatches: [], crossovers: [], scuffles: [], slaps: [] };
     let quality = 2;
+    let hitState = null;
+    let previousHealth = new Map();
+    const hits = new Map();
+
+    function updateHitReactions(s, dt) {
+      if (hitState !== s) {
+        hitState = s;
+        previousHealth.clear();
+        hits.clear();
+      }
+      for (const [id, hit] of hits) {
+        hit.age += dt;
+        if (hit.age >= 0.3) hits.delete(id);
+      }
+      const actors = new Set([...s.people, ...s.crew, ...s.responders, ...s.incidents, ...s.cryingChildren,
+        ...(s.construction?.builders || []),
+        ...(s.invasion?.aliens || []), ...(s.invasion?.patrol?.members || []),
+        ...(s.invasion?.police?.officers || []), ...(s.vale ? [s.vale] : [])]);
+      const next = new Map();
+      for (const actor of new Set([...actors, ...previousHealth.keys()])) {
+        const down = ['down', 'knockedOut', 'ko', 'dead'].includes(actor.state) ||
+          actor.knockoutT > 0 || actor.slimeyKnockoutT > 0 || actor.bastard?.blastDownT > 0 || actor.bastard?.downT > 0;
+        const old = previousHealth.get(actor);
+        if (old && (Number.isFinite(actor.hp) && actor.hp < old.hp || down && !old.down) &&
+            !(hits.get(actor.id ?? actor)?.age < 0.12)) {
+          const dir = -(actor.face || 1);
+          const color = (s.invasion?.aliens || []).includes(actor) || actor.type === 'slimey' ? '#38bb83' :
+            actor.type === 'ghost' || actor.type === 'shadow' ? '#a7f9ff' : '#d50000';
+          hits.set(actor.id ?? actor, { age: 0, dir });
+          if (quality > 0) for (let i = 0; i < (quality === 1 ? 2 : 4); i++) {
+            view.gore.push({ x: actor.x, y: feetY(actor.floor) - 8,
+              vx: dir * (8 + i * 5), vy: -12 - i * 4, c: color, s: 1, age: 0 });
+          }
+        }
+        if (actors.has(actor)) next.set(actor, { hp: actor.hp, down });
+      }
+      previousHealth = next;
+    }
+
+    function drawHitActor(g, actor, draw) {
+      const hit = hits.get(actor.id ?? actor) || hits.get(actor.personVictim) || hits.get(actor.crewVictim);
+      if (!hit) return draw();
+      g.save();
+      g.translate(hit.dir * Math.sin((0.08 + hit.age / 0.3 * 0.92) * Math.PI) * 2, 0);
+      const result = draw();
+      if (hit.age < 0.15) {
+        const y = feetY(actor.floor) - 8;
+        px(g, actor.x - 3, y, 7, 1, '#fff3a0');
+        px(g, actor.x, y - 2, 1, 5, '#fff3a0');
+      }
+      g.restore();
+      return result;
+    }
 
     function setQuality(value) {
       if (value === quality) return;
@@ -2079,6 +2137,7 @@
     }
 
     function draw(s, t, dt) {
+      updateHitReactions(s, dt);
       for (let i = returnedPoo.length - 1; i >= 0; i--) {
         returnedPoo[i].age += dt;
         if (returnedPoo[i].age >= 0.6) returnedPoo.splice(i, 1);
@@ -2521,7 +2580,8 @@
           w.save();
           w.translate(Math.floor(t * 9) % 2 ? 1 : -1, 0);
         }
-        drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim, () => drawIncidentGround(w, s, inc, t));
+        drawSlip(w, inc.x, feetY(inc.floor), inc.slipAnim, () =>
+          drawHitActor(w, inc, () => drawIncidentGround(w, s, inc, t)));
         if (s.towerEncounter && inc.type === 'towerEngineer' &&
             s.towerEncounter.elapsed >= (s.towerEncounter.timeline === 2 ? 37 : 32) && s.towerEncounter.elapsed < 42) {
           drawScuffle(w, inc.x + 10, feetY(inc.floor), t);
@@ -2625,17 +2685,17 @@
           const sob = Math.floor(t * 5 + i) % 2;
           if (children.state === 'knockedOut') {
             const age = T.danielKnockoutSeconds - children.knockoutT;
-            drawFalling(w, x, y, age, () => {
+            drawHitActor(w, children, () => drawFalling(w, x, y, age, () => {
               drawChild(w, 0, 0, i, { stains: children.childStains?.[i] });
             }, () => {
               drawChild(w, x, y, i, { lying: true, stains: children.childStains?.[i] });
-            });
+            }));
             drawKnockoutImpact(w, x, y, age);
             drawKnockoutStars(w, x, y, t);
             continue;
           }
           const run = children.state === 'chasing' ? Math.floor(t * 10 + i) % 2 : 0;
-          drawSlip(w, x, y, children.slipAnim, () => {
+          drawSlip(w, x, y, children.slipAnim, () => drawHitActor(w, children, () => {
             drawChild(w, x, y, i, { run, stairs: !!children.stairsDir, profile: children.state === 'chasing',
               face: children.face || 1, stains: children.childStains?.[i] });
             if (fighting) {
@@ -2652,7 +2712,7 @@
             px(w, x - 3, y - 6 + sob, 1, 2, '#79dfff');
             px(w, x + 3, y - 6 + sob, 1, 2, '#79dfff');
             text(w, sob ? 'WAA!' : 'SOB!', x - 7, y - 18, '#8edfff');
-          });
+          }));
         }
         if (children.state === 'scuffling') drawScuffle(w, children.x, feetY(children.floor), t);
       }
@@ -2704,7 +2764,7 @@
           drawBodilyPose(w, p.x, feetY(pf), (p.bodilyT > 0 || vomiting) && p.state !== 'knockedOut',
             () => {
               const recoil = reactionOffset('person', p.id);
-              drawPerson(w, recoil ? { ...p, x: p.x + recoil } : p, feetY(pf), t, harasser);
+              drawHitActor(w, p, () => drawPerson(w, recoil ? { ...p, x: p.x + recoil } : p, feetY(pf), t, harasser));
               drawStains(w, p.x, feetY(pf), p.stains, !!C.PERSON_KINDS[p.kind]?.animal, p.state === 'knockedOut');
               drawGhostAfflictions(w, p, p.x, feetY(pf), t);
             }));
@@ -2751,7 +2811,7 @@
         if (p.frozenBy) text(w, '!!', p.x - 3, feetY(p.floor) - 24, '#80deea');
       }
       // responders
-      s.responders.forEach((r) => drawResponder(w, s, r, t));
+      s.responders.forEach((r) => drawHitActor(w, r, () => drawResponder(w, s, r, t)));
       const construction = s.construction;
       if (construction && construction.phase !== 'done') {
         const e = s.elevators.find((lift) => lift.id === construction.elev);
@@ -2777,10 +2837,10 @@
         }
         construction.builders.forEach((builder, i) => {
           const y = feetY(builder.floor);
-          drawHuman(w, builder.x, y, [i, 1, 3], 'm', { time: t, seed: builder.id,
+          drawHitActor(w, builder, () => drawHuman(w, builder.x, y, [i, 1, 3], 'm', { time: t, seed: builder.id,
             shirt: '#e47e24', pants: '#475564', cap: '#f3cf42',
             walk: construction.phase === 'arriving' ? t * 10 : 0,
-            working: construction.phase === 'working' && builder.hp > 0, lying: builder.hp <= 0 });
+            working: construction.phase === 'working' && builder.hp > 0, lying: builder.hp <= 0 }));
           if (builder.hp < 100) bar(w, builder.x - 6, y - 20, 12, builder.hp / 100, healthColor(builder.hp / 100));
         });
       }
@@ -2796,7 +2856,7 @@
         const recoil = reactionOffset('crew', c.id);
         const operatingWaste = s.waste.phase === 'disembarking' && !s.waste.operatorMissing && c.id === s.waste.exitCrew;
         const drawing = operatingWaste ? { ...c, state: s.waste.progress > 0 ? 'idle' : 'walk' } : c;
-        drawCrew(w, recoil ? { ...drawing, x: c.x + recoil } : drawing, y, t, injury ? injury.age : undefined);
+        drawHitActor(w, c, () => drawCrew(w, recoil ? { ...drawing, x: c.x + recoil } : drawing, y, t, injury ? injury.age : undefined));
         if (c.fireRefusalT > 0) alienBubble(w, c.x, y - 28, KOE.locale?.t(c.fireRefusal) || c.fireRefusal, '#a32e32');
         if (operatingWaste && s.waste.progress > 0) {
           px(w, c.x + 3, y - 10, 4, 2, '#d6aa83');
@@ -3843,6 +3903,7 @@
           for (let i = 0; i < 3; i++) px(g, Math.min(gx + f * 3, gx + f * 10), y - 8 + i * 2, 7, 1, '#666d72');
           px(g, gx + f * 8 - (f < 0 ? 1 : 0), y - 8, 2, 5, '#242930');
         }
+        drawWeaponHand(g, x, y - 6, f, Math.max(2, 4 + b - recoil), face, suit);
       }
       if (m.recoil > 0 && !(m.coverEarsT > 0)) {
         // flash and smoke at the barrel tip
@@ -3933,7 +3994,16 @@
       if (amb.quote) alienBubble(g, x, y - 43, amb.quote, '#286475');
     }
 
+    function drawValeBullet(g, shot, remaining) {
+      const dir = Math.sign(shot.x - shot.ox) || 1;
+      const muzzle = shot.ox + dir * Math.min(8, Math.abs(shot.x - shot.ox));
+      const progress = Math.max(0, Math.min(1, 1 - remaining / 0.18));
+      const bulletX = muzzle + (shot.x - muzzle) * progress;
+      px(g, bulletX - (dir < 0 ? 2 : 0), feetY(shot.floor) - (shot.yOff ?? 7), 2, 1, '#ffe27a');
+    }
+
     function drawSlimeyEncounter(g, s, t) {
+      for (const shot of s.valeShots || []) drawValeBullet(g, shot, shot.remaining);
       for (const shot of s.bastardShots || []) {
         const progress = 1 - shot.remaining / 0.2;
         const x = shot.ox + (shot.x - shot.ox) * progress;
@@ -3985,25 +4055,33 @@
       const m = s.vale;
       if (m && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {
         const y = feetY(m.floor), x = m.x;
-        g.save();
-        if (m.rollT > 0) {
-          corridorSpin(g, x, y, (m.face || 1) * (1 - m.rollT / 0.6) * Math.PI * 2, 28, -16, 1);
-        }
-        const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
-          shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
-          face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
-          sitting: m.duckT > 0,
+        const headY = drawHitActor(g, m, () => {
+          g.save();
+          if (m.rollT > 0) {
+            corridorSpin(g, x, y, (m.face || 1) * (1 - m.rollT / 0.6) * Math.PI * 2, 28, -16, 1);
+          }
+          const head = drawHuman(g, x, y, [0, 0, 0], 'm', {
+            shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
+            face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
+            sitting: m.duckT > 0,
+          });
+          const face = m.face || 1;
+          const gunLength = s.upgrades.valeRocket ? 9 : 5;
+          const gunY = y - 8 + (m.duckT > 0 ? 2 : 0);
+          const gunX = x + (face > 0 ? 3 : -3 - gunLength);
+          px(g, gunX, gunY, gunLength, s.upgrades.valeRocket ? 4 : 2, '#384341');
+          drawWeaponHand(g, Math.round(x), gunY, face, 4, SKIN[0], '#245475');
+          g.restore();
+          return head;
         });
-        const gunLength = s.upgrades.valeRocket ? 9 : 6;
-        const gunX = s.upgrades.valeRocket ? x + (m.face > 0 ? 4 : -4 - gunLength) : x + m.face * 4 - 3;
-        px(g, gunX, y - 8 + (m.duckT > 0 ? 2 : 0), gunLength, s.upgrades.valeRocket ? 4 : 2, '#384341');
-        g.restore();
         bar(g, x - 7, headY - 7, 14, m.hp / 200, '#66bb6a');
-        if (m.beam?.t > 0) px(g, Math.min(x, m.beam.x), y - 7, Math.abs(m.beam.x - x), 1, '#ffe27a');
+        if (m.beam?.t > 0) {
+          drawValeBullet(g, { ...m.beam, ox: m.beam.ox ?? x }, m.beam.t);
+        }
         for (const rocket of m.rockets) {
           const progress = 1 - rocket.remaining / 0.6;
           const dir = Math.sign(rocket.x - rocket.fromX) || 1;
-          const muzzle = rocket.fromX + dir * Math.min(13, Math.abs(rocket.x - rocket.fromX));
+          const muzzle = rocket.fromX + dir * Math.min(12, Math.abs(rocket.x - rocket.fromX));
           const rx = muzzle + (rocket.x - muzzle) * progress;
           const ry = feetY(rocket.floor) - 6;
           px(g, rx + (dir < 0 ? -4 : 0), ry - 1, 4, 2, '#78806b');
@@ -4035,8 +4113,13 @@
         for (const o of pol.officers) {
           if (o.hp <= 0 || o.lift?.phase === 'riding') continue;
           const y = feetY(o.floor);
-          const headY = drawHuman(g, o.x, y, [0, 0, 0], 'm', { shirt: '#2b4a8a', pants: '#1b2a4a', cap: '#1b2a4a', time: t, seed: o.id, walk: Math.floor(t * 10) });
-          px(g, o.x + (o.face || 1) * 3, y - 6, 4, 1, '#222');
+          const headY = drawHitActor(g, o, () => {
+            const head = drawHuman(g, o.x, y, [0, 0, 0], 'm', { shirt: '#2b4a8a', pants: '#1b2a4a', cap: '#1b2a4a', time: t, seed: o.id, walk: Math.floor(t * 10) });
+            const face = o.face || 1;
+            px(g, o.x + (face > 0 ? 3 : -7), y - 6, 4, 1, '#222');
+            drawWeaponHand(g, Math.round(o.x), y - 6, face, 4, SKIN[0], '#2b4a8a');
+            return head;
+          });
           bar(g, o.x - 5, headY - 6, 10, o.hp / 50, healthColor(o.hp / 50));
           if (o.beam && o.beam.floor === o.floor) px(g, Math.min(o.x, o.beam.x), y - 5, Math.abs(o.beam.x - o.x), 1, '#ffd740');
         }
@@ -4116,7 +4199,7 @@
           continue;
         }
         if (a.mode === 'drop' && a.dropT > 1 || a.showerVisit?.phase === 'washing' && a.state === 'active' && !a.heldBy) continue;
-        drawAlien(g, a, t, s);
+        drawHitActor(g, a, () => drawAlien(g, a, t, s));
         if (a.burning) {
           drawBurningPerson(g, a.x, feetY(a.floor), t);
           if (a.hp > 0 && !a.burnInjury) drawPanicArms(g, a.x, feetY(a.floor), t, a.id);
@@ -4134,7 +4217,7 @@
       if (p) {
         for (const m of p.members) {
           if (p.phase === 'landing' || m.aboard || m.lift?.phase === 'riding') continue;
-          drawPatrolMember(g, s, m, t);
+          drawHitActor(g, m, () => drawPatrolMember(g, s, m, t));
           if (m.sayT > 0 && m.say) alienBubble(g, m.x, feetY(m.floor) - 30, patrolLine(m.say), m.rank === 'captain' ? '#1b5e20' : '#33691e');
         }
         for (const m of p.members) {
@@ -4483,6 +4566,7 @@
           px(g, gx, gy, length, inc.bastard.weapon === 'rocket' || inc.bastard.weapon === 'grenadier' ? 4 : 2,
             inc.bastard.weapon === 'rocket' ? '#4c5a35' : '#20232b');
           px(g, face > 0 ? gx + length - 2 : gx, gy - 1, 2, 1, '#75808a');
+          drawWeaponHand(g, Math.round(x), gy, face, 6, SKIN[0], inc.stains?.poo ? '#795239' : colors[0]);
         }
         if (inc.stains?.poo) {
           px(g, x - 5, y - 5, 2, 2, '#68442d');

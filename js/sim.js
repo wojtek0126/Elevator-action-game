@@ -1055,6 +1055,7 @@
       valeCallDay: 0,
       vale: null,
       valeGrenades: [],
+      valeShots: [],
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -13378,6 +13379,7 @@
     }
     s.vale = null;
     s.valeGrenades = [];
+    s.valeShots = [];
     s.bastardShots = [];
     if (s.day % 3 === 0) unlockAchievement(s, 'shift:' + s.day);
     if (s.responders.some((r) => r.kind === 'buildingrepair' && r.phase === 'work' && r.work >= 4 - 1e-7)) {
@@ -17248,6 +17250,7 @@
     m.rollT = Math.max(0, m.rollT - dt);
     m.rocketT = Math.max(0, m.rocketT - dt);
     m.grenadeT = Math.max(0, m.grenadeT - dt);
+    if (m.beam) m.beam.t = Math.max(0, m.beam.t - dt);
     for (const rocket of m.rockets.slice()) {
       rocket.remaining -= dt;
       if (rocket.remaining > 1e-7) continue;
@@ -17306,25 +17309,37 @@
       while (m.fireT <= 0) {
         m.fireT += T.patrolFireInterval;
         const hit = rnd(s) < T.patrolHitChance;
-        m.beam = { floor: enemy.floor, x: enemy.x + (hit ? 0 : 20), ox: m.x, t: 0.18 };
-        if (!hit) continue;
-        if (enemy === boss) damageSlimey(s, enemy, T.patrolDamage);
-        else if (enemy.type === 'bastard') {
-          enemy.hp = Math.max(0, enemy.hp - T.patrolDamage);
-          enemy.hurt = 0.35;
-          if (!enemy.hp) killBastard(s, enemy, 'was shot by Marcus Vale');
-        }
-        else {
-          enemy.hp = Math.max(0, enemy.hp - T.patrolDamage);
-          if (!enemy.hp) killAlien(s, enemy, 'was shot by Marcus Vale', null, 'patrolGun');
-        }
-        if (enemy.hp <= 0) break;
+        s.valeShots.push({ floor: enemy.floor, x: enemy.x + (hit ? 0 : 20), ox: m.x,
+          remaining: 0.18, yOff: m.duckT > 0 ? 5 : 7, target: enemy.id, hit });
       }
     }
-    if (m.beam) m.beam.t = Math.max(0, m.beam.t - dt);
+  }
+
+  function updateValeShots(s, dt) {
+    for (const shot of s.valeShots.slice()) {
+      shot.remaining -= dt;
+      if (shot.remaining > 1e-7) continue;
+      s.valeShots.splice(s.valeShots.indexOf(shot), 1);
+      if (!shot.hit) continue;
+      const target = s.incidents.find((inc) => inc.id === shot.target &&
+        ['slimey', 'bastard'].includes(inc.type) && inc.hp > 0) ||
+        s.invasion?.aliens.find((a) => a.id === shot.target && a.state === 'active' && a.hp > 0);
+      if (!target || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
+          Math.abs(target.x - shot.x) > 8) continue;
+      if (target.type === 'slimey') damageSlimey(s, target, T.patrolDamage);
+      else {
+        target.hp = Math.max(0, target.hp - T.patrolDamage);
+        target.hurt = 0.35;
+        if (!target.hp) {
+          if (target.type === 'bastard') killBastard(s, target, 'was shot by Marcus Vale');
+          else killAlien(s, target, 'was shot by Marcus Vale', null, 'patrolGun');
+        }
+      }
+    }
   }
 
   function updateSlimey(s, dt, opts) {
+    updateValeShots(s, dt);
     for (const grenade of s.valeGrenades.slice()) {
       grenade.remaining -= dt;
       if (grenade.remaining > 1e-7) continue;
@@ -18519,6 +18534,7 @@
       s.valeCallDay ??= 0;
       s.vale ??= null;
       s.valeGrenades ??= [];
+      s.valeShots ??= [];
       s.bastardWave ??= null;
       s.bastardShots ??= [];
       if (s.bastardWave && s.bastardWave.num === undefined) {
@@ -18534,6 +18550,11 @@
         timer(s.vale.hp, 200) && timer(s.vale.stamina, 200) &&
         timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
         Number.isFinite(s.vale.fireT) && timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
+        (s.vale.beam == null || object(s.vale.beam) &&
+          Number.isInteger(s.vale.beam.floor) && s.vale.beam.floor >= 0 && s.vale.beam.floor < C.FLOORS &&
+          Number.isFinite(s.vale.beam.x) && timer(s.vale.beam.t, 0.18) &&
+          (s.vale.beam.ox === undefined || Number.isFinite(s.vale.beam.ox)) &&
+          (s.vale.beam.yOff === undefined || [5, 7].includes(s.vale.beam.yOff))) &&
         Array.isArray(s.vale.rockets) && s.vale.rockets.length <= 1 &&
         s.vale.rockets.every((r) => validPoint(r) && timer(r.remaining, 0.6) && r.remaining > 0 &&
           Number.isInteger(r.target) && r.target > 0 && r.target < s.nextId && Number.isFinite(r.fromX));
@@ -18553,6 +18574,11 @@
               g.damage <= slimeyDamage({ tier: 4 }, T.slimeyGrenadeDamage))) ||
           s.slimeyDefeated && !s.slimeyTriggered ||
           s.vale !== null && (!s.valeUnlocked || s.valeCallDay !== s.day) ||
+          !Array.isArray(s.valeShots) || !s.valeShots.every((shot) => object(shot) &&
+            Number.isInteger(shot.floor) && shot.floor >= 0 && shot.floor < C.FLOORS &&
+            Number.isFinite(shot.x) && Number.isFinite(shot.ox) &&
+            timer(shot.remaining, 0.18) && shot.remaining > 0 && [5, 7].includes(shot.yOff) &&
+            typeof shot.hit === 'boolean' && Number.isInteger(shot.target) && shot.target > 0 && shot.target < s.nextId) ||
           Array.isArray(s.incidents) && (s.incidents.filter((i) => i?.type === 'slimey').length > 3 ||
             s.incidents.some((i) => i?.type === 'slimey' && (!s.slimeyTriggered ||
               (i.tier !== undefined && (!Number.isInteger(i.tier) || i.tier < 1 || i.tier > 4)) ||
