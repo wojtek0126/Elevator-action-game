@@ -66,6 +66,36 @@ ragdoll. Add bounded collision-aware simulation state and visible poses;
 save/load and deterministic tests must cover launch, ceiling bounce and landing.
 These changes are not implemented yet.
 
+## Door Combat improvement: approved, not implemented
+
+The owner requested **Door Combat**, priced at $1,000, for individual Star
+Patrol members and Marcus. A selected member can be ordered to take cover
+behind a room door or in a WC, opening the door and hiding in a movie-style
+pose. While in cover they cannot be shot and can use their handguns to attack.
+The owner confirmed that enemies may also sometimes hide in doors or WCs,
+including aliens and bosses where physically possible.
+
+Grenades can roll into an occupied room. The occupant has one chance to throw
+the grenade back before it explodes: 50% for Patrol/Marcus, 5% for enemies.
+If the return fails, the grenade explodes inside, ejects and knocks out the
+occupant, and applies the usual explosive damage. Enemies ejected from a WC
+are covered in poo. Slimey's goo bomb can also explode in the room and eject
+the occupant into KO with a goo blast. Preserve other blast victims and
+existing friendly-fire rules.
+
+Implementation must span simulation, saved orders/cover/room occupancy and
+in-flight grenade state, rendering and animations, mouse/touch controls, Polish
+text, and both web and desktop. Marcus's selectable roster and orders are
+currently absent, so those need to be implemented rather than pretending his
+autonomous AI already supports this. Cover must not bypass Voss boss finishing,
+lock hostage/toilet or alien scripted states, permit damage through gunfire,
+or let actors be trapped permanently. Roll each return chance once per grenade;
+round-trip saves before and after the roll, with normal pause behavior. Test
+both sides, both room types, successful and failed returns, goo bombs, multiple
+occupants/nearby blast victims, interrupted travel, destroyed/missing targets,
+and old saves. Do not enable or advertise the improvement until the complete
+behavior is available and validated.
+
 ## Endless Night: issues and proposed solutions
 
 | Issue | Solution and acceptance |
