@@ -49,6 +49,21 @@ function alien(overrides = {}) {
   return { id: 1, type: 'doodlosaur', x: 200, floor: 2, face: 1, state: 'active', mode: 'party', ...overrides };
 }
 
+test('Marcus ducks without his feet dropping below the floor', () => {
+  const h = harness();
+  try {
+    h.state.vale = { id: 500, floor: 2, x: 200, face: 1, hp: 200, duckT: 0, rollT: 0, stairsT: 0, rockets: [] };
+    const floor = h.renderer.feetY(2);
+    const pants = () => h.draw().filter((r) => r.color === '#25384d' && r.x >= 190 && r.x <= 210);
+    const standing = pants();
+    h.state.vale.duckT = 0.3;
+    const ducking = pants();
+    assert.ok(standing.length && ducking.length);
+    assert.ok(ducking.every((r) => r.y + r.height <= floor));
+    assert.ok(Math.min(...ducking.map((r) => r.y)) > Math.min(...standing.map((r) => r.y)));
+  } finally { h.close(); }
+});
+
 test('Bastards display moving, idle and hurt poses and short flying bullets', () => {
   const h = harness();
   try {

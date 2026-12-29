@@ -3967,11 +3967,12 @@
           g.rotate((1 - m.rollT / 0.6) * Math.PI * 2);
           g.translate(-x, -(y - 5));
         }
-        const headY = drawHuman(g, x, y + (m.duckT > 0 ? 4 : 0), [0, 0, 0], 'm', {
+        const headY = drawHuman(g, x, y, [0, 0, 0], 'm', {
           shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
           face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
+          sitting: m.duckT > 0,
         });
-        px(g, x + m.face * 4 - 3, y - 8, s.upgrades.valeRocket ? 12 : 6, s.upgrades.valeRocket ? 4 : 2, '#384341');
+        px(g, x + m.face * 4 - 3, y - 8 + (m.duckT > 0 ? 2 : 0), s.upgrades.valeRocket ? 12 : 6, s.upgrades.valeRocket ? 4 : 2, '#384341');
         g.restore();
         bar(g, x - 7, headY - 7, 14, m.hp / 200, '#66bb6a');
         if (m.beam?.t > 0) px(g, Math.min(x, m.beam.x), y - 7, Math.abs(m.beam.x - x), 1, '#ffe27a');
