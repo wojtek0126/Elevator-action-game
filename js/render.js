@@ -4395,8 +4395,15 @@
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.type === 'bastard') {
+        const look = KOE.sim.bastardLook(inc);
         const colors = inc.bastard.wave === 2 ?
-          [inc.bastard.weapon === 'shotgun' ? '#285fa5' : '#9d2533', '#263449', '#28201d'] : [
+          [inc.bastard.weapon === 'shotgun' ? '#285fa5' : '#9d2533', '#263449', '#28201d'] : {
+            white: ['#e5e3d6', '#bdbbae', '#d9c48a'],
+            red: ['#9d2533', '#263449', '#28201d'],
+            dietrich: ['#e5e3d6', '#8d8b82', '#e8d9a0'],
+            papa: ['#3a3a44', '#202027', '#d8d8d8'],
+            helmut: ['#59633f', '#343b29', '#e8d9a0'],
+          }[look] || [
           ['#673b68', '#34263a', '#d2a37d'],
           ['#483552', '#20242d', '#a9795c'],
           ['#69735a', '#283630', '#d5a77e'],
@@ -4416,7 +4423,7 @@
           y -= Math.round(Math.min(1, inc.bastard.stairsT / T.stairsSecondsPerFloor) * FH);
           x = 8;
         }
-        const down = inc.bastard.blastDownT > 0;
+        const down = inc.bastard.blastDownT > 0 || inc.bastard.downT > 0;
         const moving = !down && (friendlyStairs || inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
           inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase === 'travel' ||
           inc.bastard.toilet?.phase === 'return' ||
@@ -4429,14 +4436,25 @@
           face: inc.face, profile: moving || inc.beam?.t > 0,
           stairs: !!friendlyStairs || inc.bastard.phase === 'stairs' && inc.bastard.friendlyStairsT === undefined,
           walk: moving ? t * 18 + inc.id : 0,
-          big: inc.bastard.weapon === 'shotgun',
+          big: inc.bastard.weapon === 'shotgun' || ['dietrich', 'helmut', 'papa'].includes(look),
         });
+        if (!down && ['dietrich', 'helmut', 'papa'].includes(look)) {
+          px(g, x - 4, y - 12, 9, 5, '#4b515a');
+          px(g, x - 2, y - 11, 5, 1, '#9aa3ad');
+          if (look === 'helmut') {
+            px(g, x - 5, y - 23, 11, 3, '#4c5a35');
+            px(g, x - 3, y - 25, 7, 2, '#66753f');
+          } else if (look === 'papa') {
+            px(g, x - 3, y - 15, 7, 2, '#d8d8d8');
+          }
+        }
         const face = inc.face || 1;
-        const length = inc.bastard.weapon === 'machinegun' ? 10 : inc.bastard.weapon === 'shotgun' ? 8 : 5;
+        const length = { machinegun: 10, shotgun: 8, rocket: 13, grenadier: 8 }[inc.bastard.weapon] || 5;
         const gx = face > 0 ? x + 5 : x - 5 - length;
         const gy = y - 10;
         if (!down) {
-          px(g, gx, gy, length, 2, '#20232b');
+          px(g, gx, gy, length, inc.bastard.weapon === 'rocket' || inc.bastard.weapon === 'grenadier' ? 4 : 2,
+            inc.bastard.weapon === 'rocket' ? '#4c5a35' : '#20232b');
           px(g, face > 0 ? gx + length - 2 : gx, gy - 1, 2, 1, '#75808a');
         }
         if (inc.stains?.poo) {
@@ -4445,7 +4463,7 @@
         }
         if (inc.hurt > 0) px(g, x - 2, y - 10, 4, 3, '#ff6860');
         if (inc.bastard.toilet?.phase === 'use') text(g, 'WC', x - 4, y - 28, '#a5d6a7');
-        bar(g, x - 12, y - 25, 24, inc.hp / C.BASTARD_WAVE[inc.bastard.weapon].hp, '#e34b43');
+        bar(g, x - 12, y - 25, 24, inc.hp / KOE.sim.bastardMaxHp(inc), '#e34b43');
         g.restore();
         if (inc.beam?.t > 0) {
           const progress = Math.max(0, Math.min(1, 1 - inc.beam.t / 0.2));
@@ -4453,6 +4471,22 @@
           const direction = Math.sign(inc.beam.x - inc.beam.ox) || 1;
           px(g, bulletX - direction * 5, feetY(inc.beam.floor) - 9, 5, 1, '#cf9e4c');
           px(g, bulletX, feetY(inc.beam.floor) - 9, 2, 1, '#fff1ac');
+        }
+        if (s.incidents.find((item) => item.type === 'bastard') === inc) {
+          for (const shell of s.bastardWave?.shells || []) {
+            const p = Math.max(0, Math.min(1, 1 - shell.remaining / shell.total));
+            const sx = shell.ox + (shell.x - shell.ox) * (shell.kind === 'rocket' ? p : Math.min(1, p * 2));
+            const sy = feetY(shell.floor) - (shell.kind === 'rocket' ? 10 : 2 + Math.abs(Math.sin(p * Math.PI * 2)) * 14 * (1 - p));
+            if (shell.kind === 'rocket') {
+              const direction = Math.sign(shell.x - shell.ox) || 1;
+              px(g, sx - 3, sy - 1, 7, 3, '#cfd4d8');
+              px(g, sx + direction * 4, sy - 1, 2, 3, '#d9463c');
+              px(g, sx - direction * 7, sy, 4, 1, t * 20 % 2 < 1 ? '#ffb63d' : '#fff1ac');
+            } else {
+              px(g, sx - 2, sy - 2, 4, 4, '#4d6b3a');
+              if (t * 8 % 2 < 1) px(g, sx - 1, sy - 3, 2, 1, '#ff6a3d');
+            }
+          }
         }
         return;
       }
@@ -5175,7 +5209,7 @@
         const labelW = textW(inc.bastard.name);
         const labelX = x + labelW + 14 < C.WORLD_W ? x + 12 : Math.max(2, x - labelW - 12);
         text(g, inc.bastard.name, labelX, y - 1 + bob, '#ffcf7a');
-        bar(g, labelX, y + 7, Math.min(36, labelW), inc.hp / C.BASTARD_WAVE[inc.bastard.weapon].hp, '#e34b43');
+        bar(g, labelX, y + 7, Math.min(36, labelW), inc.hp / KOE.sim.bastardMaxHp(inc), '#e34b43');
         if (inc.bastard.sayT > 0 && inc.bastard.say) {
           alienBubble(g, x, feetY(inc.floor) - 36, KOE.locale ? KOE.locale.t(inc.bastard.say) : inc.bastard.say, '#6d2532');
         }

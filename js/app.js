@@ -1074,7 +1074,7 @@
         if (inc.type === 'slimey' && inc.tier > 1) detail += ' · ' + locale.t(['', '', 'Yellow', 'Red', 'Blue'][inc.tier]);
         if (inc.type === 'bastard') detail += ' · ' + locale.t(inc.bastard.weapon);
         detail += ' · HP: ' + (inc.type === 'slimey' ? Math.ceil(inc.hp) : inc.hp) + '/' + (inc.type === 'slimey' ? sim.slimeyMaxHp(inc) :
-          inc.type === 'bastard' ? C.BASTARD_WAVE[inc.bastard.weapon].hp :
+          inc.type === 'bastard' ? sim.bastardMaxHp(inc) :
             inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {

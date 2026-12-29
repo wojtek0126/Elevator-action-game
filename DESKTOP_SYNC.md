@@ -104,8 +104,9 @@ valve burst can remove him.
 arrival, floor and toilet behavior, combat/medical handling, visuals, UI support
 and save validation, with focused tests in `tests/bastard-wave.test.js`. Check
 the actual commit and Pages deployment before claiming it is deployed. The
-Shift 21 has an initial six-character encounter. Shifts 33 and 35 remain planned;
-normal play cannot yet produce the final encounter casualties. Do not mark the saga as
+Arrival, combat, showers and the clear rewards for shifts 33 and 35 are now
+implemented in the web game (see "Shifts 33 and 35" in `HANDOFF.md`); normal
+play can produce the final encounter casualties. Do not mark the saga as
 synced to desktop until its source revision and desktop port have been verified.
 
 The latest accepted Shift 13 concept supersedes the older conflicting
@@ -132,7 +133,7 @@ Shift 13 details:
   damage. Tier-2 ghosts use Slimey's animal-like appearance and goo attack.
   Occupants of a bursting toilet are ejected, soiled and knocked out for
   30 seconds; awake, soiled Bastards seek their colleagues and exchange fire.
-- Shift 33 remains planned: two machine-gunners, two shotgun users, one grenade
+- Shift 33: two machine-gunners, two shotgun users, one grenade
   user and Ditrich Voss (1,000 HP and visible armor). His rocket explodes on
   contact: 30% full damage, 10% half damage, otherwise 10% damage, with knockback
   and ragdolling. A full hit deals 35 HP, as confirmed by the user; Helmut uses
@@ -149,10 +150,9 @@ Shift 13 details:
   da choppa” and “go to da choppa”; they also visit toilets to sniff cocaine.
   Toilet-blown Bastards and bosses fire only one third as often with half their
   normal hit chance until washed, as confirmed by the user. This firing penalty
-  is implemented for existing Bastards; their shower visits are not yet
-  implemented. If every shower is busy, they loop around, begging and crying
+  is implemented for all Bastards. If every shower is busy, they loop around, begging and crying
   while fighting back. If a boss washes, the surviving second-stage group returns
-  to the roof. Shift 35 and its shower behavior are not yet implemented.
+  to the roof. Only bosses become the "poo yeti" and visit showers.
 - Local ghost balancing: toxic vomit deals 3 HP and leaves washable goo; the
   rat interval is 30 seconds; after 15 seconds Ditrich travels to a working WC
   and haunts it for 20 seconds. Those numbers were not specified in the recovery

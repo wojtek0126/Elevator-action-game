@@ -22,8 +22,8 @@ Previous conversations:
 | --- | --- |
 | Toilet Blow valve, Marcus grenades, Poo-tion splash | Deployed |
 | Bastard waves on shifts 13 and 21 | Deployed |
-| Shift 33 (Dietrich Voss) | Not implemented |
-| Shift 35 (Papa and Helmut Voss) | Not implemented |
+| Shift 33 (Dietrich Voss) | Implemented |
+| Shift 35 (Papa and Helmut Voss) | Implemented |
 | Endless Night finale | Not implemented; spec below |
 | Desktop port and installer | Not done for this work |
 
@@ -75,8 +75,19 @@ Base: `08e99f0`. Use `git log 08e99f0..main` for full diffs.
 
 ## Shifts 33 and 35
 
-All requirements and confirmed answers are in `DESKTOP_SYNC.md`, section
-"Vale–Voss saga recovery".
+Requirements are in `DESKTOP_SYNC.md`, section "Vale–Voss saga recovery".
+Tests: `tests/voss-waves.test.js`.
+
+- Shift 35 stage two starts as soon as stage one falls.
+- Downed bosses (0 HP) get up after 30 s with 1 HP unless finished from the
+  context menu: throw down the shaft, or Dump-a-poo/pee (trained staff).
+- Bosses visit the canteen after 5 in-game minutes; the manager can Poo-tion an
+  eating boss (+10,000 joy), then the toilet valve turns him into the poo yeti.
+- "Break the shower" is offered at any shower while a boss is alive.
+- Assumed values (not specified): grenade Bastard 250 HP and 25 damage; clear
+  rewards $/joy 5,000 (shift 33) and 10,000 (shift 35); Papa and Helmut leave
+  Ditrich-type ghosts; shift 33/35 white-suit and red ghosts are tier III.
+- Not implemented: police revolvers, staff knockouts, Hide-and-shoot training.
 
 ## Endless Night finale (owner's words, spelling kept)
 

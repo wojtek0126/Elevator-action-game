@@ -715,6 +715,48 @@
       { name: 'Red Uniform: Koval', weapon: 'machinegun', look: 'red' },
       { name: 'Red Uniform: Draz', weapon: 'machinegun', look: 'red' },
     ],
+    thirdDay: 33,
+    finalDay: 35,
+    grenadier: { hp: 250, damage: 25, fireInterval: 6, range: 130 },
+    rocket: { hp: 1000, damage: 35, fireInterval: 6, range: 170 },
+    shellRadius: 30,
+    shellSpeed: 200,
+    grenadeFuseSeconds: 1.5,
+    bossGrenadeSeconds: 8,
+    bossCanteenMinutes: 5,
+    bossCanteenInterval: 60,
+    bossMealSeconds: 30,
+    bossToiletWaitSeconds: 60,
+    bossReviveSeconds: 30,
+    bossExchangeSeconds: 3,
+    bossBlastExtraSeconds: 4,
+    pooTionJoy: 10000,
+    retreatInterval: 120,
+    washedFloorMinutes: 2,
+    shpRelief: 0.7,
+    thirdMembers: [
+      { name: 'White Suit: Kurt', weapon: 'machinegun', look: 'white' },
+      { name: 'White Suit: Uwe', weapon: 'machinegun', look: 'white' },
+      { name: 'White Suit: Fritz', weapon: 'shotgun', look: 'white' },
+      { name: 'White Suit: Otto', weapon: 'shotgun', look: 'white' },
+      { name: 'White Suit: Boris', weapon: 'grenadier', look: 'white' },
+      { name: 'Dietrich Voss', weapon: 'rocket', look: 'dietrich', boss: true },
+    ],
+    finalMembers: [
+      { name: 'Papa Voss', weapon: 'shotgun', look: 'papa', boss: true, grenades: true, hp: 2000 },
+      { name: 'Helmut Voss', weapon: 'rocket', look: 'helmut', boss: true },
+      { name: 'Red Uniform: Klaus', weapon: 'machinegun', look: 'red' },
+      { name: 'Red Uniform: Horst', weapon: 'machinegun', look: 'red' },
+      { name: 'Red Uniform: Gunter', weapon: 'machinegun', look: 'red' },
+    ],
+  };
+  // Wave numbers: 1 shift 13, 2 shift 21, 3 shift 33, 4 and 5 are the two stages of shift 35.
+  BASTARD_WAVE.waves = {
+    1: BASTARD_WAVE.members,
+    2: BASTARD_WAVE.secondMembers,
+    3: BASTARD_WAVE.thirdMembers,
+    4: BASTARD_WAVE.members,
+    5: BASTARD_WAVE.finalMembers,
   };
 
   // SUUUPER events fire when the SUPER bar is fully loaded.

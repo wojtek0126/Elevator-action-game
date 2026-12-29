@@ -1,0 +1,113 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+require('../js/config.js');
+require('../js/sim.js');
+
+const { sim, config: C } = globalThis.KOE;
+const QUIET = { noPeople: true, noIncidents: true };
+
+const bastards = (s) => s.incidents.filter((inc) => inc.type === 'bastard');
+const reload = (s) => sim.deserialize(sim.serialize(s));
+const run = (s, seconds) => {
+  for (let t = 0; t < seconds; t += 0.1) sim.step(s, 0.1, QUIET);
+};
+
+function arrive(day) {
+  const s = sim.createState(733);
+  s.day = day;
+  s.minutes = C.BASTARD_WAVE.arrivalMinute;
+  s.money = 100000;
+  s.crew.forEach((c) => Object.assign(c, { state: 'hidden', floor: 1, x: C.STAFF_HIDEOUT_X }));
+  sim.step(s, 0, { noPeople: true });
+  return s;
+}
+
+function activate(s) {
+  s.bastardWave.phase = 'active';
+  bastards(s).forEach((b) => Object.assign(b.bastard, { phase: 'floorWait', waitT: 60 }));
+}
+
+function finishAll(s) {
+  for (const target of bastards(s)) {
+    target.hp = 0;
+    s.incidents.splice(s.incidents.indexOf(target), 1);
+  }
+}
+
+test('shift 33 spawns Dietrich Voss with his five Bastards and survives a reload', () => {
+  const s = reload(arrive(33));
+  assert.deepEqual(bastards(s).map((b) => b.bastard.weapon),
+    ['machinegun', 'machinegun', 'shotgun', 'shotgun', 'grenadier', 'rocket']);
+  assert.equal(bastards(s).at(-1).bastard.name, 'Dietrich Voss');
+  assert.equal(bastards(s).at(-1).hp, 1000);
+  activate(s);
+  run(s, 30);
+  assert.doesNotThrow(() => reload(s));
+});
+
+test('shift 35 sends the second Voss stage as soon as the first falls', () => {
+  const s = arrive(35);
+  assert.equal(bastards(s).length, 7);
+  activate(s);
+  finishAll(s);
+  sim.step(s, 0.1, QUIET);
+  assert.equal(s.bastardWave.num, 5);
+  assert.deepEqual(bastards(s).map((b) => b.hp), [2000, 1000, 300, 300, 300]);
+  const money = s.money;
+  activate(s);
+  run(s, 5);
+  const loaded = reload(s);
+  finishAll(loaded);
+  sim.step(loaded, 0.1, QUIET);
+  assert.equal(loaded.bastardWave.phase, 'complete');
+  assert.ok(loaded.money >= money + 10000);
+  assert.equal(loaded.achievements.unlocked['event:finalWave'], true);
+});
+
+test('a downed boss blocks the clear until staff finish him', () => {
+  let s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  bastards(s).slice(0, -1).forEach((b) => s.incidents.splice(s.incidents.indexOf(b), 1));
+  const worker = s.crew[0];
+  Object.assign(worker, { state: 'idle', floor: boss.floor, x: boss.x });
+  Object.assign(boss, { hp: 0 });
+  boss.bastard.downT = C.BASTARD_WAVE.bossReviveSeconds;
+  s = reload(s);
+  const action = sim.crewActions(s, worker.id, boss.floor, boss.x)
+    .find((item) => item.intent?.type === 'finishVoss' && item.intent.method === 'shaft');
+  assert.ok(sim.performAction(s, worker.id, action));
+  run(s, 3);
+  assert.equal(bastards(s).length, 0);
+  assert.equal(s.bastardWave.phase, 'complete');
+});
+
+test('Poo-tion and the toilet valve turn Dietrich into the poo yeti who flees to the showers', () => {
+  let s = arrive(33);
+  activate(s);
+  s.upgrades.canteenConnection = true;
+  s.upgrades.pooPotion = true;
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
+  const boss = bastards(s).at(-1);
+  Object.assign(boss, { floor: C.CANTEEN.floor, x: C.CANTEEN.x });
+  boss.bastard.routine = { kind: 'eating', t: 30 };
+  assert.ok(sim.performAction(s, Object.assign(s.crew.find((c) => c.role === 'manager'), { state: 'idle' }).id,
+    { intent: { type: 'pooPotion', id: boss.id } }));
+  s = reload(s);
+  const current = () => bastards(s).find((b) => b.bastard.name === 'Dietrich Voss');
+  for (let t = 0; t < 120 && current().bastard.toilet?.phase !== 'use'; t += 0.1) sim.step(s, 0.1, QUIET);
+  const { floor } = current().bastard.toilet;
+  s.toiletValveSequence = { floor, remaining: C.TOILET_VALVE.seconds + C.BASTARD_WAVE.bossBlastExtraSeconds };
+  s = reload(s);
+  run(s, 11);
+  assert.equal(current().stains.poo, true);
+  assert.ok(['yeti', 'shower', 'washing'].includes(current().bastard.routine.kind));
+  for (let t = 0; t < 200 && !s.bastardWave.washed; t += 0.5) {
+    sim.step(s, 0.5, QUIET);
+    bastards(s).forEach((b) => { b.hp = sim.bastardMaxHp(b); delete b.bastard.downT; });
+    s = reload(s);
+  }
+  assert.equal(s.bastardWave.washed, true);
+});
