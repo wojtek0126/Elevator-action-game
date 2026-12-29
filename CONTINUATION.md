@@ -1,0 +1,112 @@
+# Resume after a lost host
+
+Updated 2026-12-29. Read alongside `HANDOFF.md` (original finale specification)
+and `DESKTOP_SYNC.md`. This document supersedes their older status claims.
+
+## Recovery and owner decisions
+
+Repositories: `wojtek0126/Elevator-action-game` (web production `main`) and
+`wojtek0126/Elevator-king-desktop` (game branch `feat/vale-voss-saga-recovery`).
+Desktop `main` is only an initial skeleton; do not deploy it.
+Both work-in-progress branches are `copilot/marcus-patrol-implementation`;
+before this deployment, heads were web `66266d6`, desktop `ee9a6c0`.
+Fetch first and check current heads, Actions and Releases rather than relying
+on a previous host's checkout. Preserve desktop menus, detail raster, coffin
+pricing, installer, save format and platform integration. Port coherent
+web-first changes; never replace the desktop tree wholesale.
+
+Original stalled tasks:
+https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1
+and https://github.com/copilot/tasks/7de7b216-078b-4716-9623-3a1a9dcd6cb3.
+The owner requested current changes deployed and this recovery record.
+The owner explicitly authorized choosing balanced defaults for unspecified
+Endless Night details, including Imperator HP, damage sources, Roadworks
+price and timers. Values have not yet been selected; record them when implemented.
+
+## Implemented versus pending
+
+Starter saves in `saves/` cover shifts 21, 33, 34 and 36 with $50,000,
+including `-marcus.json` variants. They were already deployed.
+Implemented follow-up changes in both trees:
+
+- Visible shotgun slugs retain hit/miss and destination across saves; damage
+  happens on impact even if the shooter disappears.
+- Star Patrol travels to player-selected coordinates to plant a poo mine.
+  Travel cancellation and mid-action saves are covered.
+- Long improvement descriptions and purchase buttons wrap on web desktop,
+  mobile and desktop port. Manual geometry checks passed at 390px/1280px.
+- Marcus no longer clips through the floor when ducking.
+- Medic healing XP is awarded once per recent injury episode; the marker
+  survives saves. Continuous Shadow damage reproduced an idle-medic XP loop,
+  but the owner's exact shift-36 blackout occurrence remains unconfirmed.
+  Preserve a save and nearby-incident details if it recurs.
+
+Desktop-only: cast changes offscreen, incident actors receive their render
+type, added party hats are removed, and the outro uses a four-times backing
+canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
+stationary. White-outline correction needs native Windows verification.
+
+**Not implemented:** Endless Night, Marcus's persistent progression/abilities,
+expanded Patrol explosives against all bosses/humans, and attraction of every
+eligible scripted alien to mines. The game still ends after shift 36.
+Do not advertise these as shipped.
+
+## Endless Night: issues and proposed solutions
+
+| Issue | Solution and acceptance |
+| --- | --- |
+| Shift 36 wins and later saves are rejected | Implement shift 37 coherently with `lastDay` dependencies, achievements, scheduling, roof scars and validation. Offer explicit continuation for old won saves without overwriting them. Raising the limit alone is not a finale. |
+| Frozen time could stop combat or softlock | At minute 1140 (01:00), clamp only the clock. Continue fixed-step combat, stamina and cooldowns; pause remains normal. Save phase and timers. |
+| Endless ghosts and grave gating are absent | Respawn ghosts for unpurged casualty graves at a bounded rate; never duplicate a living linked ghost. Handle new casualties and old unlinked graves. Temporary ghost removal must not satisfy grave purge. |
+| Graves can cost more than available cash | Choose/document a finale-specific affordability mechanism, e.g. subsidized purging; preserve ordinary pre-finale pricing. Test zero cash and many graves. |
+| Imperator and werewolf phases are absent | Explicit Imperator, werewolf, eating, Roadworks and celebration states. Imperator spawns on top floor, throws visible plasma grenades (30 staff/Patrol/Marcus damage, NPC KO) and sucks/twists/spits NPCs with terror/green goo. Transform once into 6,666-HP Suczygonov, retaining exact owner dialogue from `HANDOFF.md`. |
+| Werewolf movement/combat and bait are absent | Idle/profile/front/sit/leap/walk/run animation; NPC ragdoll KO/injury; sitting venom four tiles, 60% hit, 20 damage. Track shaft corpse plus Dump-a-pee/poo combination explicitly, then downstairs eating for two minutes. |
+| Roadworks and victory sequencing are absent | Unlock Roadworks from shift 36; call against eating werewolf; animate B2 operator entry from left, two roller passes and dialogue. Gate victory on graves and boss finish; run two-minute adult-only non-explicit lovers celebration, then credits. Reuse desktop outro. |
+| Interrupted phases may duplicate bosses or rewards | Validate phase, positions, IDs, projectiles and timers; migrate optional fields. Round-trip every phase, old won saves and interruptions; make transitions/rewards idempotent. |
+
+## Marcus: issues and proposed solutions
+
+| Issue | Solution and acceptance |
+| --- | --- |
+| Summon lacks persistent XP | Store XP outside the current summon. Award 5 once per actual defeated enemy; thresholds `[0, 10, 25, 45, 70, 100, 140]`, seven-level cap. No kill XP for temporary KO, ghost respawn or Voss downing. |
+| Stats and damage do not scale | Base 200 HP/stamina; +20 maxima per level above level 1, +1 pistol and +5 rocket/grenade damage. Shared calculations for UI/combat/validation; no unintended full heals. |
+| Not integrated with crew controls | Crew-like roster with XP, level, HP/stamina and orders; retain separate identity, avoid crew-only job paths. Test mouse/touch/keyboard/focus and long copy. |
+| Level 3 Kungfuriior absent | 25 stamina, 100% selected-target KO for 30 seconds including ghosts; angry pose. Boss/ghost KO is temporary and cannot bypass finishing. Validate target before charging. |
+| Level 5 Hide absent | 20 stamina; travel to door; restore 30 HP/stamina once on arrival, remain until ordered out; attackers drop targeting. Three-minute simulation cooldown. Save travel/hidden phases and cancellation. |
+| Level 7 Revival absent | 50 stamina; full HP; three-minute simulation cooldown. Define incapacitated use explicitly; prevent spam or resets through loading/re-summoning. |
+| Multiple damage paths lack consistent attribution | Preserve existing hit chances/friendly fire, share source attribution across pistol/rocket/grenade and enemy types. Test thresholds, caps, lost targets, old saves and repeat summons. |
+
+## Star Patrol: issues and proposed solutions
+
+| Issue | Solution and acceptance |
+| --- | --- |
+| Explosives primarily target aliens | Extend target resolution to eligible bosses/humans across UI, travel, charge deployment, cooldown, damage and save validation. Preserve alien behavior. Bombs: 50 boss damage; humans: existing injury behavior. |
+| Attached charges may follow vanished/reused targets | Save target kind/ID and coordinates, define detachment/drop behavior explicitly. Follow stairs/floor/elevator changes; handle carrier death/KO, missing targets and saves. |
+| New targets may lack visible charges | Render planted bombs, attached dynamite and fuse on each new human/boss target. Verify countdown/impact/position without mutating simulation in render. Existing supported targets already have visuals. |
+| Mine attraction skips scripted branches | Attract eligible active reachable aliens within three floors at safe priority. Do not interrupt locked toilets, hostage sequences, carrying, elevators, departure, burning, dead/KO states. Resume behavior when attraction ends; test scripted types separately. |
+| Commands may conflict with jobs or consume costs on failure | Check member availability, upgrade, stamina, cooldown, target and reachability before acceptance. Preserve selected-location placement and interrupted cleanup; save during travel/planting/attachment/fuse. |
+
+Implement and test shared behavior web-first, then port simulation, validation,
+UI, renderer and localization together. Test old saves and interrupted actions
+on both versions; keep desktop-specific features intact.
+
+## Validation and deployment recovery
+
+Local full suites on 2026-12-29: web 1,161 passed, 5 failed, 1 cancelled;
+desktop 1,179 passed, 4 failed, 1 cancelled. Web failures reproduce on deployed
+base `59d8236`: two economy, one fire-systems, one structural-damage and
+Dump-a-poo/pee browser assertion; Patrol UI times out on base and current.
+Desktop isolated tests reproduce Raperozaurus localization failure on base
+`16b58d8`; Scorecarder and Dump flights pass isolated. Patrol UI times out
+on base and current. Desktop intro test needed pixel sampling scaled for the
+four-times backing canvas. Native Windows install/uninstall remain unverified.
+Secret scanning, coordinated review and CodeQL tools were unavailable locally;
+do not report them as passed.
+
+Web: no build step. Push `main`, explicitly dispatch `pages.yml --ref main`
+if automatic run returns `action_required`, watch to success, check live source.
+Desktop: explicitly dispatch `windows.yml` on game branch; workflow installs
+dependencies, tests, builds NSIS and uploads `Elevator-King-Windows-11`.
+Watch completion, inspect actual artifact and publish installer with a release.
+A successful build is not native install verification. Record run IDs/assets
+in the deployment ledger; never infer success from a pushed commit.

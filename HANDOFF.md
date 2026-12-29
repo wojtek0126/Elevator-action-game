@@ -1,6 +1,8 @@
 # Project handoff
 
 Read this first if the previous thread or host is gone. Written 2026-12-28.
+For the 2026-12-29 discussion, issues/solutions and deployment recovery, see
+[`CONTINUATION.md`](CONTINUATION.md); it supersedes older status claims here.
 
 ## Goal
 
