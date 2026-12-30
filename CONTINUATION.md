@@ -52,10 +52,9 @@ type, added party hats are removed, and the outro uses a four-times backing
 canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
 stationary. White-outline correction needs native Windows verification.
 
-**Still pending:** Endless Night, the expanded Marcus weapon loadout, expanded
-Patrol explosives against all bosses/humans, and attraction of every eligible
-scripted alien to mines. The game still ends after shift 36. Do not
-advertise pending features as shipped.
+**Still pending:** Endless Night, expanded Patrol explosives against all
+bosses/humans, and attraction of every eligible scripted alien to mines. The
+game still ends after shift 36. Do not advertise pending features as shipped.
 
 This web revision implements
 Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,
@@ -63,14 +62,24 @@ Hide, Revival, a crew-style roster card, attack-target orders, and selectable
 pistol, rocket and Patrol minigun. Existing saves retain automatic weapon
 selection; the minigun uses the Patrol upgrade and doubles fire rate and
 stamina consumption while firing. Focused Marcus, Slimey, Voss and localization
-tests pass. Marcus's Patrol bomb, dynamite and mine orders, fully selectable
-crew controls, and Endless Night remain unimplemented.
+tests pass. Web `main` commit `47bd21e` deployed these Marcus changes; Pages
+run `52638695852` succeeded, but live HTTP verification was blocked by DNS.
+
+The current web branch adds Marcus bomb, dynamite and mine orders using the
+existing Patrol upgrades, including independent persistent charges and cooldowns,
+save migration, target tracking, Voss downing, and roster controls. It also limits
+explosive damage to elevator passengers when the cab doors are fully open. Mine
+attraction currently follows existing Doodlosaur logic; broader scripted-alien
+attraction remains a separate task. The desktop port is also pending.
 
 The owner added that Marcus should have multiple enemy-action options and
 selectable weapons using the Star Patrol model. They chose the full Star Patrol
 loadout (standard fire/minigun, grenades, bombs, dynamite and poo mines) in
-addition to Marcus's pistol and rocket launcher. This is a new approved
-requirement, not implemented yet.
+addition to Marcus's pistol and rocket launcher. The approved web explosives step
+is implemented; deployment is in progress.
+
+Peselosauruses now render at a reduced scale, and the female visitor has
+longer hair and a more distinct bust silhouette.
 
 The owner also requested smaller firearms that visibly attach to the wielder's
 hand, rifle recoil plus a small shooter knockback while firing, and explosive

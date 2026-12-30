@@ -1055,9 +1055,11 @@
       valeCallDay: 0,
       valeXp: 0,
       valeAbilityCooldowns: { hide: 0, revival: 0 },
+      valeWeaponCooldowns: { bomb: 0, dynamite: 0, mine: 0 },
       vale: null,
       valeGrenades: [],
       valeShots: [],
+      valeExplosives: [],
       alienInvasionTriggered: false,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
@@ -1965,7 +1967,8 @@
       (a.alienMeal?.phase === 'eating' || a.curiosity?.kind === 'canteen' && a.curiosity.phase === 'sit' ||
         a.cards?.phase === 'cards' || a.pesel?.phase === 'eating' || a.grumpol?.phase === 'eating') && !a.heldBy && !a.fallen && !a.lift && !a.showerVisit &&
       !(a.type === 'doodlosaur' && a.curiosity?.phase === 'sit' &&
-        s.invasion.explosives.some((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3)));
+        s.invasion.explosives.concat(s.valeExplosives).some((item) =>
+          item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3)));
     return people.concat(crew, incidents, aliens);
   }
 
@@ -15083,7 +15086,8 @@
       updateHostageAlien(s, a, dt);
       return;
     }
-    const mine = s.invasion.explosives.find((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3);
+    const mine = s.invasion.explosives.concat(s.valeExplosives)
+      .find((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3);
     if (mine) {
       a.sniffing = a.floor === mine.floor && Math.abs(a.x - mine.x) <= 10;
       alienMove(s, a, mine.floor, mine.x, dt);
@@ -15348,6 +15352,10 @@
     for (const charge of s.invasion?.explosives || []) {
       if (charge.type === 'dynamite' && charge.target === from.id) charge.target = to.id;
     }
+    for (const charge of s.valeExplosives) {
+      if (charge.type === 'dynamite' && charge.target?.kind === 'incident' && charge.target.id === from.id)
+        charge.target.id = to.id;
+    }
   }
 
   function killShootableNpc(s, target) {
@@ -15398,6 +15406,14 @@
     mine: { upgrade: 'patrolPooMine', stamina: 10, cooldown: 15, fuse: 300, damage: 35, radius: 30, range: 0 },
   };
 
+  function hasAttachedDynamite(s, kind, id) {
+    return s.valeExplosives.some((charge) => charge.type === 'dynamite' &&
+      charge.target?.kind === kind && charge.target.id === id) ||
+      kind === 'incident' && (s.invasion?.explosives || []).some((charge) =>
+        charge.type === 'dynamite' && charge.target === id) ||
+      kind === 'alien' && !!s.invasion?.aliens.find((alien) => alien.id === id)?.dynamite;
+  }
+
   function blastFountain(s, floor, x) {
     emit(s, 'blood', null, { floor, x, dir: -1, big: true });
     emit(s, 'blood', null, { floor, x, dir: 1, big: true });
@@ -15422,13 +15438,45 @@
     return true;
   }
 
-  function alienExplosion(s, floor, x, type, owner, carrier, source = 'Star Patrol') {
+  function explosiveRiderCab(s, actor) {
+    return actor && s.elevators.find((e) => e.riders.includes(actor.id));
+  }
+
+  function alienExplosion(s, floor, x, type, owner, carrier, source = 'Star Patrol', sourceCab = null) {
     const weapon = PATROL_WEAPONS[type];
-    const damage = weapon.damage + (source === 'Marcus Vale' ?
+    const damage = weapon.damage + (source === 'Marcus Vale' && type === 'grenade' ?
       valeDamage(s.valeXp, 0, 5) : 0);
+    const blastCab = (actor) => explosiveRiderCab(s, actor);
+    const inBlast = (actor) => {
+      const cab = blastCab(actor);
+      if (cab) return cab.phase === 'open' && Math.abs(cab.pos - floor) < 0.01 &&
+        Math.abs(doorX(cab.idx) - x) <= weapon.radius;
+      if (actor.state === 'riding' || actor.state === 'trapped' || actor.lift?.phase === 'riding') return false;
+      return actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
+    };
+    const exitBlastCab = (actor) => {
+      const cab = blastCab(actor);
+      if (!cab) return;
+      cab.riders = cab.riders.filter((id) => id !== actor.id);
+      actor.floor = Math.round(cab.pos);
+      actor.x = doorX(cab.idx);
+      delete actor.lift;
+    };
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
+    if (sourceCab && sourceCab.phase !== 'open') return;
+    if (source === 'Marcus Vale') {
+      for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
+          inc.mode !== 'landing' && inBlast(inc))) {
+        damageSlimey(s, boss, damage, 'vale');
+      }
+      for (const bastard of activeBastards(s).filter(inBlast)) {
+        bastard.hp = Math.max(0, bastard.hp - damage);
+        bastard.hurt = 0.35;
+        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale explosion', false, 'vale');
+      }
+    }
     for (const a of liveAliens(s)) {
-      if (a.floor !== floor || a.lift?.phase === 'riding' || Math.abs(a.x - x) > weapon.radius) continue;
+      if (!inBlast(a)) continue;
       grumpolAttacked(a, owner);
       const directHit = a.id === carrier;
       if (type === 'bomb' || directHit) {
@@ -15439,17 +15487,22 @@
       a.ragT = 1.5;
       a.blastRagT = 0.6;
       a.ragDir = Math.sign(a.x - x) || 1;
-      if (!['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
+      if (!blastCab(a) && !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase)) {
         a.x = clamp(a.x + a.ragDir * 12, 6, C.WORLD_W - 6);
       }
       if (a.hp === 0) killAlien(s, a, 'was caught in a ' + source + ' explosion', owner, type,
         source === 'Marcus Vale' ? 'vale' : undefined);
     }
     {
-      const inBlast = (actor) => actor.floor === floor && Math.abs(actor.x - x) <= weapon.radius;
       for (const person of s.people.slice()) {
         if (!inBlast(person) || heldHostage(s, person.id) || person.escortedBy ||
-            ['riding', 'trapped', 'stairs', 'injured'].includes(person.state) || person.blastDead) continue;
+            ['stairs', 'injured'].includes(person.state) || person.blastDead) continue;
+        if (person.state === 'riding' || person.state === 'trapped') {
+          exitBlastCab(person);
+          person.state = 'waiting';
+          person.elev = null;
+          person.leg = null;
+        }
         if (C.PERSON_KINDS[person.kind]?.animal) {
           person.blastRagT = 0.6;
           person.blastKoT = 3;
@@ -15465,14 +15518,14 @@
       }
       for (const c of s.crew) {
         if (!inBlast(c) || heldHostage(s, c.id) || c.hp <= 0 ||
-            ['hidden', 'riding', 'stairs', 'hospital', 'dead', 'down'].includes(c.state)) continue;
+            ['hidden', 'stairs', 'hospital', 'dead', 'down'].includes(c.state)) continue;
         c.hp = Math.max(1, c.hp - damage);
         c.hurt = Math.max(c.hurt || 0, 0.6);
         c.blastRagT = 0.6;
         blastCasualty(s, floor, c.x, 'crew', false);
       }
       for (const member of s.invasion?.patrol?.members || []) {
-        if (!inBlast(member) || member.lift?.phase === 'riding' || member.aboard) continue;
+        if (!inBlast(member) || member.aboard) continue;
         if (member.hp <= 0) continue;
         member.hp = Math.max(1, member.hp - damage);
         member.blastRagT = 0.6;
@@ -15483,12 +15536,14 @@
         slimeyDamageActor(s, s.vale, damage, true);
       }
       for (const inc of s.incidents.slice()) {
-        if (!inBlast(inc) || inc.escortedBy || inc.hidden || inc.lift?.phase === 'riding') continue;
+        if (!inBlast(inc) || inc.escortedBy || inc.hidden) continue;
         if (inc.type === 'cat') {
+          exitBlastCab(inc);
           inc.blastKoT = 3;
           inc.blastRagT = 0.6;
           blastCasualty(s, floor, inc.x, 'cat', true);
         } else if (DANIEL_SPECIAL_INCIDENTS.includes(inc.type) && !inc.detained && !(inc.knockoutT > 0)) {
+          exitBlastCab(inc);
           inc.knockoutT = T.danielKnockoutSeconds;
           inc.knockoutCause = 'towerShootout';
           inc.blastRagT = 0.6;
@@ -15498,7 +15553,7 @@
       }
     }
     if (rnd(s) < 0.03) startFire(s, 'explosion', floor, x);
-    if (type === 'mine' && s.invasion.patrol) {
+    if (type === 'mine' && s.invasion?.patrol) {
       s.invasion.patrol.members[0].say = 'tepe chuje';
       s.invasion.patrol.members[0].sayT = 3;
     }
@@ -15509,11 +15564,11 @@
     if (!s.upgrades[weapon.upgrade] || m.stamina < weapon.stamina || m.cooldowns[type] > 0) return false;
     if (type === 'dynamite') {
       if (s.incidents.includes(target)) {
-        if (s.invasion.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) return false;
+        if (hasAttachedDynamite(s, 'incident', target.id)) return false;
         s.invasion.explosives.push({ id: s.nextId++, type, floor: target.floor, x: target.x,
           remaining: fuse, owner: m.id, armed: false, sniffT: 0, target: target.id });
       } else {
-        if (target.dynamite) return false;
+        if (hasAttachedDynamite(s, 'alien', target.id)) return false;
         target.dynamite = { remaining: fuse, owner: m.id };
       }
     } else {
@@ -15545,7 +15600,9 @@
       }
       if (charge.remaining === 0) {
         delete a.dynamite;
-        alienExplosion(s, a.floor, a.x, 'dynamite', charge.owner);
+        const cab = explosiveRiderCab(s, a);
+        alienExplosion(s, cab ? Math.round(cab.pos) : a.floor, cab ? doorX(cab.idx) : a.x,
+          'dynamite', charge.owner, undefined, 'Star Patrol', cab);
       }
     }
     for (let i = inv.explosives.length - 1; i >= 0; i--) {
@@ -15600,7 +15657,9 @@
         }
       } else if (charge.remaining > 0) continue;
       inv.explosives.splice(i, 1);
-      alienExplosion(s, charge.floor, charge.x, charge.type, charge.owner, charge.carrier);
+      const target = charge.type === 'dynamite' ? s.incidents.find((inc) => inc.id === charge.target) : null;
+      alienExplosion(s, charge.floor, charge.x, charge.type, charge.owner, charge.carrier,
+        'Star Patrol', explosiveRiderCab(s, target));
     }
   }
 
@@ -16312,7 +16371,7 @@
       if (cmd.type === 'dynamite' && cmd.kind === 'incident') {
         const target = patrolNpcTarget(s, 'incident', cmd.target, false, true);
         if (!target || target.type !== 'porkhead') return { ok: false, msg: 'That NPC is not available for this action.' };
-        if (s.invasion.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) {
+        if (hasAttachedDynamite(s, 'incident', target.id)) {
           return { ok: false, msg: 'Porkhead already has dynamite attached.' };
         }
         releasePatrolCarrier(s, id);
@@ -16325,7 +16384,8 @@
       if (alienNeedsRescue(s, a)) return { ok: false, msg: 'Wait for the rescue team to free that alien.' };
       if (alienReserved(s, a, id)) return { ok: false, msg: 'That alien is already being moved or disposed of.' };
       if (p.holdFire && a.state === 'active' && !['peselosaurus', 'grumpol'].includes(a.type)) return { ok: false, msg: 'Hold fire! Ask the last alien for a trick.' };
-      if (cmd.type === 'dynamite' && a.dynamite) return { ok: false, msg: 'That alien already has dynamite attached.' };
+      if (cmd.type === 'dynamite' && hasAttachedDynamite(s, 'alien', a.id))
+        return { ok: false, msg: 'That alien already has dynamite attached.' };
       releasePatrolCarrier(s, id);
       patrolDropHeld(s, m);
       m.order = { type: cmd.type, target: a.id, ...(cmd.type === 'dynamite' ? { fuse: cmd.fuse } : {}) };
@@ -17179,6 +17239,7 @@
       s.vale.manualHidden = false;
       delete s.vale.hideOrder;
       delete s.vale.attackOrder;
+      delete s.vale.weaponOrder;
     }
     emit(s, 'good', remaining ? 'One Slimey is defeated; the others remain!' :
       'Slimey is defeated! Marcus Vale can now be called once per shift.', { floor: boss.floor, x: boss.x });
@@ -17224,6 +17285,7 @@
       actor.woundedRetreat = true;
       delete actor.hideOrder;
       delete actor.attackOrder;
+      delete actor.weaponOrder;
       emit(s, 'alarm', 'Marcus Vale is wounded and retreating to the lobby.', { floor: actor.floor, x: actor.x });
     }
   }
@@ -17329,9 +17391,61 @@
     if (!valeAttackTargets(s).some((target) => target.kind === kind && target.id === id))
       return { ok: false, msg: 'That Marcus attack target is no longer available.' };
     delete m.hideOrder;
+    delete m.weaponOrder;
     m.attackOrder = { kind, id };
     m.phase = 'active';
     return { ok: true, msg: 'Marcus is pursuing the selected target.' };
+  }
+
+  function valeExplosiveTargets(s) {
+    const knockedOutAliens = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type) &&
+      a.state === 'ko' && !a.lift && !a.heldBy && !a.fallen && !alienReserved(s, a))
+      .map((a) => ({ kind: 'alien', id: a.id, name: ALIEN_NAMES[a.type], floor: a.floor, x: a.x }));
+    const targets = valeAttackTargets(s).concat(valeKnockoutTargets(s), knockedOutAliens);
+    const seen = new Set();
+    return targets.filter((target) => {
+      const key = target.kind + ':' + target.id;
+      if (seen.has(key) || target.kind === 'incident' &&
+          s.incidents.find((inc) => inc.id === target.id)?.type === 'ghost') return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function orderValeExplosive(s, cmd) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 ||
+        !['active', 'hiding'].includes(m.phase) || m.manualHidden)
+      return { ok: false, msg: 'Marcus is unavailable for an explosive order.' };
+    const type = cmd?.type;
+    if (!['bomb', 'dynamite', 'mine'].includes(type))
+      return { ok: false, msg: 'Choose a Marcus explosive.' };
+    const weapon = PATROL_WEAPONS[type];
+    if (!s.upgrades[weapon.upgrade]) return { ok: false, msg: 'Purchase the matching Patrol upgrade first.' };
+    if (s.valeWeaponCooldowns[type] > 0) return { ok: false, msg: 'That Marcus explosive is recharging.' };
+    if (m.stamina < weapon.stamina) return { ok: false, msg: 'Marcus lacks stamina for that explosive.' };
+    let order;
+    if (type === 'mine') {
+      const mines = s.valeExplosives.concat(s.invasion?.explosives || []).filter((item) => item.type === 'mine');
+      if (mines.length >= 8) return { ok: false, msg: 'Eight mines are already deployed.' };
+      if (!Number.isInteger(cmd.floor) || cmd.floor < C.MIN_FLOOR || cmd.floor >= C.FLOORS ||
+          !Number.isFinite(cmd.x) || cmd.x < 0 || cmd.x >= C.WORLD_W)
+        return { ok: false, msg: 'Choose a valid mine location.' };
+      order = { type, floor: cmd.floor, x: cmd.x };
+    } else {
+      if (!valeExplosiveTargets(s).some((target) => target.kind === cmd.kind && target.id === cmd.id))
+        return { ok: false, msg: 'That explosive target is no longer available.' };
+      if (type === 'dynamite' && (!Number.isInteger(cmd.fuse) || cmd.fuse < 3 || cmd.fuse > 120))
+        return { ok: false, msg: 'Choose a whole-number fuse from 3 to 120 seconds.' };
+      if (type === 'dynamite' && hasAttachedDynamite(s, cmd.kind, cmd.id))
+        return { ok: false, msg: 'That target already has Marcus dynamite attached.' };
+      order = { type, kind: cmd.kind, id: cmd.id, ...(type === 'dynamite' ? { fuse: cmd.fuse } : {}) };
+    }
+    delete m.hideOrder;
+    delete m.attackOrder;
+    m.weaponOrder = order;
+    m.phase = 'active';
+    return { ok: true, msg: 'Marcus is moving to deploy the explosive.' };
   }
 
   function valeKnockoutTargets(s) {
@@ -17406,6 +17520,7 @@
     m.stamina -= T.valeHideStamina;
     m.phase = 'active';
     delete m.attackOrder;
+    delete m.weaponOrder;
     m.hideOrder = { floor: Math.max(1, m.floor), x };
     s.valeAbilityCooldowns.hide = T.valeHideCooldownSeconds;
     return { ok: true, msg: 'Marcus is moving to cover.' };
@@ -17437,6 +17552,40 @@
     }
     s.valeAbilityCooldowns.revival = T.valeRevivalCooldownSeconds;
     return { ok: true, msg: 'Marcus Vale used Revival and restored all HP.' };
+  }
+
+  function updateValeExplosives(s, dt) {
+    for (let i = s.valeExplosives.length - 1; i >= 0; i--) {
+      const charge = s.valeExplosives[i];
+      let sourceCab = null;
+      if (charge.motion) charge.motion.elapsed = Math.min(charge.motion.duration + 0.25, charge.motion.elapsed + dt);
+      if (charge.target) {
+        const target = charge.target.kind === 'alien' ? s.invasion?.aliens.find((a) => a.id === charge.target.id) :
+          charge.target.kind === 'person' ? s.people.find((p) => p.id === charge.target.id) :
+            s.incidents.find((inc) => inc.id === charge.target.id);
+        if (target) {
+          const cab = target.lift?.phase === 'riding' || target.state === 'riding' ?
+            s.elevators.find((e) => e.riders.includes(target.id)) : null;
+          sourceCab = cab;
+          charge.floor = Math.round(cab ? cab.pos : target.floor);
+          charge.x = cab ? doorX(cab.idx) : target.x;
+        } else delete charge.target;
+      }
+      charge.remaining -= dt;
+      if (charge.type === 'mine') {
+        const sniffing = liveAliens(s).some((a) => a.state === 'active' && !a.lift &&
+          a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10 && a.mode !== 'drop');
+        charge.sniffT = sniffing ? charge.sniffT + dt : 0;
+        if (charge.sniffT < 3 && charge.remaining > 0) continue;
+        if (charge.sniffT < 3) {
+          s.valeExplosives.splice(i, 1);
+          continue;
+        }
+      } else if (charge.remaining > 0) continue;
+      s.valeExplosives.splice(i, 1);
+      alienExplosion(s, charge.floor, charge.x, charge.type, null,
+        charge.target?.kind === 'alien' ? charge.target.id : undefined, 'Marcus Vale', sourceCab);
+    }
   }
 
   function updateMarcusVale(s, dt) {
@@ -17490,6 +17639,38 @@
     }
     if (m.phase === 'leaving') {
       if (actorMove(s, m, 0, 10, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55)) s.vale = null;
+      return;
+    }
+    if (m.weaponOrder) {
+      const order = m.weaponOrder;
+      const weapon = PATROL_WEAPONS[order.type];
+      const target = order.type === 'mine' ? order :
+        valeExplosiveTargets(s).find((candidate) => candidate.kind === order.kind && candidate.id === order.id);
+      if (!target || !s.upgrades[weapon.upgrade] || m.stamina < weapon.stamina ||
+          s.valeWeaponCooldowns[order.type] > 0 ||
+          order.type === 'mine' && s.valeExplosives.concat(s.invasion?.explosives || [])
+            .filter((charge) => charge.type === 'mine').length >= 8 ||
+          order.type === 'dynamite' && hasAttachedDynamite(s, order.kind, order.id)) {
+        delete m.weaponOrder;
+        emit(s, 'alarm', 'Marcus could not deploy the explosive.', { floor: m.floor, x: m.x });
+        return;
+      }
+      if (actorRiding(s, m, dt)) return;
+      if (m.floor !== target.floor || Math.abs(m.x - target.x) > weapon.range) {
+        actorMove(s, m, target.floor, target.x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
+        return;
+      }
+      s.valeExplosives.push({
+        id: s.nextId++, type: order.type, floor: target.floor, x: target.x,
+        remaining: order.type === 'dynamite' ? order.fuse : weapon.fuse,
+        armed: order.type === 'mine', sniffT: 0,
+        ...(order.type === 'dynamite' ? { target: { kind: order.kind, id: order.id } } : {}),
+        ...(order.type === 'bomb' ? { motion: { fromX: m.x, elapsed: 0, duration: weapon.deploySeconds } } : {}),
+      });
+      m.stamina -= weapon.stamina;
+      s.valeWeaponCooldowns[order.type] = weapon.cooldown;
+      delete m.weaponOrder;
+      emit(s, 'good', 'Marcus deployed an explosive.', { floor: m.floor, x: m.x });
       return;
     }
     let orderedEnemy = null;
@@ -17571,17 +17752,6 @@
       grenade.remaining -= dt;
       if (grenade.remaining > 1e-7) continue;
       s.valeGrenades.splice(s.valeGrenades.indexOf(grenade), 1);
-      for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
-          inc.mode !== 'landing' && inc.floor === grenade.floor &&
-          Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
-        damageSlimey(s, boss, valeDamage(s.valeXp, PATROL_WEAPONS.grenade.damage, 5), 'vale');
-      }
-      for (const bastard of activeBastards(s).filter((inc) => inc.floor === grenade.floor &&
-          Math.abs(inc.x - grenade.x) <= PATROL_WEAPONS.grenade.radius)) {
-        bastard.hp = Math.max(0, bastard.hp - valeDamage(s.valeXp, PATROL_WEAPONS.grenade.damage, 5));
-        bastard.hurt = 0.35;
-        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale grenade explosion', false, 'vale');
-      }
       alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
     }
     const scheduledDay = s.slimeyLastDay + 7;
@@ -18570,6 +18740,9 @@
     for (const kind of Object.keys(s.valeAbilityCooldowns)) {
       s.valeAbilityCooldowns[kind] = Math.max(0, s.valeAbilityCooldowns[kind] - dt);
     }
+    for (const kind of Object.keys(s.valeWeaponCooldowns)) {
+      s.valeWeaponCooldowns[kind] = Math.max(0, s.valeWeaponCooldowns[kind] - dt);
+    }
     if (s.blackout > 0) s.blackout = Math.max(0, s.blackout - dt);
     if (s.superT > 0) s.superT = Math.max(0, s.superT - dt);
     if (s.superBoostT > 0) s.superBoostT = Math.max(0, s.superBoostT - dt);
@@ -18579,6 +18752,7 @@
     updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     s.minutes += dt * T.gameMinutesPerSecond;
+    updateValeExplosives(s, dt);
     updateGhostAfflictions(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7 && !waveBastards(s).length) fadeGhostsAtDawn(s);
     if (!opts.noIncidents) updateGhostSpawns(s);
@@ -18773,9 +18947,16 @@
         s.valeAbilityCooldowns.hide ??= 0;
         s.valeAbilityCooldowns.revival ??= 0;
       }
+      s.valeWeaponCooldowns ??= { bomb: 0, dynamite: 0, mine: 0 };
+      if (object(s.valeWeaponCooldowns)) {
+        s.valeWeaponCooldowns.bomb ??= 0;
+        s.valeWeaponCooldowns.dynamite ??= 0;
+        s.valeWeaponCooldowns.mine ??= 0;
+      }
       s.vale ??= null;
       s.valeGrenades ??= [];
       s.valeShots ??= [];
+      s.valeExplosives ??= [];
       s.bastardWave ??= null;
       s.bastardShots ??= [];
       if (s.bastardWave && s.bastardWave.num === undefined) {
@@ -18792,7 +18973,7 @@
         s.vale.weapon ??= 'auto';
       }
       const validPoint = (a) => position(a) && Number.isInteger(a.floor) &&
-        a.floor >= 0 && a.x >= 0 && a.x < C.WORLD_W;
+        a.floor >= C.MIN_FLOOR && a.x >= 0 && a.x < C.WORLD_W;
       const timer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
       const validVale = s.vale === null || object(s.vale) && validPoint(s.vale) &&
         Number.isInteger(s.vale.id) && s.vale.id > 0 && s.vale.id < s.nextId &&
@@ -18813,12 +18994,25 @@
           ['incident', 'alien'].includes(s.vale.attackOrder.kind) &&
           Number.isInteger(s.vale.attackOrder.id) && s.vale.attackOrder.id > 0 &&
           s.vale.attackOrder.id < s.nextId && !s.vale.manualHidden && s.vale.phase === 'active') &&
+        (s.vale.weaponOrder === undefined || object(s.vale.weaponOrder) &&
+          ['bomb', 'dynamite', 'mine'].includes(s.vale.weaponOrder.type) &&
+          s.vale.phase === 'active' && !s.vale.manualHidden &&
+          s.vale.hideOrder === undefined && s.vale.attackOrder === undefined &&
+          (s.vale.weaponOrder.type === 'mine' ?
+            Number.isInteger(s.vale.weaponOrder.floor) && s.vale.weaponOrder.floor >= C.MIN_FLOOR &&
+            s.vale.weaponOrder.floor < C.FLOORS && Number.isFinite(s.vale.weaponOrder.x) &&
+            s.vale.weaponOrder.x >= 0 && s.vale.weaponOrder.x < C.WORLD_W :
+            ['incident', 'person', 'alien'].includes(s.vale.weaponOrder.kind) &&
+            Number.isInteger(s.vale.weaponOrder.id) && s.vale.weaponOrder.id > 0 &&
+            s.vale.weaponOrder.id < s.nextId &&
+            (s.vale.weaponOrder.type !== 'dynamite' || Number.isInteger(s.vale.weaponOrder.fuse) &&
+              s.vale.weaponOrder.fuse >= 3 && s.vale.weaponOrder.fuse <= 120))) &&
         timer(s.vale.hp, s.vale.maxHp) && timer(s.vale.stamina, s.vale.maxStamina) &&
         timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
         Number.isFinite(s.vale.fireT) && timer(s.vale.angryT, 1) &&
         timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
         (s.vale.beam == null || object(s.vale.beam) &&
-          Number.isInteger(s.vale.beam.floor) && s.vale.beam.floor >= 0 && s.vale.beam.floor < C.FLOORS &&
+          Number.isInteger(s.vale.beam.floor) && s.vale.beam.floor >= C.MIN_FLOOR && s.vale.beam.floor < C.FLOORS &&
           Number.isFinite(s.vale.beam.x) && timer(s.vale.beam.t, 0.18) &&
           (s.vale.beam.ox === undefined || Number.isFinite(s.vale.beam.ox)) &&
           (s.vale.beam.yOff === undefined || [5, 7].includes(s.vale.beam.yOff))) &&
@@ -18832,13 +19026,31 @@
           s.valeXp > T.valeXpThresholds[T.valeXpThresholds.length - 1] ||
           !object(s.valeAbilityCooldowns) || !timer(s.valeAbilityCooldowns.hide, 180) ||
           !timer(s.valeAbilityCooldowns.revival, 180) ||
+          !object(s.valeWeaponCooldowns) || !['bomb', 'dynamite', 'mine'].every((type) =>
+            timer(s.valeWeaponCooldowns[type], PATROL_WEAPONS[type].cooldown)) ||
+          !Array.isArray(s.valeExplosives) || !s.valeExplosives.every((charge) =>
+            object(charge) && validPoint(charge) &&
+            Number.isInteger(charge.id) && charge.id > 0 && charge.id < s.nextId &&
+            ['bomb', 'dynamite', 'mine'].includes(charge.type) &&
+            typeof charge.armed === 'boolean' && charge.armed === (charge.type === 'mine') &&
+            Number.isFinite(charge.remaining) && charge.remaining > 0 &&
+            charge.remaining <= (charge.type === 'dynamite' ? 120 : PATROL_WEAPONS[charge.type].fuse) &&
+            Number.isFinite(charge.sniffT) && charge.sniffT >= 0 && charge.sniffT < 3 &&
+            (charge.target === undefined || charge.type === 'dynamite' && object(charge.target) &&
+              ['incident', 'person', 'alien'].includes(charge.target.kind) &&
+              Number.isInteger(charge.target.id) && charge.target.id > 0 && charge.target.id < s.nextId) &&
+            (charge.motion === undefined || charge.type === 'bomb' && object(charge.motion) &&
+              Number.isFinite(charge.motion.fromX) && charge.motion.fromX >= 0 && charge.motion.fromX <= C.WORLD_W &&
+              charge.motion.duration === PATROL_WEAPONS.bomb.deploySeconds &&
+              timer(charge.motion.elapsed, charge.motion.duration + 0.25))) ||
+          new Set(s.valeExplosives.map((charge) => charge.id)).size !== s.valeExplosives.length ||
           typeof s.valeUnlocked !== 'boolean' || !Number.isInteger(s.valeCallDay) ||
           s.valeCallDay < 0 || s.valeCallDay > s.day || !validVale ||
           !Array.isArray(s.valeGrenades) || s.valeGrenades.length > 1 ||
           !s.valeGrenades.every((g) => validPoint(g) && Number.isFinite(g.fromX) &&
             g.fromX >= 0 && g.fromX < C.WORLD_W && timer(g.remaining, 3) && g.remaining > 0) ||
           !Array.isArray(s.slimeyGrenades) || s.slimeyGrenades.length > 6 ||
-          !s.slimeyGrenades.every((g) => validPoint(g) && Number.isInteger(g.id) && g.id > 0 &&
+          !s.slimeyGrenades.every((g) => validPoint(g) && g.floor >= 0 && Number.isInteger(g.id) && g.id > 0 &&
             g.id < s.nextId && timer(g.remaining, 3) && g.remaining > 0 &&
             (g.bossId === undefined || Number.isInteger(g.bossId) && g.bossId > 0 && g.bossId < s.nextId) &&
             (g.damage === undefined || Number.isFinite(g.damage) && g.damage >= T.slimeyGrenadeDamage &&
@@ -18846,7 +19058,7 @@
           s.slimeyDefeated && !s.slimeyTriggered ||
           s.vale !== null && (!s.valeUnlocked || s.valeCallDay !== s.day) ||
           !Array.isArray(s.valeShots) || !s.valeShots.every((shot) => object(shot) &&
-            Number.isInteger(shot.floor) && shot.floor >= 0 && shot.floor < C.FLOORS &&
+            Number.isInteger(shot.floor) && shot.floor >= C.MIN_FLOOR && shot.floor < C.FLOORS &&
             Number.isFinite(shot.x) && Number.isFinite(shot.ox) &&
             timer(shot.remaining, 0.18) && shot.remaining > 0 && [5, 7].includes(shot.yOff) &&
             typeof shot.hit === 'boolean' && Number.isInteger(shot.target) && shot.target > 0 && shot.target < s.nextId) ||
@@ -18854,7 +19066,7 @@
             s.incidents.some((i) => i?.type === 'slimey' && (!s.slimeyTriggered ||
               (i.tier !== undefined && (!Number.isInteger(i.tier) || i.tier < 1 || i.tier > 4)) ||
               (i.landingX !== undefined && (!Number.isFinite(i.landingX) || i.landingX < 0 || i.landingX >= C.WORLD_W)) ||
-              !validPoint(i) || !['landing', 'inspecting', 'canteen', 'eating', 'roaming'].includes(i.mode) ||
+              !validPoint(i) || i.floor < 0 || !['landing', 'inspecting', 'canteen', 'eating', 'roaming'].includes(i.mode) ||
               !numbers(i, ['phaseT', 'targetX', 'stairsT', 'laserT', 'grenadeT', 'messT', 'meleeT']) ||
               i.phaseT < 0 || !timer(i.grenadeT, 12) || !timer(i.messT, 15) ||
               !timer(i.meleeT, 3) || !timer(i.stairsT, T.stairsSecondsPerFloor * 1.5))))) {
@@ -20614,6 +20826,7 @@
   KOE.sim = {
     callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
     valeLevel, valeMaxStat, selectValeWeapon, valeAttackTargets, orderValeAttack,
+    valeExplosiveTargets, orderValeExplosive, patrolWeapons: PATROL_WEAPONS,
     valeKnockoutTargets, useValeKungfuriior, useValeHide,
     orderValeOut, useValeRevival,
     ACHIEVEMENTS, porkShaftFloor, incidentName, bastardMaxHp,

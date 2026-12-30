@@ -83,6 +83,27 @@ test('a downed boss blocks the clear until staff finish him', () => {
   assert.equal(s.bastardWave.phase, 'complete');
 });
 
+test('Marcus explosives down a Voss boss without bypassing the required finish', () => {
+  const s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  s.valeUnlocked = true;
+  s.upgrades.patrolBomb = true;
+  Object.assign(s.crew[0], { state: 'idle', floor: 0, x: 50 });
+  assert.equal(sim.callMarcusVale(s, s.crew[0].id).ok, true);
+  Object.assign(s.vale, { floor: boss.floor, x: boss.x, fireT: 100 });
+  boss.hp = 50;
+  assert.equal(sim.orderValeExplosive(s, { type: 'bomb', kind: 'incident', id: boss.id }).ok, true);
+  sim.step(s, 0.1, QUIET);
+  run(s, 5.8);
+  Object.assign(boss, { floor: s.valeExplosives[0].floor, x: s.valeExplosives[0].x });
+  sim.step(s, 0.2, QUIET);
+  assert.equal(boss.hp, 0);
+  assert.ok(boss.bastard.downT > 0);
+  assert.ok(s.incidents.includes(boss));
+  assert.notEqual(s.bastardWave.phase, 'complete');
+});
+
 test('Poo-tion and the toilet valve turn Dietrich into the poo yeti who flees to the showers', () => {
   let s = arrive(33);
   activate(s);

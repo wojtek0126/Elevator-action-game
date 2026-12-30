@@ -3212,7 +3212,7 @@
       const suit = ['#d94952', '#36a4a2', '#e3a334', '#6682d0'][a.id % 4];
       g.save();
       g.translate(x, y);
-      g.scale((a.face || 1) * (a.pesel.female ? 0.76 : 1), a.pesel.female ? 0.76 : 1);
+      g.scale((a.face || 1) * 0.68, 0.68);
       if (moving) g.rotate(Math.sin(t * 3 + a.id) * 0.11);
       px(g, -5 + stride, -4, 4, 4, '#292b36');
       px(g, 1 - stride, -4, 4, 4, '#292b36');
@@ -3222,14 +3222,21 @@
       px(g, -7, -11 - bob + stride, 2, 6, suit);
       px(g, 5, -11 - bob - stride, 2, 6, suit);
       if (a.pesel.female) {
+        px(g, -9, -32 - bob, 16, 5, '#493024');
         px(g, -9, -28 - bob, 15, 17, '#493024');
         px(g, -10, -23 - bob, 4, 13, '#6b432a');
         px(g, -8, -20 - bob, 3, 11, '#9a6840');
+        px(g, 5, -23 - bob, 4, 12, '#493024');
       }
       px(g, -6, -29 - bob, 10, 4, '#624378');
       px(g, -8, -26 - bob, 14, 11, '#76528a');
       px(g, -9, -18 - bob, 18, 7, '#61406f');
       px(g, -8, -17 - bob, 16, 5, '#9870a1');
+      if (a.pesel.female) {
+        px(g, -6, -12 - bob, 3, 2, suit);
+        px(g, 3, -12 - bob, 3, 2, suit);
+        px(g, -1, -11 - bob, 2, 1, '#f3e7d2');
+      }
       px(g, 4, -23 - bob, 2, 2, '#f2e5d7');
       px(g, 5, -23 - bob, 1, 2, '#25212a');
       if (!moving) {
@@ -4096,7 +4103,33 @@
       }
     }
 
+    function drawExplosive(g, s, ex, t, vale = false) {
+      if (ex.type === 'dynamite') {
+        const target = vale ? (ex.target?.kind === 'alien' ? s.invasion?.aliens.find((a) => a.id === ex.target.id) :
+          ex.target?.kind === 'person' ? s.people.find((p) => p.id === ex.target.id) :
+            s.incidents.find((inc) => inc.id === ex.target?.id)) :
+          s.incidents.find((inc) => inc.id === ex.target);
+        if (!target || (!target.hidden && target.lift?.phase !== 'riding' && target.state !== 'riding')) {
+          drawAttachedDynamite(g, { ...(target || ex), dynamite: ex }, t);
+        }
+        return;
+      }
+      if (ex.carrier !== undefined) return;
+      const x = Math.round(ex.x);
+      const y = feetY(ex.floor);
+      if (ex.type === 'mine') {
+        px(g, x - 5, y - 2, 10, 2, '#63402d');
+        px(g, x - 4, y - 4, 8, 2, '#815638');
+        px(g, x - 2, y - 5, 4, 1, '#a4764c');
+        if (ex.sniffT > 0) px(g, x + 3, y - 8 - Math.floor(t * 3) % 2, 1, 2, '#9cc66e');
+      } else {
+        drawPatrolCharge(g, ex, t);
+      }
+      if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
+    }
+
     function drawInvasion(g, s, t) {
+      for (const ex of s.valeExplosives || []) drawExplosive(g, s, ex, t, true);
       const inv = s.invasion;
       if (!inv || inv.phase === 'done' && !inv.patrol) return;
       const shipT = inv.shipT ?? inv.t;
@@ -4131,25 +4164,7 @@
         drawEagle5(g, 305, lift, t);
       }
       for (const ex of inv.explosives || []) {
-        if (ex.type === 'dynamite') {
-          const target = s.incidents.find((inc) => inc.id === ex.target);
-          if (!target || (!target.hidden && target.lift?.phase !== 'riding')) {
-            drawAttachedDynamite(g, { ...(target || ex), dynamite: ex }, t);
-          }
-          continue;
-        }
-        if (ex.carrier !== undefined) continue;
-        const x = Math.round(ex.x);
-        const y = feetY(ex.floor);
-        if (ex.type === 'mine') {
-          px(g, x - 5, y - 2, 10, 2, '#63402d');
-          px(g, x - 4, y - 4, 8, 2, '#815638');
-          px(g, x - 2, y - 5, 4, 1, '#a4764c');
-          if (ex.sniffT > 0) px(g, x + 3, y - 8 - Math.floor(t * 3) % 2, 1, 2, '#9cc66e');
-        } else {
-          drawPatrolCharge(g, ex, t);
-        }
-        if (ex.armed && ex.remaining <= 3 && Math.floor(t * 8) % 2) px(g, x + 3, y - 7, 2, 2, '#fff080');
+        drawExplosive(g, s, ex, t);
       }
       const peselPickup = inv.aliens.find((a) => a.pesel?.phase === 'pickup' && a.state === 'active');
       const grumpolPickup = inv.aliens.find((a) => a.grumpol?.phase === 'pickup' && a.state === 'active');

@@ -124,6 +124,38 @@ test('alien trick flips remain within the corridor at every angle', () => {
   } finally { h.close(); }
 });
 
+test('Peselosaurus pair is compact and the female has visible hair and a bust silhouette', () => {
+  const h = harness();
+  try {
+    const suit = '#36a4a2';
+    const palette = new Set([suit, '#292b36', '#493024', '#6b432a', '#9a6840',
+      '#624378', '#76528a', '#61406f', '#9870a1', '#f3e7d2', '#f2e5d7', '#25212a']);
+    const draw = (female) => {
+      const actor = { id: 1, type: 'peselosaurus', x: 250, floor: 2, face: 1,
+        state: 'active', mode: 'party', pesel: { phase: 'eating', female } };
+      h.state.invasion.aliens = [actor];
+      h.draw();
+      return h.rectangles.filter((r) => palette.has(r.color) &&
+        r.x >= -12 && r.x <= 12 && r.y >= -40 && r.y <= 2);
+    };
+    const male = draw(false);
+    const torso = male.find((r) => r.color === suit && r.x === -5 && r.y <= -12);
+    assert.ok(torso);
+    assert.ok(Math.abs(torso.movedX - (250 - 5 * 0.68)) < 0.001);
+    const maleWidth = Math.max(...male.map((r) => r.movedX + r.width * 0.68)) -
+      Math.min(...male.map((r) => r.movedX));
+    const maleHeight = Math.max(...male.map((r) => r.movedY + r.height * 0.68)) -
+      Math.min(...male.map((r) => r.movedY));
+    assert.ok(maleWidth <= 15 && maleHeight <= 24, `sprite bounds ${maleWidth}x${maleHeight}`);
+
+    const female = draw(true);
+    assert.ok(female.some((r) => r.color === '#493024' && r.x === -9 && r.width === 16 && r.y <= -31),
+      'female hair should extend over the top of her head');
+    assert.ok(female.some((r) => r.color === suit && r.x === -6 && r.width === 3 && r.y <= -11),
+      'female should have a visible bust silhouette');
+  } finally { h.close(); }
+});
+
 test('Marcus rockets leave the launcher muzzle in both directions and move toward the target', () => {
   const h = harness();
   try {

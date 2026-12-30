@@ -18,6 +18,10 @@
   const crewFloorChoices = {};
   let selectedValeTarget = '';
   let selectedValeAttackTarget = '';
+  let selectedValeExplosiveTarget = '';
+  let valeDynamiteFuse = '10';
+  let valeMineFloor = '0';
+  let valeMineX = '240';
   let trackedCrew = null;
   let trackedElevator = null;
   let trackedCctv = null;
@@ -417,6 +421,7 @@
       crewUpdatePending = true;
       return;
     }
+    if (document.activeElement?.matches('#crew-list input[data-crew-focus]')) return;
     crewUpdatePending = false;
     const wasTracking = trackedCrew !== null;
     if (trackedCrew !== selectedCrew) trackedCrew = null;
@@ -495,6 +500,13 @@
         earned + '/' + needed + ' XP ' + locale.t('TO LV') + ' ' + (level + 1);
       const targets = m && level >= 3 ? sim.valeKnockoutTargets(state) : [];
       const attackTargets = m ? sim.valeAttackTargets(state) : [];
+      const explosiveTargets = m ? sim.valeExplosiveTargets(state) : [];
+      const explosiveLabel = (type, label) => locale.t(label) + ' · ' + sim.patrolWeapons[type].stamina +
+        ' STA · ' + locale.t('Cooldown') + ' ' + Math.ceil(state.valeWeaponCooldowns[type]) + 's' +
+        (type === 'mine' ? '' : ' · ' + locale.t('Range') + ' ' + sim.patrolWeapons[type].range);
+      if (!explosiveTargets.some((target) => target.kind + ':' + target.id === selectedValeExplosiveTarget)) {
+        selectedValeExplosiveTarget = explosiveTargets.length ? explosiveTargets[0].kind + ':' + explosiveTargets[0].id : '';
+      }
       if (!attackTargets.some((target) => target.kind + ':' + target.id === selectedValeAttackTarget)) {
         selectedValeAttackTarget = attackTargets.length ? attackTargets[0].kind + ':' + attackTargets[0].id : '';
       }
@@ -525,6 +537,36 @@
           '</select><button type="button" data-vale-act="attack"' +
           (!attackTargets.length || m.hp <= 0 || m.phase === 'leaving' || m.manualHidden ? ' disabled' : '') +
           '>' + escapeHtml(locale.t('ATTACK TARGET')) + '</button></span>' : '') +
+        (m && (state.upgrades.patrolBomb || state.upgrades.patrolDynamite) ?
+          '<span class="crew-conditions"><select data-crew-focus="vale-explosive-target" aria-label="' +
+          escapeHtml(locale.t('Marcus explosive target')) + '">' +
+          explosiveTargets.map((target) => '<option value="' + target.kind + ':' + target.id + '"' +
+            (target.kind + ':' + target.id === selectedValeExplosiveTarget ? ' selected' : '') + '>' +
+            escapeHtml(target.name + ' · floor ' + target.floor) + '</option>').join('') + '</select>' +
+          (state.upgrades.patrolBomb ? '<button type="button" data-crew-focus="vale-bomb" data-vale-act="bomb" title="' +
+            escapeHtml(locale.t('Placement range') + ': ' + sim.patrolWeapons.bomb.range) + '"' +
+            (!explosiveTargets.length || m.hp <= 0 || m.phase === 'leaving' || m.manualHidden ||
+              m.stamina < sim.patrolWeapons.bomb.stamina || state.valeWeaponCooldowns.bomb > 0 ? ' disabled' : '') + '>' +
+            escapeHtml(explosiveLabel('bomb', 'BOMB')) + '</button>' : '') +
+          (state.upgrades.patrolDynamite ? '<label>' + escapeHtml(locale.t('Fuse (s)')) +
+            '<input type="number" min="3" max="120" step="1" data-crew-focus="vale-fuse" aria-label="' +
+            escapeHtml(locale.t('Dynamite fuse seconds')) + '" value="' + escapeHtml(valeDynamiteFuse) + '">' +
+            '</label><button type="button" data-crew-focus="vale-dynamite" data-vale-act="dynamite" title="' +
+            escapeHtml(locale.t('Placement range') + ': ' + sim.patrolWeapons.dynamite.range) + '"' +
+            (!explosiveTargets.length || m.hp <= 0 || m.phase === 'leaving' || m.manualHidden ||
+              m.stamina < sim.patrolWeapons.dynamite.stamina || state.valeWeaponCooldowns.dynamite > 0 ? ' disabled' : '') + '>' +
+            escapeHtml(explosiveLabel('dynamite', 'DYNAMITE')) + '</button>' : '') + '</span>' : '') +
+        (m && state.upgrades.patrolPooMine ? '<span class="crew-conditions"><label>' + escapeHtml(locale.t('Floor')) +
+          '<input type="number" min="-2" max="' +
+          (C.FLOORS - 1) + '" step="1" data-crew-focus="vale-mine-floor" aria-label="' +
+          escapeHtml(locale.t('Mine floor')) + '" value="' + escapeHtml(valeMineFloor) + '"></label>' +
+          '<label>' + escapeHtml(locale.t('Position')) +
+          '<input type="number" min="0" max="' + (C.WORLD_W - 1) + '" step="1" data-crew-focus="vale-mine-x" aria-label="' +
+          escapeHtml(locale.t('Mine horizontal position')) + '" value="' + escapeHtml(valeMineX) + '"></label>' +
+          '<button type="button" data-crew-focus="vale-mine" data-vale-act="mine"' +
+          (m.hp <= 0 || m.phase === 'leaving' || m.manualHidden || m.stamina < sim.patrolWeapons.mine.stamina ||
+            state.valeWeaponCooldowns.mine > 0 ? ' disabled' : '') + '>' +
+          escapeHtml(explosiveLabel('mine', 'PLANT MINE')) + '</button></span>' : '') +
         (m && level >= 3 ? '<span class="crew-conditions"><select data-crew-focus="vale-target" aria-label="' +
           escapeHtml(locale.t('Kungfuriior target')) + '">' +
           targets.map((target) => '<option value="' + target.kind + ':' + target.id + '"' +
@@ -553,13 +595,33 @@
       card.querySelector('[data-crew-focus="vale-attack-target"]')?.addEventListener('change', (event) => {
         selectedValeAttackTarget = event.target.value;
       });
+      card.querySelector('[data-crew-focus="vale-explosive-target"]')?.addEventListener('change', (event) => {
+        selectedValeExplosiveTarget = event.target.value;
+      });
+      card.querySelector('[data-crew-focus="vale-fuse"]')?.addEventListener('input', (event) => {
+        valeDynamiteFuse = event.target.value;
+      });
+      card.querySelector('[data-crew-focus="vale-mine-floor"]')?.addEventListener('input', (event) => {
+        valeMineFloor = event.target.value;
+      });
+      card.querySelector('[data-crew-focus="vale-mine-x"]')?.addEventListener('input', (event) => {
+        valeMineX = event.target.value;
+      });
       card.querySelector('[data-crew-focus="vale-weapon"]')?.addEventListener('change', (event) => {
         showToast(locale.t(sim.selectValeWeapon(state, event.target.value).msg));
         updateUi();
       });
       card.querySelectorAll('[data-vale-act]').forEach((button) => button.addEventListener('click', () => {
         let result;
-        if (button.dataset.valeAct === 'attack' && selectedValeAttackTarget) {
+        if (['bomb', 'dynamite'].includes(button.dataset.valeAct) && selectedValeExplosiveTarget) {
+          const [kind, id] = selectedValeExplosiveTarget.split(':');
+          result = sim.orderValeExplosive(state, { type: button.dataset.valeAct, kind, id: Number(id),
+            fuse: valeDynamiteFuse === '' ? NaN : Number(valeDynamiteFuse) });
+        } else if (button.dataset.valeAct === 'mine') {
+          result = sim.orderValeExplosive(state, { type: 'mine',
+            floor: valeMineFloor === '' ? NaN : Number(valeMineFloor),
+            x: valeMineX === '' ? NaN : Number(valeMineX) });
+        } else if (button.dataset.valeAct === 'attack' && selectedValeAttackTarget) {
           const [kind, id] = selectedValeAttackTarget.split(':');
           result = sim.orderValeAttack(state, kind, Number(id));
         } else if (button.dataset.valeAct === 'kungfuriior' && selectedValeTarget) {

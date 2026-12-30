@@ -964,6 +964,46 @@ async function exerciseSlimeyControls() {
   check(KOE.locale.t('Slimey') === 'Oślizg', 'boss Polish name');
 }
 
+async function exerciseValeExplosives() {
+  const { state } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const manager = state.crew.find((c) => c.role === 'manager');
+  state.day = 7;
+  state.valeUnlocked = true;
+  check(KOE.sim.callMarcusVale(state, manager.id).ok, 'Marcus call failed');
+  state.slimeyTriggered = true;
+  const boss = KOE.sim.addIncident(state, 'slimey', 4, 200, { mode: 'inspecting', hp: 300 });
+  Object.assign(state.vale, { floor: 4, x: 200, phase: 'active' });
+  const refresh = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  refresh();
+  let fuse = document.querySelector('[data-crew-focus="vale-fuse"]');
+  check(fuse && document.querySelector('[data-vale-act="bomb"]'), 'explosive controls missing');
+  fuse.focus();
+  fuse.value = '42';
+  fuse.dispatchEvent(new Event('input', { bubbles: true }));
+  refresh();
+  check(fuse.isConnected && document.activeElement === fuse && fuse.value === '42', 'focused input was replaced');
+  fuse.blur();
+  refresh();
+  fuse = document.querySelector('[data-crew-focus="vale-fuse"]');
+  check(fuse.value === '42', 'fuse did not survive refresh');
+  document.querySelector('[data-vale-act="dynamite"]').click();
+  check(state.vale.weaponOrder?.type === 'dynamite' && state.vale.weaponOrder.id === boss.id &&
+    state.vale.weaponOrder.fuse === 42, 'dynamite command was not issued');
+  const floor = document.querySelector('[data-crew-focus="vale-mine-floor"]');
+  floor.value = '-2';
+  floor.dispatchEvent(new Event('input', { bubbles: true }));
+  const x = document.querySelector('[data-crew-focus="vale-mine-x"]');
+  x.value = '190';
+  x.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('[data-vale-act="mine"]').click();
+  check(state.vale.weaponOrder?.type === 'mine' && state.vale.weaponOrder.floor === -2 &&
+    state.vale.weaponOrder.x === 190, 'mine command was not issued');
+  KOE.locale.setLanguage('pl');
+  refresh();
+  check(document.querySelector('[data-vale-act="bomb"]').textContent.includes('BOMBA'), 'bomb label not translated');
+}
+
 async function exerciseSlimeyGroup() {
   const { state, renderer, advance } = window.fixture;
   state.day = 35;
@@ -2035,6 +2075,11 @@ test('Slimey UI calls Marcus and returns live poo grenades', { skip: !fs.existsS
 
 test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyControls, 'slimeyMobileControls', '390,844');
+});
+
+test('Marcus explosive controls preserve input and issue orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseValeExplosives, 'valeExplosives');
+  await runUiTest(exerciseValeExplosives, 'valeExplosivesMobile', '390,844');
 });
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
