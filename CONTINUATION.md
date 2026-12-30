@@ -76,7 +76,7 @@ The owner added that Marcus should have multiple enemy-action options and
 selectable weapons using the Star Patrol model. They chose the full Star Patrol
 loadout (standard fire/minigun, grenades, bombs, dynamite and poo mines) in
 addition to Marcus's pistol and rocket launcher. The approved web explosives step
-is implemented; deployment is in progress.
+is implemented and deployed; see the deployment ledger.
 
 Peselosauruses now render at a reduced scale, and the female visitor has
 longer hair and a more distinct bust silhouette.
@@ -275,3 +275,20 @@ in the deployment ledger; never infer success from a pushed commit.
   Native Windows installation and uninstallation remain unverified.
 - Door Combat, expanded Marcus progression/loadout, Endless Night and explosive
   ragdolls remain pending.
+
+### Marcus explosives and Peselosaurus art
+
+- Web `main` commit `1935aad80c44ee6bfc9207921fdcdbd7e010f2a5` deployed through
+  Pages workflow `52651821122`, which succeeded.
+- Marcus can order bombs, dynamite and mines through the existing Patrol
+  upgrades. Charges and cooldowns persist across saves; Voss can be downed but
+  still requires the existing finishing step. Elevator passengers take blast
+  damage only when the cab doors are fully open.
+- Peselosaurus sprites are smaller; the female has longer hair and a more
+  distinct bust silhouette.
+- Focused explosive, Voss, Peselosaurus and Marcus UI checks passed. The full
+  web suite reported 1,203 passed, 6 failed and 3 cancelled; base comparison
+  reproduced Marcus-render failures and multiple Patrol UI timeouts. The new
+  Marcus explosive UI and standalone panel tests pass.
+- Live HTTP verification remains blocked if this host cannot resolve the Pages
+  hostname. Secret scanning and coordinated review/CodeQL tools were unavailable.
