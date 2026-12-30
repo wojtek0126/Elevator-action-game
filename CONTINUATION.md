@@ -310,5 +310,9 @@ in the deployment ledger; never infer success from a pushed commit.
   are open.
 - Focused Patrol combat, dynamite, rendering, Voss and NPC-explosives UI tests
   passed. The longer existing Patrol UI test remains prone to its known timeout.
-- Deployment and HTTP verification results are recorded here after Pages
-  finishes; live HTTP checks may still be blocked by hostname resolution.
+- Web `main` commit `79aff88dcaa5aa69a1c7d864ccac0b5bf8ff705e` deployed
+  successfully through manual Pages run `52654824159`; the automatic push run
+  ended `action_required` before starting jobs.
+- Live HTTP verification could not resolve `wojtek0126.github.io` from this
+  host. Secret scanning and coordinated review/CodeQL tools were unavailable;
+  focused tests passed.
