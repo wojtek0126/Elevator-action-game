@@ -24,17 +24,18 @@ test('Porkhead shaft impact transfers attached dynamite to his corpse', () => {
   assert.equal(sim.patrolCommand(s, patrol.members[0].id,
     { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 30 }).ok, true);
   sim.advance(s, 0.1, opts);
-  const charge = s.invasion.explosives.find((item) => item.target === pork.id);
+  const charge = s.invasion.explosives.find((item) => item.target?.kind === 'incident' &&
+    item.target.id === pork.id);
   assert.ok(charge);
   Object.assign(pork, { knockoutT: 30, knockoutCause: 'patrol', porkShaft: { t: 3.99 } });
   sim.step(s, 0.02, opts);
   const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === config.INCIDENTS.porkhead.name);
   assert.ok(corpse);
-  assert.equal(charge.target, corpse.id);
+  assert.deepEqual(charge.target, { kind: 'incident', id: corpse.id });
   const loaded = sim.deserialize(sim.serialize(s));
   sim.advance(loaded, 0.1, opts);
   const restored = loaded.invasion.explosives.find((item) => item.id === charge.id);
-  assert.equal(restored.target, corpse.id);
+  assert.deepEqual(restored.target, { kind: 'incident', id: corpse.id });
   assert.equal(restored.floor, config.MIN_FLOOR);
   assert.equal(restored.x, corpse.x);
 });

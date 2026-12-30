@@ -15351,6 +15351,8 @@
   function retargetAttachedDynamite(s, from, to) {
     for (const charge of s.invasion?.explosives || []) {
       if (charge.type === 'dynamite' && charge.target === from.id) charge.target = to.id;
+      if (charge.type === 'dynamite' && charge.target?.kind === 'incident' && charge.target.id === from.id)
+        charge.target.id = to.id;
     }
     for (const charge of s.valeExplosives) {
       if (charge.type === 'dynamite' && charge.target?.kind === 'incident' && charge.target.id === from.id)
@@ -15409,8 +15411,9 @@
   function hasAttachedDynamite(s, kind, id) {
     return s.valeExplosives.some((charge) => charge.type === 'dynamite' &&
       charge.target?.kind === kind && charge.target.id === id) ||
-      kind === 'incident' && (s.invasion?.explosives || []).some((charge) =>
-        charge.type === 'dynamite' && charge.target === id) ||
+      (s.invasion?.explosives || []).some((charge) => charge.type === 'dynamite' &&
+        (charge.target === id && kind === 'incident' ||
+          charge.target?.kind === kind && charge.target.id === id)) ||
       kind === 'alien' && !!s.invasion?.aliens.find((alien) => alien.id === id)?.dynamite;
   }
 
@@ -15464,15 +15467,16 @@
     };
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     if (sourceCab && sourceCab.phase !== 'open') return;
-    if (source === 'Marcus Vale') {
+    if (source === 'Marcus Vale' || source === 'Star Patrol') {
+      const damageSource = source === 'Marcus Vale' ? 'vale' : 'patrol';
       for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
           inc.mode !== 'landing' && inBlast(inc))) {
-        damageSlimey(s, boss, damage, 'vale');
+        damageSlimey(s, boss, damage, damageSource);
       }
       for (const bastard of activeBastards(s).filter(inBlast)) {
         bastard.hp = Math.max(0, bastard.hp - damage);
         bastard.hurt = 0.35;
-        if (!bastard.hp) killBastard(s, bastard, 'was caught in a Marcus Vale explosion', false, 'vale');
+        if (!bastard.hp) killBastard(s, bastard, 'was caught in a ' + source + ' explosion', false, damageSource);
       }
     }
     for (const a of liveAliens(s)) {
@@ -15563,13 +15567,15 @@
     const weapon = PATROL_WEAPONS[type];
     if (!s.upgrades[weapon.upgrade] || m.stamina < weapon.stamina || m.cooldowns[type] > 0) return false;
     if (type === 'dynamite') {
-      if (s.incidents.includes(target)) {
-        if (hasAttachedDynamite(s, 'incident', target.id)) return false;
-        s.invasion.explosives.push({ id: s.nextId++, type, floor: target.floor, x: target.x,
-          remaining: fuse, owner: m.id, armed: false, sniffT: 0, target: target.id });
-      } else {
+      if (s.invasion.aliens.includes(target)) {
         if (hasAttachedDynamite(s, 'alien', target.id)) return false;
         target.dynamite = { remaining: fuse, owner: m.id };
+      } else {
+        const kind = s.people.includes(target) ? 'person' : 'incident';
+        if (hasAttachedDynamite(s, kind, target.id)) return false;
+        s.invasion.explosives.push({ id: s.nextId++, type, floor: target.floor, x: target.x,
+          remaining: fuse, owner: m.id, armed: false, sniffT: 0,
+          target: { kind, id: target.id } });
       }
     } else {
       s.invasion.explosives.push({ id: s.nextId++, type, floor: m.floor,
@@ -15607,6 +15613,7 @@
     }
     for (let i = inv.explosives.length - 1; i >= 0; i--) {
       const charge = inv.explosives[i];
+      let dynamiteTarget = null;
       if (charge.motion) charge.motion.elapsed = Math.min(charge.motion.duration + 0.25, charge.motion.elapsed + dt);
       if (charge.carrier !== undefined) {
         const holder = inv.aliens.find((a) => a.id === charge.carrier);
@@ -15616,10 +15623,14 @@
         } else delete charge.carrier;
       }
       if (charge.type === 'dynamite' && charge.target !== undefined) {
-        const target = s.incidents.find((inc) => inc.id === charge.target);
-        if (target) {
-          charge.floor = Math.round(target.floor);
-          charge.x = target.x;
+        dynamiteTarget = typeof charge.target === 'object' ?
+          charge.target.kind === 'person' ? s.people.find((person) => person.id === charge.target.id) :
+            s.incidents.find((inc) => inc.id === charge.target.id) :
+          s.incidents.find((inc) => inc.id === charge.target);
+        if (dynamiteTarget) {
+          const cab = explosiveRiderCab(s, dynamiteTarget);
+          charge.floor = Math.round(cab ? cab.pos : dynamiteTarget.floor);
+          charge.x = cab ? doorX(cab.idx) : dynamiteTarget.x;
         } else delete charge.target;
       }
       charge.remaining -= dt;
@@ -15657,9 +15668,8 @@
         }
       } else if (charge.remaining > 0) continue;
       inv.explosives.splice(i, 1);
-      const target = charge.type === 'dynamite' ? s.incidents.find((inc) => inc.id === charge.target) : null;
       alienExplosion(s, charge.floor, charge.x, charge.type, charge.owner, charge.carrier,
-        'Star Patrol', explosiveRiderCab(s, target));
+        'Star Patrol', explosiveRiderCab(s, dynamiteTarget));
     }
   }
 
@@ -15998,20 +16008,23 @@
         if (before !== m.x + m.floor * 1000) m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         return;
       }
-      if (o.type === 'dynamite' && o.kind === 'incident') {
-        const target = patrolNpcTarget(s, 'incident', o.target, true, true);
-        if (!target || target.type !== 'porkhead' ||
-            inv.explosives.some((charge) => charge.type === 'dynamite' && charge.target === target.id)) {
+      if (['grenade', 'bomb', 'dynamite'].includes(o.type) &&
+          ['person', 'incident'].includes(o.kind)) {
+        const target = patrolNpcTarget(s, o.kind, o.target, true, o.type === 'dynamite');
+        if (!target || ['slimey', 'bastard'].includes(target.type) && target.hp <= 0 ||
+            o.type === 'dynamite' && hasAttachedDynamite(s, o.kind, target.id)) {
           m.order = null;
           return;
         }
-        if (target.lift?.phase === 'riding' || target.mode === 'stairs') return;
-        if (m.floor !== target.floor || m.lift || Math.abs(target.x - m.x) > PATROL_WEAPONS.dynamite.range) {
+        if (target.lift?.phase === 'riding' || ['riding', 'trapped', 'stairs'].includes(target.state) ||
+            target.mode === 'stairs') return;
+        const range = PATROL_WEAPONS[o.type].range;
+        if (m.floor !== target.floor || m.lift || Math.abs(target.x - m.x) > range) {
           patrolMoveTo(s, m, target.floor, target.x, dt);
           m.stamina = Math.max(0, m.stamina - T.patrolWalkStamina * dt);
         } else {
-          if (!deployPatrolWeapon(s, m, 'dynamite', target, o.fuse)) {
-            emit(s, 'alarm', m.name + ' could not deploy dynamite. Check stamina, cooldown and target.');
+          if (!deployPatrolWeapon(s, m, o.type, target, o.fuse)) {
+            emit(s, 'alarm', m.name + ' could not deploy ' + o.type + '. Check stamina, cooldown and target.');
           }
           m.order = null;
         }
@@ -16368,16 +16381,18 @@
         m.order = { type: 'plantMine', floor: cmd.floor, x: cmd.x };
         return { ok: true, msg: m.name + ' is going to plant a poo mine.' };
       }
-      if (cmd.type === 'dynamite' && cmd.kind === 'incident') {
-        const target = patrolNpcTarget(s, 'incident', cmd.target, false, true);
-        if (!target || target.type !== 'porkhead') return { ok: false, msg: 'That NPC is not available for this action.' };
-        if (hasAttachedDynamite(s, 'incident', target.id)) {
-          return { ok: false, msg: 'Porkhead already has dynamite attached.' };
-        }
+      if (['person', 'incident'].includes(cmd.kind)) {
+        const target = patrolNpcTarget(s, cmd.kind, cmd.target, false, cmd.type === 'dynamite');
+        if (!target || ['slimey', 'bastard'].includes(target.type) && target.hp <= 0)
+          return { ok: false, msg: 'That NPC is not available for this action.' };
+        const kind = s.people.includes(target) ? 'person' : 'incident';
+        if (cmd.type === 'dynamite' && hasAttachedDynamite(s, kind, target.id))
+          return { ok: false, msg: 'That NPC already has dynamite attached.' };
         releasePatrolCarrier(s, id);
         patrolDropHeld(s, m);
-        m.order = { type: 'dynamite', kind: 'incident', target: target.id, fuse: cmd.fuse };
-        return { ok: true, msg: m.name + ' is preparing dynamite.' };
+        m.order = { type: cmd.type, kind, target: target.id,
+          ...(cmd.type === 'dynamite' ? { fuse: cmd.fuse } : {}) };
+        return { ok: true, msg: m.name + ' is preparing ' + cmd.type + '.' };
       }
       const a = s.invasion.aliens.find((al) => al.id === cmd.target && aliveAlien(al));
       if (!a) return { ok: false, msg: 'Choose a living alien.' };
@@ -20289,10 +20304,13 @@
       (m.order?.type !== 'plantMine' || m.state === 'active' &&
         Number.isInteger(m.order.floor) && m.order.floor >= C.MIN_FLOOR && m.order.floor < C.FLOORS &&
         Number.isFinite(m.order.x) && m.order.x >= 0 && m.order.x <= C.WORLD_W) &&
-      (!(m.order?.type === 'dynamite' && m.order.kind === 'incident') ||
+      (!(m.order && ['grenade', 'bomb', 'dynamite'].includes(m.order.type) &&
+          ['person', 'incident'].includes(m.order.kind)) ||
         (m.state === 'active' && Number.isInteger(m.order.target) && m.order.target > 0 && m.order.target < s.nextId &&
-          Number.isInteger(m.order.fuse) && m.order.fuse >= 3 && m.order.fuse <= 120 &&
-          !s.incidents.some((inc) => inc.id === m.order.target && inc.type !== 'porkhead'))) &&
+          (m.order.type !== 'dynamite' || Number.isInteger(m.order.fuse) && m.order.fuse >= 3 && m.order.fuse <= 120) &&
+          (!s.people.some((person) => person.id === m.order.target) &&
+            !s.incidents.some((inc) => inc.id === m.order.target) ||
+            patrolNpcTarget(s, m.order.kind, m.order.target, true, m.order.type === 'dynamite')))) &&
       (!['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(m.order?.type) ||
         (m.state === 'active' && ['person', 'incident'].includes(m.order.kind) &&
           Number.isInteger(m.order.target) && m.order.target > 0 && m.order.target < s.nextId &&
@@ -20334,9 +20352,12 @@
       charge.x >= 0 && charge.x <= C.WORLD_W && Number.isFinite(charge.remaining) && charge.remaining > 0 &&
       charge.remaining <= (charge.type === 'dynamite' ? 120 : PATROL_WEAPONS[charge.type].fuse) && Number.isInteger(charge.owner) &&
       s.invasion.patrol?.members.some((m) => m.id === charge.owner) && typeof charge.armed === 'boolean' &&
-      (charge.target === undefined || (charge.type === 'dynamite' && Number.isInteger(charge.target) &&
-        charge.target > 0 && charge.target < s.nextId && !s.incidents.some((inc) => inc.id === charge.target &&
-          inc.type !== 'porkhead' && !(inc.type === 'corpse' && inc.victim === C.INCIDENTS.porkhead.name)))) &&
+      (charge.target === undefined || charge.type === 'dynamite' &&
+        (Number.isInteger(charge.target) && charge.target > 0 && charge.target < s.nextId &&
+          !s.incidents.some((inc) => inc.id === charge.target &&
+            inc.type !== 'porkhead' && !(inc.type === 'corpse' && inc.victim === C.INCIDENTS.porkhead.name)) ||
+          object(charge.target) && ['incident', 'person'].includes(charge.target.kind) &&
+            Number.isInteger(charge.target.id) && charge.target.id > 0 && charge.target.id < s.nextId)) &&
       Number.isFinite(charge.sniffT) && charge.sniffT >= 0 && charge.sniffT < 3;
     const validAmbulance = () => {
       const a = s.spaceAmbulance;

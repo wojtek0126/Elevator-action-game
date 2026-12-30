@@ -2446,13 +2446,22 @@
               target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
         }
       }
-      if (kind === 'incident' && target.type === 'porkhead' && state.upgrades.patrolDynamite) options.push({
-        label: m.name + ' · ' + locale.t('Use dynamite'), fuse: true,
-        run: (fuse) => {
-          showToast(sim.patrolCommand(state, m.id, { type: 'dynamite', kind, target: target.id, fuse }).msg);
+      const addExplosive = (type, label, fuse) => options.push({
+        label: m.name + ' · ' + locale.t(label),
+        ...(fuse ? { fuse: true } : {}),
+        run: (chosenFuse) => {
+          const command = { type, kind, target: target.id };
+          if (fuse) command.fuse = chosenFuse;
+          showToast(sim.patrolCommand(state, m.id, command).msg);
           updateCrew();
         },
       });
+      if (activeTarget && state.upgrades.patrolGrenades)
+        addExplosive('grenade', 'Throw grenade · 3s fuse');
+      if (activeTarget && state.upgrades.patrolBomb)
+        addExplosive('bomb', 'Drop bomb · 6s fuse');
+      if ((activeTarget || target.type === 'porkhead') && state.upgrades.patrolDynamite)
+        addExplosive('dynamite', 'Use dynamite', true);
     }
     openMenu(event.clientX, event.clientY, options, null);
     $('canvas-hint').textContent = locale.t('Choose a Star Patrol NPC action.');

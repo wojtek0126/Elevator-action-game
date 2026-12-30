@@ -4105,9 +4105,10 @@
 
     function drawExplosive(g, s, ex, t, vale = false) {
       if (ex.type === 'dynamite') {
-        const target = vale ? (ex.target?.kind === 'alien' ? s.invasion?.aliens.find((a) => a.id === ex.target.id) :
-          ex.target?.kind === 'person' ? s.people.find((p) => p.id === ex.target.id) :
-            s.incidents.find((inc) => inc.id === ex.target?.id)) :
+        const target = ex.target && typeof ex.target === 'object' ?
+          ex.target.kind === 'alien' ? s.invasion?.aliens.find((a) => a.id === ex.target.id) :
+            ex.target.kind === 'person' ? s.people.find((p) => p.id === ex.target.id) :
+              s.incidents.find((inc) => inc.id === ex.target.id) :
           s.incidents.find((inc) => inc.id === ex.target);
         if (!target || (!target.hidden && target.lift?.phase !== 'riding' && target.state !== 'riding')) {
           drawAttachedDynamite(g, { ...(target || ex), dynamite: ex }, t);

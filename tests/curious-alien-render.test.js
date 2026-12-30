@@ -203,6 +203,20 @@ test('attached Porkhead dynamite and fuse render without mutating state', () => 
   } finally { h.close(); }
 });
 
+test('attached Patrol dynamite renders on its human target without mutating state', () => {
+  const h = harness();
+  try {
+    const person = sim.spawnPerson(h.state, 2, 0, 'regular');
+    Object.assign(person, { floor: 2, x: 210, face: 1, state: 'waiting' });
+    h.state.invasion.explosives = [{ id: h.state.nextId++, type: 'dynamite',
+      target: { kind: 'person', id: person.id }, x: person.x, floor: person.floor,
+      remaining: 5, owner: 1, armed: false, sniffT: 0 }];
+    const before = JSON.stringify(h.state);
+    assert.ok(h.draw().some((r) => r.color === '#9d343d' && r.x === 201));
+    assert.equal(JSON.stringify(h.state), before);
+  } finally { h.close(); }
+});
+
 test('Scoorvols have dark age variants, hats and occasional sport shoes', () => {
   const h = harness();
   try {

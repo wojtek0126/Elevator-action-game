@@ -104,6 +104,34 @@ test('Marcus explosives down a Voss boss without bypassing the required finish',
   assert.notEqual(s.bastardWave.phase, 'complete');
 });
 
+test('Star Patrol bombs can down a Voss boss but still require the finish', () => {
+  const s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  Object.assign(boss, { floor: 4, x: 208, hp: 50 });
+  s.money = 100000;
+  s.upgrades.starPatrol = true;
+  s.upgrades.patrolBomb = true;
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 60, hp: 100, goal: null, task: null });
+  assert.equal(sim.callStarPatrol(s, manager.id).ok, true);
+  s.invasion.patrol.phase = 'hunt';
+  s.invasion.patrol.members.forEach((m) => Object.assign(m, { floor: 4, x: 200 }));
+  const captain = s.invasion.patrol.members[0];
+  assert.equal(sim.patrolCommand(s, captain.id, {
+    type: 'bomb', kind: 'incident', target: boss.id,
+  }).ok, true);
+  run(s, 0.1);
+  const bomb = s.invasion.explosives.find((charge) => charge.type === 'bomb');
+  assert.ok(bomb);
+  bomb.remaining = 0.05;
+  run(s, 0.1);
+  assert.equal(boss.hp, 0);
+  assert.ok(boss.bastard.downT > 0);
+  assert.ok(bastards(s).includes(boss), 'the boss must remain for the required finishing action');
+  assert.doesNotThrow(() => reload(s));
+});
+
 test('Poo-tion and the toilet valve turn Dietrich into the poo yeti who flees to the showers', () => {
   let s = arrive(33);
   activate(s);

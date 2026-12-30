@@ -241,14 +241,17 @@ test('Porkhead dynamite uses contact, upgrade, fuse, stamina and cooldown and su
   s.upgrades.patrolDynamite = true;
   for (const fuse of [2, 121, 3.5]) assert.equal(sim.patrolCommand(s, captain.id, { ...cmd, fuse }).ok, false);
   const santa = sim.addIncident(s, 'santa', 4, 220);
-  assert.equal(sim.patrolCommand(s, captain.id, { ...cmd, target: santa.id }).ok, false);
+  assert.equal(sim.patrolCommand(s, captain.id, { ...cmd, target: santa.id }).ok, true);
   assert.equal(sim.patrolCommand(s, captain.id, cmd).ok, true);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
   tick(s, 0.05);
   assert.equal(s.invasion.explosives.length, 0);
   for (let i = 0; i < 100 && !s.invasion.explosives.length; i++) tick(s, 0.05);
   const charge = s.invasion.explosives[0];
-  assert.equal(charge.target, pork.id);
+  assert.deepEqual(charge.target, { kind: 'incident', id: pork.id });
+  const legacy = JSON.parse(sim.serialize(s));
+  legacy.invasion.explosives[0].target = pork.id;
+  assert.doesNotThrow(() => sim.deserialize(JSON.stringify(legacy)));
   assert.ok(captain.cooldowns.dynamite > 19);
   assert.ok(captain.stamina <= 185);
   assert.equal(sim.patrolCommand(s, patrol.members[1].id, cmd).ok, false);
@@ -265,6 +268,92 @@ test('Porkhead dynamite uses contact, upgrade, fuse, stamina and cooldown and su
   assert.equal(sim.serialize(loaded), sim.serialize(s));
 });
 
+test('Patrol grenades and bombs can target human visitors and cause normal blast injuries', () => {
+  for (const [type, upgrade, fuse] of [['grenade', 'patrolGrenades', 3], ['bomb', 'patrolBomb', 6]]) {
+    const { s, captain } = setup();
+    s.upgrades[upgrade] = true;
+    const person = sim.spawnPerson(s, 4, 0, 'regular');
+    Object.assign(person, { floor: 4, x: 208, state: 'waiting' });
+    assert.equal(sim.patrolCommand(s, captain.id, { type, kind: 'person', target: person.id }).ok, true);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+    tick(s, 0.05);
+    assert.equal(s.invasion.explosives[0].type, type);
+    assert.equal(s.invasion.explosives[0].remaining, fuse);
+    s.invasion.explosives[0].remaining = 0.01;
+    tick(s, 0.05);
+    assert.equal(person.state, 'injured', type);
+    assert.ok(s.incidents.some((inc) => inc.type === 'injury' && inc.personVictim === person.id), type);
+    assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)), type);
+  }
+});
+
+test('Patrol dynamite attaches to a visitor, tracks movement and survives saves', () => {
+  const { s, captain } = setup();
+  s.upgrades.patrolDynamite = true;
+  const person = sim.spawnPerson(s, 4, 0, 'regular');
+  Object.assign(person, { floor: 4, x: 208, state: 'waiting' });
+  assert.equal(sim.patrolCommand(s, captain.id, {
+    type: 'dynamite', kind: 'person', target: person.id, fuse: 10,
+  }).ok, true);
+  tick(s);
+  const charge = s.invasion.explosives[0];
+  assert.deepEqual(charge.target, { kind: 'person', id: person.id });
+  const loaded = sim.deserialize(sim.serialize(s));
+  person.x = loaded.people.find((p) => p.id === person.id).x = 240;
+  tick(s);
+  tick(loaded);
+  assert.equal(charge.x, 240);
+  assert.equal(loaded.invasion.explosives[0].x, 240);
+  charge.remaining = loaded.invasion.explosives[0].remaining = 0.01;
+  tick(s);
+  tick(loaded);
+  assert.equal(person.state, 'injured');
+  assert.equal(loaded.people.find((p) => p.id === person.id).state, 'injured');
+  assert.equal(sim.serialize(loaded), sim.serialize(s));
+});
+
+test('attached Patrol dynamite only damages passengers when the elevator doors are open', () => {
+  for (const phase of ['moving', 'open']) {
+    const { s, captain } = setup();
+    s.upgrades.patrolDynamite = true;
+    const person = sim.spawnPerson(s, 4, 0, 'regular');
+    Object.assign(person, { floor: 4, x: 208, state: 'waiting' });
+    assert.equal(sim.patrolCommand(s, captain.id, {
+      type: 'dynamite', kind: 'person', target: person.id, fuse: 10,
+    }).ok, true);
+    tick(s);
+    const charge = s.invasion.explosives[0];
+    const cab = s.elevators[0];
+    Object.assign(cab, { pos: 4, phase, dir: 1, timer: 20, doorT: phase === 'open' ? 1 : 0,
+      stops: [], riders: [person.id] });
+    Object.assign(person, { state: 'riding', elev: cab.id, floor: 4, x: sim.doorX(cab.idx) });
+    charge.remaining = 0.01;
+    tick(s, 0.05);
+    if (phase === 'open') assert.equal(person.state, 'injured');
+    else assert.equal(person.state, 'riding');
+  }
+});
+
+test('Patrol explosives deal their configured damage to Slimey', () => {
+  for (const [type, upgrade, damage] of [
+    ['grenade', 'patrolGrenades', 25], ['bomb', 'patrolBomb', 50], ['dynamite', 'patrolDynamite', 50],
+  ]) {
+    const { s, captain } = setup();
+    const boss = sim.addIncident(s, 'slimey', 4, 208, { mode: 'inspecting', hp: 300 });
+    s.upgrades[upgrade] = true;
+    const command = { type, kind: 'incident', target: boss.id };
+    if (type === 'dynamite') command.fuse = 10;
+    assert.equal(sim.patrolCommand(s, captain.id, command).ok, true, type);
+    tick(s, 0.05);
+    const charge = s.invasion.explosives[0];
+    assert.equal(charge.type, type);
+    if (type === 'dynamite') assert.deepEqual(charge.target, { kind: 'incident', id: boss.id });
+    charge.remaining = 0.01;
+    tick(s, 0.05);
+    assert.equal(boss.hp, 300 - damage, type);
+  }
+});
+
 test('Porkhead charge survives shooting and follows the corpse to detonation', () => {
   const { s, captain } = setup();
   s.upgrades.patrolDynamite = true;
@@ -277,7 +366,7 @@ test('Porkhead charge survives shooting and follows the corpse to detonation', (
   for (let i = 0; i < 200 && s.incidents.includes(pork); i++) tick(s, 0.1);
   const corpse = s.incidents.find((inc) => inc.type === 'corpse' && inc.victim === config.INCIDENTS.porkhead.name);
   assert.ok(corpse);
-  assert.equal(charge.target, corpse.id);
+  assert.deepEqual(charge.target, { kind: 'incident', id: corpse.id });
   corpse.x = 310;
   tick(s, 0.1);
   assert.equal(charge.x, 310);
@@ -295,7 +384,7 @@ test('Star Patrol can attach dynamite to an unconscious Porkhead', () => {
   });
   assert.equal(sim.patrolCommand(s, captain.id, { type: 'dynamite', kind: 'incident', target: pork.id, fuse: 10 }).ok, true);
   tick(s, 0.1);
-  assert.equal(s.invasion.explosives[0].target, pork.id);
+  assert.deepEqual(s.invasion.explosives[0].target, { kind: 'incident', id: pork.id });
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
 });
 

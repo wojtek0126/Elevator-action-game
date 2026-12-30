@@ -692,6 +692,45 @@ async function exerciseUi() {
     'converter activation or active countdown missing');
 }
 
+async function exercisePatrolNpcExplosives() {
+  const { state, renderer, commands } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const captain = state.invasion.patrol.members[0];
+  Object.assign(captain, { floor: 4, x: 200 });
+  document.querySelector('.patrol-card').click();
+  const openAt = (floor, x) => {
+    renderer.focusFloor(floor, x);
+    const point = renderer.worldToScreen(x, renderer.feetY(floor) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+      clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  };
+  const option = (text) => [...document.querySelectorAll('#context-menu button')]
+    .find((button) => button.textContent === text);
+  const boss = KOE.sim.addIncident(state, 'slimey', 4, 220, { mode: 'inspecting', hp: 300 });
+  openAt(boss.floor, boss.x);
+  check(option('Tytus · Throw grenade · 3s fuse') && option('Tytus · Drop bomb · 6s fuse') &&
+    option('Tytus · Use dynamite'), 'Slimey explosives missing');
+  option('Tytus · Drop bomb · 6s fuse').click();
+  check(commands.at(-1).type === 'bomb' && commands.at(-1).kind === 'incident' &&
+    commands.at(-1).target === boss.id, 'boss bomb command targeted the wrong actor');
+  openAt(boss.floor, boss.x);
+  document.querySelector('#context-menu input').value = '12';
+  option('Tytus · Use dynamite').click();
+  check(commands.at(-1).type === 'dynamite' && commands.at(-1).kind === 'incident' &&
+    commands.at(-1).target === boss.id && commands.at(-1).fuse === 12,
+  'boss dynamite command targeted the wrong actor');
+
+  const civilian = KOE.sim.spawnPerson(state, 4, 0, 'regular');
+  Object.assign(civilian, { floor: 4, x: 280, state: 'waiting' });
+  openAt(civilian.floor, civilian.x);
+  check(option('Tytus · Throw grenade · 3s fuse') && option('Tytus · Drop bomb · 6s fuse') &&
+    option('Tytus · Use dynamite'), 'civilian explosives missing');
+  option('Tytus · Throw grenade · 3s fuse').click();
+  check(commands.at(-1).type === 'grenade' && commands.at(-1).kind === 'person' &&
+    commands.at(-1).target === civilian.id, 'civilian grenade command targeted the wrong actor');
+}
+
 async function exerciseMobileCommands() {
   const { state, renderer, commands } = window.fixture;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -2080,6 +2119,10 @@ test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chr
 test('Marcus explosive controls preserve input and issue orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseValeExplosives, 'valeExplosives');
   await runUiTest(exerciseValeExplosives, 'valeExplosivesMobile', '390,844');
+});
+
+test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolNpcExplosives, 'patrolNpcExplosives');
 });
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

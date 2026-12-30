@@ -52,9 +52,10 @@ type, added party hats are removed, and the outro uses a four-times backing
 canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
 stationary. White-outline correction needs native Windows verification.
 
-**Still pending:** Endless Night, expanded Patrol explosives against all
-bosses/humans, and attraction of every eligible scripted alien to mines. The
-game still ends after shift 36. Do not advertise pending features as shipped.
+**Still pending:** Endless Night, Door Combat, broader Marcus
+progression/loadout and explosive ragdolls, and attraction of every eligible
+scripted alien to mines. The game still ends after shift 36. Do not advertise
+pending features as shipped.
 
 This web revision implements
 Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,
@@ -80,6 +81,11 @@ is implemented and deployed; see the deployment ledger.
 
 Peselosauruses now render at a reduced scale, and the female visitor has
 longer hair and a more distinct bust silhouette.
+
+Star Patrol grenades, bombs and dynamite can now target eligible human visitors
+and bosses. Attached charges track people and incidents, including legacy
+numeric incident targets; cabin passengers remain protected unless doors are
+open. See the deployment ledger.
 
 The owner also requested smaller firearms that visibly attach to the wielder's
 hand, rifle recoil plus a small shooter knockback while firing, and explosive
@@ -292,3 +298,17 @@ in the deployment ledger; never infer success from a pushed commit.
   Marcus explosive UI and standalone panel tests pass.
 - Live HTTP verification remains blocked if this host cannot resolve the Pages
   hostname. Secret scanning and coordinated review/CodeQL tools were unavailable.
+
+### Star Patrol explosives against NPCs
+
+- Star Patrol can order grenades, bombs and dynamite against eligible human
+  visitors and bosses. Blast damage uses the configured weapon damage; Voss
+  bosses still require the existing finishing action.
+- Attached dynamite tracks people and incidents through movement, elevator
+  rides, saves and Porkhead-to-corpse transitions. Legacy numeric incident
+  targets remain supported. Elevator passengers are damaged only while doors
+  are open.
+- Focused Patrol combat, dynamite, rendering, Voss and NPC-explosives UI tests
+  passed. The longer existing Patrol UI test remains prone to its known timeout.
+- Deployment and HTTP verification results are recorded here after Pages
+  finishes; live HTTP checks may still be blocked by hostname resolution.
