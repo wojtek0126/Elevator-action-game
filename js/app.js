@@ -15,6 +15,7 @@
   let selectedCrew = state.crew[0].id;
   const extraSelected = new Set();
   const selectedPatrol = new Set();
+  let selectedVale = false;
   const crewFloorChoices = {};
   let selectedValeTarget = '';
   let selectedValeAttackTarget = '';
@@ -43,6 +44,7 @@
   let achievementSnapshot = '';
   let achievementFocusId = null;
   let lastCrewClick = null;
+  let lastValeClick = null;
   let lastPatrolClick = null;
   let lastPatrolFocusClick = null;
   const crewPointers = new Map();
@@ -342,7 +344,7 @@
         !['dead', 'hidden', 'hospital'].includes(person.state));
       if (manager) {
         extraSelected.clear();
-        selectedPatrol.clear();
+        selectPatrol(null);
         selectedCrew = manager.id;
         renderer.view.selected = manager.id;
         renderer.view.selectedExtra = [];
@@ -466,6 +468,11 @@
     }
     if (document.activeElement?.matches('#crew-list :is(input, select)[data-crew-focus]')) return;
     crewUpdatePending = false;
+    if (selectedVale && !state.vale) {
+      selectedVale = false;
+      renderer.view.selectedVale = false;
+      renderer.view.selected = selectedCrew;
+    }
     const wasTracking = trackedCrew !== null;
     if (trackedCrew !== selectedCrew) trackedCrew = null;
     const patrol = state.invasion?.patrol;
@@ -487,7 +494,7 @@
       const button = document.createElement('button');
       button.dataset.crewFocus = 'crew-' + c.id;
       button.title = locale.t('Click or tap to select. Double-click or double-tap to focus.');
-      button.className = 'crew-card' + (!selectedPatrol.size && (c.id === selectedCrew || extraSelected.has(c.id)) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
+      button.className = 'crew-card' + (!selectedVale && !selectedPatrol.size && (c.id === selectedCrew || extraSelected.has(c.id)) ? ' selected' : '') + (c.state === 'sleeping' ? ' resting' : '') + (c.state === 'hidden' ? ' hidden-crew' : '');
       const conditions = crewConditions(c).map((condition) => '<span class="crew-condition">' + escapeHtml(condition) + '</span>').join('');
       const levelCap = sim.crewLevelCap(c);
       const maxLevel = c.level >= levelCap;
@@ -522,6 +529,7 @@
         selectPatrol(null);
         selectedCrew = c.id;
         renderer.view.selected = c.id;
+        updateElevators();
         const doubleClick = !event.altKey && event.detail > 0 && lastCrewClick && lastCrewClick.id === c.id &&
           event.timeStamp >= lastCrewClick.time && event.timeStamp - lastCrewClick.time <= 500 &&
           Math.hypot(event.clientX - lastCrewClick.x, event.clientY - lastCrewClick.y) <= 32;
@@ -557,7 +565,12 @@
         selectedValeTarget : targets.length ? targets[0].kind + ':' + targets[0].id : '';
       selectedValeTarget = selectedTarget;
       const card = document.createElement('div');
-      card.className = 'crew-card patrol-card vale-card';
+      card.className = 'crew-card patrol-card vale-card' + (selectedVale ? ' selected' : '');
+      card.dataset.crewFocus = 'vale-card';
+      card.tabIndex = m ? 0 : -1;
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', 'Marcus Vale');
+      card.title = locale.t('Click to select. Double-click or tap to focus.');
       card.innerHTML = '<span class="crew-icon">🔧</span><span class="crew-copy"><strong>Marcus Vale · LV ' + level +
         '</strong><small>' + escapeHtml(locale.t(!m ? 'Available to call' : m.phase === 'hiding' ? 'In hiding · on call' :
           m.phase === 'leaving' ? 'Returning to lobby' : 'Fighting')) + '</small><span class="crew-xp">' + xp +
@@ -676,6 +689,15 @@
         if (result) showToast(locale.t(result.msg));
         updateUi();
       }));
+      card.addEventListener('click', (event) => {
+        if (!m || event.target.closest('button, input, select, label')) return;
+        handleValeSelection(event);
+      });
+      card.addEventListener('keydown', (event) => {
+        if (!m || event.target !== card || !['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        handleValeSelection(event);
+      });
       if (m) addDoorCombatControls(card, m);
       list.appendChild(card);
     }
@@ -802,7 +824,7 @@
     }
     if (focusKey) Array.from(list.querySelectorAll('[data-crew-focus]')).find((el) => el.dataset.crewFocus === focusKey)?.focus({ preventScroll: true });
     $('patrol-mine').hidden = !(patrol?.phase === 'hunt' && state.upgrades.patrolPooMine && selectedPatrol.size);
-    const c = selectedPatrol.size ? null : state.crew.find((person) => person.id === selectedCrew);
+    const c = selectedVale || selectedPatrol.size ? null : state.crew.find((person) => person.id === selectedCrew);
     if (!c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || state.over) trackedCrew = null;
     if (wasTracking && trackedCrew === null) $('canvas-hint').textContent = 'Tracking stopped · select crew or drag to pan.';
     $('track-crew').disabled = !c || c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || !!state.over;
@@ -1064,6 +1086,7 @@
     const action = sim.crewActions(state, c.id, inc.floor, inc.x).find((item) =>
       item.useful && item.intent && ['incident', 'knockout'].includes(item.intent.type) && item.intent.id === inc.id);
     if (action && sim.performAction(state, c.id, action)) {
+      selectPatrol(null);
       if (trackedElevator !== null || trackedCctv !== null) {
         trackedCctv = null;
         trackedElevator = null;
@@ -1081,6 +1104,7 @@
   function chooseIncidentAssignment(incidentId, crewId, actionType) {
     const result = sim.dispatchIncident(state, incidentId, crewId, actionType);
     if (result.ok) {
+      selectPatrol(null);
       trackedCctv = null;
       trackedElevator = null;
       selectedCrew = result.crew;
@@ -1366,7 +1390,8 @@
     list.innerHTML = '';
     const globalControls = document.createElement('div');
     globalControls.className = 'fleet-actions building-elevator-controls';
-    const selectedManager = state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
+    const selectedManager = selectedVale || selectedPatrol.size ? null :
+      state.crew.find((c) => c.id === selectedCrew && c.role === 'manager');
     for (const [label, upgrade, method] of [
       ['CALL ELEVATOR SERVICE', 'elevatorService', 'callElevatorService'],
       ['DISPATCH ELEVATOR CREW', 'elevatorServiceCrew', 'callElevatorServiceCrew']
@@ -1472,9 +1497,9 @@
         updateUi();
       });
       row.querySelector('.fleet-actions').appendChild(rename);
-      const selectedWorker = state.crew.find((c) => c.id === selectedCrew);
+      const selectedWorker = selectedVale || selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
       const staffPriority = selectedWorker && selectedWorker.role !== 'manager';
-      if (staffPriority ? state.upgrades.staffOverride : state.upgrades.managerOverride1) {
+      if (selectedWorker && (staffPriority ? state.upgrades.staffOverride : state.upgrades.managerOverride1)) {
         const priority = document.createElement('button');
         priority.type = 'button';
         const cancelling = e.managerOverride?.manager === selectedCrew;
@@ -1566,7 +1591,7 @@
     list.innerHTML = '';
     elevatorUpgrades.innerHTML = '';
     patrolUpgrades.innerHTML = '';
-    const trainee = selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
+    const trainee = selectedVale || selectedPatrol.size ? null : state.crew.find((c) => c.id === selectedCrew);
     const patrolTrainee = selectedPatrol.size === 1 ? state.invasion?.patrol?.members.find((m) => selectedPatrol.has(m.id)) : null;
     Object.keys(C.UPGRADES).forEach((key) => {
       if (key === 'divineReset') return;
@@ -1789,6 +1814,9 @@
         trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
+        selectPatrol(null);
+        extraSelected.clear();
+        renderer.view.selectedExtra = [];
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         $('event-log').innerHTML = '';
@@ -1812,6 +1840,9 @@
         trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
+        selectPatrol(null);
+        extraSelected.clear();
+        renderer.view.selectedExtra = [];
         selectedCrew = state.crew[0].id;
         lastEventCount = 0;
         focusedGameOver = null;
@@ -2163,10 +2194,21 @@
       extraSelected.add(id);
     }
     renderer.view.selectedExtra = [...extraSelected];
+    updateElevators();
   }
 
   // id null clears, 'all' selects the whole squad, additive (Ctrl/Shift) toggles one member.
   function selectPatrol(id, additive) {
+    if (document.activeElement?.matches('#crew-list :is(input, select)[data-crew-focus]')) {
+      document.activeElement.blur();
+    }
+    minePlacementMember = null;
+    doorCoverPlacementActor = null;
+    bodySnatchSelection = null;
+    cancelPendingCanvasTap();
+    selectedVale = false;
+    renderer.view.selectedVale = false;
+    lastValeClick = null;
     lastPatrolClick = null;
     if (id === 'all') {
       selectedPatrol.clear();
@@ -2188,6 +2230,29 @@
       extraSelected.clear();
       renderer.view.selectedExtra = [];
     }
+    updateElevators();
+  }
+
+  function handleValeSelection(event) {
+    const m = state.vale;
+    if (!m) return;
+    const pointer = event.type !== 'keydown' && (event.type !== 'click' || event.detail > 0);
+    const doubleClick = pointer && lastValeClick && event.timeStamp >= lastValeClick.time &&
+      event.timeStamp - lastValeClick.time <= 500 &&
+      Math.hypot(event.clientX - lastValeClick.x, event.clientY - lastValeClick.y) <= 32;
+    selectPatrol(null);
+    selectedVale = true;
+    renderer.view.selectedVale = true;
+    renderer.view.selected = null;
+    extraSelected.clear();
+    renderer.view.selectedExtra = [];
+    tenantFocus = trackedCrew = trackedElevator = trackedCctv = null;
+    lastValeClick = pointer && !doubleClick ? { time: event.timeStamp, x: event.clientX, y: event.clientY } : null;
+    $('canvas-hint').textContent = locale.t('Marcus selected · use his roster controls to issue orders.');
+    lastCrewClick = null;
+    if (doubleClick || event.pointerType === 'touch' || event.type === 'keydown') focusPatrol([m]);
+    else updateElevators();
+    updateCrew();
   }
 
   function handlePatrolSelection(id, event) {
@@ -2539,6 +2604,10 @@
   }
 
   function sendSelectedCrewTo(event, touchQuick = false) {
+    if (selectedVale) {
+      showToast(locale.t('Marcus selected · use his roster controls to issue orders.'));
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
@@ -2770,6 +2839,14 @@
       .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x));
   }
 
+  function valeAt(point, floor, touch) {
+    const m = state.vale;
+    if (!m || m.manualHidden || m.doorCover || m.floor !== floor) return false;
+    const radius = touch ? Math.max(7, 18 * (renderer.view.dpr || 1) / renderer.view.zoom) : 7;
+    return Math.abs(m.x - point.x) <= radius && point.y >= renderer.feetY(m.floor) - 22 &&
+      point.y <= renderer.feetY(m.floor) - (touch ? 0 : 6);
+  }
+
   function handleCanvasClick(event) {
     if (dragging && dragging.moved) return;
     const rect = canvas.getBoundingClientRect();
@@ -2834,6 +2911,11 @@
       updateCrew();
       return;
     }
+    if (valeAt(point, floor, event.pointerType === 'touch')) {
+      handleValeSelection(event);
+      closeMenu();
+      return;
+    }
     const headHit = crewHeadAt(point, floor);
     if (headHit && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       toggleCrewSelect(headHit.id);
@@ -2841,7 +2923,7 @@
       updateCrew();
       return;
     }
-    const sprayer = state.crew.find((c) => c.id === selectedCrew);
+    const sprayer = selectedVale ? null : state.crew.find((c) => c.id === selectedCrew);
     const sprayingHead = headHit && sprayer?.item?.type === 'bugspray' && headHit.ghostRoaches &&
       sim.crewActions(state, sprayer.id, floor, point.x).some((action) =>
         action.intent?.type === 'use' && action.intent.crew === headHit.id);
@@ -2852,9 +2934,15 @@
       renderer.view.selectedExtra = [];
       selectedCrew = headHit.id;
       renderer.view.selected = headHit.id;
+      updateElevators();
       closeMenu();
       $('canvas-hint').textContent = headHit.name + ' selected · click a destination to issue an order.';
       updateCrew();
+      return;
+    }
+    if (selectedVale) {
+      closeMenu();
+      $('canvas-hint').textContent = locale.t('Marcus selected · use his roster controls to issue orders.');
       return;
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
@@ -2903,8 +2991,12 @@
       label: 'Select ' + crew.name,
       run: () => {
         trackedCctv = null;
+        selectPatrol(null);
+        extraSelected.clear();
+        renderer.view.selectedExtra = [];
         selectedCrew = crew.id;
         renderer.view.selected = crew.id;
+        updateElevators();
         $('canvas-hint').textContent = crew.name + ' selected · click a destination to issue an order.';
         updateCrew();
       },
@@ -2932,12 +3024,13 @@
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
     const head = crewHeadAt(point, floor);
-    const healer = state.crew.find((c) => c.id === selectedCrew);
+    const healer = selectedVale ? null : state.crew.find((c) => c.id === selectedCrew);
     const healingHead = head && healer && (head.id !== healer.id || healer.item?.type === 'bugspray') &&
       sim.crewActions(state, healer.id, floor, point.x).some((action) =>
         (action.intent?.type === 'heal' || action.intent?.type === 'use') &&
         action.intent.crew === head.id && action.useful !== false);
-    if (patrolMembersAt(point, floor, true).length || (head && !healingHead) || bodySnatchSelection) {
+    if (patrolMembersAt(point, floor, true).length || valeAt(point, floor, true) ||
+        (head && !healingHead) || bodySnatchSelection) {
       cancelPendingCanvasTap();
       handleCanvasClick(event);
       return;
@@ -3225,6 +3318,9 @@
       trackedElevator = null;
       paused = true;
       lastFrame = 0;
+      selectPatrol(null);
+      extraSelected.clear();
+      renderer.view.selectedExtra = [];
       selectedCrew = state.crew[0].id;
       focusedGameOver = null;
       renderer.view.selected = selectedCrew;
@@ -3487,6 +3583,7 @@
             const result = sim.hire(state, role);
             showToast(result.msg);
             if (result.crew) {
+              selectPatrol(null);
               if (trackedElevator !== null || trackedCctv !== null) {
                 trackedCctv = null;
                 trackedElevator = null;

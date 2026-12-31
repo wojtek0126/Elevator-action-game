@@ -4125,6 +4125,11 @@
           g.restore();
           return head;
         });
+        if (view.selectedVale) {
+          const bob = Math.floor(t * 4) % 2;
+          px(g, x - 1, headY - 12 - bob, 3, 1, '#ffeb3b');
+          px(g, x, headY - 11 - bob, 1, 1, '#ffeb3b');
+        }
         bar(g, x - 7, headY - 7, 14, m.hp / m.maxHp, '#66bb6a');
         if (m.beam?.t > 0) {
           drawValeBullet(g, { ...m.beam, ox: m.beam.ox ?? x }, m.beam.t);
