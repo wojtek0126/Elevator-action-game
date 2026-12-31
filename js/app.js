@@ -514,7 +514,7 @@
         selectedValeTarget : targets.length ? targets[0].kind + ':' + targets[0].id : '';
       selectedValeTarget = selectedTarget;
       const card = document.createElement('div');
-      card.className = 'crew-card patrol-card';
+      card.className = 'crew-card patrol-card vale-card';
       card.innerHTML = '<span class="crew-icon">🔧</span><span class="crew-copy"><strong>Marcus Vale · LV ' + level +
         '</strong><small>' + escapeHtml(locale.t(!m ? 'Available to call' : m.phase === 'hiding' ? 'In hiding · on call' :
           m.phase === 'leaving' ? 'Returning to lobby' : 'Fighting')) + '</small><span class="crew-xp">' + xp +

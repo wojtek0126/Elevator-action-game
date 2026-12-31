@@ -1043,6 +1043,61 @@ async function exerciseValeExplosives() {
   check(document.querySelector('[data-vale-act="bomb"]').textContent.includes('BOMBA'), 'bomb label not translated');
 }
 
+async function exerciseValeCardLayout() {
+  const { state } = window.fixture;
+  const manager = state.crew.find((c) => c.role === 'manager');
+  state.day = 7;
+  state.valeUnlocked = true;
+  if (!KOE.sim.callMarcusVale(state, manager.id).ok) throw new Error('Marcus call failed');
+  state.valeXp = KOE.config.TUNING.valeXpThresholds.at(-1);
+  Object.assign(state.vale, { floor: 4, x: 200, phase: 'active' });
+  KOE.sim.addIncident(state, 'slimey', 4, 200, { mode: 'inspecting', hp: 300 });
+  const refresh = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+
+  for (const language of ['en', 'pl']) {
+    KOE.locale.setLanguage(language);
+    refresh();
+    const source = document.querySelector('[data-crew-focus="vale-weapon"]').closest('.crew-card');
+    for (const width of [320, 375, 500, 501, 600, 760, 761, 1280]) {
+      const frame = document.createElement('iframe');
+      frame.style.width = width + 'px';
+      frame.style.height = '1000px';
+      frame.srcdoc = '<link rel="stylesheet" href="/style.css"><div class="game"><div class="layout">' +
+        '<aside class="sidebar"><section class="panel crew-panel"><div class="crew-list">' +
+        source.outerHTML + '</div></section></aside></div></div>';
+      document.body.appendChild(frame);
+      await new Promise((resolve) => { frame.onload = resolve; });
+      const doc = frame.contentDocument;
+      const card = doc.querySelector('.crew-card');
+      const bounds = card.getBoundingClientRect();
+      const panel = doc.querySelector('.panel').getBoundingClientRect();
+      if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {
+        throw new Error('Marcus card outside panel at ' + width + 'px (' + language + ')');
+      }
+      for (const child of card.querySelectorAll('span, strong, small, progress, select, button, label, input')) {
+        const rect = child.getBoundingClientRect();
+        if (rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5 ||
+            rect.top < bounds.top - 0.5 || rect.bottom > bounds.bottom + 0.5 ||
+            child.scrollWidth > child.clientWidth + 1) {
+          throw new Error('Marcus content overflows at ' + width + 'px (' + language + '): ' +
+            child.tagName + ' ' + child.getAttribute('data-crew-focus'));
+        }
+      }
+      const groups = [...card.children].map((node) => node.getBoundingClientRect());
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i + 1; j < groups.length; j++) {
+          const a = groups[i], b = groups[j];
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 &&
+              a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) {
+            throw new Error('Marcus card sections overlap at ' + width + 'px (' + language + ')');
+          }
+        }
+      }
+      frame.remove();
+    }
+  }
+}
+
 async function exerciseSlimeyGroup() {
   const { state, renderer, advance } = window.fixture;
   state.day = 35;
@@ -2119,6 +2174,10 @@ test('Slimey controls work in a mobile-width window', { skip: !fs.existsSync(chr
 test('Marcus explosive controls preserve input and issue orders', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseValeExplosives, 'valeExplosives');
   await runUiTest(exerciseValeExplosives, 'valeExplosivesMobile', '390,844');
+});
+
+test('Marcus card and controls fit mobile and desktop panels', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseValeCardLayout, 'valeCardLayout');
 });
 
 test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
