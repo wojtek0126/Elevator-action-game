@@ -212,3 +212,61 @@ test('old released ghosts are not guessed, and malformed ghost links are rejecte
   malformed.casualties[0].ghostId = -1;
   assert.throws(() => sim.deserialize(JSON.stringify(malformed)));
 });
+
+test('Endless Night ghost cycle respawns unpurged graves at a bounded rate', () => {
+  const s = sim.createState(44);
+  killCrew(s);
+  s.casualties.push({ ...s.casualties[0], name: 'Another casualty' });
+  const cycle = sim.createEndlessGhostCycle();
+  const credits = s.ghostCredits;
+  sim.updateEndlessGhostCycle(s, cycle, 9.9);
+  assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, 0);
+  sim.updateEndlessGhostCycle(s, cycle, 0.1);
+  const firstId = s.casualties[0].ghostId;
+  assert.ok(s.incidents.some((inc) => inc.id === firstId));
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.notEqual(s.casualties[1].ghostId, firstId);
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, 2);
+  s.incidents = s.incidents.filter((inc) => inc.id !== firstId);
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.notEqual(s.casualties[0].ghostId, firstId);
+  assert.equal(s.ghostCredits, credits);
+  assert.equal(s.casualties[0].ghost, 'spawned');
+});
+
+test('Endless Night cycle respects purges and safely handles old unlinked ghosts', () => {
+  const s = sim.createState(44);
+  killCrew(s);
+  s.casualties[0].ghost = 'spawned';
+  const oldGhost = sim.addIncident(s, 'ghost', 4, 200, { tier: 3, haunting: false });
+  const cycle = sim.createEndlessGhostCycle();
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.equal(s.casualties[0].ghostId, undefined);
+  assert.ok(s.incidents.includes(oldGhost));
+  s.incidents = s.incidents.filter((inc) => inc.id !== oldGhost.id);
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.ok(s.incidents.some((inc) => inc.id === s.casualties[0].ghostId));
+  s.money = 10000;
+  assert.equal(sim.purgeCoffin(s, 0).ok, true);
+  sim.updateEndlessGhostCycle(s, cycle, 10);
+  assert.equal(s.casualties[0].ghost, 'purged');
+  assert.equal(s.incidents.filter((inc) => inc.type === 'ghost').length, 0);
+});
+
+test('Endless Night cycle limits concurrent ghosts and preserves a JSON-round-tripped timer', () => {
+  const s = sim.createState(44);
+  killCrew(s);
+  for (let i = 0; i < 8; i++) sim.addIncident(s, 'ghost', 4, 200, { tier: 1 });
+  let cycle = sim.createEndlessGhostCycle();
+  sim.updateEndlessGhostCycle(s, cycle, 4);
+  cycle = JSON.parse(JSON.stringify(cycle));
+  sim.updateEndlessGhostCycle(s, cycle, 6);
+  assert.equal(s.casualties[0].ghost, 'pending');
+  s.incidents.pop();
+  sim.updateEndlessGhostCycle(s, cycle, 9.9);
+  assert.equal(s.casualties[0].ghost, 'pending');
+  sim.updateEndlessGhostCycle(s, cycle, 0.1);
+  assert.equal(s.casualties[0].ghost, 'spawned');
+  assert.throws(() => sim.updateEndlessGhostCycle(s, { remaining: -1, cursor: 0 }, 1));
+});

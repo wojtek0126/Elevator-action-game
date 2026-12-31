@@ -597,29 +597,33 @@
     }
   }
 
+  function spawnCasualtyGhost(s, casualty) {
+    casualty.ghost = 'spawned';
+    const profession = casualty.category === 'staff' && C.STAFF_PROFESSIONS[casualty.identity];
+    const employee = profession && s.staff.find((member) => member.id === casualty.actorId);
+    const workFloor = employee && profession.floors.includes(employee.workFloor) ?
+      employee.workFloor : null;
+    const floor = profession ? workFloor ?? pick(s, profession.floors) :
+      Math.max(0, Math.min(C.FLOORS - 1, Math.round(casualty.floor)));
+    const x = profession && Number.isFinite(employee?.workX) ? employee.workX : casualty.x;
+    casualty.ghostId = addIncident(s, 'ghost', floor, x,
+      { tier: casualty.tier, identity: casualty.identity || casualty.specialType || casualty.category,
+        ...(casualty.identity === 'bastard2' ?
+          { slimeyGooGhost: true, slimeyBossId: casualty.actorId } : {}),
+        ...(profession ? { staffGhost: true, staffFloors: profession.floors.slice(),
+          staffHomeX: x, staffTargetFloor: floor, staffTargetX: x,
+          staffRoamT: rint(s, 6, 14), staffStepT: 0 } : {}),
+        ...(casualty.look ? { look: casualty.look.slice() } : {}) }).id;
+  }
+
   function updateGhostSpawns(s) {
     updateGhostMilestones(s);
     if (!isGhostTime(s)) return;
     while (s.ghostCredits > 0) {
       const casualty = s.casualties.find((entry) => entry.ghost === 'pending');
       if (!casualty) break;
-      casualty.ghost = 'spawned';
       s.ghostCredits--;
-      const profession = casualty.category === 'staff' && C.STAFF_PROFESSIONS[casualty.identity];
-      const employee = profession && s.staff.find((member) => member.id === casualty.actorId);
-      const workFloor = employee && profession.floors.includes(employee.workFloor) ?
-        employee.workFloor : null;
-      const floor = profession ? workFloor ?? pick(s, profession.floors) :
-        Math.max(0, Math.min(C.FLOORS - 1, Math.round(casualty.floor)));
-      const x = profession && Number.isFinite(employee?.workX) ? employee.workX : casualty.x;
-      casualty.ghostId = addIncident(s, 'ghost', floor, x,
-        { tier: casualty.tier, identity: casualty.identity || casualty.specialType || casualty.category,
-          ...(casualty.identity === 'bastard2' ?
-            { slimeyGooGhost: true, slimeyBossId: casualty.actorId } : {}),
-          ...(profession ? { staffGhost: true, staffFloors: profession.floors.slice(),
-            staffHomeX: x, staffTargetFloor: floor, staffTargetX: x,
-            staffRoamT: rint(s, 6, 14), staffStepT: 0 } : {}),
-          ...(casualty.look ? { look: casualty.look.slice() } : {}) }).id;
+      spawnCasualtyGhost(s, casualty);
     }
     if (s.day % 3 === 0 && s.ghostEncounterDay !== s.day) {
       s.ghostEncounterDay = s.day;
@@ -627,6 +631,39 @@
         const tier = rint(s, 1, Math.min(4, Math.ceil(s.day / 6)));
         addIncident(s, 'ghost', randomFloorWeighted(s, true), wingX(s), { tier });
       }
+    }
+  }
+
+  const ENDLESS_GHOST_INTERVAL = 10;
+  const ENDLESS_GHOST_LIMIT = 8;
+
+  function createEndlessGhostCycle() {
+    return { remaining: ENDLESS_GHOST_INTERVAL, cursor: 0 };
+  }
+
+  function updateEndlessGhostCycle(s, cycle, dt) {
+    if (!cycle || !Number.isFinite(cycle.remaining) || cycle.remaining < 0 ||
+        cycle.remaining > ENDLESS_GHOST_INTERVAL || !Number.isSafeInteger(cycle.cursor) ||
+        cycle.cursor < 0 || !Number.isFinite(dt) || dt < 0) {
+      throw new Error('Invalid Endless Night ghost cycle');
+    }
+    if (s.over || s.won || s.dayEnded || dt === 0) return;
+    cycle.remaining = Math.max(0, cycle.remaining - dt);
+    if (cycle.remaining > 0) return;
+    cycle.remaining = ENDLESS_GHOST_INTERVAL;
+    const ghosts = s.incidents.filter((inc) => inc.type === 'ghost');
+    if (ghosts.length >= ENDLESS_GHOST_LIMIT || !s.casualties.length) return;
+    const linked = new Set(s.casualties.map((entry) => entry.ghostId).filter(Number.isInteger));
+    const hasUnlinkedGhost = ghosts.some((ghost) => !linked.has(ghost.id));
+    for (let offset = 0; offset < s.casualties.length; offset++) {
+      const index = (cycle.cursor + offset) % s.casualties.length;
+      const casualty = s.casualties[index];
+      if (!['pending', 'spawned'].includes(casualty.ghost) ||
+          ghosts.some((ghost) => ghost.id === casualty.ghostId) ||
+          casualty.ghost === 'spawned' && casualty.ghostId === undefined && hasUnlinkedGhost) continue;
+      spawnCasualtyGhost(s, casualty);
+      cycle.cursor = (index + 1) % s.casualties.length;
+      return;
     }
   }
 
@@ -21219,6 +21256,7 @@
     bastardLook: (inc) => bastardDef(inc).look,
     useJoyConversion,
     createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
+    createEndlessGhostCycle, updateEndlessGhostCycle,
     commandCrew: (s, id, floor, x, intent) => {
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];

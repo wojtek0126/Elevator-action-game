@@ -56,6 +56,14 @@ stationary. White-outline correction needs native Windows verification.
 and explosive ragdolls. The game still ends after shift 36. Do not advertise
 pending features as shipped.
 
+Endless Night work in progress on `copilot/endless-night-work`: the isolated
+grave ghost cycle uses a ten-second simulation interval and a cap of eight
+concurrent ghosts. It does not consume normal ghost credits, never respawns a
+living linked ghost, and conservatively waits to respawn a legacy unlinked
+grave while any unlinked ghost remains. This cycle is not yet connected to the
+game loop or save validation. The shift transition, finale and deployment
+remain pending; do not merge or deploy this partial implementation.
+
 This web revision implements
 Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,
 Hide, Revival, a crew-style roster card, attack-target orders, and selectable
