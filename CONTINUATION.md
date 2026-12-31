@@ -78,6 +78,15 @@ visitor terror and existing green vomit stain/washing behavior. Suczygonov has
 boss ID transforms once, without spillover damage. Defeating Suczygonov does
 not finish the event. Roadworks price and later timers still need selection.
 
+The owner clarified the order: **purge every grave, then the final boss
+appears**, not an all-graves check performed only after defeating the boss.
+At frozen 01:00, Imperator remains pending until every casualty ledger entry
+is `purged`, including earlier shifts and cancelled ghosts. Removing a ghost
+alone does not count. An empty or already fully purged ledger allows the boss
+to appear immediately at 01:00. Ghost cycling and free coffin purges continue
+while waiting. Existing active boss saves retain their encounter rather than
+being rewound. Imperator still transforms into Suczygonov after defeat.
+
 The continuation remains intentionally inaccessible from normal UI; the
 desktop outro still starts after shift 36. Werewolf combat and corpse bait
 are now implemented: eight seconds walking, four running, six sitting; run
@@ -99,7 +108,7 @@ Voss shaft drops now retain the corpse's dropper ID for the existing dump
 actions. Phase, leap, venom and meal state survive saves; older combat saves
 migrate to default wolf behavior and an empty venom list.
 
-**Still missing:** Roadworks, complete grave/boss victory
+**Still missing:** Roadworks, boss-defeat completion
 gating, the adult-only non-explicit celebration, and integration with desktop
 outro/credits. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner

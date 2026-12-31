@@ -851,7 +851,8 @@
     const night = s.endlessNight;
     if (!night || night.phase !== 'night') return;
     updateWerewolfVenom(s, dt);
-    if (night.bossStage === 'pending' && !opts.noIncidents) {
+    if (night.bossStage === 'pending' && !opts.noIncidents &&
+        s.casualties.every((entry) => entry.ghost === 'purged')) {
       const boss = addIncident(s, 'imperator', TOP_FLOOR, 340, {
         hp: ENDLESS_BOSS_HP.imperator, face: -1, hurt: 0, moving: false, stairsT: 0, stairsDir: 0,
         endlessBoss: { attackT: ENDLESS_PLASMA_INTERVAL, suctionT: 5,

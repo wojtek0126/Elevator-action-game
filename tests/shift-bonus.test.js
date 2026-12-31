@@ -150,7 +150,7 @@ function addEndlessMarcus(state, boss) {
   return state.vale;
 }
 
-test('Endless Night spawns one Imperator at 01:00 and migrates legacy hidden saves', () => {
+test('Endless Night with no graves spawns one Imperator at 01:00 and migrates legacy hidden saves', () => {
   const { state, boss } = endlessCombat();
   assert.equal(boss.floor, config.FLOORS - 1);
   assert.equal(boss.hp, 1500);
@@ -166,6 +166,63 @@ test('Endless Night spawns one Imperator at 01:00 and migrates legacy hidden sav
   assert.equal(loaded.endlessNight.bossStage, 'pending');
   sim.advance(loaded, 0.01, { noPeople: true });
   assert.equal(loaded.incidents.filter((inc) => inc.type === 'imperator').length, 1);
+});
+
+test('Endless Night requires every grave to be purged before the boss appears', () => {
+  let state = sim.createState(521);
+  state.day = config.TUNING.lastDay;
+  finishShift(state);
+  assert.equal(sim.continueToEndlessNight(state).ok, true);
+  const grave = { name: 'A casualty', category: 'npc', floor: 4, x: 200,
+    cause: 'Died', minute: 0, tier: 1, actorId: null, specialType: null };
+  state.casualties.push(
+    { ...grave, day: 1, ghost: 'pending' },
+    { ...grave, day: config.TUNING.lastDay, ghost: 'spawned' },
+    { ...grave, day: state.day, ghost: 'cancelled' },
+  );
+  const ghost = sim.addIncident(state, 'ghost', 4, 200, { tier: 1 });
+  state.casualties[1].ghostId = ghost.id;
+  state.minutes = 1140;
+  sim.advance(state, 0.01, { noPeople: true });
+  assert.equal(state.endlessNight.bossStage, 'pending');
+  assert.equal(state.endlessNight.bossId, null);
+  sim.updateEndlessGhostCycle(state, state.endlessNight.ghosts, 10);
+  assert.ok(state.incidents.some((inc) => inc.id === state.casualties[0].ghostId));
+
+  // Removing ghosts without purging their graves cannot unlock the boss.
+  state.incidents = state.incidents.filter((inc) => inc.type !== 'ghost');
+  sim.advance(state, 0.01, { noPeople: true });
+  assert.equal(state.endlessNight.bossStage, 'pending');
+  for (const index of [0, 1]) {
+    assert.equal(sim.purgeCoffin(state, index).ok, true);
+    state = sim.deserialize(sim.serialize(state));
+    sim.advance(state, 0.01, { noPeople: true });
+    assert.equal(state.endlessNight.bossStage, 'pending');
+    assert.ok(!state.incidents.some((inc) => inc.type === 'imperator'));
+  }
+  state.money = 0;
+  assert.equal(sim.purgeCoffin(state, 2).ok, true);
+  state = sim.deserialize(sim.serialize(state));
+  sim.advance(state, 0.01, { noPeople: true });
+  const boss = state.incidents.find((inc) => inc.type === 'imperator');
+  assert.ok(boss);
+  assert.equal(state.endlessNight.bossId, boss.id);
+  sim.advance(state, 0.1, { noPeople: true });
+  assert.equal(state.incidents.filter((inc) => inc.type === 'imperator').length, 1);
+  assert.equal(state.minutes, 1140);
+  assert.equal(state.won, false);
+});
+
+test('existing active boss saves are not rewound by an unpurged grave', () => {
+  let { state, boss } = endlessCombat();
+  state.casualties.push({ name: 'A casualty', category: 'npc', floor: 4, x: 200,
+    cause: 'Died', day: 1, minute: 0, tier: 1, ghost: 'pending',
+    actorId: null, specialType: null });
+  state = sim.deserialize(sim.serialize(state));
+  sim.advance(state, 0.01, { noPeople: true });
+  assert.equal(state.endlessNight.bossStage, 'imperator');
+  assert.equal(state.endlessNight.bossId, boss.id);
+  assert.equal(state.incidents.filter((inc) => inc.type === 'imperator').length, 1);
 });
 
 test('Imperator plasma survives loading, deals 30 HP and immediately knocks out NPCs', () => {
