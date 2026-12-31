@@ -71,16 +71,68 @@ test('a downed boss blocks the clear until staff finish him', () => {
   const boss = bastards(s).at(-1);
   bastards(s).slice(0, -1).forEach((b) => s.incidents.splice(s.incidents.indexOf(b), 1));
   const worker = s.crew[0];
+  boss.x = sim.doorX(C.ELEVATORS.findIndex((e) => e.service)) + 30;
   Object.assign(worker, { state: 'idle', floor: boss.floor, x: boss.x });
   Object.assign(boss, { hp: 0 });
   boss.bastard.downT = C.BASTARD_WAVE.bossReviveSeconds;
   s = reload(s);
   const action = sim.crewActions(s, worker.id, boss.floor, boss.x)
     .find((item) => item.intent?.type === 'finishVoss' && item.intent.method === 'shaft');
+  assert.match(action.label, /Dietrich Voss/);
   assert.ok(sim.performAction(s, worker.id, action));
-  run(s, 3);
+  run(s, 0.3);
+  let carried = bastards(s)[0];
+  assert.equal(carried.vossCarrier, worker.id);
+  const startX = carried.x;
+  run(s, 0.5);
+  assert.notEqual(carried.x, startX);
+  s = reload(s);
+  run(s, 4);
+  carried = bastards(s)[0];
+  assert.ok(carried?.vossShaft);
+  assert.doesNotThrow(() => reload(s));
+  run(s, 5);
   assert.equal(bastards(s).length, 0);
   assert.equal(s.bastardWave.phase, 'complete');
+});
+
+test('a replaced staff order releases a carried Voss without killing him', () => {
+  const s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  const worker = s.crew[0];
+  Object.assign(worker, { state: 'idle', floor: boss.floor, x: boss.x });
+  boss.hp = 0;
+  boss.bastard.downT = C.BASTARD_WAVE.bossReviveSeconds;
+  const action = sim.crewActions(s, worker.id, boss.floor, boss.x)
+    .find((item) => item.intent?.type === 'finishVoss' && item.intent.method === 'shaft');
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  run(s, 0.3);
+  assert.equal(boss.vossCarrier, worker.id);
+  assert.equal(sim.moveCrewTo(s, worker.id, worker.floor, worker.x + 30), true);
+  assert.equal(boss.vossCarrier, undefined);
+  assert.ok(s.incidents.includes(boss));
+  assert.doesNotThrow(() => reload(s));
+});
+
+test('a Voss who recovers while being dragged interrupts the shaft order', () => {
+  const s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  const worker = s.crew[0];
+  Object.assign(worker, { state: 'idle', floor: boss.floor, x: boss.x });
+  boss.hp = 0;
+  boss.bastard.downT = 1;
+  const action = sim.crewActions(s, worker.id, boss.floor, boss.x)
+    .find((item) => item.intent?.type === 'finishVoss' && item.intent.method === 'shaft');
+  assert.equal(sim.performAction(s, worker.id, action), true);
+  run(s, 0.3);
+  assert.equal(boss.vossCarrier, worker.id);
+  run(s, 1);
+  assert.equal(boss.vossCarrier, undefined);
+  assert.equal(worker.goal, null);
+  assert.equal(boss.hp, 1);
+  assert.doesNotThrow(() => reload(s));
 });
 
 test('Marcus explosives down a Voss boss without bypassing the required finish', () => {

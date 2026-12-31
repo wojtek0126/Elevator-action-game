@@ -37,7 +37,6 @@
   let dragging = null;
   let bodySnatchSelection = null;
   let minePlacementMember = null;
-  let doorCoverPlacementActor = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
   let tenantFocus = null;
@@ -440,10 +439,9 @@
           cancelPendingCanvasTap();
           minePlacementMember = null;
           bodySnatchSelection = null;
-          doorCoverPlacementActor = actor.id;
           closeMenu();
-          renderer.focusFloor(actor.floor, actor.x);
-          $('canvas-hint').textContent = locale.t('Choose a room door or WC · Escape cancels.');
+          showToast(locale.t(sim.orderNearestDoorCover(state, actor.id).msg));
+          updateCrew();
         } else {
           showToast(locale.t((action === 'buy' ? sim.buyDoorCombat(state, actor.id) :
             sim.exitDoorCover(state, actor.id)).msg));
@@ -1808,7 +1806,6 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState(undefined, { scorecarder: true });
-        doorCoverPlacementActor = null;
         minePlacementMember = null;
         tenantFocus = null;
         trackedCctv = null;
@@ -1835,7 +1832,6 @@
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState(undefined, { scorecarder: true });
-        doorCoverPlacementActor = null;
         minePlacementMember = null;
         trackedCctv = null;
         trackedCrew = null;
@@ -2203,7 +2199,6 @@
       document.activeElement.blur();
     }
     minePlacementMember = null;
-    doorCoverPlacementActor = null;
     bodySnatchSelection = null;
     cancelPendingCanvasTap();
     selectedVale = false;
@@ -2248,7 +2243,7 @@
     renderer.view.selectedExtra = [];
     tenantFocus = trackedCrew = trackedElevator = trackedCctv = null;
     lastValeClick = pointer && !doubleClick ? { time: event.timeStamp, x: event.clientX, y: event.clientY } : null;
-    $('canvas-hint').textContent = locale.t('Marcus selected · use his roster controls to issue orders.');
+    $('canvas-hint').textContent = locale.t('Marcus selected · right click or double tap to move; double click an enemy to attack.');
     lastCrewClick = null;
     if (doubleClick || event.pointerType === 'touch' || event.type === 'keydown') focusPatrol([m]);
     else updateElevators();
@@ -2425,7 +2420,6 @@
       label: carrier.name + ' · Body Snatch ' + target.name,
       run: () => {
         bodySnatchSelection = { carrier: carrier.id, kind: target.kind, target: target.id };
-        doorCoverPlacementActor = null;
         minePlacementMember = null;
         $('canvas-hint').textContent = 'Click a destination for Body Snatch, or press Escape to cancel.';
       },
@@ -2604,13 +2598,18 @@
   }
 
   function sendSelectedCrewTo(event, touchQuick = false) {
-    if (selectedVale) {
-      showToast(locale.t('Marcus selected · use his roster controls to issue orders.'));
-      return;
-    }
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
+    if (selectedVale) {
+      const target = touchQuick && valeTargetAt(point, floor);
+      const result = target ? sim.orderValeAttack(state, target.kind, target.id) :
+        sim.orderValeMove(state, floor, point.x);
+      showToast(locale.t(result.msg));
+      closeMenu();
+      updateCrew();
+      return;
+    }
     const fallen = fallenPatrolAt(point, floor);
     if (fallen) {
       openPatrolRescueMenu(event.clientX, event.clientY, fallen);
@@ -2847,21 +2846,17 @@
       point.y <= renderer.feetY(m.floor) - (touch ? 0 : 6);
   }
 
+  function valeTargetAt(point, floor) {
+    return sim.valeAttackTargets(state).filter((target) =>
+      target.floor === floor && Math.abs(target.x - point.x) < 9)
+      .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
+  }
+
   function handleCanvasClick(event) {
     if (dragging && dragging.moved) return;
     const rect = canvas.getBoundingClientRect();
     const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
     const floor = renderer.floorAt(point.y);
-    if (doorCoverPlacementActor !== null) {
-      const spot = sim.doorCombatSpots(state, floor, doorCoverPlacementActor)
-        .filter((candidate) => Math.abs(candidate.x - point.x) <= 14)
-        .sort((a, b) => Math.abs(a.x - point.x) - Math.abs(b.x - point.x))[0];
-      const result = sim.orderDoorCover(state, doorCoverPlacementActor, spot);
-      if (result.ok) doorCoverPlacementActor = null;
-      showToast(locale.t(result.msg));
-      updateCrew();
-      return;
-    }
     if (minePlacementMember !== null) {
       const result = sim.patrolCommand(state, minePlacementMember, { type: 'mine', floor, x: point.x });
       if (result.ok) {
@@ -2892,6 +2887,10 @@
       openHostageMenu(event.clientX, event.clientY, hostageAlien);
       return;
     }
+    if (selectedVale && valeTargetAt(point, floor)) {
+      closeMenu();
+      return;
+    }
     const patrolHits = patrolMembersAt(point, floor, event.pointerType === 'touch');
     if (event.pointerType === 'touch' && patrolHits.length > 1) {
       lastPatrolClick = null;
@@ -2912,7 +2911,10 @@
       return;
     }
     if (valeAt(point, floor, event.pointerType === 'touch')) {
-      handleValeSelection(event);
+      if (selectedVale) {
+        selectPatrol(null);
+        updateCrew();
+      } else handleValeSelection(event);
       closeMenu();
       return;
     }
@@ -2942,7 +2944,7 @@
     }
     if (selectedVale) {
       closeMenu();
-      $('canvas-hint').textContent = locale.t('Marcus selected · use his roster controls to issue orders.');
+      $('canvas-hint').textContent = locale.t('Marcus selected · right click or double tap to move; double click an enemy to attack.');
       return;
     }
     const onShaft = point.x >= C.SHAFT_X0 && point.x < C.SHAFT_X0 + C.SHAFT_W * state.elevators.length;
@@ -3015,7 +3017,7 @@
   }
 
   function handleCanvasTouch(event) {
-    if (minePlacementMember !== null || doorCoverPlacementActor !== null) {
+    if (minePlacementMember !== null) {
       cancelPendingCanvasTap();
       handleCanvasClick(event);
       return;
@@ -3029,8 +3031,9 @@
       sim.crewActions(state, healer.id, floor, point.x).some((action) =>
         (action.intent?.type === 'heal' || action.intent?.type === 'use') &&
         action.intent.crew === head.id && action.useful !== false);
-    if (patrolMembersAt(point, floor, true).length || valeAt(point, floor, true) ||
-        (head && !healingHead) || bodySnatchSelection) {
+    if (!(selectedVale && valeTargetAt(point, floor)) &&
+        (patrolMembersAt(point, floor, true).length || valeAt(point, floor, true) ||
+        (head && !healingHead) || bodySnatchSelection)) {
       cancelPendingCanvasTap();
       handleCanvasClick(event);
       return;
@@ -3111,6 +3114,15 @@
       if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
       const rect = canvas.getBoundingClientRect();
       const point = renderer.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+      if (selectedVale) {
+        const target = valeTargetAt(point, renderer.floorAt(point.y));
+        if (target) {
+          showToast(locale.t(sim.orderValeAttack(state, target.kind, target.id).msg));
+          closeMenu();
+          updateCrew();
+        }
+        return;
+      }
       const c = crewHeadAt(point, renderer.floorAt(point.y));
       if (c) {
         focusCrewMember(c);
@@ -3310,7 +3322,6 @@
       }
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
       state = loaded;
-      doorCoverPlacementActor = null;
       minePlacementMember = null;
       tenantFocus = null;
       trackedCctv = null;
@@ -3638,10 +3649,6 @@
       }
       if (event.key === 'Escape') {
         closeMenu();
-        if (doorCoverPlacementActor !== null) {
-          doorCoverPlacementActor = null;
-          $('canvas-hint').textContent = locale.t('Door cover cancelled.');
-        }
         if (minePlacementMember !== null) {
           minePlacementMember = null;
           $('canvas-hint').textContent = locale.t('Poo mine placement cancelled.');
@@ -3929,7 +3936,6 @@
         !member || member.state !== 'active' || member.hp <= 0) return;
     cancelPendingCanvasTap();
     minePlacementMember = member.id;
-    doorCoverPlacementActor = null;
     bodySnatchSelection = null;
     closeMenu();
     $('canvas-hint').textContent = locale.t('Left-click or tap a location for the poo mine · Escape cancels.');

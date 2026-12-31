@@ -4591,7 +4591,12 @@
         let x = inc.x;
         let y = feetY(inc.floor);
         const friendlyStairs = inc.bastard.friendlyStairsT > 0 && inc.bastard.friendlyStairsDir;
-        if (friendlyStairs) {
+        if (inc.vossShaft) {
+          y = feetY(inc.vossShaft.from + (C.MIN_FLOOR - inc.vossShaft.from) * inc.vossShaft.t / 4);
+        } else if (inc.vossCarrier) {
+          const carrier = s.crew.find((c) => c.id === inc.vossCarrier);
+          if (carrier) x = carrier.x - (carrier.face || 1) * 7;
+        } else if (friendlyStairs) {
           y -= Math.round(inc.bastard.friendlyStairsDir *
             Math.min(1, inc.bastard.friendlyStairsT / T.stairsSecondsPerFloor) * FH);
           x = 8;
