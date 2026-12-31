@@ -1,7 +1,102 @@
 # Resume after a lost host
 
-Updated 2026-12-29. Read alongside `HANDOFF.md` (original finale specification)
-and `DESKTOP_SYNC.md`. This document supersedes their older status claims.
+## Current recovery record (2026-12-31)
+
+This section supersedes all older branch names, implementation status and
+deployment claims below and in `HANDOFF.md` and `DESKTOP_SYNC.md`. Those files
+retain the original owner requirements and historical implementation ledger.
+Remote GitHub branches and the release below are the durable recovery source;
+do not depend on a particular host's local files.
+
+### Recover the work
+
+1. Clone `wojtek0126/Elevator-action-game` and check out
+   `copilot/endless-night-work` for unfinished finale development. At this
+   handoff, its gameplay head was `3cd086dfe6f5e12ea2d5eec363d72a3e448b664e`;
+   later documentation-only commits may follow it.
+2. Clone `wojtek0126/Elevator-king-desktop` and check out
+   `copilot/desktop-gameplay-sync`. Its tested gameplay head was
+   `e15c56afb426660b6f8561740af53675dcab8e86`; later documentation-only
+   commits may follow it. Desktop `main` is an initial skeleton, not the game.
+3. Fetch both repositories, inspect `git status`, recent commits, remote branch
+   heads and workflow results before changing anything. Do not reset another
+   person's changes or copy web files wholesale over the desktop port.
+
+Production web `main` contains gameplay commit
+`91c922a4fe696a3489d2dcb9fec55b20b7b3e85e`. Pages deployment run
+`52897310251` succeeded. Direct live-site verification was blocked by DNS on
+the previous host. The unfinished finale branch is **not** production and
+must not be merged or exposed as complete.
+
+Windows preview
+[`desktop-preview-2026.12.31-marcus`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2026.12.31-marcus)
+contains `Elevator-King-1.0.0-Setup.exe` (121,057,927 bytes; SHA-256
+`06d14316c5d9e11bf51713cf079d4d4bdc9c09ef9c0035884942634321bcdb27`).
+It is a prerelease, built from `e15c56a`; Windows workflow `52897306896`
+passed `npm test` and built the installer. Native Windows installation,
+uninstallation and gameplay were not manually verified. **Endless Night is
+not playable in this preview.**
+
+### Current gameplay and remaining work
+
+Marcus progression, weapons and explosives, Patrol explosives and left-click
+mine placement, Door Combat, selection switching and dropdown fixes are
+implemented in web and desktop. Clicking Marcus's tower sprite toggles his
+selection; right-click or double-tap moves him, and double-click or double-tap
+an eligible enemy attacks. The owner chose **hostile humans only** for his
+default human targets. A manual move holds the destination until replaced.
+Take Cover selects the nearest available door or WC on the actor's current
+floor. Downed Voss is named in the shaft action; staff drag him to that floor's
+shaft and he can recover before being dropped. These fixes are in web `91c922a`,
+finale `3cd086d` and desktop `e15c56a`.
+
+The finale branch and desktop port have only internal shift-37 clock, ghost
+cycle and free-purge groundwork. The continuation is intentionally inaccessible
+from normal UI, and the desktop outro still starts after shift 36. **Still
+missing:** Ghost Imperator, transformation into Suczygonov, its movement and
+venom, shaft-corpse bait and eating, Roadworks, complete grave/boss victory
+gating, the adult-only non-explicit celebration, and integration with desktop
+outro/credits. See the owner's exact wording in `HANDOFF.md`, section
+“Endless Night finale,” and the design issues in this file. The owner
+authorized balanced defaults for unspecified values; record and test the
+choices. Ask the owner if other requirements are genuinely ambiguous.
+Explosive ragdoll/ceiling bounce work also remains pending.
+
+### Resume and validate
+
+Implement and test the finale on the web work branch first, then port it
+surgically to the desktop branch. Preserve desktop four-times raster, menu,
+Electron packaging, tiered normal coffin prices, save migration and outro.
+Cover mid-action saves, old saves, interruptions, victory gating and desktop
+integration; do not silently overwrite a completed shift-36 save. Only deploy
+completed features from a clean production-based branch.
+
+Web tests use `node --test tests/<file>.test.js`; desktop tests use
+`node --test game/tests/<file>.test.js` or `npm test`. Targeted gameplay and
+desktop/mobile control tests passed for the latest fixes. Two unrelated local
+Patrol UI tests timed out, including on an isolated retry; Chrome/browser
+availability affects UI tests. Automated secret-scanning, coordinated review
+and CodeQL tools were unavailable; do not describe them as passed.
+
+After a production web push, the automatic Pages run may end `action_required`:
+run `gh workflow run pages.yml --repo wojtek0126/Elevator-action-game --ref main`
+and check the resulting run. For Windows:
+
+```sh
+gh workflow run windows.yml --repo wojtek0126/Elevator-king-desktop --ref copilot/desktop-gameplay-sync
+```
+
+Verify the run and its artifact before publishing. Release only with the owner's
+approval, and do not claim a preview completes Endless Night.
+
+Original task threads:
+https://github.com/copilot/tasks/7de7b216-078b-4716-9623-3a1a9dcd6cb3
+and https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1.
+
+## Historical record (2026-12-29 onward)
+
+The remainder preserves previous decisions and ledgers. Its status and branch
+claims may be outdated; use the current recovery record above.
 
 ## Recovery and owner decisions
 
