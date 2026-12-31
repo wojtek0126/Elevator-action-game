@@ -34,11 +34,11 @@ increment to desktop and record exact revisions here and in the sync ledgers.
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `1b655ce34751ffcbab13a9397f55031fc2fa10e5`;
+   handoff, its gameplay head was `25835fc2a24699818eb95115eb7332245bf76e98`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
    `copilot/desktop-gameplay-sync`. Its development gameplay head is
-   `265a06d5ec5df9ee83026cc5ffcb18e07e67e400`; later documentation-only
+   `795da0e6314f4d802af735dd9b6fa42637f7642a`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another

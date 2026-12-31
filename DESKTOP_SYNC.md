@@ -1,6 +1,23 @@
 # Web-to-desktop agent handoff
 
-## Current grave-first boss appearance port
+## Current Roadworks roller port
+
+Web `25835fc2a24699818eb95115eb7332245bf76e98` is ported to desktop
+`795da0e6314f4d802af735dd9b6fa42637f7642a` on the branches below. Roadworks
+unlocks on shift 36 at a base $1,500 (normal scaling); an available selected
+manager calls it in Improvements while Suczygonov eats. A saved roller enters
+from the left of B2, crosses the boss, says the owner's exact line and crosses
+back to defeat him, leaving blood and exiting. Loss of bait/boss causes an
+explicit interruption and exit. It travels at 30 pixels per simulation second.
+
+53 focused web and 54 desktop simulation tests passed, including upgrade,
+saved roller, interruption, grave/ghost and boss regressions. The Chrome boss
+UI/render test passed in both versions, including the manager call button.
+Dedicated secret scanning, coordinated review and CodeQL were unavailable.
+No release or deployment: the owner chose to wait until the finale is playable.
+Boss-defeat completion, celebration/credits and safe continuation remain.
+
+## Previous grave-first boss appearance port
 
 Web `1b655ce34751ffcbab13a9397f55031fc2fa10e5` is ported to desktop
 `265a06d5ec5df9ee83026cc5ffcb18e07e67e400` on the same development branches
