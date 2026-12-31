@@ -1966,9 +1966,9 @@
       a.state === 'active' && a.floor === C.CANTEEN.floor && !['drop', 'surrender', 'flee'].includes(a.mode) &&
       (a.alienMeal?.phase === 'eating' || a.curiosity?.kind === 'canteen' && a.curiosity.phase === 'sit' ||
         a.cards?.phase === 'cards' || a.pesel?.phase === 'eating' || a.grumpol?.phase === 'eating') && !a.heldBy && !a.fallen && !a.lift && !a.showerVisit &&
-      !(a.type === 'doodlosaur' && a.curiosity?.phase === 'sit' &&
+      !(a.type === 'doodlosaur' && a.curiosity?.phase === 'sit' && alienCanInvestigateMine(s, a) &&
         s.invasion.explosives.concat(s.valeExplosives).some((item) =>
-          item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3)));
+          item.type === 'mine' && item.armed && item.remaining > 0 && Math.abs(item.floor - a.floor) <= 3)));
     return people.concat(crew, incidents, aliens);
   }
 
@@ -14962,8 +14962,31 @@
     }
   }
 
+  function alienCanInvestigateMine(s, a) {
+    if (a.state !== 'active' || a.fallen || a.heldBy || a.inBin || a.shaftDrop ||
+        a.lift || a.burning || a.burnInjury || a.ragT > 0 ||
+        ['drop', 'surrender', 'flee'].includes(a.mode) ||
+        a.showerVisit || a.alienMeal && a.alienMeal.phase !== 'waiting' ||
+        a.pervConversation || a.hostage && !['travel', 'wait'].includes(a.hostage.phase) ||
+        a.cards && !['toilet', 'canteen'].includes(a.cards.phase) ||
+        a.pesel && !['servers', 'canteen', 'toilet'].includes(a.pesel.phase) ||
+        a.grumpol && !['canteen', 'toilet'].includes(a.grumpol.phase) ||
+        s.invasion.explosives.some((charge) => charge.carrier === a.id) ||
+        s.incidents.some((fire) => fire.type === 'fire' && fire.floor === a.floor &&
+          Math.abs(a.x - fire.x) <= fireRadius(fire))) return false;
+    if (a.rapLeader) {
+      const leader = s.invasion.aliens.find((alien) => alien.id === a.rapLeader);
+      if (!leader || leader.state !== 'active' || !['canteen', 'toilet'].includes(leader.rap?.phase)) return false;
+    }
+    return true;
+  }
+
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
+    if (a.mineSniffing !== undefined) {
+      a.sniffing = false;
+      delete a.mineSniffing;
+    }
     if (a.burning || a.burnInjury) return;
     if (a.state === 'active' && !a.heldBy && !a.inBin && !a.shaftDrop && a.lift?.phase !== 'riding' &&
         s.incidents.some((fire) => fire.type === 'fire' && fire.floor === a.floor &&
@@ -15059,6 +15082,24 @@
       }
       return;
     }
+    if (alienCanInvestigateMine(s, a)) {
+      const mine = inv.explosives.concat(s.valeExplosives)
+        .filter((item) => item.type === 'mine' && item.armed && item.remaining > 0 &&
+          Math.abs(item.floor - a.floor) <= 3)
+        .sort((left, right) => Math.abs(left.floor - a.floor) - Math.abs(right.floor - a.floor) ||
+          Math.abs(left.x - a.x) - Math.abs(right.x - a.x) || left.id - right.id)[0];
+      if (mine) {
+        a.sniffing = a.floor === mine.floor && Math.abs(a.x - mine.x) <= 10;
+        if (a.sniffing) a.mineSniffing = mine.id;
+        const stairsOnly = a.stairsOnly;
+        a.stairsOnly = true;
+        alienMove(s, a, mine.floor, mine.x, dt);
+        if (stairsOnly === undefined) delete a.stairsOnly;
+        else a.stairsOnly = stairsOnly;
+        if (a.sniffing && !(a.sayT > 0)) alienSay(a, 'SNIFF...', 2);
+        return;
+      }
+    }
     if (a.type === 'grumpol') {
       updateGrumpol(s, a, dt);
       return;
@@ -15084,14 +15125,6 @@
     }
     if (a.type === 'perveesaurus') {
       updateHostageAlien(s, a, dt);
-      return;
-    }
-    const mine = s.invasion.explosives.concat(s.valeExplosives)
-      .find((item) => item.type === 'mine' && item.armed && Math.abs(item.floor - a.floor) <= 3);
-    if (mine) {
-      a.sniffing = a.floor === mine.floor && Math.abs(a.x - mine.x) <= 10;
-      alienMove(s, a, mine.floor, mine.x, dt);
-      if (a.sniffing && !(a.sayT > 0)) alienSay(a, 'SNIFF...', 2);
       return;
     }
     if (a.type === 'doodlosaur') {
@@ -15659,8 +15692,8 @@
         inv.patrol.members.forEach((m) => { m.coverEarsT = 1; });
       }
       if (charge.type === 'mine') {
-        const sniffing = liveAliens(s).some((a) => a.state === 'active' && !a.lift &&
-          a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10 && a.mode !== 'drop');
+        const sniffing = charge.armed && liveAliens(s).some((a) => a.mineSniffing === charge.id &&
+          alienCanInvestigateMine(s, a) && a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10);
         charge.sniffT = sniffing ? charge.sniffT + dt : 0;
         if (charge.sniffT < 3) {
           if (charge.remaining <= 0) inv.explosives.splice(i, 1);
@@ -17588,8 +17621,8 @@
       }
       charge.remaining -= dt;
       if (charge.type === 'mine') {
-        const sniffing = liveAliens(s).some((a) => a.state === 'active' && !a.lift &&
-          a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10 && a.mode !== 'drop');
+        const sniffing = charge.armed && liveAliens(s).some((a) => a.mineSniffing === charge.id &&
+          alienCanInvestigateMine(s, a) && a.floor === charge.floor && Math.abs(a.x - charge.x) <= 10);
         charge.sniffT = sniffing ? charge.sniffT + dt : 0;
         if (charge.sniffT < 3 && charge.remaining > 0) continue;
         if (charge.sniffT < 3) {
@@ -20203,6 +20236,8 @@
         a.x === doorX(C.ELEVATORS.findIndex((e) => e.service)) && typeof a.shaftDrop.bomb === 'boolean' &&
         s.invasion.patrol?.members.some((m) => m.id === a.shaftDrop.owner)) &&
       (a.blastRagT === undefined || Number.isFinite(a.blastRagT) && a.blastRagT >= 0 && a.blastRagT <= 0.6) &&
+      (a.mineSniffing === undefined || Number.isInteger(a.mineSniffing) && a.mineSniffing > 0 &&
+        a.mineSniffing < s.nextId) &&
       (a.pervConversation === undefined || (a.type === 'perveesaurus' && object(a.pervConversation) &&
         Number.isInteger(a.pervConversation.person) && a.pervConversation.person > 0 && a.pervConversation.person < s.nextId &&
         ['greeting', 'reply', 'answer'].includes(a.pervConversation.stage) &&

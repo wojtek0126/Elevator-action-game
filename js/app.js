@@ -421,7 +421,7 @@
       crewUpdatePending = true;
       return;
     }
-    if (document.activeElement?.matches('#crew-list input[data-crew-focus]')) return;
+    if (document.activeElement?.matches('#crew-list :is(input, select)[data-crew-focus]')) return;
     crewUpdatePending = false;
     const wasTracking = trackedCrew !== null;
     if (trackedCrew !== selectedCrew) trackedCrew = null;

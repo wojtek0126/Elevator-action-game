@@ -383,8 +383,15 @@ test('all Patrol explosives throw nearby actors and produce blood fountains', ()
     Object.assign(a, { state: 'active', mode: 'wander', floor: 4, x: 200 });
     Object.assign(m, { floor: 4, x: 198 });
     if (type === 'dynamite') a.dynamite = { remaining: 0, owner: m.id };
-    else s.invasion.explosives.push({ id: s.nextId++, type, floor: 4, x: 200,
-      remaining: 0, owner: m.id, armed: type === 'mine', sniffT: 3 });
+    else {
+      const charge = { id: s.nextId++, type, floor: 4, x: 200,
+        remaining: type === 'mine' ? 300 : 0, owner: m.id, armed: type === 'mine', sniffT: 0 };
+      s.invasion.explosives.push(charge);
+      if (type === 'mine') {
+        sim.step(s, 0.05, opts);
+        charge.sniffT = 3;
+      }
+    }
     s.events = [];
     sim.step(s, 0, opts);
     assert.equal(a.blastRagT, 0.6, type);

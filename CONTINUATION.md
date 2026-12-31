@@ -52,9 +52,8 @@ type, added party hats are removed, and the outro uses a four-times backing
 canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
 stationary. White-outline correction needs native Windows verification.
 
-**Still pending:** Endless Night, Door Combat, broader Marcus
-progression/loadout and explosive ragdolls, and attraction of every eligible
-scripted alien to mines. The game still ends after shift 36. Do not advertise
+**Still pending:** Endless Night, Door Combat, further Marcus/Patrol features
+and explosive ragdolls. The game still ends after shift 36. Do not advertise
 pending features as shipped.
 
 This web revision implements
@@ -69,9 +68,9 @@ run `52638695852` succeeded, but live HTTP verification was blocked by DNS.
 The current web branch adds Marcus bomb, dynamite and mine orders using the
 existing Patrol upgrades, including independent persistent charges and cooldowns,
 save migration, target tracking, Voss downing, and roster controls. It also limits
-explosive damage to elevator passengers when the cab doors are fully open. Mine
-attraction currently follows existing Doodlosaur logic; broader scripted-alien
-attraction remains a separate task. The desktop port is also pending.
+explosive damage to elevator passengers when the cab doors are fully open.
+Scripted-alien attraction to Patrol and Marcus mines is implemented on web;
+the desktop port remains pending.
 
 The owner added that Marcus should have multiple enemy-action options and
 selectable weapons using the Star Patrol model. They chose the full Star Patrol
@@ -316,3 +315,21 @@ in the deployment ledger; never infer success from a pushed commit.
 - Live HTTP verification could not resolve `wojtek0126.github.io` from this
   host. Secret scanning and coordinated review/CodeQL tools were unavailable;
   focused tests passed.
+
+### Scripted-alien mine attraction
+
+- Both Patrol and Marcus mines attract eligible scripted aliens within three
+  floors. The nearest eligible mine is chosen; aliens travel by stairs, sniff
+  for three seconds and resume their scene if the mine disappears.
+- Hostage crises, toilet use, meals, showers, conversations, concerts,
+  elevator journeys and departures take priority. Incapacitated, burning,
+  restrained and grenade-carrying aliens are not drawn away from those states.
+- Focused scripted-alien attraction, scene, elevator, fuse and save/load tests
+  cover both mine owners. Desktop port and deployment are separate.
+
+### Marcus dropdowns
+
+- The crew roster no longer replaces a focused Marcus select during periodic
+  refreshes. Weapon, attack, explosive and Kungfuriior choices retain their
+  selection and issue the chosen orders; mobile and desktop browser tests cover
+  the refresh and selection behavior.

@@ -1098,6 +1098,49 @@ async function exerciseValeCardLayout() {
   }
 }
 
+async function exerciseValeDropdowns() {
+  const { state } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const manager = state.crew.find((c) => c.role === 'manager');
+  state.day = 7;
+  state.valeUnlocked = true;
+  state.valeXp = 25;
+  state.upgrades.valeRocket = true;
+  check(KOE.sim.callMarcusVale(state, manager.id).ok, 'Marcus call failed');
+  Object.assign(state.vale, { floor: 4, x: 200, phase: 'active' });
+  KOE.sim.addIncident(state, 'slimey', 4, 210, { mode: 'inspecting', hp: 300 });
+  const other = KOE.sim.addIncident(state, 'slimey', 4, 220, { mode: 'inspecting', hp: 300 });
+  const refresh = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  refresh();
+
+  for (const [focus, value] of [
+    ['vale-weapon', 'rocket'],
+    ['vale-attack-target', 'incident:' + other.id],
+    ['vale-explosive-target', 'incident:' + other.id],
+    ['vale-target', 'incident:' + other.id],
+  ]) {
+    const select = document.querySelector('[data-crew-focus="' + focus + '"]');
+    check(select && [...select.options].some((option) => option.value === value), focus + ' option missing');
+    select.focus();
+    refresh();
+    check(select.isConnected && document.activeElement === select, focus + ' replaced while open');
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    check(select.isConnected && select.value === value, focus + ' did not retain selection');
+    if (focus === 'vale-weapon') check(state.vale.weapon === 'rocket', 'weapon selection not applied');
+    select.blur();
+    refresh();
+    check(document.querySelector('[data-crew-focus="' + focus + '"]').value === value,
+      focus + ' selection lost after refresh');
+  }
+  document.querySelector('[data-vale-act="attack"]').click();
+  check(state.vale.attackOrder?.id === other.id, 'attack used wrong target');
+  document.querySelector('[data-vale-act="bomb"]').click();
+  check(state.vale.weaponOrder?.id === other.id, 'bomb used wrong target');
+  document.querySelector('[data-vale-act="kungfuriior"]').click();
+  check(other.valeKnockoutT > 0, 'Kungfuriior used wrong target');
+}
+
 async function exerciseSlimeyGroup() {
   const { state, renderer, advance } = window.fixture;
   state.day = 35;
@@ -2178,6 +2221,11 @@ test('Marcus explosive controls preserve input and issue orders', { skip: !fs.ex
 
 test('Marcus card and controls fit mobile and desktop panels', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseValeCardLayout, 'valeCardLayout');
+});
+
+test('Marcus dropdowns stay usable during roster refreshes', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseValeDropdowns, 'valeDropdowns');
+  await runUiTest(exerciseValeDropdowns, 'valeDropdownsMobile', '390,844');
 });
 
 test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
