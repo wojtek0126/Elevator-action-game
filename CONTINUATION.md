@@ -8,6 +8,21 @@ retain the original owner requirements and historical implementation ledger.
 Remote GitHub branches and the release below are the durable recovery source;
 do not depend on a particular host's local files.
 
+### Latest owner decision and next implementation
+
+On 2026-12-31 the owner asked to deploy both versions, then chose **wait until
+Endless Night is playable** after being told the finale is incomplete and
+hidden. No new deployment or release was made. Continue on the development
+branches and preserve the existing desktop outro and production release.
+
+The boss now appears only after every grave is purged. Remaining work, in
+order: Roadworks (shift-36 improvement and manager-called two-pass B2 roller
+against the eating werewolf); boss-defeat completion; the two-minute adult-only
+non-explicit celebration and credits; and explicit, save-safe continuation with
+desktop outro integration. The owner's original wording remains in
+`HANDOFF.md`. Verify save/load and interruptions, then port each coherent
+increment to desktop and record exact revisions here and in the sync ledgers.
+
 ### Recover the work
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
