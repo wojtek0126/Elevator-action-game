@@ -1436,6 +1436,16 @@ async function exerciseEndlessBoss() {
   }
   renderer.focusFloor(boss.floor, boss.x);
   renderer.draw(state, 0, 0);
+  if (!KOE.sim.buyUpgrade(state, 'roadworks').ok) throw new Error('Roadworks purchase failed');
+  document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  frame(performance.now() + 6000);
+  const roadworks = document.querySelector('[data-upgrade="roadworks"] button');
+  if (!roadworks || roadworks.disabled || !roadworks.textContent.includes('CALL ROADWORKS')) {
+    throw new Error('Manager cannot call Roadworks from its improvement');
+  }
+  roadworks.click();
+  if (!state.roadworks) throw new Error('Roadworks was not called');
+  renderer.draw(state, 0, 0);
 }
 
 async function exerciseBastardGrenade() {

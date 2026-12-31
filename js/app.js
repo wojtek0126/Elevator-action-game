@@ -1655,6 +1655,7 @@
       button.addEventListener('click', () => {
         const result = owned && key === 'emergencyResponse' ?
           sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
+          owned && key === 'roadworks' ? sim.callRoadworks(state, selectedCrew) :
           owned && key === 'joyConverter' ? sim.useJoyConversion(state) :
           owned && /^inspiration[1-4]$/.test(key) ?
             sim.useInspiration(state, key) : patrolTraining ? sim.trainPatrolSelfPreservation(state, patrolTrainee?.id) : sim.buyUpgrade(state, key, selectedCrew);
@@ -1671,6 +1672,12 @@
           conversion.usedDay === state.day ? 'USED THIS SHIFT' : 'USE';
         button.disabled = conversion.remaining > 0 || conversion.usedDay === state.day ||
           state.joyTotal < 10 || state.shp <= 0 || !!state.over || state.won || state.dayEnded;
+      }
+      if (owned && key === 'roadworks') {
+        button.textContent = state.roadworks ? 'ROADWORKS UNDERWAY' : 'CALL ROADWORKS';
+        button.disabled = !!state.roadworks || !!state.over || state.won || state.dayEnded ||
+          trainee?.role !== 'manager' || !state.incidents.some((inc) =>
+            inc.type === 'suczygonov' && inc.werewolf?.phase === 'eating');
       }
       (patrolUpgradeKeys.has(key) ? patrolUpgrades : elevatorUpgradeKeys.has(key) ? elevatorUpgrades : list).appendChild(row);
     });

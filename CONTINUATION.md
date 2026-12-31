@@ -15,9 +15,16 @@ Endless Night is playable** after being told the finale is incomplete and
 hidden. No new deployment or release was made. Continue on the development
 branches and preserve the existing desktop outro and production release.
 
-The boss now appears only after every grave is purged. Remaining work, in
-order: Roadworks (shift-36 improvement and manager-called two-pass B2 roller
-against the eating werewolf); boss-defeat completion; the two-minute adult-only
+The boss now appears only after every grave is purged. Roadworks is implemented
+in both versions: a shift-36 improvement (base $1,500, normal price scaling)
+lets a selected available manager call the roller through its improvement
+button while Suczygonov eats. It enters B2 from the left at 30 pixels per
+simulation second, crosses him, says "Opps I forgot to fix over there", then
+crosses back, defeats him, leaves blood and exits left. The saved roller
+continues after loading; if its target or bait is lost, it leaves without
+killing.
+
+Remaining work: boss-defeat completion; the two-minute adult-only
 non-explicit celebration and credits; and explicit, save-safe continuation with
 desktop outro integration. The owner's original wording remains in
 `HANDOFF.md`. Verify save/load and interruptions, then port each coherent
@@ -91,7 +98,7 @@ KO. Suction range 30 pixels, two-second hold, ten-second cooldown, eight-second
 visitor terror and existing green vomit stain/washing behavior. Suczygonov has
 6,666 HP; both forms accept Marcus and Patrol guns and explosives. The same
 boss ID transforms once, without spillover damage. Defeating Suczygonov does
-not finish the event. Roadworks price and later timers still need selection.
+not finish the event. Later finale timers still need selection.
 
 The owner clarified the order: **purge every grave, then the final boss
 appears**, not an all-graves check performed only after defeating the boss.
@@ -123,7 +130,7 @@ Voss shaft drops now retain the corpse's dropper ID for the existing dump
 actions. Phase, leap, venom and meal state survive saves; older combat saves
 migrate to default wolf behavior and an empty venom list.
 
-**Still missing:** Roadworks, boss-defeat completion
+**Still missing:** boss-defeat completion
 gating, the adult-only non-explicit celebration, and integration with desktop
 outro/credits. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner

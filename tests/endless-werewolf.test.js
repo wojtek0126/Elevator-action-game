@@ -36,6 +36,78 @@ function addBait(s, options = {}) {
     });
 }
 
+test('Roadworks unlocks on shift 36 and rolls over an eating werewolf twice', () => {
+  let { s, boss } = setup();
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 100, exhausted: false });
+  s.day = 35;
+  assert.equal(sim.buyUpgrade(s, 'roadworks').ok, false);
+  s.day = 37;
+  assert.equal(sim.buyUpgrade(s, 'roadworks').ok, true);
+  assert.equal(sim.callRoadworks(s, manager.id).ok, false);
+  const bait = addBait(s);
+  Object.assign(boss, { floor: C.MIN_FLOOR, x: bait.x });
+  sim.step(s, 0.01, quiet);
+  assert.equal(boss.werewolf.phase, 'eating');
+  assert.equal(sim.callRoadworks(s, manager.id).ok, true);
+  assert.equal(sim.callRoadworks(s, manager.id).ok, false);
+  s = reload(s);
+  const id = boss.id;
+  while (s.roadworks.phase === 'outbound') sim.step(s, 0.1, quiet);
+  assert.equal(s.endlessNight.bossStage, 'suczygonov');
+  assert.ok(s.events.some((event) => event.text === 'Opps I forgot to fix over there' ||
+    event.msg === 'Opps I forgot to fix over there'));
+  s = reload(s);
+  while (s.roadworks?.phase === 'return') sim.step(s, 0.1, quiet);
+  assert.equal(s.endlessNight.bossStage, 'defeated');
+  assert.ok(!s.incidents.some((inc) => inc.id === id));
+  assert.ok(s.incidents.some((inc) => inc.type === 'mess' && inc.kind === 'blood stain'));
+  assert.equal(s.won, false);
+  s = reload(s);
+  while (s.roadworks) sim.step(s, 0.1, quiet);
+  assert.doesNotThrow(() => reload(s));
+});
+
+test('Roadworks leaves without killing if the corpse bait is removed', () => {
+  let { s, boss } = setup();
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 100, exhausted: false });
+  assert.equal(sim.buyUpgrade(s, 'roadworks').ok, true);
+  const bait = addBait(s);
+  Object.assign(boss, { floor: C.MIN_FLOOR, x: bait.x });
+  sim.step(s, 0.01, quiet);
+  assert.equal(sim.callRoadworks(s, manager.id).ok, true);
+  sim.step(s, 1, quiet);
+  s.incidents = s.incidents.filter((inc) => inc.id !== bait.id);
+  sim.step(s, 0.1, quiet);
+  assert.equal(s.roadworks.phase, 'leaving');
+  assert.equal(s.endlessNight.bossStage, 'suczygonov');
+  s = reload(s);
+  while (s.roadworks) sim.step(s, 0.1, quiet);
+  assert.equal(s.endlessNight.bossStage, 'suczygonov');
+});
+
+test('Roadworks rejects malformed saved roller state', () => {
+  const { s, boss } = setup();
+  const manager = s.crew.find((c) => c.role === 'manager');
+  Object.assign(manager, { state: 'idle', floor: 0, x: 100, exhausted: false });
+  assert.equal(sim.buyUpgrade(s, 'roadworks').ok, true);
+  const bait = addBait(s);
+  Object.assign(boss, { floor: C.MIN_FLOOR, x: bait.x });
+  sim.step(s, 0.01, quiet);
+  assert.equal(sim.callRoadworks(s, manager.id).ok, true);
+  for (const corrupt of [
+    (r) => { r.phase = 'teleport'; },
+    (r) => { r.x = -1; },
+    (r) => { r.target++; },
+    (r) => { r.targetX = -1; },
+  ]) {
+    const invalid = JSON.parse(sim.serialize(s));
+    corrupt(invalid.roadworks);
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  }
+});
+
 test('Suczygonov cycles through walking, running and sitting without leaving the frozen night', () => {
   const { s, boss } = setup();
   const initial = boss.x;

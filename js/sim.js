@@ -847,6 +847,55 @@
     }
   }
 
+  function callRoadworks(s, managerId) {
+    const manager = s.crew.find((c) => c.id === managerId && c.role === 'manager');
+    const boss = endlessBoss(s);
+    if (s.over || s.won || s.dayEnded || !manager || manager.hp <= 0 ||
+        manager.exhausted || !slimeyExposed(manager)) {
+      return { ok: false, msg: 'Select an available manager during an active shift.' };
+    }
+    if (!s.upgrades.roadworks) return { ok: false, msg: 'Purchase Roadworks first.' };
+    if (s.roadworks) return { ok: false, msg: 'Roadworks is already underway.' };
+    if (boss?.type !== 'suczygonov' || boss.werewolf.phase !== 'eating' ||
+        !werewolfBait(s.incidents.find((inc) => inc.id === boss.werewolf.bait))) {
+      return { ok: false, msg: 'Suczygonov must be eating the corpse in B2.' };
+    }
+    s.roadworks = { phase: 'outbound', x: 0, target: boss.id, targetX: boss.x };
+    emit(s, 'good', 'Roadworks is on its way to B2.', { floor: C.MIN_FLOOR, x: 0, towerSceneFocus: true });
+    return { ok: true, msg: 'Roadworks called to B2.' };
+  }
+
+  function updateRoadworks(s, dt) {
+    const roller = s.roadworks;
+    if (!roller) return;
+    const boss = endlessBoss(s);
+    if (roller.phase !== 'leaving' &&
+        (!boss || boss.id !== roller.target || boss.type !== 'suczygonov' ||
+         boss.werewolf.phase !== 'eating' || boss.floor !== C.MIN_FLOOR ||
+         boss.x !== roller.targetX || !werewolfBait(s.incidents.find((inc) => inc.id === boss.werewolf.bait)))) {
+      roller.phase = 'leaving';
+      emit(s, 'alarm', 'Roadworks could not finish: the werewolf left his meal.', { floor: C.MIN_FLOOR, x: roller.x });
+    }
+    const speed = 30;
+    if (roller.phase === 'outbound') {
+      roller.x = Math.min(roller.targetX + 20, roller.x + speed * dt);
+      if (roller.x >= roller.targetX + 20) {
+        roller.phase = 'return';
+        emit(s, 'info', 'Opps I forgot to fix over there', { floor: C.MIN_FLOOR, x: roller.x });
+      }
+    } else {
+      const previousX = roller.x;
+      roller.x = Math.max(0, roller.x - speed * dt);
+      if (roller.phase === 'return' && previousX >= roller.targetX && roller.x <= roller.targetX) {
+        emit(s, 'blood', null, { floor: boss.floor, x: boss.x, dir: -1, big: true, impact: true });
+        addIncident(s, 'mess', boss.floor, boss.x, { kind: 'blood stain', seenBlood: [] });
+        damageEndlessBoss(s, boss, boss.hp, 'roadworks');
+        roller.phase = 'leaving';
+      }
+      if (roller.phase === 'leaving' && roller.x === 0) delete s.roadworks;
+    }
+  }
+
   function updateEndlessCombat(s, dt, opts) {
     const night = s.endlessNight;
     if (!night || night.phase !== 'night') return;
@@ -19732,6 +19781,7 @@
       if (s.over) return;
     }
     updateEndlessCombat(s, dt, opts);
+    updateRoadworks(s, dt);
     updatePeople(s, dt);
     updateRoaches(s, dt);
     updateRats(s, dt);
@@ -21595,6 +21645,14 @@
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'superBoostT', 'shpBurstT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         s.superBoostT < 0 || s.superBoostT > 60 || s.shpBurstT < 0 || s.shpBurstT > 5 ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay + 1 ||
+        (s.roadworks !== undefined && (!object(s.roadworks) || Object.keys(s.roadworks).length !== 4 ||
+          !s.upgrades?.roadworks || s.endlessNight?.phase !== 'night' ||
+          !['outbound', 'return', 'leaving'].includes(s.roadworks.phase) ||
+          !Number.isFinite(s.roadworks.x) || s.roadworks.x < 0 || s.roadworks.x > C.WORLD_W + 20 ||
+          !Number.isInteger(s.roadworks.target) || s.roadworks.target <= 0 ||
+          s.roadworks.target !== s.endlessNight.bossId ||
+          !Number.isFinite(s.roadworks.targetX) ||
+          Math.abs(s.roadworks.targetX - doorX(C.ELEVATORS.findIndex((e) => e.service))) > 2)) ||
         (s.endlessNight === undefined ? s.day > T.lastDay :
           !validEndlessNight(s.endlessNight) ||
           s.day !== T.lastDay + 1 || s.won || s.dayEnded ||
@@ -21902,7 +21960,7 @@
   }
 
   KOE.sim = {
-    callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
+    callMarcusVale, callRoadworks, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
     valeLevel, valeMaxStat, selectValeWeapon, valeAttackTargets, orderValeAttack, orderValeMove,
     valeExplosiveTargets, orderValeExplosive, patrolWeapons: PATROL_WEAPONS,
     valeKnockoutTargets, useValeKungfuriior, useValeHide,

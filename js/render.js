@@ -2597,6 +2597,21 @@
         }
       }
 
+      if (s.roadworks) {
+        const x = Math.round(s.roadworks.x);
+        const y = feetY(C.MIN_FLOOR);
+        px(w, x - 13, y - 10, 25, 7, '#daa520');
+        px(w, x - 5, y - 18, 8, 8, '#d78d29');
+        px(w, x - 3, y - 16, 5, 5, '#a7d6e0');
+        px(w, x - 12, y - 4, 9, 4, '#50535a');
+        px(w, x + 3, y - 5, 10, 5, '#777c80');
+        px(w, x - 2, y - 22, 4, 4, '#e1ae80');
+        px(w, x - 3, y - 23, 6, 2, '#f4c631');
+        if (s.roadworks.phase === 'return') {
+          text(w, 'Opps I forgot to fix over there', Math.max(0, x - 80), y - 29, '#fff3a0');
+        }
+      }
+
       // incidents (ground layer)
       s.incidents.forEach((inc) => {
         if (inc.lift?.phase === 'riding') return;
