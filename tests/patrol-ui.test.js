@@ -1013,7 +1013,7 @@ async function exerciseValeExplosives() {
   state.slimeyTriggered = true;
   const boss = KOE.sim.addIncident(state, 'slimey', 4, 200, { mode: 'inspecting', hp: 300 });
   Object.assign(state.vale, { floor: 4, x: 200, phase: 'active' });
-  const refresh = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
   refresh();
   let fuse = document.querySelector('[data-crew-focus="vale-fuse"]');
   check(fuse && document.querySelector('[data-vale-act="bomb"]'), 'explosive controls missing');
@@ -1158,7 +1158,7 @@ async function exerciseValeDropdowns() {
   Object.assign(state.vale, { floor: 4, x: 200, phase: 'active' });
   KOE.sim.addIncident(state, 'slimey', 4, 210, { mode: 'inspecting', hp: 300 });
   const other = KOE.sim.addIncident(state, 'slimey', 4, 220, { mode: 'inspecting', hp: 300 });
-  const refresh = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
   refresh();
 
   for (const [focus, value] of [
@@ -1187,6 +1187,110 @@ async function exerciseValeDropdowns() {
   check(state.vale.weaponOrder?.id === other.id, 'bomb used wrong target');
   document.querySelector('[data-vale-act="kungfuriior"]').click();
   check(other.valeKnockoutT > 0, 'Kungfuriior used wrong target');
+}
+
+async function exerciseActorSwitching() {
+  const { state, renderer, commands } = window.fixture;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const manager = state.crew.find((c) => c.role === 'manager');
+  const member = state.invasion.patrol.members[0];
+  state.day = 7;
+  state.valeUnlocked = true;
+  state.upgrades.elevatorService = true;
+  state.upgrades.managerOverride1 = true;
+  check(KOE.sim.callMarcusVale(state, manager.id).ok, 'Marcus call failed');
+  Object.assign(state.vale, { floor: 6, x: 250 });
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const card = () => document.querySelector('[data-crew-focus="vale-card"]');
+  const staff = () => document.querySelector('[data-crew-focus="crew-' + manager.id + '"]');
+  const patrol = () => document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
+  const clickVale = () => card().dispatchEvent(new MouseEvent('click', {
+    bubbles: true, detail: 1, clientX: 35, clientY: 100,
+  }));
+  staff().click();
+  const elevatorService = () => [...document.querySelectorAll('.building-elevator-controls button')]
+    .find((button) => button.textContent === 'CALL ELEVATOR SERVICE');
+  check(!elevatorService().disabled, 'selected manager service is unavailable');
+  document.querySelector('[data-crew-focus="vale-weapon"]').click();
+  check(!renderer.view.selectedVale && renderer.view.selected === manager.id,
+    'using a Marcus control unexpectedly changed the selection');
+  const weapon = document.querySelector('[data-crew-focus="vale-weapon"]');
+  weapon.focus();
+  patrol().click();
+  check(renderer.view.selectedPatrol.includes(member.id) && !renderer.view.selectedVale &&
+    patrol().classList.contains('selected'), 'Patrol selection remained stuck after a Marcus dropdown');
+  check(elevatorService().disabled, 'Patrol selection retained the manager elevator service');
+  clickVale();
+  check(renderer.view.selectedVale && !renderer.view.selectedPatrol.length && renderer.view.selected === null &&
+    card().classList.contains('selected') && !staff().classList.contains('selected'),
+  'Marcus did not replace the previous selection');
+  check(document.querySelector('#sit-crew').disabled, 'previous staff controls stayed active');
+  check(elevatorService().disabled && !document.querySelector('[aria-label^="Request manager priority"]'),
+    'Marcus selection retained manager elevator controls');
+  let moves = 0;
+  const moveCrewTo = KOE.sim.moveCrewTo;
+  KOE.sim.moveCrewTo = (...args) => { moves++; return moveCrewTo(...args); };
+  renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+  check(moves === 0, 'Marcus selection issued an order to previously selected staff');
+  KOE.sim.moveCrewTo = moveCrewTo;
+  renderer.focusFloor(10, 200);
+  clickVale();
+  const focused = { x: renderer.view.cx, y: renderer.view.cy };
+  renderer.focusFloor(state.vale.floor, state.vale.x);
+  check(focused.x === renderer.view.cx && focused.y === renderer.view.cy, 'double-click did not focus Marcus');
+  staff().click();
+  check(!renderer.view.selectedVale && renderer.view.selected === manager.id && staff().classList.contains('selected'),
+    'staff selection did not clear Marcus');
+  check(!elevatorService().disabled, 'manager elevator service did not return after switching staff');
+  renderer.focusFloor(10, 200);
+  card().dispatchEvent(new PointerEvent('click', {
+    bubbles: true, detail: 1, pointerType: 'touch', clientX: 35, clientY: 100,
+  }));
+  const tapped = { x: renderer.view.cx, y: renderer.view.cy };
+  renderer.focusFloor(state.vale.floor, state.vale.x);
+  check(tapped.x === renderer.view.cx && tapped.y === renderer.view.cy, 'tap did not focus Marcus');
+  staff().click();
+  const valePoint = renderer.worldToScreen(state.vale.x, renderer.feetY(state.vale.floor) - 12);
+  const valeRect = renderer.canvas.getBoundingClientRect();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: valeRect.left + valePoint.x, clientY: valeRect.top + valePoint.y }));
+  check(renderer.view.selectedVale && card().classList.contains('selected'), 'tower click did not select Marcus');
+  patrol().click();
+  document.querySelector('[data-crew-focus="patrol-mine-' + member.id + '"]').click();
+  staff().click();
+  const point = renderer.worldToScreen(200, renderer.feetY(6) - 8);
+  const rect = renderer.canvas.getBoundingClientRect();
+  const before = commands.length;
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  check(commands.length === before, 'switching staff did not cancel Patrol mine placement');
+  check(KOE.sim.buyDoorCombat(state, member.id).ok, 'Door Combat training failed');
+  patrol().click();
+  document.querySelector('[data-crew-focus="door-cover-' + member.id + '"]').click();
+  let coverOrders = 0;
+  const orderDoorCover = KOE.sim.orderDoorCover;
+  KOE.sim.orderDoorCover = (...args) => { coverOrders++; return orderDoorCover(...args); };
+  staff().click();
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  check(coverOrders === 0, 'switching staff did not cancel door placement');
+  KOE.sim.orderDoorCover = orderDoorCover;
+  card().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  check(renderer.view.selectedVale && card().classList.contains('selected'), 'keyboard could not select Marcus');
+  const pointerClick = async (node, pointerType) => {
+    node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 31, pointerType, button: 0 }));
+    node.focus();
+    node.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 31, pointerType, button: 0 }));
+    node.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerId: 31, pointerType, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  await pointerClick(staff(), 'mouse');
+  check(!renderer.view.selectedVale && staff().classList.contains('selected'), 'pointer click did not select staff');
+  await pointerClick(card(), 'touch');
+  check(renderer.view.selectedVale && card().classList.contains('selected'), 'pointer tap did not select Marcus');
+  state.vale = null;
+  document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  check(!renderer.view.selectedVale && renderer.view.selected === manager.id, 'departed Marcus left selection stuck');
 }
 
 async function exerciseSlimeyGroup() {
@@ -2402,6 +2506,11 @@ test('Patrol cards and door controls fit mobile and desktop panels', { skip: !fs
 test('Marcus dropdowns stay usable during roster refreshes', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseValeDropdowns, 'valeDropdowns');
   await runUiTest(exerciseValeDropdowns, 'valeDropdownsMobile', '390,844');
+});
+
+test('Marcus, Patrol and staff selection switches safely on desktop and mobile', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseActorSwitching, 'actorSwitchDesktop');
+  await runUiTest(exerciseActorSwitching, 'actorSwitchMobile', '390,844');
 });
 
 test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

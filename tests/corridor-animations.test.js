@@ -156,6 +156,19 @@ test('Peselosaurus pair is compact and the female has visible hair and a bust si
   } finally { h.close(); }
 });
 
+test('Marcus selection draws an indicator above him', () => {
+  const h = harness();
+  try {
+    h.state.vale = { id: 500, floor: 2, x: 200, face: 1, hp: 200, maxHp: 200,
+      weapon: 'auto', duckT: 0, rollT: 0, stairsT: 0, rockets: [] };
+    h.draw();
+    const before = h.rectangles.filter((r) => r.color === '#ffeb3b').length;
+    h.renderer.view.selectedVale = true;
+    h.draw();
+    assert.equal(h.rectangles.filter((r) => r.color === '#ffeb3b').length, before + 2);
+  } finally { h.close(); }
+});
+
 test('Marcus rockets leave the launcher muzzle in both directions and move toward the target', () => {
   const h = harness();
   try {
