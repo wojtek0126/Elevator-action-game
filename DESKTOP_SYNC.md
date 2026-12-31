@@ -1,5 +1,27 @@
 # Web-to-desktop agent handoff
 
+## Current Imperator and tile-style port
+
+Web `20db0c4ddc9efff8defc5ea96f9d15bebcbe98ae` on
+`copilot/endless-night-work` is ported to desktop
+`3e5803eb355cd7359ee9f24c18335f32587f30fb` on
+`copilot/desktop-gameplay-sync`. This adds hidden Imperator plasma and visitor
+suctions, one-time Suczygonov transformation, boss combat/save/render/control
+integration, and styled Marcus/Patrol buttons and dropdowns. Desktop raster,
+menus, Electron packaging and the shift-36 outro are preserved.
+
+144 related web simulation tests and 145 desktop simulation tests passed.
+Mobile/desktop tile layouts, dropdowns and selection checks passed; isolated
+Chrome boss health/control/render/localization checks passed on both versions.
+Combined Chrome checks intermittently stalled; browser subprocesses are now
+bounded to 25 seconds. Dedicated secret-scanning, coordinated review and CodeQL
+tools were unavailable. The combat increment is **not released** and the
+finale remains inaccessible until its remaining phases are complete.
+
+Only finished styling from `0864460` was published to web production `main`.
+The existing `desktop-preview-2026.12.31-marcus` is unchanged. See the current
+recovery record in `CONTINUATION.md`; older ledger entries below are historical.
+
 Source: `wojtek0126/Elevator-action-game`.
 Target: `wojtek0126/Elevator-king-desktop`.
 Desktop task: https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1

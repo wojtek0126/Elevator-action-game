@@ -12,11 +12,11 @@ do not depend on a particular host's local files.
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `3cd086dfe6f5e12ea2d5eec363d72a3e448b664e`;
+   handoff, its gameplay head was `20db0c4ddc9efff8defc5ea96f9d15bebcbe98ae`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
-   `copilot/desktop-gameplay-sync`. Its tested gameplay head was
-   `e15c56afb426660b6f8561740af53675dcab8e86`; later documentation-only
+   `copilot/desktop-gameplay-sync`. Its development gameplay head is
+   `3e5803eb355cd7359ee9f24c18335f32587f30fb`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another
@@ -27,6 +27,12 @@ Production web `main` contains gameplay commit
 `52897310251` succeeded. Direct live-site verification was blocked by DNS on
 the previous host. The unfinished finale branch is **not** production and
 must not be merged or exposed as complete.
+
+Production `main` additionally contains finished Marcus/Patrol tile styling in
+`0864460772023aac49f3e4360b7a3a8bee058678`; the Imperator code is only on
+`copilot/endless-night-work`. The desktop port of that combat increment is
+`3e5803eb355cd7359ee9f24c18335f32587f30fb`, locally verified but not included
+in the existing Windows preview.
 
 Windows preview
 [`desktop-preview-2026.12.31-marcus`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2026.12.31-marcus)
