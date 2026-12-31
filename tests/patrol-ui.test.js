@@ -1412,6 +1412,30 @@ async function exerciseEndlessBoss() {
   frame(performance.now() + 3000);
   if (![...document.querySelectorAll('#incident-list .incident-card')]
     .some((node) => node.textContent.includes('Suczygonow'))) throw new Error('Werewolf localization missing');
+  KOE.locale.setLanguage('en');
+  Object.assign(boss.werewolf, { phase: 'sit', remaining: 6 });
+  state.endlessNight.venom.push({ id: state.nextId++, floor: boss.floor, x: boss.x - 20,
+    fromX: boss.x, target: state.vale.id, remaining: 0.2, hit: false });
+  frame(performance.now() + 4000);
+  if (!card()?.textContent.includes('Sitting · venom')) throw new Error('Sitting venom status missing');
+  renderer.draw(state, 0, 0);
+  Object.assign(boss.werewolf, { phase: 'leap', remaining: 0.3,
+    leap: { fromX: boss.x, toX: boss.x - 20 } });
+  renderer.draw(state, 0, 0);
+  Object.assign(boss.werewolf, { phase: 'walk', remaining: 8, leap: null });
+  const shaft = KOE.sim.doorX(KOE.config.ELEVATORS.findIndex((e) => e.service));
+  KOE.sim.addIncident(state, 'corpse', KOE.config.MIN_FLOOR, shaft, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
+    shaftDropper: manager.id, dumpDone: true, peeDone: true,
+  });
+  Object.assign(boss, { floor: KOE.config.MIN_FLOOR, x: shaft, stairsT: 0 });
+  advance(state, 0.01, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 5000);
+  if (!card()?.textContent.includes('Eating corpse') || !card().textContent.includes('120s')) {
+    throw new Error('Eating timer missing from werewolf card');
+  }
+  renderer.focusFloor(boss.floor, boss.x);
+  renderer.draw(state, 0, 0);
 }
 
 async function exerciseBastardGrenade() {

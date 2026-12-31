@@ -1297,6 +1297,11 @@
             inc.type === 'imperator' ? 1500 : inc.type === 'suczygonov' ? 6666 :
             inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
+      if (inc.type === 'suczygonov') {
+        detail += ' · ' + locale.t(({ walk: 'Walking', run: 'Running', sit: 'Sitting · venom',
+          leap: 'Leaping', hunt: 'Following corpse bait', eating: 'Eating corpse' })[inc.werewolf.phase]);
+        if (inc.werewolf.phase === 'eating') detail += ' · ' + Math.ceil(inc.werewolf.remaining) + 's';
+      }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
           state.responders.filter((r) => r.team === responder.team && r.inc === inc.id &&

@@ -424,7 +424,7 @@
     slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.' },
     bastard: { shp: 0, name: 'Bastard', icon: '🔫', role: null, work: 0, desc: 'Seven armed troublemakers arrive by helicopter on shift 13. They search the floors, use the toilets in small groups and shoot at people and other combatants.' },
     imperator: { shp: 0, name: 'Ghost Imperator', icon: '👑', role: null, work: 0, desc: 'The ruler of Endless Night throws plasma grenades and twists visitors in spectral goo. Marcus and Star Patrol can fight him.' },
-    suczygonov: { shp: 0, name: 'Suczygonov', icon: '🐺', role: null, work: 0, desc: 'The Ghost Imperator has transformed into a rotten werewolf with 6,666 HP. The remaining finale phases are still in development.' },
+    suczygonov: { shp: 0, name: 'Suczygonov', icon: '🐺', role: null, work: 0, desc: 'The 6,666-HP rotten werewolf throws visitors and spits venom while sitting: four-tile range, 60% accuracy, 20 damage. A shaft corpse covered with both Dump-a-pee and Dump-a-poo lures him into a two-minute meal.' },
     towerSaboteur: { shp: 0, name: 'Silas Voss', icon: '⚠️', role: null, work: 0, desc: 'A saboteur pursued by the tower engineer.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };

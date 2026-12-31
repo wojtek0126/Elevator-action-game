@@ -4103,6 +4103,14 @@
         px(w, x - 2, y - 2, 5, 5, '#6effdd');
         px(w, x, y - 1, 2, 2, '#eafff8');
       }
+      for (const venom of s.endlessNight?.venom || []) {
+        const progress = Math.min(1, 1 - venom.remaining / 0.35);
+        const x = venom.fromX + (venom.x - venom.fromX) * progress;
+        const y = feetY(venom.floor) - 16 + progress * 10 - Math.sin(progress * Math.PI) * 5;
+        px(w, x - 2, y - 2, 5, 4, '#769639');
+        px(w, x - 1, y - 1, 2, 2, '#c5d361');
+        px(w, x - Math.sign(venom.x - venom.fromX) * 5, y, 3, 1, '#435c30');
+      }
       for (const grenade of s.valeGrenades || []) {
         const progress = Math.min(1, (3 - grenade.remaining) / 0.65);
         const x = grenade.fromX + (grenade.x - grenade.fromX) * progress;
@@ -4583,8 +4591,10 @@
       if (inc.doorCover) { drawDoorCover(g, s, inc, t); return; }
       if (['imperator', 'suczygonov'].includes(inc.type)) {
         const x = Math.round(inc.x);
+        const leap = inc.werewolf?.phase === 'leap' ?
+          Math.sin((1 - inc.werewolf.remaining / 0.6) * Math.PI) * 22 : 0;
         const y = feetY(inc.floor + (inc.stairsDir || 0) *
-          (inc.stairsT || 0) / T.stairsSecondsPerFloor);
+          (inc.stairsT || 0) / T.stairsSecondsPerFloor) - leap;
         const face = inc.face || 1;
         g.save();
         if (inc.type === 'imperator') {
@@ -4603,7 +4613,15 @@
             px(g, -4, -4, 8, 3, '#7ea33d');
           }
         } else {
-          const stride = inc.moving ? Math.floor(t * 8) % 2 * 3 : 0;
+          const sitting = ['sit', 'eating'].includes(inc.werewolf?.phase);
+          const eating = inc.werewolf?.phase === 'eating';
+          if (sitting) {
+            g.translate(x, y);
+            g.scale(1, 0.72);
+            g.translate(-x, -y);
+          }
+          if (eating) g.translate(Math.floor(t * 7) % 2, 0);
+          const stride = inc.moving ? Math.floor(t * (inc.werewolf?.phase === 'run' ? 16 : 8)) % 2 * 3 : 0;
           const fur = inc.hurt > 0 ? '#aa645c' : '#52603d';
           px(g, x - 7, y - 22, 15, 17, fur);
           px(g, x - 9, y - 19, 3, 13, '#34432f');
@@ -4618,8 +4636,12 @@
           px(g, x + face * 9, y - 23, 2, 3, '#ddd1a0');
           px(g, x - face * 10, y - 14, 5, 3, '#34432f');
           for (const offset of [-4, 2]) px(g, x + offset, y - 15, 3, 4, '#819348');
+          if (!inc.moving && !eating) px(g, x - face * 4, y - 28, 2, 2, '#ffe76d');
+          drawStains(g, x, y, inc.stains);
         }
         g.restore();
+        if (inc.werewolf?.sayT > 0) alienBubble(g, x, y - 39,
+          KOE.locale?.t(inc.werewolf.say) || inc.werewolf.say, '#63863a');
         return;
       }
       if (inc.type === 'bastard') {

@@ -494,7 +494,7 @@
   const SECURITY_TARGETS = ['intruder', 'robber', 'bum', 'drunk', 'drugvisitor', 'furious', 'disruptor', 'scumbag', 'marauder', 'daniel', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const DANIEL_SPECIAL_INCIDENTS = ['intruder', 'robber', 'bum', 'disruptor', 'scumbag', 'marauder', ...HARASSER_TYPES, ...HOLIDAY_TYPES];
   const SLIPPERY_NPCS = ['daniel', ...DANIEL_SPECIAL_INCIDENTS];
-  const STAINABLE_NPCS = [...SLIPPERY_NPCS, ...HARASSER_TYPES, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', 'bastard', ...TOWER_ACTORS];
+  const STAINABLE_NPCS = [...SLIPPERY_NPCS, ...HARASSER_TYPES, 'intruder', 'robber', 'bum', 'cat', 'ghost', 'shadow', 'bastard', 'suczygonov', ...TOWER_ACTORS];
   const FIRE_NPCS = [...SLIPPERY_NPCS, 'intruder', 'robber', 'bum'];
   const STAIN_TILE_WIDTH = 16;
   const crewLevelCap = (c) => c.role === 'security' ? T.securityPower.length : T.crewXpThresholds.length;
@@ -646,6 +646,166 @@
   const ENDLESS_PLASMA_FUSE = 3;
   const ENDLESS_PLASMA_INTERVAL = 8;
   const ENDLESS_SUCTION_SECONDS = 2;
+  const WEREWOLF_EATING_SECONDS = 120;
+  const WEREWOLF_LEAP_SECONDS = 0.6;
+  const WEREWOLF_VENOM_SECONDS = 0.35;
+
+  function createWerewolf() {
+    return { phase: 'walk', remaining: 8, meleeT: 3, venomT: 0,
+      bait: null, leap: null, say: null, sayT: 0 };
+  }
+
+  function werewolfBait(inc) {
+    return !!inc && inc.type === 'corpse' && Number.isInteger(inc.shaftDropper) &&
+      inc.floor === C.MIN_FLOOR && Math.abs(inc.x - doorX(C.ELEVATORS.findIndex((e) => e.service))) <= 2 &&
+      inc.dumpDone === true && inc.peeDone === true && !inc.dumpFlight && !inc.peeFlight &&
+      !inc.escortedBy && inc.responder === null && !inc.porkCarrier && !inc.porkShaft;
+  }
+
+  function werewolfSay(s, boss, text) {
+    Object.assign(boss.werewolf, { say: text, sayT: 4 });
+    emit(s, 'horror', 'Suczygonov: ' + text, { floor: boss.floor, x: boss.x });
+  }
+
+  function werewolfStrike(s, boss, actor) {
+    actor.blastRagT = 0.6;
+    actor.face = Math.sign(actor.x - boss.x) || boss.face;
+    actor.x = clamp(actor.x + actor.face * 12, 6, C.WORLD_W - 6);
+    if (s.people.includes(actor)) {
+      if (rnd(s) < 0.5) knockOutPerson(s, actor, 'suczygonov');
+      else {
+        if (s.lovers?.ids.includes(actor.id)) releaseLovers(s);
+        Object.assign(actor, { dining: null, seat: null, socialRemaining: 0, frozenBy: null, freezeT: 0 });
+        const injury = addIncident(s, 'injury', actor.floor, actor.x, {
+          severity: pick(s, ['light', 'medium', 'serious']), personVictim: actor.id,
+          victim: actor.name, blastRagT: 0.6,
+        });
+        Object.assign(actor, { state: 'injured', injury: injury.id });
+      }
+      emit(s, 'alarm', 'Suczygonov hurled a visitor across the floor!', { floor: actor.floor, x: actor.x });
+    } else slimeyDamageActor(s, actor, 20, true, false, true);
+  }
+
+  function updateWerewolfVenom(s, dt) {
+    for (const venom of s.endlessNight.venom.slice()) {
+      venom.remaining = Math.max(0, venom.remaining - dt);
+      if (venom.remaining > 1e-7) continue;
+      s.endlessNight.venom.splice(s.endlessNight.venom.indexOf(venom), 1);
+      if (!venom.hit) continue;
+      const target = slimeyTargets(s, venom).find((actor) => actor.id === venom.target &&
+        Math.abs(actor.x - venom.x) <= 8);
+      if (!target) continue;
+      if (target.doorCover) ejectDoorOccupants(s, target.floor, target.x, 4, true);
+      target.stains ??= {};
+      target.stains.vomit = true;
+      slimeyDamageActor(s, target, 20, true, false, true);
+      emit(s, 'alarm', 'Suczygonov venom hit for 20 HP.', { floor: target.floor, x: target.x });
+    }
+  }
+
+  function updateWerewolf(s, boss, dt) {
+    const wolf = boss.werewolf;
+    wolf.meleeT = Math.max(0, wolf.meleeT - dt);
+    wolf.venomT = Math.max(0, wolf.venomT - dt);
+    wolf.sayT = Math.max(0, wolf.sayT - dt);
+    const bait = s.incidents.filter(werewolfBait).sort((a, b) => a.id - b.id)[0];
+    if (wolf.bait !== null && !werewolfBait(s.incidents.find((inc) => inc.id === wolf.bait))) {
+      Object.assign(wolf, { phase: 'walk', remaining: 8, bait: null, leap: null, say: null, sayT: 0 });
+      emit(s, 'alarm', 'Suczygonov lost his corpse bait and resumes hunting.', { floor: boss.floor, x: boss.x });
+    }
+    if (wolf.bait === null && bait) {
+      Object.assign(wolf, { phase: 'hunt', remaining: 0, bait: bait.id, leap: null });
+      werewolfSay(s, boss, 'sniff sniff');
+    }
+    const meal = wolf.bait === null ? null : s.incidents.find((inc) => inc.id === wolf.bait);
+    boss.stairsOnly = true;
+    if (wolf.phase === 'hunt') {
+      boss.face = Math.sign(meal.x - boss.x) || boss.face;
+      boss.stairsDir = Math.sign(meal.floor - boss.floor);
+      const x = boss.x, floor = boss.floor;
+      if (actorMove(s, boss, meal.floor, meal.x, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.6)) {
+        Object.assign(wolf, { phase: 'eating', remaining: WEREWOLF_EATING_SECONDS });
+        boss.stains ??= {};
+        boss.stains.poo = true;
+        werewolfSay(s, boss, 'yummy');
+        emit(s, 'info', 'Suczygonov is eating the corpse for two minutes. Prepare Roadworks!',
+          { floor: boss.floor, x: boss.x, towerSceneFocus: true });
+      }
+      boss.moving = wolf.phase !== 'eating' && (boss.floor !== floor || Math.abs(boss.x - x) > 0.01);
+      return;
+    }
+    if (wolf.phase === 'eating') {
+      boss.moving = false;
+      wolf.remaining = Math.max(0, wolf.remaining - dt);
+      if (wolf.remaining <= WEREWOLF_EATING_SECONDS - 4 && wolf.say === 'yummy') {
+        werewolfSay(s, boss, 'my first roastbeef since 1649');
+      }
+      if (wolf.remaining <= 1e-7) {
+        resolveIncident(s, meal, 'eaten by Suczygonov');
+        Object.assign(wolf, { phase: 'walk', remaining: 8, bait: null, say: null, sayT: 0 });
+        emit(s, 'alarm', 'Suczygonov finished his meal and resumes hunting.', { floor: boss.floor, x: boss.x });
+      }
+      return;
+    }
+    wolf.remaining = Math.max(0, wolf.remaining - dt);
+    const targets = slimeyTargets(s, boss).filter((actor) => !actor.doorCover &&
+      (!s.people.includes(actor) || !policeHoldingPerson(s, actor)))
+      .sort((a, b) => Math.abs(a.x - boss.x) - Math.abs(b.x - boss.x));
+    if (wolf.phase === 'leap') {
+      const progress = Math.min(1, 1 - wolf.remaining / WEREWOLF_LEAP_SECONDS);
+      boss.x = wolf.leap.fromX + (wolf.leap.toX - wolf.leap.fromX) * progress;
+      boss.moving = true;
+      if (wolf.remaining > 1e-7) return;
+      Object.assign(wolf, { phase: 'walk', remaining: 8, leap: null });
+    } else if (wolf.phase === 'sit') {
+      boss.moving = false;
+      const target = slimeyTargets(s, boss).filter((actor) => Math.abs(actor.x - boss.x) <= 64 &&
+        (!s.people.includes(actor) || !policeHoldingPerson(s, actor)))
+        .sort((a, b) => Math.abs(a.x - boss.x) - Math.abs(b.x - boss.x))[0];
+      if (target && !wolf.venomT && s.endlessNight.venom.length < 4) {
+        const hit = rnd(s) < 0.6;
+        wolf.venomT = 4;
+        boss.face = Math.sign(target.x - boss.x) || boss.face;
+        s.endlessNight.venom.push({ id: s.nextId++, floor: boss.floor,
+          x: clamp(target.x + (hit ? 0 : target.x > boss.x ? 12 : -12), 0, C.WORLD_W - 1),
+          fromX: boss.x, target: target.id, remaining: WEREWOLF_VENOM_SECONDS, hit });
+      }
+      if (wolf.remaining <= 1e-7) Object.assign(wolf, { phase: 'walk', remaining: 8 });
+      return;
+    } else {
+      const target = targets[0];
+      if (wolf.phase === 'run' && !boss.stairsT && target &&
+          Math.abs(target.x - boss.x) >= 24 && Math.abs(target.x - boss.x) <= 64) {
+        wolf.phase = 'leap';
+        wolf.remaining = WEREWOLF_LEAP_SECONDS;
+        wolf.leap = { fromX: boss.x, toX: clamp(target.x, 6, C.WORLD_W - 6) };
+        boss.face = Math.sign(target.x - boss.x) || boss.face;
+        boss.moving = true;
+        return;
+      }
+      const combat = boss.endlessBoss, x = boss.x, floor = boss.floor;
+      boss.face = Math.sign(combat.tx - boss.x) || boss.face;
+      boss.stairsDir = Math.sign(combat.tf - boss.floor);
+      if (actorMove(s, boss, combat.tf, combat.tx, dt,
+          T.walkSpeed * (wolf.phase === 'run' ? 1.8 : 0.75), T.stairsSecondsPerFloor)) {
+        combat.tf = rint(s, C.MIN_FLOOR, TOP_FLOOR);
+        combat.tx = rnd(s) < 0.5 ? 40 : C.WORLD_W - 40;
+      }
+      boss.moving = boss.floor !== floor || Math.abs(boss.x - x) > 0.01;
+      if (!boss.stairsT && wolf.remaining <= 1e-7) {
+        Object.assign(wolf, { phase: wolf.phase === 'walk' ? 'run' : 'sit',
+          remaining: wolf.phase === 'walk' ? 4 : 6 });
+      }
+    }
+    if (!boss.stairsT && !wolf.meleeT) {
+      const target = slimeyTargets(s, boss).find((actor) => !actor.doorCover &&
+        Math.abs(actor.x - boss.x) <= 18 && (!s.people.includes(actor) || !policeHoldingPerson(s, actor)));
+      if (target) {
+        wolf.meleeT = 3;
+        werewolfStrike(s, boss, target);
+      }
+    }
+  }
 
   const isEndlessBoss = (actor) => !!actor && Object.hasOwn(ENDLESS_BOSS_HP, actor.type);
   const endlessBoss = (s) => s.incidents.find((inc) =>
@@ -673,6 +833,7 @@
     if (boss.type === 'imperator') {
       boss.type = 'suczygonov';
       boss.hp = ENDLESS_BOSS_HP.suczygonov;
+      boss.werewolf = createWerewolf();
       boss.endlessBoss.attackT = ENDLESS_PLASMA_INTERVAL;
       s.endlessNight.bossStage = 'suczygonov';
       emit(s, 'horror', 'Suczygonov: i was the janitor of the very fround I see my cemetery grew',
@@ -689,6 +850,7 @@
   function updateEndlessCombat(s, dt, opts) {
     const night = s.endlessNight;
     if (!night || night.phase !== 'night') return;
+    updateWerewolfVenom(s, dt);
     if (night.bossStage === 'pending' && !opts.noIncidents) {
       const boss = addIncident(s, 'imperator', TOP_FLOOR, 340, {
         hp: ENDLESS_BOSS_HP.imperator, face: -1, hurt: 0, moving: false, stairsT: 0, stairsDir: 0,
@@ -716,6 +878,7 @@
     const boss = endlessBoss(s);
     if (!boss) return;
     boss.hurt = Math.max(0, boss.hurt - dt);
+    if (boss.type === 'suczygonov') { updateWerewolf(s, boss, dt); return; }
     const combat = boss.endlessBoss;
     const oldX = boss.x, oldFloor = boss.floor;
     if (combat.suction) {
@@ -3466,6 +3629,7 @@
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.knockoutCause === 'slimey' ? p.name + ' recovered after the encounter with Slimey.' :
             p.knockoutCause === 'imperator' ? p.name + ' recovered after the encounter with the Ghost Imperator.' :
+            p.knockoutCause === 'suczygonov' ? p.name + ' recovered after the encounter with Suczygonov.' :
             p.knockoutCause === 'ghost' ? p.name + ' recovered after fainting from a ghost attack.' :
             p.name + ' recovered after the encounter with Daniel S.');
           delete p.knockoutCause;
@@ -13946,7 +14110,7 @@
     s.won = false;
     nextDay(s);
     s.endlessNight = { phase: 'approach', ghosts: createEndlessGhostCycle(),
-      bossStage: 'pending', bossId: null, plasma: [] };
+      bossStage: 'pending', bossId: null, plasma: [], venom: [] };
     return { ok: true, msg: 'Endless Night begins.' };
   }
 
@@ -15930,6 +16094,7 @@
     resolveIncident(s, target, 'defeated');
     const corpse = addIncident(s, 'corpse', floor, x, {
       victim: name, crewVictim: null, sceneVictim: true, timer: null,
+      ...(target.vossShaft ? { shaftDropper: target.vossShaft.dropper } : {}),
     });
     retargetAttachedDynamite(s, target, corpse);
     if (wave === 1 && !waveBastards(s).length) unlockAchievement(s, 'event:bastardDefeat');
@@ -20005,7 +20170,11 @@
       if (s.celebrityBags === undefined) s.celebrityBags = [];
       if (object(s.endlessNight) && Object.keys(s.endlessNight).length === 2 &&
           Object.hasOwn(s.endlessNight, 'phase') && Object.hasOwn(s.endlessNight, 'ghosts')) {
-        Object.assign(s.endlessNight, { bossStage: 'pending', bossId: null, plasma: [] });
+        Object.assign(s.endlessNight, { bossStage: 'pending', bossId: null, plasma: [], venom: [] });
+      }
+      if (object(s.endlessNight) && Object.keys(s.endlessNight).length === 5 &&
+          ['phase', 'ghosts', 'bossStage', 'bossId', 'plasma'].every((key) => Object.hasOwn(s.endlessNight, key))) {
+        s.endlessNight.venom = [];
       }
       if (s.cryingChildren === undefined) s.cryingChildren = [];
       if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
@@ -20020,6 +20189,7 @@
       });
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (!object(inc)) return;
+        if (inc.type === 'suczygonov' && inc.werewolf === undefined) inc.werewolf = createWerewolf();
         if (inc.type === 'fire') inc.timer = null;
         if (!isEndlessBoss(inc) && Object.hasOwn(SHOOTABLE_NPC_HP, inc.type) && inc.hp === undefined) inc.hp = SHOOTABLE_NPC_HP[inc.type];
         if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
@@ -20475,7 +20645,7 @@
           p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
       (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
-        (        ['santa', 'slimey', 'imperator', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
+        (        ['santa', 'slimey', 'imperator', 'suczygonov', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
           p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
@@ -20502,6 +20672,26 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validEncounterTimer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
+    const validWerewolf = (i) => {
+      const w = i.werewolf;
+      if (i.type !== 'suczygonov') return w === undefined;
+      if (!object(w) || Object.keys(w).length !== 8 ||
+          !Object.hasOwn({ walk: 8, run: 4, sit: 6, hunt: 0, eating: 120, leap: 0.6 }, w.phase)) return false;
+      return validEncounterTimer(w.remaining, { walk: 8, run: 4, sit: 6, hunt: 0, eating: 120, leap: 0.6 }[w.phase]) &&
+        validEncounterTimer(w.meleeT, 3) && validEncounterTimer(w.venomT, 4) &&
+        validEncounterTimer(w.sayT, 4) &&
+        [null, 'sniff sniff', 'yummy', 'my first roastbeef since 1649'].includes(w.say) &&
+        (w.say !== null || w.sayT === 0) &&
+        (['hunt', 'eating'].includes(w.phase) ?
+          Number.isInteger(w.bait) && w.bait > 0 && w.bait < s.nextId && w.bait !== i.id &&
+            !s.incidents.some((inc) => inc.id === w.bait && inc.type !== 'corpse') : w.bait === null) &&
+        (w.phase !== 'eating' || i.floor === C.MIN_FLOOR && !i.moving &&
+          Math.abs(i.x - doorX(C.ELEVATORS.findIndex((e) => e.service))) <= 2 && w.remaining > 0) &&
+        (w.phase === 'leap' ? object(w.leap) && Object.keys(w.leap).length === 2 && w.remaining > 0 &&
+          Number.isFinite(w.leap.fromX) && w.leap.fromX >= 0 && w.leap.fromX < C.WORLD_W &&
+          Number.isFinite(w.leap.toX) && w.leap.toX >= 6 && w.leap.toX <= C.WORLD_W - 6 :
+          w.leap === null);
+    };
     const validEndlessBoss = (i) => {
       const b = i.endlessBoss;
       return isEndlessBoss(i) ? object(b) && Object.keys(b).length === 5 &&
@@ -20517,13 +20707,14 @@
           b.suction.remaining > 0 && !!imperatorVictim(s, i)) : b === undefined;
     };
     const validEndlessNight = (night) => {
-      if (!object(night) || Object.keys(night).length !== 5 ||
+      if (!object(night) || Object.keys(night).length !== 6 ||
           !['pending', 'imperator', 'suczygonov', 'defeated'].includes(night.bossStage) ||
           !Array.isArray(night.plasma) || night.plasma.length > 4 ||
+          !Array.isArray(night.venom) || night.venom.length > 4 ||
           !Array.isArray(s.incidents) || !Array.isArray(s.people)) return false;
       const bosses = s.incidents.filter(isEndlessBoss);
       if (night.bossStage === 'pending' ?
-          night.bossId !== null || bosses.length !== 0 || night.plasma.length !== 0 :
+          night.bossId !== null || bosses.length !== 0 || night.plasma.length !== 0 || night.venom.length !== 0 :
           !Number.isInteger(night.bossId) || night.bossId <= 0 || night.bossId >= s.nextId ||
           (night.bossStage === 'defeated' ? bosses.length !== 0 :
             bosses.length !== 1 || bosses[0].id !== night.bossId || bosses[0].type !== night.bossStage)) return false;
@@ -20533,7 +20724,16 @@
           Number.isInteger(p.id) && p.id > 0 && p.id < s.nextId && p.id !== night.bossId &&
           !s.incidents.some((inc) => inc.id === p.id) && position(p) &&
           Number.isFinite(p.fromX) && p.fromX >= 0 && p.fromX < C.WORLD_W &&
-          validEncounterTimer(p.remaining, ENDLESS_PLASMA_FUSE) && p.remaining > 0);
+          validEncounterTimer(p.remaining, ENDLESS_PLASMA_FUSE) && p.remaining > 0) &&
+        new Set(night.venom.map((v) => v?.id)).size === night.venom.length &&
+        night.venom.every((v) => object(v) && Object.keys(v).length === 7 &&
+          Number.isInteger(v.id) && v.id > 0 && v.id < s.nextId && v.id !== night.bossId &&
+          !s.incidents.some((inc) => inc.id === v.id) && !night.plasma.some((p) => p.id === v.id) &&
+          position(v) && Number.isInteger(v.floor) && v.x >= 0 && v.x < C.WORLD_W &&
+          Number.isFinite(v.fromX) && v.fromX >= 0 && v.fromX < C.WORLD_W &&
+          Number.isInteger(v.target) && v.target > 0 && v.target < s.nextId && v.target !== night.bossId &&
+          validEncounterTimer(v.remaining, WEREWOLF_VENOM_SECONDS) && v.remaining > 0 &&
+          typeof v.hit === 'boolean');
     };
     const validBastard = (i) => {
       const b = i.bastard, schedule = C.BASTARD_WAVE;
@@ -21434,7 +21634,7 @@
           s.incidents.filter((inc) => inc?.kind === 'dirty toilet' && inc.floor === spot.floor).length > 1) ||
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
-        !Array.isArray(s.incidents) || !s.incidents.every((inc) => validIncident(inc) && validEndlessBoss(inc)) ||
+        !Array.isArray(s.incidents) || !s.incidents.every((inc) => validIncident(inc) && validEndlessBoss(inc) && validWerewolf(inc)) ||
         !Array.isArray(s.bastardShots) || !s.bastardShots.every((shot) =>
           object(shot) && Number.isInteger(shot.floor) && shot.floor >= C.MIN_FLOOR &&
           shot.floor < C.FLOORS && Number.isFinite(shot.ox) && shot.ox >= 0 && shot.ox < C.WORLD_W &&

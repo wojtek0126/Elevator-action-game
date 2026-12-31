@@ -74,9 +74,27 @@ boss ID transforms once, without spillover damage. Defeating Suczygonov does
 not finish the event. Roadworks price and later timers still need selection.
 
 The continuation remains intentionally inaccessible from normal UI; the
-desktop outro still starts after shift 36. **Still missing:** werewolf
-venom, sitting/leaping/running and NPC ragdoll attacks, shaft-corpse bait and
-two-minute eating, Roadworks, complete grave/boss victory
+desktop outro still starts after shift 36. Werewolf combat and corpse bait
+are now implemented: eight seconds walking, four running, six sitting; run
+speed is 1.8 times normal and walk speed 0.75 times normal. Running can leap
+up to 64 pixels over 0.6 seconds. Claws strike within 18 pixels every three
+seconds (also a three-second initial grace), ragdoll NPCs into 50% knockout
+or uniformly random light/medium/serious injury; other exposed crew/Patrol/
+Marcus/police take 20 HP. Sitting venom fires every four seconds within
+64 pixels, 60% accuracy, 20 HP, 0.35-second flight and green stains; it ejects
+cover and is not reduced by Marcus's rolls. Flights outlive boss death.
+
+A B2 shaft corpse must have a dropper ID and both completed dumps, with no
+escort, coroner assignment or active carry/fall. The wolf follows stairs,
+says "sniff sniff", then "yummy" and "my first roastbeef since 1649", sits
+covered in poo and eats for 120 **simulation seconds**, respecting pause and
+game speed rather than the frozen clock. It then consumes the corpse and
+resumes hunting; moved, missing or collected bait interrupts explicitly.
+Voss shaft drops now retain the corpse's dropper ID for the existing dump
+actions. Phase, leap, venom and meal state survive saves; older combat saves
+migrate to default wolf behavior and an empty venom list.
+
+**Still missing:** Roadworks, complete grave/boss victory
 gating, the adult-only non-explicit celebration, and integration with desktop
 outro/credits. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner
@@ -110,6 +128,13 @@ Combined Chrome runs intermittently stalled; the fixture now derives the
 event from a completed campaign and bounds each browser process to 25 seconds
 so a failed check cannot leave it running indefinitely. No new release was
 created.
+
+The werewolf/bait follow-up passes 169 related web and 170 desktop simulation
+tests, including real dump actions, 120-second meal boundaries, interrupted
+bait, saved leaps and venom, venom through cover, migration and Voss dropper
+metadata. The extended Chrome check passed on both versions for sitting,
+leaping, venom sprites, eating timer and localized boss cards. The event
+remains hidden and neither production nor the existing installer was changed.
 
 After a production web push, the automatic Pages run may end `action_required`:
 run `gh workflow run pages.yml --repo wojtek0126/Elevator-action-game --ref main`
