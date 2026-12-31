@@ -59,7 +59,7 @@
   const STAFF_HIDEOUT_FLOOR = 1;
   const STAFF_HIDEOUT_X = 78;
   const ENGINE_PANEL = { floor: -1, x: 76 };
-  const TOILET_VALVE = { floor: -1, x: 46, cooldown: 10, seconds: 6, joy: 1000 };
+  const TOILET_VALVE = { floor: -1, x: 46, cooldown: 10, seconds: 6, joy: 1000, vossTierOneChance: 0.5 };
   const VOSS_GHOST = { toiletWait: 15, toiletDuration: 20, ratInterval: 30, toxicDamage: 3 };
   const DIVINE_SWITCH = { floor: -1, x: 110 };
   const DIVINE_RESET_COST = 3333;
@@ -287,8 +287,8 @@
     autoRecovery: { name: 'Automatic Staff Recovery', price: 1200, unlock: 2, icon: '☕', desc: 'At 25% stamina, staff buy coffee, then use a recovery chair until at least 75% before resuming their orders.' },
     survivalInstinct: { name: 'Staff Training: Survival Instinct', price: 150, icon: '🛡️', desc: 'Train the selected staff member to avoid B2 and its cars. Purchased separately for each staff member.' },
     dumpAPoo: { name: 'Staff Training: Dump-a-poo', price: 150, icon: '💩', desc: 'Train the selected staff member to drop poo down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Trained staff can also use Toilet Blow on a special NPC beside a working WC.' },
-    toiletValve1: { name: 'Toilet Blow Valve I', price: 250, icon: '🚽', desc: 'Train the selected Dump-a-poo worker to use the B1 valve on a random toilet. Requires Canteen Connection and Poo-tion.' },
-    toiletValve2: { name: 'Toilet Blow Valve II', price: 400, icon: '🚽', desc: 'Train this worker to choose the toilet affected by the B1 valve.' },
+    toiletValve1: { name: 'Toilet Blow Valve I', price: 250, icon: '🚽', desc: 'Train the selected Dump-a-poo worker to use the B1 valve on a random toilet. Has a 50% chance to blast Voss. Requires Canteen Connection and Poo-tion.' },
+    toiletValve2: { name: 'Toilet Blow Valve II', price: 400, icon: '🚽', desc: 'Train this worker to choose the toilet affected by the B1 valve. Always blasts Voss if he is inside.' },
     dumpAPee: { name: 'Staff Training: Dump-a-pee', price: 150, icon: '💧', desc: 'Train the selected staff member to drop pee down the shaft onto a corpse they dropped there, once per corpse, for 1,000 joy. Can be combined with Dump-a-poo on the same corpse.' },
     multitasking1: { name: 'Staff Training: Multitasking Tier 1', price: 150, icon: '📋', desc: 'Train this staff member to queue up to 3 orders, including the current order.' },
     multitasking2: { name: 'Staff Training: Multitasking Tier 2', price: 300, requires: 'multitasking1', icon: '📋', desc: 'Train this staff member to queue up to 6 orders; requires their Tier 1.' },

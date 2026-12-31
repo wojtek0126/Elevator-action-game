@@ -160,7 +160,12 @@
       const spot = toiletLocations(s).filter((item) => toiletUsable(s, item)).sort((a, b) =>
         Math.abs(a.floor - inc.floor) - Math.abs(b.floor - inc.floor))[0];
       if (!spot) return { ok: false, msg: 'No working WC is available.' };
-      inc.bastard.routine = { kind: 'potion', floor: spot.floor, x: spot.x };
+      leaveDoorCover(inc);
+      resumeBastardSearch(s, inc);
+      inc.bastard.toilet = null;
+      inc.bastard.routine = { kind: 'potion', floor: spot.floor, x: spot.x, messT: 4 };
+      startPooPotionAnimation(inc);
+      pooPotionMess(s, inc, 'poo burst');
       s.joyTotal += C.BASTARD_WAVE.pooTionJoy;
       s.stats.joyDay += C.BASTARD_WAVE.pooTionJoy;
       emit(s, 'gore', null, { floor: inc.floor, x: inc.x, words: ['PFFRT!'] });
@@ -1844,7 +1849,13 @@
   function toiletAvailable(s, floor) {
     return toiletLocations(s).some((spot) => spot.floor === floor && !spot.lockedBy) && !toiletJammed(s, floor) &&
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === floor) &&
+      !bossOwnsToilet(s, floor) &&
       toiletOccupancy(s, floor) < C.WC.capacity;
+  }
+
+  function bossOwnsToilet(s, floor) {
+    return activeBastards(s).some((inc) => inc.floor === floor &&
+      inc.bastard.toilet?.phase === 'use' && inc.bastard.toilet.exclusive);
   }
 
   function toiletQueue(s, floor) {
@@ -1889,7 +1900,8 @@
     for (const toilet of toilets) {
       const actor = doorCombatActors(s).find((a) => a.id === actorId);
       const occupiedBySelf = actor?.doorCover?.kind === 'wc' && actor.floor === floor ? 1 : 0;
-      if (toiletUsable(s, toilet) && toiletOccupancy(s, floor) - occupiedBySelf < C.WC.capacity) {
+      if (toiletUsable(s, toilet) && !bossOwnsToilet(s, floor) &&
+          toiletOccupancy(s, floor) - occupiedBySelf < C.WC.capacity) {
         spots.push({ kind: 'wc', floor, x: toilet.x });
       }
     }
@@ -2121,7 +2133,7 @@
     if (!spot) return false;
     const bossUsing = activeBastards(s).some((b) => bastardDef(b).boss && b.floor === spot.floor &&
       b.bastard.toilet?.floor === spot.floor);
-    s.toiletValveSequence = { floor: spot.floor,
+    s.toiletValveSequence = { floor: spot.floor, tier: c.toiletValve,
       remaining: C.TOILET_VALVE.seconds + (bossUsing ? C.BASTARD_WAVE.bossBlastExtraSeconds : 0) };
     s.toiletValveCooldown = C.TOILET_VALVE.cooldown;
     emit(s, 'alarm', 'The toilet valve is shaking a WC!', { floor: spot.floor, x: spot.x, toiletValveFocus: true });
@@ -2147,6 +2159,10 @@
     addIncident(s, 'mess', spot.floor, Math.max(6, spot.x - 16), { kind: 'poo burst', foul: true, seenPeople: [] });
     for (const target of activeBastards(s).filter((inc) => inc.floor === spot.floor &&
         inc.bastard.toilet?.phase === 'use' && inc.bastard.toilet.floor === spot.floor)) {
+      if (bastardDef(target).boss && sequence.tier === 1 && rnd(s) >= C.TOILET_VALVE.vossTierOneChance) {
+        emit(s, 'alarm', 'The tier I toilet blow missed Voss!', { floor: spot.floor, x: spot.x });
+        continue;
+      }
       target.bastard.toilet = null;
       if (bastardDef(target).boss) {
         // Bosses stay conscious; being soiled starts their poo-yeti routine.
@@ -18680,6 +18696,58 @@
       inc.floor === shower.floor && ['showerjam', 'fire'].includes(inc.type)));
   }
 
+  function clearBossToilet(s, boss, spot) {
+    const exitX = clamp(spot.x - 20, 8, C.WORLD_W - 8);
+    for (const person of s.people.filter((p) => p.floor === spot.floor &&
+        p.state === 'dining' && p.dining?.phase === 'using')) {
+      person.dining.phase = 'leaving';
+      delete person.scorecarderPotion;
+      finishToilet(s, person);
+      person.x = exitX;
+    }
+    for (const worker of s.crew.filter((c) => c.floor === spot.floor && c.state === 'toilet')) {
+      worker.state = 'idle';
+      worker.wcRemaining = 0;
+      worker.x = exitX;
+    }
+    for (const alien of (s.invasion?.aliens || []).filter((a) => a.floor === spot.floor && a.state === 'active')) {
+      for (const key of ['cards', 'pesel', 'grumpol']) {
+        if (alien[key]?.phase !== 'using') continue;
+        alien[key].phase = key === 'cards' ? 'canteen' : 'return';
+        alien[key].t = 0;
+        alien.x = exitX;
+      }
+    }
+    for (const inc of s.incidents.filter((item) => item !== boss && item.floor === spot.floor)) {
+      if (inc.doorCover?.kind === 'wc') {
+        leaveDoorCover(inc);
+        inc.x = exitX;
+      }
+      if (inc.type === 'bastard' && ['travel', 'use'].includes(inc.bastard.toilet?.phase)) {
+        inc.bastard.toilet = null;
+        inc.x = exitX;
+      }
+      if (HARASSER_TYPES.includes(inc.type) && inc.routine === 'using') {
+        Object.assign(inc, { routine: 'toilet', routineT: 0, wcFloor: null, x: exitX });
+      }
+      if (inc.type === 'santa' && inc.santaWcT > 0) {
+        inc.santaWcT = 0;
+        inc.x = exitX;
+      }
+      if (inc.pooPotion?.phase === 'shake') {
+        inc.pooPotion.phase = 'toilet';
+        inc.pooPotion.timer = 0;
+        inc.x = exitX;
+      }
+    }
+    for (const actor of doorCombatActors(s)) {
+      if (actor !== boss && actor.floor === spot.floor && actor.doorCover?.kind === 'wc') {
+        leaveDoorCover(actor);
+        actor.x = exitX;
+      }
+    }
+  }
+
   function updateSoiledBoss(s, boss, dt) {
     const state = boss.bastard, schedule = C.BASTARD_WAVE;
     if (!['yeti', 'shower', 'washing'].includes(state.routine?.kind)) {
@@ -18772,12 +18840,32 @@
         resumeBastardSearch(s, boss);
       }
     } else if (routine.kind === 'potion') {
-      if (bastardTravel(s, boss, routine.floor, routine.x, dt)) {
+      routine.messT = Math.max(0, (routine.messT || 0) - dt);
+      if (routine.messT <= 0) {
+        routine.messT = 4;
+        startPooPotionAnimation(boss);
+        pooPotionMess(s, boss, 'poo burst');
+      }
+      let spot = toiletLocations(s).find((item) => item.floor === routine.floor && item.x === routine.x);
+      if (!spot || !toiletUsable(s, spot) || activeBastards(s).some((other) =>
+          other !== boss && other.bastard.toilet?.phase === 'use' &&
+          other.bastard.toilet.exclusive && other.floor === routine.floor)) {
+        spot = toiletLocations(s).filter((item) => toiletUsable(s, item) && !activeBastards(s).some((other) =>
+          other !== boss && other.bastard.toilet?.phase === 'use' &&
+          other.bastard.toilet.exclusive && other.floor === item.floor)).sort((a, b) =>
+          Math.abs(a.floor - boss.floor) - Math.abs(b.floor - boss.floor))[0];
+        if (!spot) return true;
+        routine.floor = spot.floor;
+        routine.x = spot.x;
+      }
+      if (bastardTravel(s, boss, routine.floor, routine.x, dt * 1.5)) {
+        clearBossToilet(s, boss, spot);
+        bastardSay(s, boss, 'get the fuck out boss came to shit');
         delete state.routine;
         resumeBastardSearch(s, boss);
         state.canteenT = schedule.bossCanteenInterval;
         state.toilet = { phase: 'use', floor: routine.floor, x: routine.x, resumeX: routine.x,
-          remaining: schedule.bossToiletWaitSeconds };
+          remaining: schedule.bossToiletWaitSeconds, exclusive: true };
         emit(s, 'alarm', state.name + ' is stuck on the WC. Use the toilet valve!', { floor: boss.floor, x: boss.x });
       }
       return true;
@@ -18908,7 +18996,10 @@
       } else if (toilet.phase === 'use') {
         if (s.toiletValveSequence?.floor === toilet.floor) return;
         toilet.remaining = Math.max(0, toilet.remaining - dt);
-        if (toilet.remaining <= 1e-7) toilet.phase = 'return';
+        if (toilet.remaining <= 1e-7) {
+          toilet.phase = 'return';
+          delete toilet.exclusive;
+        }
       } else if (toilet.phase === 'return' && walk(bastard, toilet.resumeX, T.walkSpeed, dt, s)) {
         delete state.toilet;
       }
@@ -20133,13 +20224,16 @@
           ['canteen', 'eating', 'potion', 'yeti', 'shower', 'washing'].includes(b.routine.kind) &&
           ['t', 'messT', 'floor', 'x'].every((key) => b.routine[key] === undefined ||
             Number.isFinite(b.routine[key])) &&
-          (b.routine.kind !== 'potion' || Number.isInteger(b.routine.floor) && Number.isFinite(b.routine.x))) &&
+          (b.routine.kind !== 'potion' || toiletLocations(s).some((spot) =>
+            spot.floor === b.routine.floor && spot.x === b.routine.x) &&
+            (b.routine.messT === undefined || validEncounterTimer(b.routine.messT, 4)))) &&
         (b.say === null || typeof b.say === 'string') && validEncounterTimer(b.sayT, 2.4) &&
         (b.toilet === undefined || b.toilet === null || object(b.toilet) &&
           ['travel', 'use', 'return'].includes(b.toilet.phase) &&
           Number.isInteger(b.toilet.floor) && b.toilet.floor === i.floor &&
           Number.isFinite(b.toilet.x) && b.toilet.x >= 0 && b.toilet.x < C.WORLD_W &&
           Number.isFinite(b.toilet.resumeX) && b.toilet.resumeX >= 0 && b.toilet.resumeX < C.WORLD_W &&
+          (b.toilet.exclusive === undefined || def.boss && b.toilet.exclusive === true && b.toilet.phase === 'use') &&
           validEncounterTimer(b.toilet.remaining, toiletSeconds)) &&
         (i.beam === undefined || object(i.beam) && Number.isInteger(i.beam.floor) &&
           Number.isFinite(i.beam.ox) && Number.isFinite(i.beam.x) && validEncounterTimer(i.beam.t, 0.2) &&
@@ -20774,7 +20868,8 @@
         (s.toiletValveCooldown !== undefined && (!Number.isFinite(s.toiletValveCooldown) ||
           s.toiletValveCooldown <= 0 || s.toiletValveCooldown > C.TOILET_VALVE.cooldown)) ||
         (s.toiletValveSequence !== undefined && (!object(s.toiletValveSequence) ||
-          Object.keys(s.toiletValveSequence).length !== 2 ||
+          !(Object.keys(s.toiletValveSequence).length === 2 ||
+            Object.keys(s.toiletValveSequence).length === 3 && [1, 2].includes(s.toiletValveSequence.tier)) ||
           !Number.isFinite(s.toiletValveSequence.remaining) || s.toiletValveSequence.remaining <= 0 ||
           s.toiletValveSequence.remaining > C.TOILET_VALVE.seconds + (s.incidents.some((i) =>
             i?.type === 'bastard' && C.BASTARD_WAVE.waves[i.bastard?.wave || 1]?.[i.bastard?.index]?.boss) ?

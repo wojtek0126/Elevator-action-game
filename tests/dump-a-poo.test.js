@@ -215,6 +215,7 @@ test('trained valve operator selects an installed WC and the burst survives a sa
   assert.ok(sim.performAction(s, worker.id, action));
   advance(s, 0.1);
   assert.equal(s.toiletValveSequence.floor, 4);
+  assert.equal(s.toiletValveSequence.tier, 2);
   assert.ok(s.events.some((event) => event.toiletValveFocus && event.floor === 4));
   assert.equal(sim.performAction(s, worker.id, action), false);
   advance(s, 2);
@@ -247,6 +248,7 @@ test('tier one valve chooses a working WC and refuses a chosen target', () => {
   assert.ok(sim.performAction(s, worker.id, action));
   advance(s, 0.1);
   assert.equal(s.toiletValveSequence.floor, 4);
+  assert.equal(s.toiletValveSequence.tier, 1);
 });
 
 test('a Bastard in the shaking WC is ejected soiled and knocked out across saves', () => {
