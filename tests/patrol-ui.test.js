@@ -1069,6 +1069,17 @@ async function exerciseValeCardLayout() {
       await new Promise((resolve) => { frame.onload = resolve; });
       const doc = frame.contentDocument;
       const card = doc.querySelector('.crew-card');
+      const weapon = card.querySelector('select');
+      const action = card.querySelector('[data-vale-act="attack"]');
+      const style = frame.contentWindow.getComputedStyle(weapon);
+      if (weapon.getBoundingClientRect().height < 32 || style.borderTopStyle !== 'solid' ||
+          style.colorScheme !== 'dark' || action.getBoundingClientRect().height < 32) {
+        throw new Error('Marcus controls lack readable dark styling at ' + width + 'px');
+      }
+      weapon.focus();
+      if (frame.contentWindow.getComputedStyle(weapon).outlineStyle !== 'solid') {
+        throw new Error('Marcus dropdown lacks visible keyboard focus');
+      }
       const bounds = card.getBoundingClientRect();
       const panel = doc.querySelector('.panel').getBoundingClientRect();
       if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {
@@ -1118,6 +1129,15 @@ async function exercisePatrolCardLayout() {
         document.body.appendChild(frame);
         await new Promise((resolve) => { frame.onload = resolve; });
         const card = frame.contentDocument.querySelector('.patrol-card');
+        const groupButton = card.querySelector('[data-act="group"]');
+        const style = frame.contentWindow.getComputedStyle(groupButton);
+        if (groupButton.getBoundingClientRect().height < 32 || style.borderTopStyle !== 'solid') {
+          throw new Error('Patrol buttons lack readable styling at ' + width + 'px');
+        }
+        groupButton.focus();
+        if (frame.contentWindow.getComputedStyle(groupButton).outlineStyle !== 'solid') {
+          throw new Error('Patrol button lacks visible keyboard focus');
+        }
         const bounds = card.getBoundingClientRect();
         const panel = frame.contentDocument.querySelector('.panel').getBoundingClientRect();
         if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {
@@ -1352,6 +1372,48 @@ async function exerciseSlimeyGroup() {
   renderer.draw(state, 0, 0);
 }
 
+async function exerciseEndlessBoss() {
+  const { state, renderer, advance, frame } = window.fixture;
+  const resumed = window.fixture.createState(531);
+  resumed.day = 36;
+  resumed.minutes = KOE.config.TUNING.shiftMinutes - 0.01;
+  advance(resumed, 0.05, { noPeople: true, noIncidents: true });
+  if (!KOE.sim.continueToEndlessNight(resumed).ok) throw new Error('Continuation failed');
+  resumed.minutes = 1140;
+  resumed.money = 100000;
+  Object.assign(state, resumed);
+  advance(state, 0.01, { noPeople: true });
+  const boss = state.incidents.find((inc) => inc.type === 'imperator');
+  if (!boss) throw new Error('Imperator did not appear');
+  state.valeUnlocked = true;
+  const manager = state.crew.find((c) => c.role === 'manager');
+  if (!KOE.sim.callMarcusVale(state, manager.id).ok) throw new Error('Marcus call failed');
+  Object.assign(state.vale, { floor: boss.floor, x: boss.x - 20 });
+  frame(performance.now() + 1000);
+  const card = () => [...document.querySelectorAll('#incident-list .incident-card')]
+    .find((node) => node.textContent.includes(boss.type === 'imperator' ? 'Ghost Imperator' : 'Suczygonov'));
+  if (!card()?.textContent.includes('HP: 1500/1500')) throw new Error('Imperator health missing');
+  const target = document.querySelector('[data-crew-focus="vale-attack-target"]');
+  if (![...target.options].some((option) => option.value === 'incident:' + boss.id)) {
+    throw new Error('Imperator missing from Marcus targets');
+  }
+  state.endlessNight.plasma.push({ id: state.nextId++, floor: boss.floor,
+    x: boss.x - 20, fromX: boss.x, remaining: 2.8 });
+  renderer.focusFloor(boss.floor, boss.x);
+  renderer.draw(state, 0, 0);
+  boss.hp = 1;
+  state.valeShots.push({ floor: boss.floor, x: boss.x, ox: state.vale.x,
+    remaining: 0.01, target: boss.id, hit: true, yOff: 7 });
+  advance(state, 0.05, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 2000);
+  if (!card()?.textContent.includes('HP: 6666/6666')) throw new Error('Werewolf health missing');
+  renderer.draw(state, 0, 0);
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 3000);
+  if (![...document.querySelectorAll('#incident-list .incident-card')]
+    .some((node) => node.textContent.includes('Suczygonow'))) throw new Error('Werewolf localization missing');
+}
+
 async function exerciseBastardGrenade() {
   const { state, renderer, frame } = window.fixture;
   state.day = 13;
@@ -1583,7 +1645,7 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const profile = path.join(root, '.patrol-ui-chrome-' + process.pid + '-' + dataset);
   try {
     const { stdout } = await promisify(execFile)(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-      '--window-size=' + windowSize, '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024 });
+      '--window-size=' + windowSize, '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024, timeout: 25000 });
     const attribute = dataset.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
     assert.equal(stdout.match(new RegExp('data-' + attribute + '="([^"]*)"'))?.[1], 'pass');
   } finally {
@@ -2547,6 +2609,10 @@ test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
+});
+
+test('Endless Night bosses render, show health and appear in Marcus controls', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseEndlessBoss, 'endlessBoss');
 });
 
 test('Marcus grenade action can target a Bastard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {

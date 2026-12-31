@@ -642,6 +642,130 @@
   const ENDLESS_GHOST_INTERVAL = 10;
   const ENDLESS_GHOST_LIMIT = 8;
   const ENDLESS_NIGHT_MINUTE = 19 * 60;
+  const ENDLESS_BOSS_HP = { imperator: 1500, suczygonov: 6666 };
+  const ENDLESS_PLASMA_FUSE = 3;
+  const ENDLESS_PLASMA_INTERVAL = 8;
+  const ENDLESS_SUCTION_SECONDS = 2;
+
+  const isEndlessBoss = (actor) => !!actor && Object.hasOwn(ENDLESS_BOSS_HP, actor.type);
+  const endlessBoss = (s) => s.incidents.find((inc) =>
+    inc.id === s.endlessNight?.bossId && isEndlessBoss(inc) && inc.hp > 0);
+
+  function imperatorVictim(s, boss) {
+    return s.people.find((p) => p.id === boss.endlessBoss.suction?.id && p.frozenBy === boss.id &&
+      p.floor === boss.floor && p.hp > 0 && !p.escortedBy && !p.terror && !p.abandoned &&
+      !p.dining && !p.burning && !heldHostage(s, p.id) &&
+      ['waiting', 'walkIn', 'walkOut'].includes(p.state));
+  }
+
+  function releaseImperatorVictim(s, boss) {
+    const person = s.people.find((p) => p.id === boss.endlessBoss.suction?.id);
+    if (person?.frozenBy === boss.id) Object.assign(person, { frozenBy: null, freezeT: 0 });
+    boss.endlessBoss.suction = null;
+  }
+
+  function damageEndlessBoss(s, boss, damage, source) {
+    if (!isEndlessBoss(boss) || s.endlessNight?.bossId !== boss.id || !s.incidents.includes(boss)) return;
+    boss.hp = Math.max(0, boss.hp - damage);
+    boss.hurt = 0.35;
+    if (boss.hp > 0) return;
+    releaseImperatorVictim(s, boss);
+    if (boss.type === 'imperator') {
+      boss.type = 'suczygonov';
+      boss.hp = ENDLESS_BOSS_HP.suczygonov;
+      boss.endlessBoss.attackT = ENDLESS_PLASMA_INTERVAL;
+      s.endlessNight.bossStage = 'suczygonov';
+      emit(s, 'horror', 'Suczygonov: i was the janitor of the very fround I see my cemetery grew',
+        { floor: boss.floor, x: boss.x, towerSceneFocus: true });
+    } else {
+      s.endlessNight.bossStage = 'defeated';
+      resolveIncident(s, boss, 'defeated');
+      if (source === 'vale') awardValeXp(s);
+      emit(s, 'good', 'Suczygonov has been defeated. Endless Night is not over yet.',
+        { floor: boss.floor, x: boss.x });
+    }
+  }
+
+  function updateEndlessCombat(s, dt, opts) {
+    const night = s.endlessNight;
+    if (!night || night.phase !== 'night') return;
+    if (night.bossStage === 'pending' && !opts.noIncidents) {
+      const boss = addIncident(s, 'imperator', TOP_FLOOR, 340, {
+        hp: ENDLESS_BOSS_HP.imperator, face: -1, hurt: 0, moving: false, stairsT: 0, stairsDir: 0,
+        endlessBoss: { attackT: ENDLESS_PLASMA_INTERVAL, suctionT: 5,
+          tf: TOP_FLOOR, tx: 40, suction: null },
+      });
+      night.bossId = boss.id;
+      night.bossStage = 'imperator';
+      emit(s, 'horror', 'The Ghost Imperator rules Endless Night!',
+        { floor: boss.floor, x: boss.x, towerSceneFocus: true });
+    }
+    for (const plasma of night.plasma.slice()) {
+      plasma.remaining = Math.max(0, plasma.remaining - dt);
+      if (plasma.remaining > 1e-7) continue;
+      night.plasma.splice(night.plasma.indexOf(plasma), 1);
+      emit(s, 'alienExplosion', null, { floor: plasma.floor, x: plasma.x, big: true });
+      const occupants = ejectDoorOccupants(s, plasma.floor, plasma.x, 30);
+      for (const actor of new Set(slimeyTargets(s, plasma).concat(occupants.filter((a) => doorCombatAlly(s, a))))) {
+        if (Math.abs(actor.x - plasma.x) > 30) continue;
+        if (s.people.includes(actor)) knockOutPerson(s, actor, 'imperator');
+        else slimeyDamageActor(s, actor, 30, true, false, true);
+      }
+      moveDoorBlastVictims(occupants, plasma.x);
+    }
+    const boss = endlessBoss(s);
+    if (!boss) return;
+    boss.hurt = Math.max(0, boss.hurt - dt);
+    const combat = boss.endlessBoss;
+    const oldX = boss.x, oldFloor = boss.floor;
+    if (combat.suction) {
+      const person = imperatorVictim(s, boss);
+      if (!person || boss.type !== 'imperator') releaseImperatorVictim(s, boss);
+      else {
+        combat.suction.remaining = Math.max(0, combat.suction.remaining - dt);
+        person.x = clamp(boss.x + boss.face * 6, 6, C.WORLD_W - 6);
+        if (combat.suction.remaining <= 1e-7) {
+          releaseImperatorVictim(s, boss);
+          person.x = clamp(boss.x + boss.face * 24, 22, C.WORLD_W - 22);
+          person.stains ??= {};
+          person.stains.vomit = true;
+          person.terror = { remaining: Math.min(8, T.ghostTerrorSeconds), fleeing: true,
+            destination: boss.face > 0 ? C.WORLD_W - 22 : 22 };
+          emit(s, 'alarm', 'The Ghost Imperator spat a terrified visitor covered in green goo.',
+            { floor: person.floor, x: person.x });
+        }
+      }
+    } else {
+      boss.stairsOnly = true;
+      boss.stairsDir = Math.sign(combat.tf - boss.floor);
+      boss.face = Math.sign(combat.tx - boss.x) || boss.face;
+      if (actorMove(s, boss, combat.tf, combat.tx, dt, T.walkSpeed * 0.6, T.stairsSecondsPerFloor)) {
+        combat.tf = rint(s, C.MIN_FLOOR, TOP_FLOOR);
+        combat.tx = rnd(s) < 0.5 ? 40 : C.WORLD_W - 40;
+      }
+    }
+    boss.moving = boss.floor !== oldFloor || Math.abs(boss.x - oldX) > 0.01;
+    if (boss.type !== 'imperator' || boss.stairsT > 0) return;
+    combat.attackT = Math.max(0, combat.attackT - dt);
+    combat.suctionT = Math.max(0, combat.suctionT - dt);
+    const victims = slimeyTargets(s, boss);
+    const target = victims.filter((actor) => Math.abs(actor.x - boss.x) <= 100)
+      .sort((a, b) => Math.abs(a.x - boss.x) - Math.abs(b.x - boss.x))[0];
+    if (target && !combat.attackT && night.plasma.length < 4) {
+      combat.attackT = ENDLESS_PLASMA_INTERVAL;
+      night.plasma.push({ id: s.nextId++, floor: boss.floor, x: target.x,
+        fromX: boss.x, remaining: ENDLESS_PLASMA_FUSE });
+    }
+    const person = victims.find((actor) => s.people.includes(actor) &&
+      ['waiting', 'walkIn', 'walkOut'].includes(actor.state) &&
+      !actor.frozenBy && !actor.terror && !policeHoldingPerson(s, actor) &&
+      Math.abs(actor.x - boss.x) <= 30);
+    if (person && !combat.suction && !combat.suctionT) {
+      combat.suctionT = 10;
+      combat.suction = { id: person.id, remaining: ENDLESS_SUCTION_SECONDS };
+      Object.assign(person, { frozenBy: boss.id, freezeT: 0 });
+    }
+  }
 
   function createEndlessGhostCycle() {
     return { remaining: ENDLESS_GHOST_INTERVAL, cursor: 0 };
@@ -2054,11 +2178,11 @@
       !['peselosaurus', 'grumpol'].includes(enemy.type) && enemy.state === 'active' &&
       !enemy.fallen && !enemy.heldBy && !enemy.hostage && enemy.mode !== 'drop' &&
       enemy.mode !== 'surrender' && enemy.lift?.phase !== 'riding'),
-    ...s.incidents.filter((enemy) => (enemy.type === 'bastard' || enemy.type === 'slimey') &&
+    ...s.incidents.filter((enemy) => (enemy.type === 'bastard' || enemy.type === 'slimey' || isEndlessBoss(enemy)) &&
       enemy.hp > 0 && enemy.mode !== 'landing' && enemy.bastard?.phase !== 'rappel'),
     ...(a.order?.type === 'npcShoot' ? s.incidents.filter((enemy) =>
       enemy.id === requested && Object.hasOwn(SHOOTABLE_NPC_HP, enemy.type) &&
-      !['bastard', 'slimey'].includes(enemy.type) && patrolNpcTarget(s, 'incident', enemy.id)) : []),
+      !['bastard', 'slimey'].includes(enemy.type) && !isEndlessBoss(enemy) && patrolNpcTarget(s, 'incident', enemy.id)) : []),
     ...(a === s.vale && a.attackOrder ? s.incidents.filter((enemy) =>
       enemy.id === requested && valeHostileHuman(s, enemy)) : [])] :
       slimeyTargets(s, { floor: a.floor });
@@ -2084,6 +2208,8 @@
     if (!hit) return true;
     if (!ally) slimeyDamageActor(s, target, 7, false, true);
     else if (target.type === 'slimey') damageSlimey(s, target, T.patrolDamage, a === s.vale ? 'vale' : 'patrol');
+    else if (isEndlessBoss(target)) damageEndlessBoss(s, target,
+      a === s.vale ? valeDamage(s.valeXp, T.patrolDamage, 1) : T.patrolDamage, a === s.vale ? 'vale' : 'patrol');
     else if (a === s.vale && valeHostileHuman(s, target)) damageValeHuman(s, target, valeDamage(s.valeXp, T.patrolDamage, 1));
     else {
       target.hp = Math.max(0, target.hp - (a === s.vale ? valeDamage(s.valeXp, T.patrolDamage, 1) : T.patrolDamage));
@@ -3232,7 +3358,8 @@
     for (const p of s.people.slice()) {
       const kd = C.PERSON_KINDS[p.kind];
       if (!kd || s.people.indexOf(p) === -1) continue;
-      if (p.scorecarderCarrier || p.scorecarderShaft) continue;
+      if (p.scorecarderCarrier || p.scorecarderShaft || s.incidents.some((inc) =>
+          inc.type === 'imperator' && inc.id === p.frozenBy && inc.endlessBoss.suction?.id === p.id)) continue;
       if (p.scorecarderPotion && !p.dining) delete p.scorecarderPotion;
       if (p.dining && ['showerQueue', 'showering'].includes(p.dining.phase) && p.state !== 'dining') {
         p.dining.phase = 'shower';
@@ -3299,7 +3426,8 @@
     for (let i = s.people.length - 1; i >= 0; i--) {
       const p = s.people[i];
       if (p.burning) continue;
-      if (p.scorecarderCarrier || p.scorecarderShaft) continue;
+      if (p.scorecarderCarrier || p.scorecarderShaft || s.incidents.some((inc) =>
+          inc.type === 'imperator' && inc.id === p.frozenBy && inc.endlessBoss.suction?.id === p.id)) continue;
       if (p.ratFleeT > 0 && (p.terror || p.escortedBy || p.abandoned || p.frozenBy || p.blastDead ||
           p.blastKoT > 0 || p.dining || heldHostage(s, p.id) ||
           !['walkIn', 'waiting', 'walkOut', 'sitting', 'chatting'].includes(p.state))) {
@@ -3337,6 +3465,7 @@
             p.knockoutCause === 'manager' ? p.name + ' recovered from the manager’s knockout.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.knockoutCause === 'slimey' ? p.name + ' recovered after the encounter with Slimey.' :
+            p.knockoutCause === 'imperator' ? p.name + ' recovered after the encounter with the Ghost Imperator.' :
             p.knockoutCause === 'ghost' ? p.name + ' recovered after fainting from a ghost attack.' :
             p.name + ' recovered after the encounter with Daniel S.');
           delete p.knockoutCause;
@@ -13816,7 +13945,8 @@
     }
     s.won = false;
     nextDay(s);
-    s.endlessNight = { phase: 'approach', ghosts: createEndlessGhostCycle() };
+    s.endlessNight = { phase: 'approach', ghosts: createEndlessGhostCycle(),
+      bossStage: 'pending', bossId: null, plasma: [] };
     return { ok: true, msg: 'Endless Night begins.' };
   }
 
@@ -15657,7 +15787,8 @@
 
   const PATROL_SIGHT = 110;
   const PATROL_INTIMIDATE_STAMINA = 20;
-  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35, slimey: T.slimeyHp, bastard: 300 };
+  const SHOOTABLE_NPC_HP = { santa: 45, grinch: 75, porkhead: 50, blobfish: 35, dick: 35,
+    slimey: T.slimeyHp, bastard: 300, ...ENDLESS_BOSS_HP };
   const PATROL_PERSON_KINDS = ['regular', 'claustro', 'ceo', 'celebrity', 'bigot', 'drunk', 'drugvisitor'];
   const PATROL_LINKED_INCIDENTS = ['drunk', 'drugvisitor', 'furious'];
 
@@ -15670,7 +15801,8 @@
         allowTransit && ['riding', 'trapped', 'stairs'].includes(person.state)));
     if (kind === 'incident') {
       const inc = s.incidents.find((item) => item.id === id &&
-        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS, 'slimey', 'bastard'].includes(item.type) &&
+        [...DANIEL_SPECIAL_INCIDENTS, ...PATROL_LINKED_INCIDENTS, 'slimey', 'bastard', 'imperator', 'suczygonov'].includes(item.type) &&
+        (!isEndlessBoss(item) || item.hp > 0 && item.id === s.endlessNight?.bossId) &&
         !(item.type === 'slimey' && item.mode === 'landing') &&
         !item.hidden && !item.detained && !item.escortedBy && !item.terror && !item.frozenBy &&
         !item.patrolFlee && !item.porkShaft && !item.porkCarrier &&
@@ -15764,6 +15896,7 @@
   }
 
   function killShootableNpc(s, target, source = 'patrol') {
+    if (isEndlessBoss(target)) { damageEndlessBoss(s, target, 0, source); return; }
     if (target.type === 'slimey') { defeatSlimey(s, target); return; }
     if (target.type === 'bastard') { killBastard(s, target, 'was shot'); return; }
     if (target.type === 'grinch') dropGrinchPresents(s, target);
@@ -15884,6 +16017,8 @@
         bastard.hurt = 0.35;
         if (!bastard.hp) killBastard(s, bastard, 'was caught in a ' + source + ' explosion', false, damageSource);
       }
+      const finaleBoss = endlessBoss(s);
+      if (finaleBoss && inBlast(finaleBoss)) damageEndlessBoss(s, finaleBoss, damage, damageSource);
     }
     for (const a of liveAliens(s)) {
       if (!inBlast(a)) continue;
@@ -16350,6 +16485,9 @@
       if (m.autoAttack && !m.order && slimeyBoss(s)?.mode !== 'landing' && slimeyBoss(s) && m.stamina > 0) {
         m.order = { type: 'npcShoot', kind: 'incident', target: slimeyBoss(s).id, autoBoss: true };
       }
+      if (m.autoAttack && !m.order && endlessBoss(s) && m.stamina > 0) {
+        m.order = { type: 'npcShoot', kind: 'incident', target: endlessBoss(s).id, autoBoss: true };
+      }
       const attacker = m.selfPreservation && m.defenseT > 0 &&
         inv.aliens.find((a) => a.type !== 'peselosaurus' && (a.type !== 'grumpol' || a.grumpol.angry) && a.id === m.defenseTarget && a.state === 'active' && a.floor === m.floor &&
           a.mode !== 'surrender' && !a.fallen && a.lift?.phase !== 'riding' &&
@@ -16424,7 +16562,7 @@
       if (['grenade', 'bomb', 'dynamite'].includes(o.type) &&
           ['person', 'incident'].includes(o.kind)) {
         const target = patrolNpcTarget(s, o.kind, o.target, true, o.type === 'dynamite');
-        if (!target || ['slimey', 'bastard'].includes(target.type) && target.hp <= 0 ||
+        if (!target || (['slimey', 'bastard'].includes(target.type) || isEndlessBoss(target)) && target.hp <= 0 ||
             o.type === 'dynamite' && hasAttachedDynamite(s, o.kind, target.id)) {
           m.order = null;
           return;
@@ -16445,7 +16583,7 @@
       }
       if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(o.type)) {
         const target = patrolNpcTarget(s, o.kind, o.target, true);
-        if (!target || ['slimey', 'bastard'].includes(target.type) && o.type !== 'npcShoot' ||
+        if (!target || (['slimey', 'bastard'].includes(target.type) || isEndlessBoss(target)) && o.type !== 'npcShoot' ||
             o.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type) ||
             o.type === 'npcIntimidate' && (m.rank !== 'captain' || m.level < 3 || m.stamina < PATROL_INTIMIDATE_STAMINA)) {
           m.order = null;
@@ -16490,7 +16628,7 @@
               emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: m.face, big: target.hp === 0 });
               if (!target.hp) {
                 killShootableNpc(s, target);
-                m.order = null;
+                if (!isEndlessBoss(target) || !s.incidents.includes(target)) m.order = null;
                 break;
               }
             }
@@ -16747,7 +16885,7 @@
     if (m.stamina <= 0) return { ok: false, msg: m.name + ' is out of stamina. Use a hamburger.' };
     if (['npcKnockout', 'npcIntimidate', 'npcShoot'].includes(cmd.type)) {
       const target = patrolNpcTarget(s, cmd.kind, cmd.target);
-      if (!target || target.type === 'slimey' && cmd.type !== 'npcShoot' ||
+      if (!target || (target.type === 'slimey' || isEndlessBoss(target)) && cmd.type !== 'npcShoot' ||
           cmd.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, target.type)) {
         return { ok: false, msg: 'That NPC is not available for this action.' };
       }
@@ -16797,7 +16935,7 @@
       }
       if (['person', 'incident'].includes(cmd.kind)) {
         const target = patrolNpcTarget(s, cmd.kind, cmd.target, false, cmd.type === 'dynamite');
-        if (!target || ['slimey', 'bastard'].includes(target.type) && target.hp <= 0)
+        if (!target || (['slimey', 'bastard'].includes(target.type) || isEndlessBoss(target)) && target.hp <= 0)
           return { ok: false, msg: 'That NPC is not available for this action.' };
         const kind = s.people.includes(target) ? 'person' : 'incident';
         if (cmd.type === 'dynamite' && hasAttachedDynamite(s, kind, target.id))
@@ -16941,7 +17079,7 @@
         updateFinale(s, p, dt);
         return;
       }
-      if (!liveAliens(s).length && !slimeyBoss(s) && !activeBastards(s).length) {
+      if (!liveAliens(s).length && !slimeyBoss(s) && !activeBastards(s).length && !endlessBoss(s)) {
         if (p.members.some((m) => m.state !== 'active' || m.burning || m.burnInjury || m.fireJob ||
             ['drag', 'bodySnatch'].includes(m.order?.type))) {
           updatePatrolOrders(s, p, dt);
@@ -16994,7 +17132,7 @@
       if ((!p.retreat || !liveAliens(s).length) &&
           !liveAliens(s).some((a) => ['peselosaurus', 'grumpol'].includes(a.type))) inv.phase = 'done';
     }
-    if (p.phase === 'gone' && !liveAliens(s).length && !slimeyBoss(s)) inv.phase = 'done';
+    if (p.phase === 'gone' && !liveAliens(s).length && !slimeyBoss(s) && !endlessBoss(s)) inv.phase = 'done';
   }
 
   function trainPatrolSelfPreservation(s, id) {
@@ -17022,15 +17160,15 @@
       return { ok: false, msg: 'Select an available manager to call the Star Patrol.' };
     }
     if ((!s.invasion || s.invasion.phase === 'done' || !liveAliens(s).length) &&
-        !slimeyBoss(s) && !activeBastards(s).length)
+        !slimeyBoss(s) && !activeBastards(s).length && !endlessBoss(s))
       return { ok: false, msg: 'There are no aliens to fight.' };
     const previous = s.invasion?.patrol;
     if (previous) {
-      if ((!previous.retreat && !slimeyBoss(s)) || previous.phase !== 'gone') return { ok: false, msg: 'The Star Patrol is already on its way.' };
+      if ((!previous.retreat && !slimeyBoss(s) && !endlessBoss(s)) || previous.phase !== 'gone') return { ok: false, msg: 'The Star Patrol is already on its way.' };
       if (previous.retreat && previous.t < 60) return { ok: false, msg: 'The Star Patrol is recovering.' };
       if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
       s.money -= T.starPatrolCost;
-      if (slimeyBoss(s)) s.invasion.phase = 'roam';
+      if (slimeyBoss(s) || endlessBoss(s)) s.invasion.phase = 'roam';
       previous.phase = 'landing';
       previous.t = 0;
       previous.retreat = false;
@@ -17041,23 +17179,23 @@
         if (m.state === 'active') {
           m.grouped = false;
           m.defenseT = 0;
-          if (slimeyBoss(s)) m.autoAttack = true;
+          if (slimeyBoss(s) || endlessBoss(s)) m.autoAttack = true;
         }
       });
       return { ok: true, msg: 'Star Patrol recalled.' };
     }
     if (s.money < T.starPatrolCost) return { ok: false, msg: 'Not enough money for the Star Patrol.' };
     s.money -= T.starPatrolCost;
-    if ((!s.invasion || s.invasion.phase === 'done') && !liveAliens(s).length && !slimeyBoss(s)) {
+    if ((!s.invasion || s.invasion.phase === 'done') && !liveAliens(s).length && !slimeyBoss(s) && !endlessBoss(s)) {
       s.alienInvasionTriggered = true;
       s.invasion = { day: s.day, phase: 'roam', t: 0, shipT: 100,
         shipKind: 'saucer', partyT: 0, tick: 0, chatterT: 0, aliens: [], explosives: [], patrol: null, police: null };
-    } else if (slimeyBoss(s) && !s.invasion) {
+    } else if ((slimeyBoss(s) || endlessBoss(s)) && !s.invasion) {
       s.alienInvasionTriggered = true;
       s.invasion = { day: s.day, bossOnly: true, phase: 'roam', t: 0, shipT: 100,
         shipKind: 'saucer', partyT: 0, tick: 0, chatterT: 0, aliens: [], explosives: [], patrol: null, police: null };
     }
-    if (slimeyBoss(s)) s.invasion.phase = 'roam';
+    if (slimeyBoss(s) || endlessBoss(s)) s.invasion.phase = 'roam';
     if (activeBastards(s).length) s.invasion.phase = 'roam';
     s.invasion.patrol = {
       phase: 'landing', t: 0, target: null, shootT: 0, pauseT: 0, holdFire: false, retreat: false,
@@ -17069,7 +17207,7 @@
         maxStamina: max + (patrolLevel(s.patrolXp[rank]) - 1) * T.patrolLevelBonus, eatT: 0, order: null,
         cooldowns: { grenade: 0, bomb: 0, dynamite: 0, mine: 0 },
         actor: true, waitMax: 30, x: EAGLE_X, floor: TOP_FLOOR, face: 1, stairsT: 0, say: null, sayT: 0,
-        spitT: 0, recoil: 0, firing: false, autoAttack: !!slimeyBoss(s), selfPreservation: s.patrolTraining[rank], state: 'active', draggedBy: null, rescueCarrier: null,
+        spitT: 0, recoil: 0, firing: false, autoAttack: !!slimeyBoss(s) || !!endlessBoss(s), selfPreservation: s.patrolTraining[rank], state: 'active', draggedBy: null, rescueCarrier: null,
       })),
     };
     emit(s, 'good', '🛸 The Star Patrol is landing Eagle 5 on the roof!', { floor: TOP_FLOOR, x: EAGLE_X, towerSceneFocus: true });
@@ -17549,8 +17687,8 @@
       if (a.blastRagT > 0) a.blastRagT = Math.max(0, a.blastRagT - dt);
     }
     updatePatrolExplosives(s, dt);
-    if (inv.phase === 'done' && !slimeyBoss(s)) return;
-    if (slimeyBoss(s) && inv.phase === 'done') inv.phase = 'roam';
+    if (inv.phase === 'done' && !slimeyBoss(s) && !endlessBoss(s)) return;
+    if ((slimeyBoss(s) || endlessBoss(s)) && inv.phase === 'done') inv.phase = 'roam';
     inv.t += dt;
     inv.shipT += dt;
     for (const a of inv.aliens) updateAlien(s, a, dt);
@@ -17560,7 +17698,7 @@
       updateStarPatrol(s, dt);
       updateCurvinoxRetaliation(s, dt);
       if (inv.phase === 'done') return;
-    } else if (!live.length && !slimeyBoss(s)) {
+    } else if (!live.length && !slimeyBoss(s) && !endlessBoss(s)) {
       inv.phase = 'done';
       emit(s, 'good', 'The alien invasion is over.');
       return;
@@ -17684,15 +17822,15 @@
     if (!boss.hp) defeatSlimey(s, boss, source);
   }
 
-  function slimeyDamageActor(s, actor, damage, explosion = false, gunfire = false) {
+  function slimeyDamageActor(s, actor, damage, explosion = false, gunfire = false, unavoidable = false) {
     if (gunfire && actor.doorCover) return;
     if (actor === s.vale) {
       if (actor.manualHidden) return;
-      if (explosion && s.upgrades.valeRolls && actor.stamina >= 6) {
+      if (!unavoidable && explosion && s.upgrades.valeRolls && actor.stamina >= 6) {
         actor.stamina -= 6;
         actor.rollT = 0.6;
         damage *= 0.2;
-      } else if (!explosion && actor.stamina >= 1) {
+      } else if (!unavoidable && !explosion && actor.stamina >= 1) {
         actor.stamina--;
         if (rnd(s) < 0.75) { actor.duckT = 0.4; return; }
       }
@@ -17777,7 +17915,7 @@
     const m = s.vale;
     const target = kind === 'incident' ? s.incidents.find((inc) =>
       inc.id === id && inc.hp > 0 &&
-      (inc.type === 'bastard' || inc.type === 'slimey' && inc.mode !== 'landing')) :
+      (inc.type === 'bastard' || isEndlessBoss(inc) || inc.type === 'slimey' && inc.mode !== 'landing')) :
       kind === 'alien' ? liveAliens(s).find((alien) =>
         alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
         !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
@@ -17826,7 +17964,7 @@
 
   function valeAttackTargets(s) {
     const incidents = s.incidents.filter((inc) => inc.hp > 0 &&
-      (inc.type === 'slimey' && inc.mode !== 'landing' ||
+      (isEndlessBoss(inc) || inc.type === 'slimey' && inc.mode !== 'landing' ||
         inc.type === 'bastard' && inc.bastard.phase !== 'rappel') || valeHostileHuman(s, inc))
       .map((inc) => ({ kind: 'incident', id: inc.id, name: incidentName(inc), floor: inc.floor, x: inc.x }));
     const aliens = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type) &&
@@ -18080,11 +18218,13 @@
       emit(s, 'alienExplosion', null, { floor: rocket.floor, x: rocket.x, big: true });
       const boss = s.incidents.find((inc) => inc.id === rocket.target && inc.type === 'slimey' && inc.hp > 0);
       const bastard = s.incidents.find((inc) => inc.id === rocket.target && inc.type === 'bastard' && inc.hp > 0);
+      const finaleBoss = s.incidents.find((inc) => inc.id === rocket.target && isEndlessBoss(inc) && inc.hp > 0);
       const human = s.incidents.find((inc) => inc.id === rocket.target && valeHostileHuman(s, inc));
       const alien = s.invasion?.aliens.find((a) => a.id === rocket.target && a.state === 'active');
-      const target = boss?.id === rocket.target ? boss : bastard || human || alien;
+      const target = boss?.id === rocket.target ? boss : finaleBoss || bastard || human || alien;
       if (target && target.floor === rocket.floor && Math.abs(target.x - rocket.x) <= 16) {
         if (target === boss) damageSlimey(s, target, valeDamage(s.valeXp, 100, 5), 'vale');
+        else if (target === finaleBoss) damageEndlessBoss(s, target, valeDamage(s.valeXp, 100, 5), 'vale');
         else if (target === human) damageValeHuman(s, target, valeDamage(s.valeXp, 100, 5));
         else if (target.type === 'bastard') {
           target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, 100, 5));
@@ -18176,7 +18316,7 @@
       Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0];
     const bastard = !target && !alien ? activeBastards(s).filter((inc) => inc.bastard.phase !== 'rappel')
       .sort((a, b) => Math.abs(a.floor - m.floor) - Math.abs(b.floor - m.floor))[0] : null;
-    const enemy = orderedEnemy || target || alien || bastard;
+    const enemy = orderedEnemy || endlessBoss(s) || target || alien || bastard;
     if (!enemy) {
       m.target = null;
       m.phase = 'hiding';
@@ -18215,11 +18355,12 @@
       s.valeShots.splice(s.valeShots.indexOf(shot), 1);
       if (!shot.hit) continue;
       const target = s.incidents.find((inc) => inc.id === shot.target &&
-        (['slimey', 'bastard'].includes(inc.type) && inc.hp > 0 || valeHostileHuman(s, inc))) ||
+        ((['slimey', 'bastard'].includes(inc.type) || isEndlessBoss(inc)) && inc.hp > 0 || valeHostileHuman(s, inc))) ||
         s.invasion?.aliens.find((a) => a.id === shot.target && a.state === 'active' && a.hp > 0);
       if (!target || target.doorCover || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
           Math.abs(target.x - shot.x) > 8) continue;
       if (target.type === 'slimey') damageSlimey(s, target, valeDamage(s.valeXp, T.patrolDamage, 1), 'vale');
+      else if (isEndlessBoss(target)) damageEndlessBoss(s, target, valeDamage(s.valeXp, T.patrolDamage, 1), 'vale');
       else if (valeHostileHuman(s, target)) damageValeHuman(s, target, valeDamage(s.valeXp, T.patrolDamage, 1));
       else {
         target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, T.patrolDamage, 1));
@@ -19424,12 +19565,15 @@
       updateElevator(s, e, dt);
       if (s.over) return;
     }
+    updateEndlessCombat(s, dt, opts);
     updatePeople(s, dt);
     updateRoaches(s, dt);
     updateRats(s, dt);
     if (s.over) return;
     burnCrossingAgents(s, dt, before);
     updateIncidents(s, dt);
+    const imperator = endlessBoss(s);
+    if (imperator?.endlessBoss.suction && !imperatorVictim(s, imperator)) releaseImperatorVictim(s, imperator);
     if (s.over) return;
     updateFurniture(s, dt);
     updateCryingChildren(s, dt);
@@ -19859,6 +20003,10 @@
       if (s.reindeerGifts === undefined) s.reindeerGifts = [];
       if (s.cashTips === undefined) s.cashTips = [];
       if (s.celebrityBags === undefined) s.celebrityBags = [];
+      if (object(s.endlessNight) && Object.keys(s.endlessNight).length === 2 &&
+          Object.hasOwn(s.endlessNight, 'phase') && Object.hasOwn(s.endlessNight, 'ghosts')) {
+        Object.assign(s.endlessNight, { bossStage: 'pending', bossId: null, plasma: [] });
+      }
       if (s.cryingChildren === undefined) s.cryingChildren = [];
       if (Array.isArray(s.cryingChildren)) s.cryingChildren.forEach((children) => {
         if (object(children) && children.state === undefined) {
@@ -19873,7 +20021,7 @@
       if (Array.isArray(s.incidents)) s.incidents.forEach((inc) => {
         if (!object(inc)) return;
         if (inc.type === 'fire') inc.timer = null;
-        if (Object.hasOwn(SHOOTABLE_NPC_HP, inc.type) && inc.hp === undefined) inc.hp = SHOOTABLE_NPC_HP[inc.type];
+        if (!isEndlessBoss(inc) && Object.hasOwn(SHOOTABLE_NPC_HP, inc.type) && inc.hp === undefined) inc.hp = SHOOTABLE_NPC_HP[inc.type];
         if (inc.type === 'santa' && inc.giftT === undefined) inc.giftT = 0;
         if (inc.type === 'santa' && inc.visitedTrees === undefined) inc.visitedTrees = [];
         if (inc.type === 'santa' && inc.visitedToilets === undefined) inc.visitedToilets = [];
@@ -20327,7 +20475,7 @@
           p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
       (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
-        (        ['santa', 'slimey', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
+        (        ['santa', 'slimey', 'imperator', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
           p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
@@ -20354,6 +20502,39 @@
       known(C.PERSON_KINDS, p.kind) && typeof p.name === 'string' && typeof p.state === 'string' &&
       Array.isArray(p.look) && p.look.length === 3 && p.look.every(Number.isFinite);
     const validEncounterTimer = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
+    const validEndlessBoss = (i) => {
+      const b = i.endlessBoss;
+      return isEndlessBoss(i) ? object(b) && Object.keys(b).length === 5 &&
+        validEncounterTimer(b.attackT, ENDLESS_PLASMA_INTERVAL) && validEncounterTimer(b.suctionT, 10) &&
+        position({ floor: b.tf, x: b.tx }) && [-1, 1].includes(i.face) &&
+        validEncounterTimer(i.stairsT, T.stairsSecondsPerFloor) && [-1, 0, 1].includes(i.stairsDir) &&
+        i.lift === undefined &&
+        typeof i.moving === 'boolean' && validEncounterTimer(i.hurt, 0.35) &&
+        i.timer === null && i.hp > 0 && s.endlessNight?.bossId === i.id &&
+        s.endlessNight?.bossStage === i.type &&
+        (b.suction === null || i.type === 'imperator' && object(b.suction) &&
+          Object.keys(b.suction).length === 2 && validEncounterTimer(b.suction.remaining, ENDLESS_SUCTION_SECONDS) &&
+          b.suction.remaining > 0 && !!imperatorVictim(s, i)) : b === undefined;
+    };
+    const validEndlessNight = (night) => {
+      if (!object(night) || Object.keys(night).length !== 5 ||
+          !['pending', 'imperator', 'suczygonov', 'defeated'].includes(night.bossStage) ||
+          !Array.isArray(night.plasma) || night.plasma.length > 4 ||
+          !Array.isArray(s.incidents) || !Array.isArray(s.people)) return false;
+      const bosses = s.incidents.filter(isEndlessBoss);
+      if (night.bossStage === 'pending' ?
+          night.bossId !== null || bosses.length !== 0 || night.plasma.length !== 0 :
+          !Number.isInteger(night.bossId) || night.bossId <= 0 || night.bossId >= s.nextId ||
+          (night.bossStage === 'defeated' ? bosses.length !== 0 :
+            bosses.length !== 1 || bosses[0].id !== night.bossId || bosses[0].type !== night.bossStage)) return false;
+      return (night.phase !== 'approach' || night.bossStage === 'pending') &&
+        new Set(night.plasma.map((p) => p?.id)).size === night.plasma.length &&
+        night.plasma.every((p) => object(p) && Object.keys(p).length === 5 &&
+          Number.isInteger(p.id) && p.id > 0 && p.id < s.nextId && p.id !== night.bossId &&
+          !s.incidents.some((inc) => inc.id === p.id) && position(p) &&
+          Number.isFinite(p.fromX) && p.fromX >= 0 && p.fromX < C.WORLD_W &&
+          validEncounterTimer(p.remaining, ENDLESS_PLASMA_FUSE) && p.remaining > 0);
+    };
     const validBastard = (i) => {
       const b = i.bastard, schedule = C.BASTARD_WAVE;
       if (!object(b) || !Number.isInteger(b.index) || ![undefined, 2, 3, 4, 5].includes(b.wave)) return false;
@@ -20946,7 +21127,7 @@
           (m.order.type !== 'npcShoot' || m.order.kind === 'incident') &&
           (m.order.kind !== 'person' || !s.people.some((p) => p.id === m.order.target && !PATROL_PERSON_KINDS.includes(p.kind))) &&
           (m.order.kind !== 'incident' || !s.incidents.some((inc) => inc.id === m.order.target &&
-            (!(DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || inc.type === 'slimey') || inc.person !== undefined ||
+            (!(DANIEL_SPECIAL_INCIDENTS.includes(inc.type) || ['slimey', 'bastard'].includes(inc.type) || isEndlessBoss(inc)) || inc.person !== undefined ||
               m.order.type === 'npcShoot' && !Object.hasOwn(SHOOTABLE_NPC_HP, inc.type)))))) &&
       (m.order?.type !== 'execution' || (m.state === 'active' && m.level >= 3 &&
         Number.isInteger(m.order.target) && s.invasion.aliens.some((a) => a.id === m.order.target && aliveAlien(a)) &&
@@ -21214,7 +21395,7 @@
         s.superBoostT < 0 || s.superBoostT > 60 || s.shpBurstT < 0 || s.shpBurstT > 5 ||
         !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay + 1 ||
         (s.endlessNight === undefined ? s.day > T.lastDay :
-          !object(s.endlessNight) || Object.keys(s.endlessNight).length !== 2 ||
+          !validEndlessNight(s.endlessNight) ||
           s.day !== T.lastDay + 1 || s.won || s.dayEnded ||
           !['approach', 'night'].includes(s.endlessNight.phase) ||
           !object(s.endlessNight.ghosts) || Object.keys(s.endlessNight.ghosts).length !== 2 ||
@@ -21253,7 +21434,7 @@
           s.incidents.filter((inc) => inc?.kind === 'dirty toilet' && inc.floor === spot.floor).length > 1) ||
         s.people.some((p) => ['loverWalk', 'loverWait'].includes(p.state) &&
           (!s.lovers || s.lovers.phase !== 'seeking' || !s.lovers.ids.includes(p.id) || p.floor !== 0)) ||
-        !Array.isArray(s.incidents) || !s.incidents.every(validIncident) ||
+        !Array.isArray(s.incidents) || !s.incidents.every((inc) => validIncident(inc) && validEndlessBoss(inc)) ||
         !Array.isArray(s.bastardShots) || !s.bastardShots.every((shot) =>
           object(shot) && Number.isInteger(shot.floor) && shot.floor >= C.MIN_FLOOR &&
           shot.floor < C.FLOORS && Number.isFinite(shot.ox) && shot.ox >= 0 && shot.ox < C.WORLD_W &&
@@ -21300,7 +21481,9 @@
           !s.elevators.some((e) => e.broken && e.riders.includes(c.id) && s.incidents.some((inc) => inc.type === 'trapped' && inc.elev === e.id))) ||
         s.incidents.some((inc) => inc.type === 'corpse' && !inc.sceneVictim && !s.crew.some((c) => c.id === inc.crewVictim && c.state === 'dead')) ||
         s.people.some((p) => p.frozenBy && (!['waiting', 'walkIn', 'walkOut'].includes(p.state) ||
-          !s.incidents.some((inc) => inc.id === p.frozenBy && inc.type === 'ghost' && inc.basement))) ||
+          !s.incidents.some((inc) => inc.id === p.frozenBy &&
+            (inc.type === 'ghost' && inc.basement ||
+              inc.type === 'imperator' && inc.endlessBoss.suction?.id === p.id)))) ||
         !Array.isArray(s.responders) || !s.responders.every(validResponder) ||
         !s.people.every(validEscort) || !s.incidents.every(validEscort) ||
         !Array.isArray(s.dispensers) || s.dispensers.length !== C.DISPENSER_FLOORS.length || !s.dispensers.every(validDispenser) ||

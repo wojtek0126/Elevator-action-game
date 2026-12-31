@@ -909,11 +909,11 @@
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
       !state.upgrades.starPatrol ||
-      (!state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0) &&
+      (!state.incidents.some((i) => i.type === 'slimey' || ['bastard', 'imperator', 'suczygonov'].includes(i.type) && i.hp > 0) &&
         (!state.invasion || state.invasion.phase === 'done')) ||
       (!!state.invasion?.patrol && !(state.invasion.patrol.phase === 'gone' &&
         (state.invasion.patrol.retreat ? state.invasion.patrol.t >= 60 :
-          state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0)))) ||
+          state.incidents.some((i) => i.type === 'slimey' || ['bastard', 'imperator', 'suczygonov'].includes(i.type) && i.hp > 0)))) ||
       state.money < C.TUNING.starPatrolCost;
     $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and an active alien or Bastard encounter. Costs $' + C.TUNING.starPatrolCost + '.';
     $('call-marcus-vale').disabled = !c || c.role !== 'manager' || unavailable || !!state.over ||
@@ -1240,7 +1240,8 @@
             ['bastard1', 'bastard2', 'bastard3', 'ditrichVoss'].includes(inc.identity) ?
               locale.t(({ bastard1: 'Bastard ghost I', bastard2: 'Bastard ghost II',
                 bastard3: 'Bastard ghost III', ditrichVoss: 'Ditrich Voss ghost' })[inc.identity]) :
-              C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
+              C.GHOST_TIERS[inc.tier].name : ['imperator', 'suczygonov'].includes(inc.type) ?
+                locale.t(sim.incidentName(inc)) : sim.incidentName(inc);
       const assigned = state.crew.filter((c) =>
         (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
           (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
@@ -1288,11 +1289,12 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(inc.type)) {
+      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard', 'imperator', 'suczygonov'].includes(inc.type)) {
         if (inc.type === 'slimey' && inc.tier > 1) detail += ' · ' + locale.t(['', '', 'Yellow', 'Red', 'Blue'][inc.tier]);
         if (inc.type === 'bastard') detail += ' · ' + locale.t(inc.bastard.weapon);
         detail += ' · HP: ' + (inc.type === 'slimey' ? Math.ceil(inc.hp) : inc.hp) + '/' + (inc.type === 'slimey' ? sim.slimeyMaxHp(inc) :
           inc.type === 'bastard' ? sim.bastardMaxHp(inc) :
+            inc.type === 'imperator' ? 1500 : inc.type === 'suczygonov' ? 6666 :
             inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
       }
       if (inc.type === 'ghost') {
@@ -2030,7 +2032,7 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'bastard', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'bastard', 'imperator', 'suczygonov', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
@@ -2554,10 +2556,11 @@
         run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
       });
       if (activeTarget) {
-        if (!['slimey', 'bastard'].includes(target.type)) add('npcKnockout', 'Knock out NPC');
-        if (!['slimey', 'bastard'].includes(target.type) && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(target.type)) {
+        if (!['slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type)) add('npcKnockout', 'Knock out NPC');
+        if (!['slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type) && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type)) {
           add('npcShoot', ['blobfish', 'dick'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
+            ['imperator', 'suczygonov'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
             target.type === 'slimey' ? 'Shoot Slimey' : target.type === 'bastard' ? 'Shoot ' + target.bastard.name :
               target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
         }
@@ -2978,7 +2981,7 @@
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
     if (state.vale && state.upgrades.valeGrenades) {
       const boss = state.incidents.find((inc) => inc.hp > 0 &&
-        (inc.type === 'bastard' || inc.type === 'slimey' && inc.mode !== 'landing') &&
+        (['bastard', 'imperator', 'suczygonov'].includes(inc.type) || inc.type === 'slimey' && inc.mode !== 'landing') &&
         inc.floor === floor && Math.abs(inc.x - point.x) < 20);
       const alien = (state.invasion?.aliens || []).find((a) => a.state === 'active' &&
         !['peselosaurus', 'grumpol'].includes(a.type) && a.floor === floor && Math.abs(a.x - point.x) < 16);

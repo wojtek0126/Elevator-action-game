@@ -3,6 +3,16 @@
   const K = (G.KOE = G.KOE || {});
   let language = 'en';
   const pl = {
+    'Ghost Imperator': 'Widmowy Imperator',
+    'Suczygonov': 'Suczygonow',
+    'Shoot Ghost Imperator': 'Strzelaj do Widmowego Imperatora',
+    'Shoot Suczygonov': 'Strzelaj do Suczygonowa',
+    'The ruler of Endless Night throws plasma grenades and twists visitors in spectral goo. Marcus and Star Patrol can fight him.': 'Władca Wiecznej Nocy rzuca granaty plazmowe i wykręca gości w widmowej mazi. Marcus i Gwiezdny Patrol mogą z nim walczyć.',
+    'The Ghost Imperator has transformed into a rotten werewolf with 6,666 HP. The remaining finale phases are still in development.': 'Widmowy Imperator przemienił się w zgniłego wilkołaka z 6666 punktami życia. Pozostałe etapy finału są nadal w przygotowaniu.',
+    'The Ghost Imperator rules Endless Night!': 'Widmowy Imperator włada Wieczną Nocą!',
+    'Suczygonov: i was the janitor of the very fround I see my cemetery grew': 'Suczygonow: byłem dozorcą tej ziemi, widzę, że mój cmentarz się rozrósł',
+    'The Ghost Imperator spat a terrified visitor covered in green goo.': 'Widmowy Imperator wypluł przerażonego gościa pokrytego zieloną mazią.',
+    'Suczygonov has been defeated. Endless Night is not over yet.': 'Suczygonow został pokonany. Wieczna Noc jeszcze się nie skończyła.',
     'DOOR COMBAT · $1000': 'WALKA ZZA DRZWI · $1000',
     'TAKE DOOR COVER': 'SCHOWAJ SIĘ ZA DRZWIAMI',
     'CHANGE COVER': 'ZMIEŃ OSŁONĘ',

@@ -2758,6 +2758,8 @@
           a.hostage.hostageIds : []));
       for (const p of s.people) {
         if (hostageIds.has(p.id)) continue;
+        if (s.incidents.some((inc) => inc.type === 'imperator' &&
+            inc.endlessBoss?.suction?.id === p.id && p.frozenBy === inc.id)) continue;
         if (p.scorecarderCarrier || p.scorecarderShaft) {
           const carrier = s.crew.find((c) => c.id === p.scorecarderCarrier);
           if (p.scorecarderShaft || carrier && !['riding', 'stairs'].includes(carrier.state)) {
@@ -4092,6 +4094,15 @@
         px(g, x - 2, y - 11, 4, 3, '#aac16b');
         text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 20, '#ffb96b');
       }
+      for (const plasma of s.endlessNight?.plasma || []) {
+        const progress = Math.min(1, (3 - plasma.remaining) / 0.6);
+        const x = plasma.fromX + (plasma.x - plasma.fromX) * progress;
+        const y = feetY(plasma.floor) - 4 - Math.sin(progress * Math.PI) * 18;
+        const pulse = Math.floor(t * 10) % 2;
+        px(w, x - 4, y - 4, 9, 9, pulse ? '#336f8f' : '#644694');
+        px(w, x - 2, y - 2, 5, 5, '#6effdd');
+        px(w, x, y - 1, 2, 2, '#eafff8');
+      }
       for (const grenade of s.valeGrenades || []) {
         const progress = Math.min(1, (3 - grenade.remaining) / 0.65);
         const x = grenade.fromX + (grenade.x - grenade.fromX) * progress;
@@ -4570,6 +4581,47 @@
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.doorCover) { drawDoorCover(g, s, inc, t); return; }
+      if (['imperator', 'suczygonov'].includes(inc.type)) {
+        const x = Math.round(inc.x);
+        const y = feetY(inc.floor + (inc.stairsDir || 0) *
+          (inc.stairsT || 0) / T.stairsSecondsPerFloor);
+        const face = inc.face || 1;
+        g.save();
+        if (inc.type === 'imperator') {
+          g.globalAlpha = inc.hurt > 0 ? 0.9 : 0.7;
+          drawHuman(g, x, y - 2 - Math.floor(t * 3) % 2, [0, 0, 0], 'm', {
+            skin: '#a8edbb', shirt: '#563b73', pants: '#36425a', hair: '#e2e4da',
+            face, profile: inc.moving, walk: inc.moving ? t * 8 : 0, time: t, seed: inc.id,
+          });
+          px(g, x - 5, y - 27, 11, 3, '#e7c751');
+          for (const offset of [-5, 0, 5]) px(g, x + offset, y - 30, 2, 4, '#ffeb91');
+          const person = s.people.find((p) => p.id === inc.endlessBoss?.suction?.id);
+          if (person) {
+            g.translate(x + face * 8, y - 15);
+            g.rotate(t * 12);
+            drawHuman(g, 0, 0, person.look, person.gender, { lying: true });
+            px(g, -4, -4, 8, 3, '#7ea33d');
+          }
+        } else {
+          const stride = inc.moving ? Math.floor(t * 8) % 2 * 3 : 0;
+          const fur = inc.hurt > 0 ? '#aa645c' : '#52603d';
+          px(g, x - 7, y - 22, 15, 17, fur);
+          px(g, x - 9, y - 19, 3, 13, '#34432f');
+          px(g, x + 7, y - 19, 3, 13, '#34432f');
+          px(g, x - 6 - stride, y - 6, 5, 6, fur);
+          px(g, x + 2 + stride, y - 6, 5, 6, fur);
+          px(g, x - 7, y - 31, 15, 12, fur);
+          px(g, x - 7, y - 35, 4, 6, '#34432f');
+          px(g, x + 4, y - 35, 4, 6, '#34432f');
+          px(g, x + face * 7 - 3, y - 26, 8, 5, '#87936b');
+          px(g, x + face * 5, y - 28, 2, 2, '#ffe76d');
+          px(g, x + face * 9, y - 23, 2, 3, '#ddd1a0');
+          px(g, x - face * 10, y - 14, 5, 3, '#34432f');
+          for (const offset of [-4, 2]) px(g, x + offset, y - 15, 3, 4, '#819348');
+        }
+        g.restore();
+        return;
+      }
       if (inc.type === 'bastard') {
         const look = KOE.sim.bastardLook(inc);
         const colors = inc.bastard.wave === 2 ?

@@ -50,11 +50,27 @@ floor. Downed Voss is named in the shaft action; staff drag him to that floor's
 shaft and he can recover before being dropped. These fixes are in web `91c922a`,
 finale `3cd086d` and desktop `e15c56a`.
 
-The finale branch and desktop port have only internal shift-37 clock, ghost
-cycle and free-purge groundwork. The continuation is intentionally inaccessible
-from normal UI, and the desktop outro still starts after shift 36. **Still
-missing:** Ghost Imperator, transformation into Suczygonov, its movement and
-venom, shaft-corpse bait and eating, Roadworks, complete grave/boss victory
+The finale branch now includes Ghost Imperator combat and its one-time
+transformation into roaming Suczygonov, alongside the internal shift-37 clock,
+ghost cycle and free purges. Both bosses have distinct sprites, health cards
+and Marcus/Patrol combat targets. Saved orders and attached charges retain the
+boss ID through transformation; held visitors are released immediately.
+Plasma and held visitors survive saves, with strict boss/event validation and
+migration of the earlier two-field hidden event.
+
+Chosen defaults: Imperator 1,500 HP; plasma every eight simulation seconds with
+a target within 100 pixels, three-second fuse, 30-pixel blast radius and exact
+30 HP damage to crew/Patrol/Marcus (no Marcus roll reduction), instant visitor
+KO. Suction range 30 pixels, two-second hold, ten-second cooldown, eight-second
+visitor terror and existing green vomit stain/washing behavior. Suczygonov has
+6,666 HP; both forms accept Marcus and Patrol guns and explosives. The same
+boss ID transforms once, without spillover damage. Defeating Suczygonov does
+not finish the event. Roadworks price and later timers still need selection.
+
+The continuation remains intentionally inaccessible from normal UI; the
+desktop outro still starts after shift 36. **Still missing:** werewolf
+venom, sitting/leaping/running and NPC ragdoll attacks, shaft-corpse bait and
+two-minute eating, Roadworks, complete grave/boss victory
 gating, the adult-only non-explicit celebration, and integration with desktop
 outro/credits. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner
@@ -77,6 +93,17 @@ desktop/mobile control tests passed for the latest fixes. Two unrelated local
 Patrol UI tests timed out, including on an isolated retry; Chrome/browser
 availability affects UI tests. Automated secret-scanning, coordinated review
 and CodeQL tools were unavailable; do not describe them as passed.
+
+The Imperator increment passes 144 related web simulation tests and 145
+desktop simulation tests, including plasma, suction/save/load, transformation,
+attached dynamite, weapon damage and no premature win. Styled tile layouts,
+keyboard focus and dropdown refreshes passed at mobile/desktop widths in both
+languages; selection regression checks also passed. Boss health, controls,
+localization and rendering passed isolated Chrome checks on both versions.
+Combined Chrome runs intermittently stalled; the fixture now derives the
+event from a completed campaign and bounds each browser process to 25 seconds
+so a failed check cannot leave it running indefinitely. No new release was
+created.
 
 After a production web push, the automatic Pages run may end `action_required`:
 run `gh workflow run pages.yml --repo wojtek0126/Elevator-action-game --ref main`
