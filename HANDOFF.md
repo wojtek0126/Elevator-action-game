@@ -1,8 +1,10 @@
 # Project handoff
 
-Read this first if the previous thread or host is gone. Written 2026-12-28.
-For the 2026-12-29 discussion, issues/solutions and deployment recovery, see
-[`CONTINUATION.md`](CONTINUATION.md); it supersedes older status claims here.
+Read this first if the previous thread or host is gone. The current recovery
+instructions, active branches, preview installer and next steps are at the top
+of [`CONTINUATION.md`](CONTINUATION.md). They supersede the historical status,
+branch names and pending-work claims below. The original finale requirements
+remain in the Endless Night section of this file.
 
 ## Goal
 
@@ -18,7 +20,7 @@ Previous conversations:
 - https://github.com/copilot/tasks/7de7b216-078b-4716-9623-3a1a9dcd6cb3
 - https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1 (desktop)
 
-## Status
+## Historical status (2026-12-28)
 
 | Item | State |
 | --- | --- |
@@ -30,7 +32,7 @@ Previous conversations:
 | Desktop port and installer | Web changes through `eced1d2` ported to desktop `4059383`; installer built, not released |
 | Marcus and Star Patrol follow-up | Duck animation and shotgun projectiles implemented; Marcus progression, abilities and expanded Patrol explosives remain |
 
-## Marcus and Star Patrol follow-up
+## Historical Marcus and Star Patrol follow-up
 
 The ducking render fix is implemented in web commit `80b8fda` and desktop
 commit `d59c5d4`. Shotgun slugs now travel to their stored hit or miss
