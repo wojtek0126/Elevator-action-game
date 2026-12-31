@@ -1,6 +1,26 @@
 # Web-to-desktop agent handoff
 
-## Current Imperator and tile-style port
+## Current werewolf combat and corpse-bait port
+
+Web `ad331e954f09b851d17185f1a38db2ecb94f5b98` on
+`copilot/endless-night-work` is ported to desktop
+`753a4f65dcd39324764cfa568c39ebde177ac5aa` on
+`copilot/desktop-gameplay-sync`. This adds wolf walking/running/sitting,
+saved leaps, ragdoll knockouts and random NPC injuries, four-tile 60% venom
+for 20 HP, completed-dump corpse bait and a saved 120-simulation-second meal.
+Venom survives the boss's death, lost bait interrupts explicitly, and Voss
+shaft corpses retain their dropper ID. Source/desktop save migrations, artwork,
+HUD statuses and localization are ported together without replacing desktop
+raster, menus, packaging or outro.
+
+169 related web and 170 desktop simulation tests passed, plus the extended
+Chrome boss-phase/artwork/meal-timer check on both versions. Dedicated secret
+scanning, coordinated review and CodeQL tools were unavailable. This is
+**not released**. Roadworks, complete grave/boss victory gating, celebration/
+credits and safe campaign continuation remain unfinished and the normal UI
+still ends at shift 36. See `CONTINUATION.md` for recovery.
+
+## Previous Imperator and tile-style port
 
 Web `20db0c4ddc9efff8defc5ea96f9d15bebcbe98ae` on
 `copilot/endless-night-work` is ported to desktop
