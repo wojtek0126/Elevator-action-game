@@ -1453,6 +1453,70 @@ async function exerciseDoorCombat() {
   check(!marcus.coverOrder, 'Escape did not cancel placement');
 }
 
+async function exercisePatrolMinePlacement() {
+  const { state, renderer, commands } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const card = (member) => document.querySelector('[data-crew-focus="patrol-card-' + member.id + '"]');
+  const placeButton = (member) => card(member).querySelector('[data-act="placeMine"]');
+  const clickTower = (x, button = 0, pointerType = 'mouse') => {
+    const point = renderer.worldToScreen(x, renderer.feetY(4) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    const coordinates = { bubbles: true, button, pointerType, clientX: rect.left + point.x, clientY: rect.top + point.y };
+    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', coordinates));
+    if (button === 2) renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', coordinates));
+  };
+  const [first, second] = state.invasion.patrol.members;
+  Object.assign(first, { floor: 4, x: 200 });
+  Object.assign(second, { floor: 4, x: 200 });
+  state.invasion.aliens.forEach((alien) => { alien.state = 'ko'; alien.koT = 9999; });
+  sim.patrolCommand = (s, id, command) => {
+    commands.push({ id, ...command });
+    return window.fixture.patrolCommand(s, id, command);
+  };
+  refresh();
+  check(placeButton(first) && placeButton(second), 'mine placement must be on each member card');
+  card(second).click();
+  placeButton(first).click();
+  check(document.querySelector('#canvas-hint').textContent.includes('Left-click'), 'placement instructions missing');
+  renderer.focusFloor(4, 220);
+  clickTower(230, 2);
+  check(commands.length === 0 && !first.order && !second.order, 'right-click issued an order while placing');
+  clickTower(230, 1);
+  check(commands.length === 0, 'middle-click placed a mine');
+  clickTower(230);
+  check(commands.length === 1 && commands[0].id === first.id && commands[0].type === 'mine',
+    'left-click did not target the member whose option was clicked');
+  check(first.order?.type === 'plantMine' && !second.order, 'placement order used stale selection');
+  window.fixture.advance(state, 3, { noPeople: true, noIncidents: true });
+  const mine = state.invasion.explosives.find((charge) => charge.type === 'mine');
+  check(mine && mine.owner === first.id && Math.abs(mine.x - 230) < 1, 'member did not plant at the clicked position');
+  refresh();
+  placeButton(first).click();
+  clickTower(260);
+  check(!first.order, 'cooldown failure created a new order');
+  check(document.querySelector('#canvas-hint').textContent.includes('Left-click'), 'rejected placement should remain active');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check(document.querySelector('#canvas-hint').textContent.includes('cancelled'), 'Escape did not cancel placement');
+  const commandCount = commands.length;
+  card(first).click();
+  placeButton(second).click();
+  renderer.focusFloor(4, 220);
+  clickTower(250, 0, 'touch');
+  check(commands.length === commandCount + 1 && commands.at(-1).id === second.id &&
+    second.order?.type === 'plantMine', 'touch placement did not target the chosen member');
+  check(card(second).scrollWidth <= card(second).clientWidth + 1, 'mine control overflows the member card');
+}
+
+test('Patrol mine option places at a left-click or tap for the chosen member on desktop', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolMinePlacement, 'patrolMineDesktop');
+});
+
+test('Patrol mine option places at a tap on mobile', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exercisePatrolMinePlacement, 'patrolMineMobile', '390,844');
+});
+
 test('Door Combat controls target the explicit actor with mouse and touch on desktop', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseDoorCombat, 'doorCombatDesktop');
 });

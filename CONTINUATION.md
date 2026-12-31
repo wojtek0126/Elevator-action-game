@@ -355,6 +355,10 @@ in the deployment ledger; never infer success from a pushed commit.
   restrained and grenade-carrying aliens are not drawn away from those states.
 - Focused scripted-alien attraction, scene, elevator, fuse and save/load tests
   cover both mine owners. Desktop port and deployment are separate.
+- Each active Patrol member's Crew card now has **PLACE POO MINE** when the
+  upgrade is owned. Left-click or tap the destination to order that specific
+  member; Escape cancels. The existing selected-member toolbar button remains.
+  Desktop port remains pending.
 
 ### Marcus dropdowns
 

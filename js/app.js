@@ -737,6 +737,10 @@
             escapeHtml(locale.t('Automatically shoot nearby visible aliens on the same floor when idle. Manual orders and cease-fires take priority.')) +
             '"' + (patrol.phase !== 'hunt' || state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
             (m.autoAttack ? 'STOP AUTO ATTACK' : 'AUTO ATTACK') + '</button>' : '') +
+          (!fallen && !reviving && patrol.phase === 'hunt' && state.upgrades.patrolPooMine ?
+            '<button type="button" data-act="placeMine" data-crew-focus="patrol-mine-' + m.id + '"' +
+            (state.over || state.won || state.dayEnded ? ' disabled' : '') + '>' +
+            escapeHtml(locale.t('PLACE POO MINE')) + '</button>' : '') +
           (state.slimeyGrenades.some((g) => g.floor === m.floor && Math.abs(g.x - m.x) <= 12 &&
             state.incidents.some((i) => i.type === 'slimey' && i.hp > 0 && i.mode !== 'landing' &&
               (g.bossId === undefined || g.bossId === i.id))) &&
@@ -759,6 +763,8 @@
             handlePatrolSelection(m.id, { ctrlKey: true });
           } else if (act === 'autoAttack') {
             showToast(sim.patrolCommand(state, m.id, { type: 'autoAttack', enabled: !m.autoAttack }).msg);
+          } else if (act === 'placeMine') {
+            startPatrolMinePlacement(m);
           } else if (act) {
             showToast(sim.patrolCommand(state, m.id, { type: act }).msg);
           } else if (fallen || reviving) {
@@ -1778,6 +1784,7 @@
       $('restart').addEventListener('click', () => {
         state = sim.createState(undefined, { scorecarder: true });
         doorCoverPlacementActor = null;
+        minePlacementMember = null;
         tenantFocus = null;
         trackedCctv = null;
         trackedCrew = null;
@@ -1801,6 +1808,7 @@
       $('restart').addEventListener('click', () => {
         state = sim.createState(undefined, { scorecarder: true });
         doorCoverPlacementActor = null;
+        minePlacementMember = null;
         trackedCctv = null;
         trackedCrew = null;
         trackedElevator = null;
@@ -2353,6 +2361,7 @@
       run: () => {
         bodySnatchSelection = { carrier: carrier.id, kind: target.kind, target: target.id };
         doorCoverPlacementActor = null;
+        minePlacementMember = null;
         $('canvas-hint').textContent = 'Click a destination for Body Snatch, or press Escape to cancel.';
       },
     }));
@@ -2778,7 +2787,10 @@
     }
     if (minePlacementMember !== null) {
       const result = sim.patrolCommand(state, minePlacementMember, { type: 'mine', floor, x: point.x });
-      if (result.ok) minePlacementMember = null;
+      if (result.ok) {
+        minePlacementMember = null;
+        $('canvas-hint').textContent = locale.t('Poo mine location selected.');
+      }
       showToast(locale.t(result.msg));
       updateCrew();
       return;
@@ -2990,7 +3002,7 @@
       const wasDrag = (dragging && dragging.moved) || (touchStart?.id === event.pointerId && touchStart.moved);
       dragging = null;
       if (touchStart?.id === event.pointerId) touchStart = null;
-      if (event.button === 2 || pinch || performance.now() < suppressTapUntil) return;
+      if (event.button !== 0 || pinch || performance.now() < suppressTapUntil) return;
       if (!wasDrag) {
         if (event.pointerType === 'touch') handleCanvasTouch(event);
         else handleCanvasClick(event);
@@ -2999,6 +3011,7 @@
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       cancelPendingCanvasTap();
+      if (minePlacementMember !== null) return;
       sendSelectedCrewTo(event);
     });
     canvas.addEventListener('dblclick', (event) => {
@@ -3205,6 +3218,7 @@
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
       state = loaded;
       doorCoverPlacementActor = null;
+      minePlacementMember = null;
       tenantFocus = null;
       trackedCctv = null;
       trackedCrew = null;
@@ -3813,15 +3827,20 @@
     $('gunfire-sound').setAttribute('aria-pressed', String(gunfireEnabled));
     if (gunfireEnabled) unlockGunfireAudio();
   });
+  function startPatrolMinePlacement(member) {
+    if (state.invasion?.patrol?.phase !== 'hunt' || !state.upgrades.patrolPooMine ||
+        !member || member.state !== 'active' || member.hp <= 0) return;
+    cancelPendingCanvasTap();
+    minePlacementMember = member.id;
+    doorCoverPlacementActor = null;
+    bodySnatchSelection = null;
+    closeMenu();
+    $('canvas-hint').textContent = locale.t('Left-click or tap a location for the poo mine · Escape cancels.');
+  }
   $('patrol-mine').addEventListener('click', () => {
     const member = (state.invasion?.patrol?.members || []).find((m) =>
       selectedPatrol.has(m.id) && m.state === 'active' && m.hp > 0);
-    if (state.invasion?.patrol?.phase === 'hunt' && state.upgrades.patrolPooMine && member) {
-      minePlacementMember = member.id;
-      doorCoverPlacementActor = null;
-      closeMenu();
-      $('canvas-hint').textContent = locale.t('Choose a location for the poo mine · press Escape to cancel.');
-    }
+    startPatrolMinePlacement(member);
   });
   $('difficulty').addEventListener('change', () => {
     showToast(sim.setDifficulty(state, $('difficulty').value).msg);

@@ -1063,6 +1063,8 @@
     'Alien curiosity broke a dispenser. A technician must repair it before purchases or restocking.': 'Ciekawski kosmita zepsuł automat. Technik musi go naprawić przed zakupami lub uzupełnieniem.',
     'Dispenser broken: send a technician.': 'Automat jest zepsuty: wyślij technika.',
     'PLACE POO MINE': 'PODŁÓŻ MINĘ-KUPĘ',
+    'Left-click or tap a location for the poo mine · Escape cancels.': 'Kliknij lewym przyciskiem lub dotknij miejsca na minę-kupę · Escape anuluje.',
+    'Poo mine location selected.': 'Wybrano miejsce na minę-kupę.',
     'SELECT WHOLE STAR PATROL': 'WYBIERZ CAŁY GWIEZDNY PATROL',
     'Select whole Star Patrol. Double-click to focus the group.': 'Wybierz cały Gwiezdny Patrol. Kliknij dwa razy, aby wyśrodkować grupę.',
     'Double-click to focus the group': 'Kliknij dwa razy, aby wyśrodkować grupę',
