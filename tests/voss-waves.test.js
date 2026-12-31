@@ -160,3 +160,111 @@ test('Poo-tion and the toilet valve turn Dietrich into the poo yeti who flees to
   }
   assert.equal(s.bastardWave.washed, true);
 });
+
+test('Poo-tion sends Voss to a cleared, exclusive WC for one minute, with bursts en route', () => {
+  let s = arrive(33);
+  activate(s);
+  s.upgrades.canteenConnection = true;
+  s.upgrades.pooPotion = true;
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
+  let boss = bastards(s).at(-1);
+  Object.assign(boss, { floor: C.CANTEEN.floor, x: C.CANTEEN.x });
+  boss.bastard.routine = { kind: 'eating', t: 30 };
+  const manager = s.crew.find((c) => c.role === 'manager');
+  manager.state = 'idle';
+  assert.ok(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: boss.id } }));
+  const startX = boss.x;
+  run(s, 5);
+  assert.ok(boss.x < startX);
+  assert.ok(s.incidents.filter((item) => item.kind === 'poo burst').length >= 2);
+  s = reload(s);
+  boss = bastards(s).at(-1);
+  const spot = sim.toiletLocations(s).find((item) => item.floor === boss.bastard.routine.floor);
+  Object.assign(boss, { floor: spot.floor, x: spot.x - 0.1 });
+  const visitor = sim.spawnPerson(s, spot.floor, 8, 'regular');
+  Object.assign(visitor, { floor: spot.floor, x: spot.x, state: 'dining', stains: { poo: true },
+    dining: { phase: 'using', returnDest: 8, toilet: spot.floor, cab: null, timer: 15,
+      sick: false, messT: 0, vomitNext: true, triedToilets: [] } });
+  const worker = s.crew.find((c) => c.role === 'janitor');
+  Object.assign(worker, { state: 'toilet', floor: spot.floor, x: spot.x, wcRemaining: 15, goal: null, task: null });
+  const harasser = sim.addIncident(s, 'blobfish', spot.floor, spot.x,
+    { routine: 'using', routineT: 15, wcFloor: spot.floor });
+  sim.step(s, 0.05, QUIET);
+  assert.equal(boss.bastard.toilet.phase, 'use');
+  assert.equal(boss.bastard.toilet.remaining, 60);
+  assert.equal(boss.bastard.say, 'get the fuck out boss came to shit');
+  assert.notEqual(visitor.state, 'dining');
+  assert.equal(visitor.stains.poo, true);
+  assert.equal(worker.state, 'idle');
+  assert.notEqual(harasser.routine, 'using');
+  assert.equal(sim.toiletOccupancy(s, spot.floor), 1);
+  assert.equal(sim.visitToilet(s, worker.id, spot.floor).ok, false);
+  assert.equal(sim.doorCombatSpots(s, spot.floor).some((item) => item.kind === 'wc'), false);
+  s = reload(s);
+  boss = bastards(s).at(-1);
+  run(s, 59);
+  assert.equal(boss.bastard.toilet.phase, 'use');
+  run(s, 1.2);
+  assert.notEqual(boss.bastard.toilet?.phase, 'use');
+  assert.doesNotThrow(() => reload(s));
+});
+
+test('a Poo-tioned Voss changes destination when his chosen WC becomes unusable', () => {
+  let s = arrive(33);
+  activate(s);
+  s.upgrades.canteenConnection = true;
+  s.upgrades.pooPotion = true;
+  s.upgrades.shower10 = true;
+  s.showers.push({ floor: 10, dirt: {} });
+  let boss = bastards(s).at(-1);
+  Object.assign(boss, { floor: C.CANTEEN.floor, x: C.CANTEEN.x });
+  boss.bastard.routine = { kind: 'eating', t: 30 };
+  const manager = s.crew.find((c) => c.role === 'manager');
+  manager.state = 'idle';
+  assert.ok(sim.performAction(s, manager.id, { intent: { type: 'pooPotion', id: boss.id } }));
+  const oldFloor = boss.bastard.routine.floor;
+  sim.addIncident(s, 'toiletjam', oldFloor, boss.bastard.routine.x);
+  sim.step(s, 0.05, QUIET);
+  assert.notEqual(boss.bastard.routine.floor, oldFloor);
+  s = reload(s);
+  boss = bastards(s).at(-1);
+  for (let t = 0; t < 120 && boss.bastard.toilet?.phase !== 'use'; t += 0.1) sim.step(s, 0.1, QUIET);
+  assert.equal(boss.bastard.toilet.phase, 'use');
+  assert.notEqual(boss.floor, oldFloor);
+});
+
+test('tier I valve can miss or hit Voss, while tier II always hits, including after reload', () => {
+  let s = arrive(33);
+  activate(s);
+  const boss = bastards(s).at(-1);
+  const toilet = sim.toiletLocations(s).find((spot) => spot.floor === 4);
+  Object.assign(boss, { floor: toilet.floor, x: toilet.x });
+  Object.assign(boss.bastard, { phase: 'floorWait', toilet: {
+    phase: 'use', floor: toilet.floor, x: toilet.x, resumeX: toilet.x, remaining: 60, exclusive: true,
+  } });
+  const before = sim.serialize(s);
+  const outcomes = new Set();
+  for (let seed = 0; seed < 80; seed++) {
+    const attempt = sim.deserialize(before);
+    attempt.seed = seed;
+    attempt.toiletValveSequence = { floor: toilet.floor, tier: 1, remaining: 0.01 };
+    const loaded = reload(attempt);
+    sim.step(loaded, 0.05, QUIET);
+    const victim = bastards(loaded).at(-1);
+    if (victim.bastard.toiletBlown) outcomes.add('hit');
+    else {
+      outcomes.add('miss');
+      assert.equal(victim.bastard.toilet.phase, 'use');
+      assert.ok(loaded.events.some((event) => event.text === 'The tier I toilet blow missed Voss!'));
+      const guaranteed = sim.deserialize(before);
+      guaranteed.seed = seed;
+      guaranteed.toiletValveSequence = { floor: toilet.floor, tier: 2, remaining: 0.01 };
+      const tierTwo = reload(guaranteed);
+      sim.step(tierTwo, 0.05, QUIET);
+      assert.equal(bastards(tierTwo).at(-1).bastard.toiletBlown, true);
+    }
+    if (outcomes.size === 2) break;
+  }
+  assert.deepEqual(outcomes, new Set(['hit', 'miss']));
+});

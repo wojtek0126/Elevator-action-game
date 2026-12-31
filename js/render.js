@@ -4596,7 +4596,7 @@
         }
         const down = inc.doorKoT > 0 || inc.bastard.blastDownT > 0 || inc.bastard.downT > 0;
         const moving = !down && (friendlyStairs || inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
-          inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase === 'travel' ||
+          inc.bastard.phase === 'roam' || inc.bastard.routine?.kind === 'potion' || inc.bastard.toilet?.phase === 'travel' ||
           inc.bastard.toilet?.phase === 'return' ||
           inc.bastard.phase === 'floorWait' && Math.abs(inc.x - inc.bastard.roamX) > 1);
         g.save();
