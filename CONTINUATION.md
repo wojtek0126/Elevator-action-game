@@ -52,7 +52,7 @@ type, added party hats are removed, and the outro uses a four-times backing
 canvas with aligned actor motion. Uniform hats remain. Reduced motion stays
 stationary. White-outline correction needs native Windows verification.
 
-**Still pending:** Endless Night, Door Combat, further Marcus/Patrol features
+**Still pending:** Endless Night, desktop Door Combat, further Marcus/Patrol features
 and explosive ragdolls. The game still ends after shift 36. Do not advertise
 pending features as shipped.
 
@@ -95,7 +95,7 @@ ragdoll. Add bounded collision-aware simulation state and visible poses;
 save/load and deterministic tests must cover launch, ceiling bounce and landing.
 These changes are not implemented yet.
 
-## Door Combat improvement: approved, not implemented
+## Door Combat improvement: implemented on web, desktop pending
 
 The owner requested **Door Combat**, priced at $1,000, for individual Star
 Patrol members and Marcus. A selected member can be ordered to take cover
@@ -125,16 +125,33 @@ occupants/nearby blast victims, interrupted travel, destroyed/missing targets,
 and old saves. Do not enable or advertise the improvement until the complete
 behavior is available and validated.
 
-### Work in progress on `copilot/door-combat-work`
+### Web implementation
 
-The web simulation has an unconnected `doorCombatSpots` helper and focused
-tests for discovering currently usable, unobstructed doors and WCs. The
-helper excludes canteen doors conservatively and accounts for installed WCs,
-hostage locks, WC capacity, jams, fire and overlapping furnishings. It does
-not reserve rooms or implement cover, orders, attacks, projectiles, rendering,
-controls or save state. Future integration must recheck locations during
-travel and occupancy, count Door Combat occupants against WC capacity, and
-review all overlapping decorations and changing obstructions.
+- Individual training costs exactly $1,000 and persists per Patrol rank or
+  Marcus across calls. Explicit actor-ID placement controls work with mouse
+  and touch without using a stale selected crew member. Escape cancels placement.
+- `doorCombatSpots` rechecks normal door occupancy, installed WCs, hostage
+  locks, capacity, jams, fire and furnishings during travel and cover. Canteen
+  doors are excluded because their artwork is obscured. WC cover shares
+  capacity with existing users; normal door cover permits one occupant.
+- Crouched bodies fit within the opening, including Michal and three WC
+  occupants. Covered attacks use handguns and do not pursue targets. New
+  movement/special-weapon orders exit cover. Interruptions release occupancy.
+- Gunfire protection is separate from blast victims, including delayed Marcus
+  bullets and shotgun hits. Grenades use one saved return roll per occupant
+  (50% allies, 5% enemies). Returned grenades fly toward their stored origin.
+  Blast ejection applies normal damage/collateral effects and a three-second
+  knockout; WC enemies are soiled and goo blasts mark occupants with green goo.
+- After training is purchased, eligible small, non-scripted aliens and human
+  bosses can seek nearby cover for up to 12 seconds. Meals, hostage encounters,
+  toilets, showers, departures and oversized aliens retain their existing AI.
+  Blasts can down Voss but never bypass finishing.
+- Focused simulation and browser tests cover the new interactions, old saves,
+  round trips, invalid state, WC capacity, interruptions and sprite bounds.
+  Two existing corridor-render assertions and the long Patrol browser test
+  also fail/time out on the unchanged baseline; they are not Door Combat
+  regressions. Automated secret scanning, review and CodeQL are unavailable.
+  Desktop port remains separate and unimplemented.
 
 ### Implementation findings
 
@@ -151,10 +168,11 @@ review all overlapping decorations and changing obstructions.
   `toiletLocations` accounts for installed extra toilets and hostage locks,
   while `toiletOccupancy` and `toiletUsable` capture separate constraints.
   Do not assume every coordinate or toilet is available for cover.
-- Marcus's current roster card is informational, not selectable. Patrol
+- Marcus's roster card is informational, not selectable. Patrol
   selection short-circuits several canvas menus before normal crew actions;
   cover controls must account for both mouse and touch without dispatching
-  commands to the previously selected crew member.
+  commands to the previously selected crew member; the new cover controls
+  capture an explicit actor ID instead.
 
 ## Endless Night: issues and proposed solutions
 

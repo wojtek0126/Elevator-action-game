@@ -111,6 +111,41 @@
     px(ctx, x - 4, y + 10, 2, 2, occupied ? '#e46c58' : '#91bd87');
   }
 
+  function drawDoorCover(ctx, s, actor, t) {
+    const room = actor.doorCover;
+    const x = Math.round(room.x), y = feetY(room.floor);
+    const wc = room.kind === 'wc';
+    const half = wc ? 8 : 5;
+    const occupants = wc ? [...(s.invasion?.patrol?.members || []), ...(s.vale ? [s.vale] : []),
+      ...(s.invasion?.aliens || []), ...s.incidents].filter((a) =>
+      a.doorCover?.kind === 'wc' && a.floor === room.floor).sort((a, b) => a.id - b.id) : [actor];
+    const width = wc ? 4 : 6;
+    px(ctx, x - half, y - 16, half * 2, 16, '#1d1d1d');
+    px(ctx, x - half + 1, y - 15, half * 2 - 2, 15, '#273139');
+    // The crouched body stays within the opening, even for the widest recruit.
+    for (const [slot, occupant] of occupants.entries()) {
+      const left = wc ? x - 6 + slot * 4 : x - 3;
+      const skin = occupant.type && occupant.type !== 'bastard' ? '#90c56d' : '#d9a07a';
+      const shirt = occupant === s.vale ? '#245475' : occupant.rank === 'captain' ? '#f4f4f8' :
+        occupant.rank ? '#4f8f3a' : occupant.type === 'bastard' ? '#9d2533' : '#527b48';
+      px(ctx, left + 1, y - 13, width - 2, 3, skin);
+      px(ctx, left + 1, y - 14, width - 2, 1, '#533c2a');
+      px(ctx, left, y - 10, width, 5, shirt);
+      px(ctx, left, y - 5, width - 1, 3, '#25384d');
+      px(ctx, left + 1, y - 2, width - 1, 2, '#172027');
+      px(ctx, left + (occupant.face < 0 ? 0 : width - 2), y - 9, 2, 2, skin);
+      const face = occupant.face || 1;
+      const gunX = face < 0 ? left - 2 : left + width - 1;
+      px(ctx, gunX, y - 9, 3, 1, '#bbc5c5');
+      if (occupant.firing && Math.floor(t * 20) % 2) px(ctx, gunX + face * 3, y - 10, 2, 2, '#ffe27a');
+    }
+    px(ctx, x + half, y - 15, 3, 15, wc ? '#405d64' : '#6a4b32');
+    px(ctx, x + half + 1, y - 8, 1, 1, '#e0c060');
+    if (actor.beam?.t > 0 && actor.beam.floor === room.floor) {
+      px(ctx, Math.min(actor.x, actor.beam.x), y - 9, Math.abs(actor.beam.x - actor.x), 1, '#ffe27a');
+    }
+  }
+
   // A loading bar: v in 0..1.
   function bar(ctx, x, y, w, v, fg, bg) {
     v = Math.max(0, Math.min(1, v));
@@ -3351,6 +3386,7 @@
     }
 
     function drawAlien(g, a, t, s) {
+      if (a.doorCover) { drawDoorCover(g, s, a, t); return; }
       const body = a.type === 'grumpol' ? drawGrumpol : a.type === 'peselosaurus' ? drawPeselosaurus :
         a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
@@ -3362,6 +3398,9 @@
         g.translate(-Math.round(a.x), -(fy - 4));
         body(g, a, t);
         g.restore();
+      } else if (a.doorKoT > 0) {
+        body(g, { ...a, state: 'ko' }, t);
+        drawKnockoutStars(g, a.x, fy - 8, t);
       } else if (a.heldBy) {
         g.save();
         g.translate(0, -11);
@@ -3782,6 +3821,7 @@
     }
 
     function drawPatrolMember(g, s, m, t) {
+      if (m.doorCover) { drawDoorCover(g, s, m, t); return; }
       const x0 = Math.round(m.x);
       const y = feetY(m.floor);
       if (m.state === 'reviving') return;
@@ -3802,7 +3842,7 @@
         g.restore();
         return;
       }
-      if (m.state === 'dead' || m.hp === 0) {
+      if (m.state === 'dead' || m.hp === 0 || m.doorKoT > 0) {
         drawHuman(g, x0, y, [0, 0, 0], 'm', { lying: true, shirt: m.rank === 'captain' ? '#c2c2ce' : '#385f2e',
           pants: '#383e48', skin: '#bd8b81' });
         px(g, x0 - 5, y - 3, 5, 2, '#8e283c');
@@ -3811,7 +3851,8 @@
           px(g, x0 - 10, y - 2, 6, 1, '#d7c6a1');
           px(g, x0 - 11, y - 2, 2, 3, '#d7c6a1');
         }
-        text(g, 'SOS', x0 - 5, y - 12, '#ffc477');
+        if (m.doorKoT > 0) drawKnockoutStars(g, x0, y - 8, t);
+        else text(g, 'SOS', x0 - 5, y - 12, '#ffc477');
         return;
       }
       const f = m.face || 1;
@@ -4060,7 +4101,8 @@
         text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 13, '#ffb96b');
       }
       const m = s.vale;
-      if (m && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {
+      if (m?.doorCover) drawDoorCover(g, s, m, t);
+      if (m && !m.doorCover && !(m.phase === 'hiding' && m.floor === C.STAFF_HIDEOUT_FLOOR && m.x === C.STAFF_HIDEOUT_X)) {
         const y = feetY(m.floor), x = m.x;
         const headY = drawHitActor(g, m, () => {
           g.save();
@@ -4071,6 +4113,7 @@
             shirt: '#245475', pants: '#25384d', hair: '#533c2a', time: t, seed: m.id,
             face: m.face, profile: true, walk: m.stairsT > 0 ? Math.floor(t * 8) : 0,
             sitting: m.duckT > 0 || m.manualHidden, angry: m.angryT > 0,
+            lying: m.doorKoT > 0,
           });
           const face = m.face || 1;
           const rocketEquipped = m.weapon === 'rocket' || m.weapon === 'auto' && s.upgrades.valeRocket;
@@ -4521,6 +4564,7 @@
 
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
+      if (inc.doorCover) { drawDoorCover(g, s, inc, t); return; }
       if (inc.type === 'bastard') {
         const look = KOE.sim.bastardLook(inc);
         const colors = inc.bastard.wave === 2 ?
@@ -4550,7 +4594,7 @@
           y -= Math.round(Math.min(1, inc.bastard.stairsT / T.stairsSecondsPerFloor) * FH);
           x = 8;
         }
-        const down = inc.bastard.blastDownT > 0 || inc.bastard.downT > 0;
+        const down = inc.doorKoT > 0 || inc.bastard.blastDownT > 0 || inc.bastard.downT > 0;
         const moving = !down && (friendlyStairs || inc.bastard.phase === 'stairs' || inc.bastard.phase === 'stairsWalk' ||
           inc.bastard.phase === 'roam' || inc.bastard.toilet?.phase === 'travel' ||
           inc.bastard.toilet?.phase === 'return' ||

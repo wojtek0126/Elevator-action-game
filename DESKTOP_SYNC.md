@@ -23,6 +23,7 @@ synced revision; inspect the desktop checkout before applying a patch.
 | `c8f736c` | Persistent fires, individual Fire Instinct and last-profession fire deaths. | Deployed web feature. | Not verified here. |
 | `feat/raperozaurus` | Raperozaurus encounter, companions, concert, graffiti, laser and escape. | Follow-up branch; resolve its commit and deployment status before porting. | Not verified here. |
 | `feat/collapsible-game-panels` | Responsive panel chevrons, desktop log placement and seven-card incident scrolling. | Follow-up branch; resolve its commit and deployment status before porting. | Not verified here. |
+| `copilot/door-combat-work` | Individual Door Combat training, cover orders, handgun protection, grenade returns, goo/WC ejection, crouched sprites and saved occupancy. | Web implementation; resolve exact SHA and deployment before porting. | Not ported. |
 
 The published baseline for the boss feature is `f39f025`. A source revision being
 published or deployed does **not** mean the desktop edition already contains it.

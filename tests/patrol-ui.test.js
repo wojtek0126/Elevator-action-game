@@ -1401,6 +1401,66 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   }
 }
 
+async function exerciseDoorCombat() {
+  const { state, renderer, commands } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
+  const card = (id) => document.querySelector('[data-crew-focus="patrol-card-' + id + '"]');
+  const action = (node, name) => node.querySelector('[data-door-act="' + name + '"]');
+  const clickRoom = (x, touch) => {
+    const point = renderer.worldToScreen(x, renderer.feetY(4) - 8);
+    const rect = renderer.canvas.getBoundingClientRect();
+    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+      pointerType: touch ? 'touch' : 'mouse', clientX: rect.left + point.x, clientY: rect.top + point.y }));
+  };
+  const [first, second] = state.invasion.patrol.members;
+  Object.assign(first, { floor: 4, x: 54 });
+  Object.assign(second, { floor: 4, x: 200 });
+  refresh();
+  card(second.id).click();
+  const money = state.money;
+  action(card(first.id), 'buy').click();
+  check(state.money === money - 1000 && state.doorCombatTraining.captain, 'individual purchase failed');
+  action(card(first.id), 'cover').click();
+  clickRoom(54, true);
+  check(first.coverOrder?.x === 54 && !second.coverOrder, 'touch cover went to the wrong selected actor');
+  check(commands.length === 0, 'cover fell through to a selected Patrol command');
+  window.fixture.advance(state, 0.02, { noPeople: true, noIncidents: true });
+  refresh();
+  check(first.doorCover?.x === 54, 'member did not enter the doorway');
+  action(card(first.id), 'out').click();
+  check(!first.doorCover, 'leave-cover button failed');
+
+  state.valeUnlocked = true;
+  check(sim.callMarcusVale(state, state.crew[0].id).ok, 'Marcus call failed');
+  const marcus = state.vale;
+  Object.assign(marcus, { floor: 4, x: 300 });
+  refresh();
+  action(document.querySelector('.vale-card'), 'buy').click();
+  action(document.querySelector('.vale-card'), 'cover').click();
+  clickRoom(300, false);
+  check(marcus.coverOrder?.x === 300 && !second.coverOrder, 'Marcus cover used stale Patrol selection');
+  window.fixture.advance(state, 0.02, { noPeople: true, noIncidents: true });
+  refresh();
+  check(marcus.doorCover?.x === 300, 'Marcus did not enter cover');
+  const panel = document.querySelector('.vale-card');
+  check(panel.scrollWidth <= panel.clientWidth + 1, 'Door Combat controls overflow the Marcus card');
+  action(panel, 'out').click();
+  check(!marcus.doorCover, 'Marcus could not leave cover');
+  action(document.querySelector('.vale-card'), 'cover').click();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check(!marcus.coverOrder, 'Escape did not cancel placement');
+}
+
+test('Door Combat controls target the explicit actor with mouse and touch on desktop', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseDoorCombat, 'doorCombatDesktop');
+});
+
+test('Door Combat controls fit and work on mobile', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseDoorCombat, 'doorCombatMobile', '390,844');
+});
+
 async function exercisePatrolDeselection() {
   const { state, renderer, commands } = window.fixture;
   const members = state.invasion.patrol.members;

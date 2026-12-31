@@ -1067,6 +1067,7 @@
       curiousBusTriggered: false,
       patrolXp: { captain: 0, slim: 0, fat: 0 },
       patrolTraining: { captain: false, slim: false, fat: false },
+      doorCombatTraining: { captain: false, slim: false, fat: false, vale: false },
       invasion: null,
       spaceAmbulance: { phase: 'idle', patientId: null, queue: [], timer: 0, quote: null, quoteIndex: -1 },
       crew: [],
@@ -1791,7 +1792,8 @@
   }
 
   function toiletOccupancy(s, floor) {
-    return s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
+    return doorCombatActors(s).filter((a) => a.doorCover?.kind === 'wc' && a.floor === floor).length +
+      s.people.filter((p) => p.state === 'dining' && p.dining?.phase === 'using' && p.floor === floor).length +
       s.crew.filter((c) => c.state === 'toilet' && c.floor === floor).length +
       (s.invasion?.aliens || []).filter((a) => a.state === 'active' && a.floor === floor &&
         (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.grumpol?.phase === 'using')).length +
@@ -1824,7 +1826,7 @@
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor);
   }
 
-  function doorCombatSpots(s, floor) {
+  function doorCombatSpots(s, floor, actorId) {
     if (!Number.isInteger(floor) || floor < 0 || floor >= C.FLOORS) return [];
     const toilets = toiletLocations(s).filter((spot) => spot.floor === floor);
     const fires = s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === floor);
@@ -1841,13 +1843,231 @@
             s.furniture.some((item) => !item.stolen && item.floor === floor &&
               Math.abs(item.x - x) <= (item.kind === 'tree' ? 11 : 9)) ||
             fires.some((fire) => Math.abs(fire.x - x) <= fireRadius(fire))) continue;
-        spots.push({ kind: 'door', floor, x });
+        if (!doorCombatActors(s).some((a) => a.id !== actorId &&
+            a.doorCover?.kind === 'door' && a.floor === floor && a.doorCover.x === x)) {
+          spots.push({ kind: 'door', floor, x });
+        }
       }
     }
     for (const toilet of toilets) {
-      if (toiletAvailable(s, toilet.floor)) spots.push({ kind: 'wc', floor, x: toilet.x });
+      const actor = doorCombatActors(s).find((a) => a.id === actorId);
+      const occupiedBySelf = actor?.doorCover?.kind === 'wc' && actor.floor === floor ? 1 : 0;
+      if (toiletUsable(s, toilet) && toiletOccupancy(s, floor) - occupiedBySelf < C.WC.capacity) {
+        spots.push({ kind: 'wc', floor, x: toilet.x });
+      }
     }
     return spots;
+  }
+
+  function doorCombatActors(s) {
+    return [...(s.invasion?.patrol?.members || []), ...(s.vale ? [s.vale] : []),
+      ...(s.invasion?.aliens || []), ...s.incidents.filter((a) => a.type === 'bastard')];
+  }
+
+  function doorCombatAlly(s, a) {
+    return a === s.vale || !!s.invasion?.patrol?.members.includes(a);
+  }
+
+  function leaveDoorCover(a) {
+    delete a.doorCover;
+    delete a.coverOrder;
+    a.firing = false;
+  }
+
+  function doorCombatReady(s, a, travelling = false) {
+    if (!a || a.hp <= 0 || a.doorKoT > 0 || a.burning || a.burnInjury ||
+        (a.lift && !travelling) || a.aboard || a.heldBy || a.fallen || a.fireJob || a.blastRagT > 0) return false;
+    if (a === s.vale) return ['active', 'hiding'].includes(a.phase) && !a.manualHidden && !a.hideOrder;
+    if (s.invasion?.patrol?.members.includes(a)) {
+      return a.state === 'active' && s.invasion.patrol.phase === 'hunt' &&
+        !s.invasion.patrol.finale && !(a.eatT > 0) && !(a.fireRollT > 0);
+    }
+    if (a.type === 'bastard') {
+      return a.bastard.phase === 'roam' && !a.bastard.toilet && !a.bastard.shower &&
+        !a.bastard.routine &&
+        !(a.bastard.downT > 0) && !(a.bastard.blastDownT > 0) && !(a.valeKnockoutT > 0);
+    }
+    return a.state === 'active' && a.mode === 'wander' && !a.hostage && !a.cards &&
+      !a.pesel && !a.grumpol && !a.rap && !a.curiosity &&
+      (!a.alienMeal || a.alienMeal.phase === 'waiting') && !a.showerVisit &&
+      !a.pervConversation && !a.inBin && !a.shaftDrop && !a.dynamite &&
+      !s.invasion.explosives.some((charge) => charge.carrier === a.id);
+  }
+
+  function buyDoorCombat(s, id) {
+    const a = doorCombatActors(s).find((actor) => actor.id === id && doorCombatAlly(s, actor));
+    if (s.over || s.won || s.dayEnded || !doorCombatReady(s, a))
+      return { ok: false, msg: 'Select an available Patrol member or Marcus.' };
+    const key = a === s.vale ? 'vale' : a.rank;
+    if (s.doorCombatTraining[key]) return { ok: false, msg: 'Already owned' };
+    if (s.money < 1000) return { ok: false, msg: 'Not enough money' };
+    s.money -= 1000;
+    s.doorCombatTraining[key] = true;
+    return { ok: true, msg: 'Door Combat purchased.' };
+  }
+
+  function orderDoorCover(s, id, spot) {
+    const a = doorCombatActors(s).find((actor) => actor.id === id && doorCombatAlly(s, actor));
+    if (s.over || s.won || s.dayEnded || !doorCombatReady(s, a) || a.stamina <= 0)
+      return { ok: false, msg: 'Select an available Patrol member or Marcus.' };
+    if (!s.doorCombatTraining[a === s.vale ? 'vale' : a.rank])
+      return { ok: false, msg: 'Buy Door Combat for this member first.' };
+    const target = spot && doorCombatSpots(s, spot.floor, id).find((candidate) =>
+      candidate.kind === spot.kind && candidate.x === spot.x);
+    if (!target) return { ok: false, msg: 'That doorway is blocked or occupied.' };
+    leaveDoorCover(a);
+    if (a === s.vale) {
+      delete a.weaponOrder;
+      delete a.attackOrder;
+      a.phase = 'active';
+    } else {
+      releasePatrolCarrier(s, id);
+      patrolDropHeld(s, a);
+      a.order = null;
+    }
+    a.coverOrder = { ...target };
+    return { ok: true, msg: 'Taking door cover. Handguns only.' };
+  }
+
+  function exitDoorCover(s, id) {
+    const a = doorCombatActors(s).find((actor) => actor.id === id && doorCombatAlly(s, actor));
+    if (s.over || s.won || s.dayEnded || !a || (!a.doorCover && !a.coverOrder))
+      return { ok: false, msg: 'This member is not taking door cover.' };
+    leaveDoorCover(a);
+    return { ok: true, msg: 'Left door cover.' };
+  }
+
+  function updateDoorCover(s, a, dt) {
+    if (a.doorKoT > 0) {
+      leaveDoorCover(a);
+      return true;
+    }
+    const ally = doorCombatAlly(s, a);
+    if (!ally && a.beam && (a.doorCover || a.coverOrder)) a.beam.t = Math.max(0, a.beam.t - dt);
+    if (!doorCombatReady(s, a, !!a.coverOrder) || ally && (a.stamina <= 0 ||
+        (a.order && !['shoot', 'npcShoot'].includes(a.order.type)) || a.weaponOrder)) {
+      if (a.doorCover || a.coverOrder) {
+        leaveDoorCover(a);
+        if (ally) emit(s, 'alarm', 'Door cover interrupted.', { floor: a.floor, x: a.x });
+      }
+      return false;
+    }
+    if (!ally && !a.doorCover && !a.coverOrder && dt > 0 &&
+        Object.values(s.doorCombatTraining).some(Boolean) && rnd(s) < dt * 0.025) {
+      const spot = doorCombatSpots(s, a.floor, a.id)
+        .filter((candidate) => Math.abs(candidate.x - a.x) <= 40)
+        .sort((b, c) => Math.abs(b.x - a.x) - Math.abs(c.x - a.x))[0];
+      if (spot) a.coverOrder = { ...spot };
+    }
+    const room = a.coverOrder || a.doorCover;
+    if (!room) return false;
+    if (!doorCombatSpots(s, room.floor, a.id).some((spot) => spot.kind === room.kind && spot.x === room.x)) {
+      leaveDoorCover(a);
+      if (ally) emit(s, 'alarm', 'That doorway is blocked or occupied.', { floor: a.floor, x: a.x });
+      return false;
+    }
+    if (a.coverOrder) {
+      const arrived = ally && a !== s.vale ? patrolMoveTo(s, a, room.floor, room.x, dt) :
+        actorMove(s, a, room.floor, room.x, dt, T.walkSpeed, T.stairsSecondsPerFloor);
+      if (ally) a.stamina = Math.max(0, a.stamina - T.patrolWalkStamina * dt);
+      if (arrived) {
+        a.x = room.x;
+        a.doorCover = { ...room, t: 0 };
+        delete a.coverOrder;
+      }
+      return true;
+    }
+    a.doorCover.t = Math.min(12, a.doorCover.t + dt);
+    a.firing = false;
+    if (!ally && a.doorCover.t >= 12) { leaveDoorCover(a); return true; }
+    const requested = a.attackOrder?.id ?? a.order?.target;
+    const enemies = ally ? [...liveAliens(s).filter((enemy) =>
+      !['peselosaurus', 'grumpol'].includes(enemy.type) && enemy.state === 'active' &&
+      !enemy.fallen && !enemy.heldBy && !enemy.hostage && enemy.mode !== 'drop' &&
+      enemy.mode !== 'surrender' && enemy.lift?.phase !== 'riding'),
+    ...s.incidents.filter((enemy) => (enemy.type === 'bastard' || enemy.type === 'slimey') &&
+      enemy.hp > 0 && enemy.mode !== 'landing' && enemy.bastard?.phase !== 'rappel'),
+    ...(a.order?.type === 'npcShoot' ? s.incidents.filter((enemy) =>
+      enemy.id === requested && Object.hasOwn(SHOOTABLE_NPC_HP, enemy.type) &&
+      !['bastard', 'slimey'].includes(enemy.type) && patrolNpcTarget(s, 'incident', enemy.id)) : [])] :
+      slimeyTargets(s, { floor: a.floor });
+    if (ally && requested !== undefined && !enemies.some((enemy) => enemy.id === requested)) {
+      delete a.attackOrder;
+      if (a.order) a.order = null;
+      emit(s, 'alarm', 'Cover attack target is no longer available.', { floor: a.floor, x: a.x });
+      return true;
+    }
+    const target = enemies.filter((enemy) => enemy.floor === a.floor && !enemy.doorCover &&
+      Math.abs(enemy.x - a.x) <= T.patrolRange && (requested === undefined || enemy.id === requested))
+      .sort((b, c) => Math.abs(b.x - a.x) - Math.abs(c.x - a.x))[0];
+    if (!target || (ally && a !== s.vale && s.invasion.patrol.holdFire && s.invasion.aliens.includes(target))) return true;
+    a.face = Math.sign(target.x - a.x) || a.face || 1;
+    a.doorFireT = Math.max(0, (a.doorFireT || 0) - dt);
+    if (a.doorFireT > 0) return true;
+    a.doorFireT = ally ? T.patrolFireInterval : 1;
+    if (ally) a.stamina = Math.max(0, a.stamina - T.patrolFireStamina * a.doorFireT);
+    a.firing = true;
+    const hit = rnd(s) < (ally ? T.patrolHitChance : 0.3);
+    a.beam = { floor: a.floor, ox: a.x, x: target.x, t: 0.18, d: 0.18, hit };
+    emit(s, 'sfx', null, { sfx: 'gunfire', floor: a.floor, x: a.x });
+    if (!hit) return true;
+    if (!ally) slimeyDamageActor(s, target, 7, false, true);
+    else if (target.type === 'slimey') damageSlimey(s, target, T.patrolDamage, a === s.vale ? 'vale' : 'patrol');
+    else {
+      target.hp = Math.max(0, target.hp - (a === s.vale ? valeDamage(s.valeXp, T.patrolDamage, 1) : T.patrolDamage));
+      if (!target.hp) {
+        if (target.type === 'bastard') killBastard(s, target, 'was shot from door cover', false, a === s.vale ? 'vale' : 'patrol');
+        else if (s.incidents.includes(target)) killShootableNpc(s, target);
+        else killAlien(s, target, 'was shot from door cover', a === s.vale ? null : a.id, 'patrolGun', a === s.vale ? 'vale' : undefined);
+      }
+    }
+    return true;
+  }
+
+  function rollDoorGrenade(s, grenade, fromX) {
+    if (grenade.roomReturned || grenade.carrier !== undefined || !Number.isFinite(fromX)) return;
+    const occupants = doorCombatActors(s).filter((a) => a.doorCover &&
+      a.floor === grenade.floor && Math.abs(a.doorCover.x - grenade.x) <= 8);
+    for (const a of occupants) {
+      grenade.roomRolls ??= [];
+      if (grenade.roomRolls.includes(a.id)) continue;
+      grenade.roomRolls.push(a.id);
+      if (rnd(s) >= (doorCombatAlly(s, a) ? 0.5 : 0.05)) continue;
+      grenade.roomReturned = true;
+      grenade.returnFromX = grenade.x;
+      grenade.x = fromX;
+      if (grenade.motion) {
+        grenade.motion.fromX = grenade.returnFromX;
+        grenade.motion.elapsed = 0;
+      }
+      if (grenade.fromX !== undefined) grenade.fromX = grenade.returnFromX;
+      if (grenade.ox !== undefined) grenade.ox = grenade.returnFromX;
+      emit(s, 'good', 'Grenade returned from door cover!', { floor: a.floor, x: a.x });
+      break;
+    }
+  }
+
+  function ejectDoorOccupants(s, floor, x, radius, goo = false) {
+    const occupants = [];
+    for (const a of doorCombatActors(s)) {
+      if (!a.doorCover || a.floor !== floor || Math.abs(a.doorCover.x - x) > radius) continue;
+      const wc = a.doorCover.kind === 'wc';
+      occupants.push(a);
+      leaveDoorCover(a);
+      a.doorKoT = 3;
+      a.blastRagT = 0.6;
+      if (goo) a.slimeyGoo = true;
+      if (wc && !doorCombatAlly(s, a)) {
+        a.stains ??= {};
+        a.stains.poo = true;
+      }
+      emit(s, 'alarm', 'Blast knocked an occupant out of door cover.', { floor, x: a.x });
+    }
+    return occupants;
+  }
+
+  function moveDoorBlastVictims(occupants, x) {
+    for (const a of occupants) a.x = clamp(a.x + (Math.sign(a.x - x) || a.face || 1) * 12, 8, C.WORLD_W - 8);
   }
 
   function toiletValveReady(s, c) {
@@ -14084,6 +14304,7 @@
   }
 
   function killAlien(s, a, why, memberId, method, source) {
+    leaveDoorCover(a);
     delete a.inBin;
     delete a.shaftDrop;
     for (const job of s.bodySnatches.slice()) {
@@ -14217,7 +14438,7 @@
       }
       const hit = rnd(s) < 0.1;
       if (t.type === 'bastard') {
-        if (hit) {
+        if (hit && !t.doorCover) {
           t.hp = Math.max(0, t.hp - T.alienLaserDamage);
           t.hurt = 0.35;
           if (!t.hp) killBastard(s, t, 'was shot by an alien');
@@ -14225,10 +14446,10 @@
         continue;
       }
       if (t === s.vale) {
-        slimeyDamageActor(s, t, hit ? T.alienLaserDamage : 0);
+        slimeyDamageActor(s, t, hit ? T.alienLaserDamage : 0, false, true);
         continue;
       }
-      if (!hit) continue;
+      if (!hit || t.doorCover) continue;
       if (builder) {
         t.hp = Math.max(0, t.hp - T.alienLaserDamage);
         emit(s, 'alarm', 'An alien laser hit a builder: -' + T.alienLaserDamage + ' HP.', { floor: t.floor, x: t.x });
@@ -14605,8 +14826,8 @@
       }
       a.beam = { ox: a.x, x: target.x, floor: a.floor, t: 0.35, d: 0.35, target: target.id };
       const hit = rnd(s) < 0.05;
-      if (target === s.vale) slimeyDamageActor(s, target, hit ? 6 : 0);
-      else if (hit) {
+      if (target === s.vale) slimeyDamageActor(s, target, hit ? 6 : 0, false, true);
+      else if (hit && !target.doorCover) {
         target.hp = Math.max(0, target.hp - 6);
         emit(s, 'alarm', 'Suckodoodler shot ' + target.name + ': -6 HP.', { floor: a.floor, x: a.x });
       }
@@ -14698,7 +14919,7 @@
       target.defenseT = 3;
     }
     if (rnd(s) >= T.raperozaurusLaserChance) return;
-    slimeyDamageActor(s, target, T.raperozaurusLaserDamage);
+    slimeyDamageActor(s, target, T.raperozaurusLaserDamage, false, true);
     if (s.crew.includes(target) && target.hp === 0 && target.state !== 'down') {
       releaseCrewService(s, target, target.task);
       Object.assign(target, { state: 'down', goal: null, goalQueue: [], task: null, follow: null,
@@ -14829,7 +15050,7 @@
           a.beam = { ox: a.x, x: target.x, floor: a.floor, t: 0.35, d: 0.35, target: target.id };
           if (target.selfPreservation) { target.defenseTarget = a.id; target.defenseT = 3; }
           if (rnd(s) < 0.3) {
-            slimeyDamageActor(s, target, 7);
+            slimeyDamageActor(s, target, 7, false, true);
             emit(s, 'alarm', 'Grumpol hit ' + target.name + ': -7 HP.', { floor: target.floor, x: target.x });
             if (target.hp <= 0 || target.state !== 'active') {
               alienSay(a, 'Whaaa bitch', 3);
@@ -14989,7 +15210,8 @@
   }
 
   function alienCanInvestigateMine(s, a) {
-    if (a.state !== 'active' || a.fallen || a.heldBy || a.inBin || a.shaftDrop ||
+    if (a.state !== 'active' || a.doorCover || a.coverOrder || a.doorKoT > 0 ||
+        a.fallen || a.heldBy || a.inBin || a.shaftDrop ||
         a.lift || a.burning || a.burnInjury || a.ragT > 0 ||
         ['drop', 'surrender', 'flee'].includes(a.mode) ||
         a.showerVisit || a.alienMeal && a.alienMeal.phase !== 'waiting' ||
@@ -15009,6 +15231,7 @@
 
   function updateAlien(s, a, dt) {
     const inv = s.invasion;
+    if (updateDoorCover(s, a, dt)) return;
     if (a.mineSniffing !== undefined) {
       a.sniffing = false;
       delete a.mineSniffing;
@@ -15437,6 +15660,7 @@
 
   function killBastard(s, target, cause, finish = false, source) {
     if (!s.incidents.includes(target) || target.type !== 'bastard') return;
+    leaveDoorCover(target);
     const def = bastardDef(target);
     if (def.boss && !finish) {
       target.hp = 0;
@@ -15526,6 +15750,7 @@
     };
     emit(s, 'alienExplosion', null, { floor, x, dir: 1, big: true });
     if (sourceCab && sourceCab.phase !== 'open') return;
+    const roomVictims = ejectDoorOccupants(s, floor, x, weapon.radius);
     if (source === 'Marcus Vale' || source === 'Star Patrol') {
       const damageSource = source === 'Marcus Vale' ? 'vale' : 'patrol';
       for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0 &&
@@ -15615,6 +15840,7 @@
         }
       }
     }
+    moveDoorBlastVictims(roomVictims, x);
     if (rnd(s) < 0.03) startFire(s, 'explosion', floor, x);
     if (type === 'mine' && s.invasion?.patrol) {
       s.invasion.patrol.members[0].say = 'tepe chuje';
@@ -15693,10 +15919,14 @@
         } else delete charge.target;
       }
       charge.remaining -= dt;
-      if (charge.type === 'grenade' && charge.remaining > 0 && !charge.pickupChecked &&
+      if (charge.type === 'grenade' && charge.remaining > 0 &&
+          (!charge.motion || charge.motion.elapsed >= charge.motion.duration)) {
+        rollDoorGrenade(s, charge, charge.motion?.fromX);
+      }
+      if (charge.type === 'grenade' && charge.remaining > 0 && !charge.roomReturned && !charge.pickupChecked &&
           (!charge.motion || charge.motion.elapsed >= charge.motion.duration)) {
         charge.pickupChecked = true;
-        const curious = inv.aliens.filter((a) => a.state === 'active' && !a.lift && !a.heldBy &&
+        const curious = inv.aliens.filter((a) => a.state === 'active' && !a.doorCover && !a.doorKoT && !a.lift && !a.heldBy &&
           !a.fallen && !(a.ragT > 0) && a.mode !== 'drop' &&
           !['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) &&
           !inv.explosives.some((other) => other.carrier === a.id) &&
@@ -15762,6 +15992,7 @@
 
   // One patrol member shoots at 5 bullets a second; each bullet has patrolHitChance to hit and a hit ragdolls the alien.
   function patrolShootOne(s, m, target, dt) {
+    if (target.doorCover) return false;
     grumpolAttacked(target, m.id);
     m.firing = true;
     m.face = Math.sign(target.x - m.x) || m.face || 1;
@@ -15977,6 +16208,7 @@
     } else if (!lone && p.holdFire) p.holdFire = false;
     p.members.forEach((m) => {
       m.firing = false;
+      if (updateDoorCover(s, m, dt)) return;
       if (m.state !== 'active' || m.hp <= 0) { m.order = null; return; }
       if (m.fireRollT > 0) return;
       if (m.fireJob) { updateFireHero(s, m, dt); return; }
@@ -16130,7 +16362,7 @@
             m.recoil = 0.12;
             emit(s, 'sfx', null, { sfx: 'gunfire', floor: m.floor, x: m.x });
             m.beam = { x: target.x + (hit ? 0 : 20), ox: m.x + m.face * 10, floor: target.floor, t: 0.18, d: 0.18, hit };
-            if (hit) {
+            if (hit && !target.doorCover) {
               target.hp = Math.max(0, target.hp - T.patrolDamage);
               if (target.type === 'bastard') target.hurt = 0.35;
               emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: m.face, big: target.hp === 0 });
@@ -16336,6 +16568,7 @@
     if (!m || !cmd) return { ok: false, msg: 'Select a Star Patrol member.' };
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'The Star Patrol requires an active shift.' };
     if (m.state !== 'active' || m.hp <= 0) return { ok: false, msg: 'That Star Patrol member is not alive.' };
+    if (m.doorKoT > 0) return { ok: false, msg: 'That member is knocked out of door cover.' };
     delete m.fireJob;
     if (cmd.type === 'removeElevatorRider') {
       if (m.lift?.phase !== 'riding') return { ok: false, msg: 'Star Patrol must be riding the elevator to remove a rider.' };
@@ -16906,6 +17139,7 @@
   }
 
   function killPatrolMember(s, m) {
+    leaveDoorCover(m);
     if (m.state !== 'active') return;
     recordCasualty(s, m.name, 'patrol', m.floor, m.x, 'Fell in action', m.id);
     releasePatrolCarrier(s, m.id);
@@ -17034,7 +17268,8 @@
     const p = s.invasion?.patrol;
     if (!p && !s.vale) return;
     for (const a of s.invasion.aliens) {
-      if (a.type !== 'curvinox' || a.state !== 'active' || a.mode === 'drop' || a.mode === 'surrender' ||
+      if (a.type !== 'curvinox' || a.state !== 'active' || a.doorCover || a.coverOrder ||
+          a.doorKoT > 0 || a.mode === 'drop' || a.mode === 'surrender' ||
           a.lift || a.fallen || a.hostage?.phase === 'locked') continue;
       const target = p?.members.find((m) => m.state === 'active' && m.hp > 0 && !m.lift && !m.aboard &&
         m.floor === a.floor && Math.abs(m.x - a.x) <= 110 &&
@@ -17053,10 +17288,10 @@
       const hit = rnd(s) < T.curvinoxRetaliationHitChance;
       alienBeam(s, a, hit ? target.x : target.x + 18, 0.35);
       if (target === s.vale) {
-        slimeyDamageActor(s, target, hit ? T.curvinoxPatrolDamage : 0);
+        slimeyDamageActor(s, target, hit ? T.curvinoxPatrolDamage : 0, false, true);
         continue;
       }
-      if (!hit) continue;
+      if (!hit || target.doorCover) continue;
       target.hp = Math.max(0, target.hp - T.curvinoxPatrolDamage);
       emit(s, 'blood', null, { floor: target.floor, x: target.x, dir: Math.sign(target.x - a.x) || 1, big: target.hp <= 0 });
       if (target.hp <= 0) killPatrolMember(s, target);
@@ -17162,7 +17397,7 @@
         } else {
           target.beam = { x: o.x, floor: o.floor, t: 0.35 };
           alienBeam(s, target, o.x, 0.35);
-          if (rnd(s) < 0.5) {
+          if (rnd(s) < 0.5 && !target.doorCover) {
             target.hp -= T.alienLaserDamage;
             if (target.hp <= 0) killAlien(s, target, 'shot itself dead while fighting the police', null, 'selfLaser');
           } else if (rnd(s) < 0.1) {
@@ -17309,6 +17544,7 @@
     unlockAchievement(s, 'alienDefeat:slimey');
     const remaining = !!slimeyBoss(s);
     if (s.vale?.bossVisit && !remaining && !s.vale.woundedRetreat) {
+      leaveDoorCover(s.vale);
       s.vale.phase = 'leaving';
       s.vale.manualHidden = false;
       delete s.vale.hideOrder;
@@ -17325,7 +17561,8 @@
     if (!boss.hp) defeatSlimey(s, boss, source);
   }
 
-  function slimeyDamageActor(s, actor, damage, explosion = false) {
+  function slimeyDamageActor(s, actor, damage, explosion = false, gunfire = false) {
+    if (gunfire && actor.doorCover) return;
     if (actor === s.vale) {
       if (actor.manualHidden) return;
       if (explosion && s.upgrades.valeRolls && actor.stamina >= 6) {
@@ -17355,6 +17592,7 @@
       Object.assign(actor, { phase: 'knockedOut', knockoutT: 30, hp: 100 });
     }
     if (actor === s.vale && !actor.hp) {
+      leaveDoorCover(actor);
       actor.phase = 'leaving';
       actor.woundedRetreat = true;
       delete actor.hideOrder;
@@ -17382,7 +17620,7 @@
     const boss = grenade?.bossId === undefined ? slimeyBoss(s) :
       s.incidents.find((inc) => inc.id === grenade.bossId && inc.type === 'slimey' && inc.hp > 0);
     if (s.over || s.won || s.dayEnded || !m || m.state !== 'active' || m.hp <= 0 ||
-        m.aboard || m.lift || m.eatT > 0 || m.blastRagT > 0 || !grenade || grenade.remaining <= 0 ||
+        m.aboard || m.lift || m.doorKoT > 0 || m.eatT > 0 || m.blastRagT > 0 || !grenade || grenade.remaining <= 0 ||
         !boss || boss.mode === 'landing' || m.floor !== grenade.floor || Math.abs(m.x - grenade.x) > 12)
       return { ok: false, msg: 'Move a Star Patrol member next to the poo grenade before its three-second fuse expires.' };
     s.slimeyGrenades.splice(s.slimeyGrenades.indexOf(grenade), 1);
@@ -17420,13 +17658,14 @@
         alien.id === id && alien.state === 'active' && !alien.lift && !alien.heldBy &&
         !alien.fallen && !['peselosaurus', 'grumpol'].includes(alien.type)) : null;
     const weapon = PATROL_WEAPONS.grenade;
-    if (s.over || s.won || s.dayEnded || !m || m.phase !== 'active' || m.hp <= 0 ||
+    if (s.over || s.won || s.dayEnded || !m || m.phase !== 'active' || m.hp <= 0 || m.doorKoT > 0 ||
         !s.upgrades.valeGrenades || m.grenadeT > 0 || m.stamina < weapon.stamina ||
         !target || target.floor !== m.floor || Math.abs(target.x - m.x) > weapon.range) {
       return { ok: false, msg: 'Marcus cannot throw: check the upgrade, target, range, stamina and cooldown.' };
     }
     m.stamina -= weapon.stamina;
     m.grenadeT = weapon.cooldown;
+    leaveDoorCover(m);
     s.valeGrenades.push({ floor: m.floor, x: target.x, fromX: m.x, remaining: weapon.fuse });
     emit(s, 'good', 'Marcus Vale threw a grenade.', { floor: m.floor, x: m.x });
     return { ok: true, msg: 'Marcus Vale threw a grenade.' };
@@ -17460,7 +17699,7 @@
   function orderValeAttack(s, kind, id) {
     const m = s.vale;
     if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 ||
-        !['active', 'hiding'].includes(m.phase) || m.manualHidden)
+        !['active', 'hiding'].includes(m.phase) || m.manualHidden || m.doorKoT > 0)
       return { ok: false, msg: 'Marcus is unavailable for an attack order.' };
     if (!valeAttackTargets(s).some((target) => target.kind === kind && target.id === id))
       return { ok: false, msg: 'That Marcus attack target is no longer available.' };
@@ -17489,7 +17728,7 @@
   function orderValeExplosive(s, cmd) {
     const m = s.vale;
     if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 ||
-        !['active', 'hiding'].includes(m.phase) || m.manualHidden)
+        !['active', 'hiding'].includes(m.phase) || m.manualHidden || m.doorKoT > 0)
       return { ok: false, msg: 'Marcus is unavailable for an explosive order.' };
     const type = cmd?.type;
     if (!['bomb', 'dynamite', 'mine'].includes(type))
@@ -17547,7 +17786,7 @@
   function useValeKungfuriior(s, kind, id) {
     const m = s.vale;
     if (s.over || s.won || s.dayEnded || !m || !['active', 'hiding'].includes(m.phase) ||
-        m.manualHidden || m.hp <= 0)
+        m.manualHidden || m.hp <= 0 || m.doorKoT > 0)
       return { ok: false, msg: 'Marcus must be active to use Kungfuriior.' };
     if (m.level < 3) return { ok: false, msg: 'Kungfuriior unlocks at Marcus Vale level 3.' };
     if (m.stamina < T.valeKungfuriiorStamina)
@@ -17575,6 +17814,7 @@
       knockOutAlien(s, actor, 'Alien knocked out by Kungfuriior.');
     }
     m.stamina -= T.valeKungfuriiorStamina;
+    leaveDoorCover(m);
     m.angryT = 1;
     emit(s, 'good', 'Marcus Vale used Kungfuriior.', { floor: target.floor, x: target.x });
     return { ok: true, msg: 'Marcus Vale used Kungfuriior.' };
@@ -17583,7 +17823,7 @@
   function useValeHide(s) {
     const m = s.vale;
     if (s.over || s.won || s.dayEnded || !m || !['active', 'hiding'].includes(m.phase) ||
-        m.manualHidden || m.hp <= 0)
+        m.manualHidden || m.hp <= 0 || m.doorKoT > 0)
       return { ok: false, msg: 'Marcus must be active to hide.' };
     if (m.level < 5) return { ok: false, msg: 'Hide unlocks at Marcus Vale level 5.' };
     if (s.valeAbilityCooldowns.hide > 0)
@@ -17665,6 +17905,7 @@
   function updateMarcusVale(s, dt) {
     const m = s.vale;
     if (!m) return;
+    if (m.blastRagT > 0) m.blastRagT = Math.max(0, m.blastRagT - dt);
     m.duckT = Math.max(0, m.duckT - dt);
     m.rollT = Math.max(0, m.rollT - dt);
     m.rocketT = Math.max(0, m.rocketT - dt);
@@ -17694,6 +17935,7 @@
       }
     }
     m.stairsOnly = true;
+    if (updateDoorCover(s, m, dt)) return;
     if (m.manualHidden) {
       m.phase = 'hiding';
       m.target = null;
@@ -17806,7 +18048,7 @@
       const target = s.incidents.find((inc) => inc.id === shot.target &&
         ['slimey', 'bastard'].includes(inc.type) && inc.hp > 0) ||
         s.invasion?.aliens.find((a) => a.id === shot.target && a.state === 'active' && a.hp > 0);
-      if (!target || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
+      if (!target || target.doorCover || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
           Math.abs(target.x - shot.x) > 8) continue;
       if (target.type === 'slimey') damageSlimey(s, target, valeDamage(s.valeXp, T.patrolDamage, 1), 'vale');
       else {
@@ -17824,6 +18066,7 @@
     updateValeShots(s, dt);
     for (const grenade of s.valeGrenades.slice()) {
       grenade.remaining -= dt;
+      if (grenade.remaining > 0 && grenade.remaining <= 2.4) rollDoorGrenade(s, grenade, grenade.fromX);
       if (grenade.remaining > 1e-7) continue;
       s.valeGrenades.splice(s.valeGrenades.indexOf(grenade), 1);
       alienExplosion(s, grenade.floor, grenade.x, 'grenade', null, undefined, 'Marcus Vale');
@@ -17849,10 +18092,16 @@
       if (grenade.remaining > 1e-7) continue;
       s.slimeyGrenades.splice(s.slimeyGrenades.indexOf(grenade), 1);
       emit(s, 'alienExplosion', null, { floor: grenade.floor, x: grenade.x, big: true });
+      const roomVictims = ejectDoorOccupants(s, grenade.floor, grenade.x, T.slimeyGrenadeRadius, true);
       const blast = { floor: grenade.floor };
-      for (const actor of slimeyTargets(s, blast)) {
+      for (const actor of slimeyTargets(s, blast).concat(roomVictims.filter((a) => !doorCombatAlly(s, a)))) {
         if (Math.abs(actor.x - grenade.x) > T.slimeyGrenadeRadius) continue;
         slimeyDamageActor(s, actor, grenade.damage ?? T.slimeyGrenadeDamage, true);
+        if (!actor.hp && s.invasion?.aliens.includes(actor)) {
+          killAlien(s, actor, 'was caught in a goo explosion', null, 'grenade');
+        } else if (!actor.hp && actor.type === 'bastard') {
+          killBastard(s, actor, 'was caught in a goo explosion');
+        }
         if (s.people.includes(actor) && actor.hp > 0 && actor.state !== 'injured') {
           delete actor.ratFleeT;
           delete actor.ratFleeX;
@@ -17860,6 +18109,7 @@
           actor.blastRagT = 0.6;
         }
       }
+      moveDoorBlastVictims(roomVictims, grenade.x);
     }
     for (const boss of s.incidents.filter((inc) => inc.type === 'slimey' && inc.hp > 0)) {
       boss.hurt = Math.max(0, (boss.hurt || 0) - dt);
@@ -17960,7 +18210,7 @@
       boss.laserT = 1 / rint(s, 1, 3);
       const hit = rnd(s) < T.slimeyLaserHitChance;
       boss.beam = { floor: boss.floor, ox: boss.x, x: target.x + (hit ? 0 : 16), t: 0.18 };
-      if (hit || target === s.vale) slimeyDamageActor(s, target, hit ? slimeyDamage(boss, T.slimeyLaserDamage) : 0);
+      if (hit || target === s.vale) slimeyDamageActor(s, target, hit ? slimeyDamage(boss, T.slimeyLaserDamage) : 0, false, true);
     }
     if (target && !boss.grenadeT && !s.slimeyGrenades.some((g) => g.bossId === boss.id || g.bossId === undefined)) {
       boss.grenadeT = 12;
@@ -18246,6 +18496,7 @@
   }
 
   function damageBastardOpponent(s, bastard, target, damage) {
+    if (target.doorCover) return;
     if (target.type === 'bastard' && s.incidents.includes(target)) {
       target.hp = Math.max(0, target.hp - damage);
       target.hurt = 0.35;
@@ -18265,7 +18516,7 @@
     } else if (s.responders.includes(target)) {
       target.hp = Math.max(0, (target.hp ?? 100) - damage);
       if (target.hp <= 0) Object.assign(target, { phase: 'knockedOut', knockoutT: T.danielKnockoutSeconds, hp: 100 });
-    } else if (target === s.vale) slimeyDamageActor(s, target, damage);
+    } else if (target === s.vale) slimeyDamageActor(s, target, damage, false, true);
     else if (s.crew.includes(target)) {
       target.hp = Math.max(0, target.hp - damage);
       target.hurt = Math.max(target.hurt || 0, 0.6);
@@ -18279,7 +18530,8 @@
     const def = bastardDef(bastard);
     if (def.grenades) state.grenadeT = Math.max(0, (state.grenadeT || 0) - dt);
     if (state.shotT > 1e-7) return;
-    const target = bastardTargets(s, bastard)[0];
+    const target = bastardTargets(s, bastard).find((actor) =>
+      !actor.doorCover || ['rocket', 'grenadier'].includes(state.weapon) || def.grenades && !state.grenadeT);
     if (!target) return;
     const weapon = C.BASTARD_WAVE[state.weapon];
     const impaired = isSoiled(bastard);
@@ -18293,6 +18545,7 @@
       state.grenadeT = C.BASTARD_WAVE.bossGrenadeSeconds;
       launchBastardShell(s, bastard, target, 'grenade', impaired);
     }
+    if (target.doorCover) return;
     if (Math.abs(target.x - bastard.x) > weapon.range) return;
     const hit = rnd(s) < weapon.hitChance * (impaired ? C.BASTARD_WAVE.toiletBlownAccuracyMultiplier : 1);
     if (state.weapon === 'shotgun') {
@@ -18341,6 +18594,7 @@
   function explodeBastardShell(s, shell) {
     const schedule = C.BASTARD_WAVE;
     emit(s, 'alienExplosion', null, { floor: shell.floor, x: shell.x, big: true });
+    const roomVictims = ejectDoorOccupants(s, shell.floor, shell.x, schedule.shellRadius);
     const victims = [
       ...slimeyTargets(s, { floor: shell.floor }),
       ...liveAliens(s).filter((a) => a.floor === shell.floor && a.state === 'active'),
@@ -18369,11 +18623,15 @@
         } else if (s.invasion?.patrol?.members.includes(actor)) actor.blastRagT = 0.6;
       }
     }
+    moveDoorBlastVictims(roomVictims, shell.x);
   }
 
   function updateBastardShells(s, dt) {
     for (const shell of (s.bastardWave.shells || []).slice()) {
       shell.remaining = Math.max(0, shell.remaining - dt);
+      if (shell.kind === 'grenade' && shell.remaining > 0 && shell.remaining <= shell.total - 0.6) {
+        rollDoorGrenade(s, shell, shell.ox);
+      }
       if (shell.remaining > 1e-7) continue;
       s.bastardWave.shells.splice(s.bastardWave.shells.indexOf(shell), 1);
       explodeBastardShell(s, shell);
@@ -18532,6 +18790,7 @@
   }
 
   function updateBastardMember(s, bastard, dt) {
+    if (updateDoorCover(s, bastard, dt)) return;
     const state = bastard.bastard;
     if (state.toiletBlown && !bastard.stains?.poo) {
       delete state.toiletBlown;
@@ -18791,6 +19050,16 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    for (const a of doorCombatActors(s)) {
+      if (a.doorKoT > 0) {
+        a.doorKoT = Math.max(0, a.doorKoT - dt);
+        if (!a.doorKoT) delete a.doorKoT;
+      }
+      if ((a.doorCover || a.coverOrder) && !doorCombatReady(s, a, !!a.coverOrder)) {
+        leaveDoorCover(a);
+        if (doorCombatAlly(s, a)) emit(s, 'alarm', 'Door cover interrupted.', { floor: a.floor, x: a.x });
+      }
+    }
     cleanupCanteenSeats(s);
     updateMultitasking(s);
     const before = new Map(s.crew.concat(s.people, s.invasion?.aliens || [], s.incidents.filter((inc) => STAINABLE_NPCS.includes(inc.type) || inc.sceneVictim))
@@ -19085,6 +19354,7 @@
         timer(s.vale.stairsT, T.stairsSecondsPerFloor) && timer(s.vale.rocketT, 3) && timer(s.vale.grenadeT, 15) &&
         Number.isFinite(s.vale.fireT) && timer(s.vale.angryT, 1) &&
         timer(s.vale.duckT, 0.4) && timer(s.vale.rollT, 0.6) &&
+        (s.vale.blastRagT === undefined || timer(s.vale.blastRagT, 0.6)) &&
         (s.vale.beam == null || object(s.vale.beam) &&
           Number.isInteger(s.vale.beam.floor) && s.vale.beam.floor >= C.MIN_FLOOR && s.vale.beam.floor < C.FLOORS &&
           Number.isFinite(s.vale.beam.x) && timer(s.vale.beam.t, 0.18) &&
@@ -19877,7 +20147,7 @@
         i.seenPeople.every((id) => Number.isInteger(id) && id > 0 && id < s.nextId) &&
         new Set(i.seenPeople).size === i.seenPeople.length)) &&
       (i.blastKoT === undefined || (i.type === 'cat' && Number.isFinite(i.blastKoT) && i.blastKoT > 0 && i.blastKoT <= 3)) &&
-      (i.blastRagT === undefined || (['cat', 'injury', ...DANIEL_SPECIAL_INCIDENTS].includes(i.type) && Number.isFinite(i.blastRagT) && i.blastRagT >= 0 && i.blastRagT <= 0.6)) &&
+      (i.blastRagT === undefined || (['cat', 'injury', 'bastard', ...DANIEL_SPECIAL_INCIDENTS].includes(i.type) && Number.isFinite(i.blastRagT) && i.blastRagT >= 0 && i.blastRagT <= 0.6)) &&
       (i.fireExposure === undefined || (['cat', ...FIRE_NPCS].includes(i.type) && Number.isFinite(i.fireExposure) && i.fireExposure >= 0 && i.fireExposure <= 5)) &&
       (i.type !== 'petcorpse' || (['dog', 'chicken', 'duck', 'goose', 'reindeer', 'cat'].includes(i.animal) &&
         (i.animal === 'cat' ? i.animalId === null : Number.isInteger(i.animalId) &&
@@ -20902,6 +21172,40 @@
       s.canteenSeatingVersion = 1;
       canteenDiners(s).forEach((actor) => requestCanteenSeat(s, actor));
     }
+    s.doorCombatTraining ??= { captain: false, slim: false, fat: false, vale: false };
+    const validCoverSpot = (spot) => object(spot) && Number.isInteger(spot.floor) &&
+      spot.floor >= 0 && spot.floor < C.FLOORS && Number.isFinite(spot.x) &&
+      (spot.kind === 'door' ? spot.floor > 0 && C.LEFT_DOORS.concat(C.RIGHT_DOORS).includes(spot.x) :
+        spot.kind === 'wc' && C.TOILETS.concat(C.EXTRA_TOILETS).some((wc) => wc.floor === spot.floor && wc.x === spot.x));
+    const doorActors = doorCombatActors(s);
+    const doorCharges = [...s.valeGrenades, ...s.valeExplosives, ...s.slimeyGrenades,
+      ...(s.invasion?.explosives || []), ...(s.bastardWave?.shells || [])];
+    if (!object(s.doorCombatTraining) ||
+        !['captain', 'slim', 'fat', 'vale'].every((key) => typeof s.doorCombatTraining[key] === 'boolean') ||
+        !doorActors.every((a) =>
+          (a.coverOrder === undefined || validCoverSpot(a.coverOrder) && a.doorCover === undefined) &&
+          (a.doorCover === undefined || validCoverSpot(a.doorCover) && a.hp > 0 &&
+            a.floor === a.doorCover.floor && a.x === a.doorCover.x &&
+            Number.isFinite(a.doorCover.t) && a.doorCover.t >= 0 && a.doorCover.t <= 12 &&
+            (a === s.vale ? a.phase === 'active' && !a.manualHidden :
+              a.type === 'bastard' ? a.bastard.phase === 'roam' : a.state === 'active')) &&
+          (a.doorFireT === undefined || Number.isFinite(a.doorFireT) && a.doorFireT >= 0 && a.doorFireT <= 1) &&
+          (a.doorKoT === undefined || Number.isFinite(a.doorKoT) && a.doorKoT > 0 && a.doorKoT <= 3 && !a.doorCover) &&
+          (!(a.coverOrder || a.doorCover) || !doorCombatAlly(s, a) ||
+            s.doorCombatTraining[a === s.vale ? 'vale' : a.rank])) ||
+        doorActors.some((a) => a.doorCover?.kind === 'door' && doorActors.some((b) =>
+          b !== a && b.doorCover?.kind === 'door' && b.floor === a.floor && b.doorCover.x === a.doorCover.x)) ||
+        C.TOILETS.concat(C.EXTRA_TOILETS).some((wc) =>
+          doorActors.some((a) => a.doorCover?.kind === 'wc' && a.floor === wc.floor) &&
+          toiletOccupancy(s, wc.floor) > C.WC.capacity) ||
+        !doorCharges.every((g) =>
+          (g.roomRolls === undefined || Array.isArray(g.roomRolls) && g.roomRolls.length <= 16 &&
+            new Set(g.roomRolls).size === g.roomRolls.length &&
+            g.roomRolls.every((id) => Number.isInteger(id) && id > 0 && id < s.nextId)) &&
+          (g.roomReturned === undefined || g.roomReturned === true && Array.isArray(g.roomRolls) && g.roomRolls.length > 0 &&
+            Number.isFinite(g.returnFromX) && g.returnFromX >= 0 && g.returnFromX < C.WORLD_W))) {
+      throw new Error('Invalid or incompatible save file');
+    }
     return s;
   }
 
@@ -20925,7 +21229,8 @@
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
-    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, doorCombatSpots, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, doorCombatSpots,
+    buyDoorCombat, orderDoorCover, exitDoorCover, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor,
     controlOccupiedElevator, removeElevatorRider, ejectElevatorRider: removeElevatorRider,
     fixEmergencyStop, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),
