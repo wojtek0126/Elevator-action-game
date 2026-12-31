@@ -82,3 +82,47 @@ test('game over does not award a completion bonus', () => {
   assert.equal(state.summary, null);
   assert.equal(state.money, config.TUNING.startMoney);
 });
+
+test('explicit Endless Night continuation preserves a won save and freezes only the shift clock', () => {
+  let state = sim.createState(1);
+  state.day = config.TUNING.lastDay;
+  state.stats.joyDay = 200;
+  finishShift(state);
+  const completed = sim.serialize(state);
+  const money = state.money;
+  assert.equal(sim.continueToEndlessNight(state).ok, true);
+  assert.equal(state.day, config.TUNING.lastDay + 1);
+  assert.equal(state.money, money);
+  assert.equal(sim.deserialize(completed).won, true);
+  assert.equal(sim.continueToEndlessNight(state).ok, false);
+  state = sim.deserialize(sim.serialize(state));
+  state.minutes = 1140 - 0.1;
+  state.valeAbilityCooldowns.hide = 10;
+  sim.advance(state, 0.05, { noPeople: true, noIncidents: true });
+  assert.equal(state.minutes, 1140);
+  assert.equal(state.endlessNight.phase, 'night');
+  state = sim.deserialize(sim.serialize(state));
+  sim.advance(state, 1, { noPeople: true, noIncidents: true });
+  assert.equal(state.minutes, 1140);
+  assert.ok(state.valeAbilityCooldowns.hide < 9);
+  assert.equal(state.won, false);
+  assert.equal(sim.deserialize(sim.serialize(state)).endlessNight.phase, 'night');
+});
+
+test('Endless Night save rejects malformed phase, timer and day combinations', () => {
+  const state = sim.createState(1);
+  state.day = config.TUNING.lastDay;
+  finishShift(state);
+  sim.continueToEndlessNight(state);
+  const save = sim.serialize(state);
+  for (const corrupt of [
+    (s) => { delete s.endlessNight; },
+    (s) => { s.endlessNight.phase = 'night'; },
+    (s) => { s.endlessNight.ghosts.remaining = -1; },
+    (s) => { s.endlessNight.ghosts.cursor = 1.5; },
+  ]) {
+    const invalid = JSON.parse(save);
+    corrupt(invalid);
+    assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  }
+});

@@ -641,6 +641,7 @@
 
   const ENDLESS_GHOST_INTERVAL = 10;
   const ENDLESS_GHOST_LIMIT = 8;
+  const ENDLESS_NIGHT_MINUTE = 19 * 60;
 
   function createEndlessGhostCycle() {
     return { remaining: ENDLESS_GHOST_INTERVAL, cursor: 0 };
@@ -672,15 +673,20 @@
     }
   }
 
+  function coffinPurgePrice(s) {
+    return s.endlessNight?.phase === 'night' ? 0 : T.coffinPurgePrice;
+  }
+
   function purgeCoffin(s, index) {
     if (s.over || s.won || s.dayEnded) return { ok: false, msg: 'Coffins can only be purged during an active shift.' };
     const casualty = Number.isInteger(index) && s.casualties[index];
     if (!casualty) return { ok: false, msg: 'Select a deceased person to purge their coffin.' };
     if (casualty.ghost === 'purged') return { ok: false, msg: 'This coffin is already purged.' };
-    if (s.money < T.coffinPurgePrice) return { ok: false, msg: 'Not enough money to purge this coffin.' };
+    const price = coffinPurgePrice(s);
+    if (s.money < price) return { ok: false, msg: 'Not enough money to purge this coffin.' };
     const unlinkedGhost = casualty.ghost === 'spawned' && casualty.ghostId === undefined;
-    s.money -= T.coffinPurgePrice;
-    s.stats.moneyDay -= T.coffinPurgePrice;
+    s.money -= price;
+    s.stats.moneyDay -= price;
     const ghost = s.incidents.find((inc) => inc.type === 'ghost' && inc.id === casualty.ghostId);
     if (ghost) resolveIncident(s, ghost, 'purged with its coffin');
     casualty.ghost = 'purged';
@@ -13752,6 +13758,16 @@
     else emit(s, 'info', '☀ Day ' + s.day + ' begins. Tenants: ' + population(s.day) + '. Haunt level ×' + risk(s).toFixed(2));
   }
 
+  function continueToEndlessNight(s) {
+    if (!s.won || s.over || s.day !== T.lastDay || !s.summary || s.endlessNight) {
+      return { ok: false, msg: 'A completed campaign is required.' };
+    }
+    s.won = false;
+    nextDay(s);
+    s.endlessNight = { phase: 'approach', ghosts: createEndlessGhostCycle() };
+    return { ok: true, msg: 'Endless Night begins.' };
+  }
+
   function spawnPeople(s, dt) {
     let ambient = s.people.reduce((count, p) => count + !p.staffId, 0);
     const limit = C.MAX_AMBIENT_PEOPLE - (s.day === 1 && !s.scorecarderSpawned ? 1 : 0);
@@ -19222,11 +19238,19 @@
     coolDown(s, dt);
     updateJoyConversion(s, dt);
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
-    s.minutes += dt * T.gameMinutesPerSecond;
+    if (s.endlessNight) {
+      s.minutes = Math.min(ENDLESS_NIGHT_MINUTE, s.minutes + dt * T.gameMinutesPerSecond);
+      if (s.minutes >= ENDLESS_NIGHT_MINUTE) s.endlessNight.phase = 'night';
+    } else {
+      s.minutes += dt * T.gameMinutesPerSecond;
+    }
     updateValeExplosives(s, dt);
     updateGhostAfflictions(s, dt);
     if (s.minutes >= T.shiftMinutes - 1e-7 && !waveBastards(s).length) fadeGhostsAtDawn(s);
-    if (!opts.noIncidents) updateGhostSpawns(s);
+    if (!opts.noIncidents) {
+      if (s.endlessNight?.phase === 'night') updateEndlessGhostCycle(s, s.endlessNight.ghosts, dt);
+      else updateGhostSpawns(s);
+    }
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
     updateInvasion(s, dt, opts);
@@ -21046,7 +21070,17 @@
         !['casual', 'normal', 'hard', 'hardcore'].includes(s.difficulty) ||
         !numbers(s, ['seed', 'day', 'minutes', 'money', 'joyTotal', 'shp', 'combo', 'superBar', 'superT', 'superBoostT', 'shpBurstT', 'restT', 'idleT', 'comboCoolT', 'nextId', 'blackout', 'spawnAcc']) ||
         s.superBoostT < 0 || s.superBoostT > 60 || s.shpBurstT < 0 || s.shpBurstT > 5 ||
-        !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay ||
+        !Number.isInteger(s.day) || s.day < 1 || s.day > T.lastDay + 1 ||
+        (s.endlessNight === undefined ? s.day > T.lastDay :
+          !object(s.endlessNight) || Object.keys(s.endlessNight).length !== 2 ||
+          s.day !== T.lastDay + 1 || s.won || s.dayEnded ||
+          !['approach', 'night'].includes(s.endlessNight.phase) ||
+          !object(s.endlessNight.ghosts) || Object.keys(s.endlessNight.ghosts).length !== 2 ||
+          !Number.isFinite(s.endlessNight.ghosts.remaining) || s.endlessNight.ghosts.remaining < 0 ||
+          s.endlessNight.ghosts.remaining > ENDLESS_GHOST_INTERVAL ||
+          !Number.isSafeInteger(s.endlessNight.ghosts.cursor) || s.endlessNight.ghosts.cursor < 0 ||
+          (s.endlessNight.phase === 'approach' ? s.minutes >= ENDLESS_NIGHT_MINUTE :
+            s.minutes !== ENDLESS_NIGHT_MINUTE)) ||
         (s.disruptorAttemptDay !== undefined && (!Number.isInteger(s.disruptorAttemptDay) || s.disruptorAttemptDay < 0 || s.disruptorAttemptDay > s.day)) ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
         !Array.isArray(s.showers) || s.showers.length > C.SHOWER.floors.length ||
@@ -21350,13 +21384,13 @@
     ACHIEVEMENTS, porkShaftFloor, incidentName, bastardMaxHp,
     bastardLook: (inc) => bastardDef(inc).look,
     useJoyConversion,
-    createState, step, advance, nextDay, serialize, deserialize, setDifficulty,
+    createState, step, advance, nextDay, continueToEndlessNight, serialize, deserialize, setDifficulty,
     createEndlessGhostCycle, updateEndlessGhostCycle,
     commandCrew: (s, id, floor, x, intent) => {
       const ok = commandCrew(s, id, floor, x, intent);
       if (ok) s.crew.find((c) => c.id === id).goalQueue = [];
       return ok;
-    }, purgeCoffin, purgeSlimeyGhost, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
+    }, coffinPurgePrice, purgeCoffin, purgeSlimeyGhost, moveCrewTo, patrolCommand, patrolNpcTarget, dragPatrolMember, bodySnatchTargets, startBodySnatch, trainPatrolSelfPreservation, crewActions, crewContextActions, incidentAssignments, dispatchIncident, performAction, canHelp, crewAidHelpers, dispatchCrewAid, setOutOfService, summon, hire, buyModel, buyUpgrade, useInspiration, buyItem, releaseDispenser, callService, callVendingService, callStarPatrol, callAlienPolice: (s) => callAlienPolice(s) || { ok: false, msg: 'Police are already dealing with the aliens.' }, callCleaningCrew,
     callElevatorService, callElevatorServiceCrew,
     reinforceElevator, reinforcementPrice, crewMax, crewLevelCap, crewBonusXpRequired, securityPower, hireAvailability, maxCrewPerRole, dispatchElevatorTechnician, dispatchElevatorJanitor,
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,

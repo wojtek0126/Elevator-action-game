@@ -56,13 +56,16 @@ stationary. White-outline correction needs native Windows verification.
 and explosive ragdolls. The game still ends after shift 36. Do not advertise
 pending features as shipped.
 
-Endless Night work in progress on `copilot/endless-night-work`: the isolated
-grave ghost cycle uses a ten-second simulation interval and a cap of eight
-concurrent ghosts. It does not consume normal ghost credits, never respawns a
-living linked ghost, and conservatively waits to respawn a legacy unlinked
-grave while any unlinked ghost remains. This cycle is not yet connected to the
-game loop or save validation. The shift transition, finale and deployment
-remain pending; do not merge or deploy this partial implementation.
+Endless Night work in progress on `copilot/endless-night-work`: an internal
+explicit continuation of a completed shift-36 save starts shift 37. The clock
+freezes at 01:00 while simulation continues; save validation tracks the phase
+and ghost-cycle timer. During the frozen night coffin purges are free, and
+unpurged graves spawn at ten-second intervals with a cap of eight concurrent
+ghosts. This does not consume normal ghost credits or duplicate a living linked
+ghost; a legacy unlinked grave waits while any unlinked ghost remains. The
+continuation is intentionally not exposed in the UI: boss, finale, victory
+gating, celebration and credits remain pending. Do not merge or deploy this
+partial implementation.
 
 This web revision implements
 Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,

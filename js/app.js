@@ -1980,9 +1980,9 @@
         '<br>' + (ghost ? '<button type="button" class="small-button" data-focus-ghost="' + ghost.id + '">' +
           escapeHtml(locale.t('FOCUS GHOST')) + '</button> ' : '') +
         '<button type="button" class="small-button" data-purge-coffin="' + (state.casualties.length - 1 - reversedIndex) + '"' +
-        (entry.ghost === 'purged' || state.money < C.TUNING.coffinPurgePrice || state.over || state.won || state.dayEnded ? ' disabled' : '') +
+        (entry.ghost === 'purged' || state.money < sim.coffinPurgePrice(state) || state.over || state.won || state.dayEnded ? ' disabled' : '') +
         '>' + escapeHtml(locale.t(entry.ghost === 'purged' ? 'Purged' : 'Purge Coffin')) +
-        (entry.ghost === 'purged' ? '' : ' · ' + money(C.TUNING.coffinPurgePrice)) + '</button></p>';
+        (entry.ghost === 'purged' ? '' : ' · ' + money(sim.coffinPurgePrice(state))) + '</button></p>';
     }).join('') :
       escapeHtml(locale.t('No casualties'));
     if ($('casualties-list').innerHTML !== casualtiesHtml) $('casualties-list').innerHTML = casualtiesHtml;

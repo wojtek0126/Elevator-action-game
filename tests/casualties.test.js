@@ -270,3 +270,28 @@ test('Endless Night cycle limits concurrent ghosts and preserves a JSON-round-tr
   assert.equal(s.casualties[0].ghost, 'spawned');
   assert.throws(() => sim.updateEndlessGhostCycle(s, { remaining: -1, cursor: 0 }, 1));
 });
+
+test('Endless Night freezes time while graves respawn and can be purged with no cash', () => {
+  let s = sim.createState(44);
+  killCrew(s);
+  s.day = config.TUNING.lastDay;
+  s.minutes = config.TUNING.shiftMinutes - 0.01;
+  sim.advance(s, 0.05, quiet);
+  assert.equal(sim.continueToEndlessNight(s).ok, true);
+  s.money = 0;
+  assert.equal(sim.purgeCoffin(s, 0).ok, false);
+  s.minutes = 1140 - 0.1;
+  sim.advance(s, 0.05, { noPeople: true });
+  s = sim.deserialize(sim.serialize(s));
+  sim.advance(s, 10.1, { noPeople: true });
+  assert.equal(s.minutes, 1140);
+  assert.ok(s.incidents.some((inc) => inc.id === s.casualties[0].ghostId));
+  assert.equal(sim.coffinPurgePrice(s), 0);
+  s.money = 0;
+  assert.equal(sim.purgeCoffin(s, 0).ok, true);
+  assert.equal(s.money, 0);
+  assert.equal(s.casualties[0].ghost, 'purged');
+  sim.advance(s, 20, { noPeople: true });
+  assert.ok(!s.incidents.some((inc) => inc.id === s.casualties[0].ghostId));
+  assert.doesNotThrow(() => sim.deserialize(sim.serialize(s)));
+});
