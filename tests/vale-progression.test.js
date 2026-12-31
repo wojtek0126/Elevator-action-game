@@ -153,6 +153,54 @@ test('Marcus pursues an ordered target across a save and releases a lost target'
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(loaded)));
 });
 
+test('Marcus holds a manual destination across saves until another order replaces it', () => {
+  const { s, boss } = setup();
+  assert.equal(sim.orderValeMove(s, boss.floor, 280).ok, true);
+  let loaded = sim.deserialize(sim.serialize(s));
+  sim.advance(loaded, 10, quiet);
+  assert.ok(Math.abs(loaded.vale.x - 280) < 2);
+  assert.equal(loaded.vale.floor, boss.floor);
+  assert.equal(loaded.vale.target, null);
+  loaded = sim.deserialize(sim.serialize(loaded));
+  assert.equal(sim.orderValeAttack(loaded, 'incident', boss.id).ok, true);
+  assert.equal(loaded.vale.moveOrder, undefined);
+  assert.equal(sim.orderValeMove(loaded, -100, 10).ok, false);
+  assert.equal(loaded.vale.attackOrder.id, boss.id);
+});
+
+test('Marcus follows a manual move between floors and holds the destination', () => {
+  const { s, boss } = setup();
+  s.incidents.splice(s.incidents.indexOf(boss), 1);
+  s.vale.bossVisit = false;
+  assert.equal(sim.orderValeMove(s, 5, 280).ok, true);
+  sim.advance(s, 2, quiet);
+  const loaded = sim.deserialize(sim.serialize(s));
+  sim.advance(loaded, 30, quiet);
+  assert.equal(loaded.vale.floor, 5);
+  assert.ok(Math.abs(loaded.vale.x - 280) < 2);
+  assert.ok(loaded.vale.moveOrder);
+});
+
+test('Marcus attacks hostile humans but cannot target innocent visitors', () => {
+  const { s, boss } = setup();
+  const robber = sim.addIncident(s, 'robber', boss.floor, boss.x + 10);
+  const visitor = sim.addIncident(s, 'santa', boss.floor, boss.x + 20);
+  assert.equal(sim.orderValeAttack(s, 'incident', visitor.id).ok, false);
+  assert.equal(sim.orderValeAttack(s, 'incident', robber.id).ok, true);
+  let loaded = sim.deserialize(sim.serialize(s));
+  loaded.vale.fireT = 100;
+  loaded.valeShots.push({ floor: robber.floor, x: robber.x, ox: boss.x,
+    remaining: 0.01, yOff: 7, target: robber.id, hit: true });
+  sim.step(loaded, 0.05, quiet);
+  assert.ok(loaded.incidents.find((inc) => inc.id === robber.id).hp < 50);
+  loaded = sim.deserialize(sim.serialize(loaded));
+  loaded.vale.rockets.push({ floor: robber.floor, x: robber.x, fromX: boss.x,
+    target: robber.id, remaining: 0.01 });
+  sim.step(loaded, 0.05, quiet);
+  assert.equal(loaded.incidents.some((inc) => inc.id === robber.id), false);
+  assert.ok(loaded.incidents.some((inc) => inc.id === visitor.id));
+});
+
 test('Kungfuriior knocks out ghosts temporarily and does not award kill XP', () => {
   const s = sim.createState(866);
   s.day = 7;

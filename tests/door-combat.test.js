@@ -48,6 +48,20 @@ test('Door Combat is individual, costs exactly $1000 and survives old and curren
   assert.deepEqual(reload(legacy).doorCombatTraining, { captain: false, slim: false, fat: false, vale: false });
 });
 
+test('automatic cover chooses the nearest available room and reserves it for the traveller', () => {
+  const { s, p } = setup();
+  const [first, second] = p.members;
+  Object.assign(first, { floor: 4, x: 80 });
+  Object.assign(second, { floor: 4, x: 80 });
+  assert.equal(sim.buyDoorCombat(s, first.id).ok, true);
+  assert.equal(sim.buyDoorCombat(s, second.id).ok, true);
+  assert.equal(sim.orderNearestDoorCover(s, first.id).ok, true);
+  assert.equal(first.coverOrder.x, 78);
+  assert.equal(sim.orderNearestDoorCover(s, second.id).ok, true);
+  assert.notDeepEqual(second.coverOrder, first.coverOrder);
+  assert.doesNotThrow(() => reload(s));
+});
+
 test('cover travel saves, loses blocked destinations safely, and a new move leaves cover', () => {
   const { s, m } = setup();
   assert.equal(sim.buyDoorCombat(s, m.id).ok, true);

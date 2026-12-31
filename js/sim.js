@@ -1898,7 +1898,8 @@
               Math.abs(item.x - x) <= (item.kind === 'tree' ? 11 : 9)) ||
             fires.some((fire) => Math.abs(fire.x - x) <= fireRadius(fire))) continue;
         if (!doorCombatActors(s).some((a) => a.id !== actorId &&
-            a.doorCover?.kind === 'door' && a.floor === floor && a.doorCover.x === x)) {
+            [a.doorCover, a.coverOrder].some((spot) =>
+              spot?.kind === 'door' && spot.floor === floor && spot.x === x))) {
           spots.push({ kind: 'door', floor, x });
         }
       }
@@ -1906,8 +1907,10 @@
     for (const toilet of toilets) {
       const actor = doorCombatActors(s).find((a) => a.id === actorId);
       const occupiedBySelf = actor?.doorCover?.kind === 'wc' && actor.floor === floor ? 1 : 0;
+      const incoming = doorCombatActors(s).filter((a) => a.id !== actorId &&
+        a.coverOrder?.kind === 'wc' && a.coverOrder.floor === floor).length;
       if (toiletUsable(s, toilet) && !bossOwnsToilet(s, floor) &&
-          toiletOccupancy(s, floor) - occupiedBySelf < C.WC.capacity) {
+          toiletOccupancy(s, floor) - occupiedBySelf + incoming < C.WC.capacity) {
         spots.push({ kind: 'wc', floor, x: toilet.x });
       }
     }
@@ -1974,6 +1977,8 @@
     if (a === s.vale) {
       delete a.weaponOrder;
       delete a.attackOrder;
+      delete a.hideOrder;
+      delete a.moveOrder;
       a.phase = 'active';
     } else {
       releasePatrolCarrier(s, id);
@@ -1982,6 +1987,15 @@
     }
     a.coverOrder = { ...target };
     return { ok: true, msg: 'Taking door cover. Handguns only.' };
+  }
+
+  function orderNearestDoorCover(s, id) {
+    const actor = doorCombatActors(s).find((candidate) => candidate.id === id && doorCombatAlly(s, candidate));
+    if (!actor) return { ok: false, msg: 'Select an available Patrol member or Marcus.' };
+    const spots = doorCombatSpots(s, actor.floor, id)
+      .sort((a, b) => Math.abs(a.x - actor.x) - Math.abs(b.x - actor.x));
+    if (!spots.length) return { ok: false, msg: 'No available cover on this floor.' };
+    return orderDoorCover(s, id, spots[0]);
   }
 
   function exitDoorCover(s, id) {
@@ -2044,7 +2058,9 @@
       enemy.hp > 0 && enemy.mode !== 'landing' && enemy.bastard?.phase !== 'rappel'),
     ...(a.order?.type === 'npcShoot' ? s.incidents.filter((enemy) =>
       enemy.id === requested && Object.hasOwn(SHOOTABLE_NPC_HP, enemy.type) &&
-      !['bastard', 'slimey'].includes(enemy.type) && patrolNpcTarget(s, 'incident', enemy.id)) : [])] :
+      !['bastard', 'slimey'].includes(enemy.type) && patrolNpcTarget(s, 'incident', enemy.id)) : []),
+    ...(a === s.vale && a.attackOrder ? s.incidents.filter((enemy) =>
+      enemy.id === requested && valeHostileHuman(s, enemy)) : [])] :
       slimeyTargets(s, { floor: a.floor });
     if (ally && requested !== undefined && !enemies.some((enemy) => enemy.id === requested)) {
       delete a.attackOrder;
@@ -2068,6 +2084,7 @@
     if (!hit) return true;
     if (!ally) slimeyDamageActor(s, target, 7, false, true);
     else if (target.type === 'slimey') damageSlimey(s, target, T.patrolDamage, a === s.vale ? 'vale' : 'patrol');
+    else if (a === s.vale && valeHostileHuman(s, target)) damageValeHuman(s, target, valeDamage(s.valeXp, T.patrolDamage, 1));
     else {
       target.hp = Math.max(0, target.hp - (a === s.vale ? valeDamage(s.valeXp, T.patrolDamage, 1) : T.patrolDamage));
       if (!target.hp) {
@@ -9947,6 +9964,11 @@
     if (c.goal?.intent?.type === 'bodySnatch' && (intent?.type !== 'bodySnatch' ||
         intent.id !== c.goal.intent.id || intent.kind !== c.goal.intent.kind)) releasePatrolCarrier(s, c.id);
     if (c.goal?.intent?.type === 'dragPatrol' && (intent?.type !== 'dragPatrol' || intent.id !== c.goal.intent.id)) releasePatrolCarrier(s, c.id);
+    if (c.goal?.intent?.type === 'finishVoss' &&
+        (intent?.type !== 'finishVoss' || intent.id !== c.goal.intent.id || intent.method !== 'shaft')) {
+      const boss = s.incidents.find((inc) => inc.id === c.goal.intent.id && inc.vossCarrier === c.id);
+      if (boss) delete boss.vossCarrier;
+    }
     if (!recoveryOrder && c.autoRecovery) {
       delete c.autoRecovery;
       emit(s, 'info', c.name + "'s automatic recovery was interrupted by a new order.");
@@ -10210,9 +10232,35 @@
     if (g?.intent?.type === 'finishVoss') {
       const target = downedBoss(s, g.intent.id);
       const { method } = g.intent;
+      if (!target || target.vossShaft || target.vossCarrier && target.vossCarrier !== c.id ||
+          method !== 'shaft' && !c[method === 'poo' ? 'dumpAPoo' : 'dumpAPee']) {
+        clearCrewGoal(c);
+        emit(s, 'alarm', 'The downed Voss is no longer available.');
+        return;
+      }
+      if (method === 'shaft') {
+        const shaft = doorX(C.ELEVATORS.findIndex((e) => e.service));
+        if (target.vossCarrier === c.id) {
+          delete target.vossCarrier;
+          target.x = shaft;
+          target.vossShaft = { from: c.floor, t: 0, dropper: c.id };
+          clearCrewGoal(c);
+          emit(s, 'alarm', c.name + ' throws ' + target.bastard.name + ' down the service shaft!',
+            { floor: c.floor, x: shaft });
+        } else if (target.floor === c.floor && Math.abs(target.x - c.x) <= 2 && c.floor > C.MIN_FLOOR) {
+          target.vossCarrier = c.id;
+          if (!commandCrew(s, c.id, c.floor, shaft, g.intent)) {
+            delete target.vossCarrier;
+            clearCrewGoal(c);
+          }
+        } else {
+          clearCrewGoal(c);
+          emit(s, 'alarm', 'The downed Voss is no longer available.');
+        }
+        return;
+      }
       clearCrewGoal(c);
-      if (!target || method !== 'shaft' && !c[method === 'poo' ? 'dumpAPoo' : 'dumpAPee']) return;
-      if (method !== 'shaft') c.dumpSitT = 1.5;
+      c.dumpSitT = 1.5;
       killBastard(s, target, {
         shaft: 'Thrown down the service shaft by ' + c.name,
         poo: 'Finished with a dump by ' + c.name,
@@ -11313,9 +11361,9 @@
         intent: { type: 'breakShower' }, useful: true });
     }
     waveBastards(s).filter((boss) => boss.floor === floor && Math.abs(boss.x - x) < 40 &&
-      boss.bastard.downT > 0).forEach((boss) => {
+      boss.bastard.downT > 0 && !boss.vossCarrier && !boss.vossShaft).forEach((boss) => {
       for (const [method, icon, label, able] of [
-        ['shaft', '⬇️', 'Throw down the shaft', true],
+        ['shaft', '⬇️', 'Throw ' + boss.bastard.name + ' down the shaft', floor > C.MIN_FLOOR],
         ['poo', '💩', 'Dump a poo on him', c.dumpAPoo],
         ['pee', '💧', 'Dump a pee on him', c.dumpAPee]]) {
         if (able) out.push({ icon, label, floor, x: boss.x,
@@ -11611,7 +11659,11 @@
     }
     if (action.intent?.type === 'finishVoss') {
       const boss = downedBoss(s, action.intent.id);
-      if (s.over || s.won || s.dayEnded || !boss) return false;
+      if (s.over || s.won || s.dayEnded || !boss || boss.vossCarrier || boss.vossShaft ||
+          action.intent.method === 'shaft' && boss.floor <= C.MIN_FLOOR) {
+        emit(s, 'alarm', 'The downed Voss is no longer available.');
+        return false;
+      }
       releaseCrewService(s, c, c.task);
       return commandCrew(s, c.id, boss.floor, boss.x, action.intent);
     }
@@ -15711,7 +15763,7 @@
     }
   }
 
-  function killShootableNpc(s, target) {
+  function killShootableNpc(s, target, source = 'patrol') {
     if (target.type === 'slimey') { defeatSlimey(s, target); return; }
     if (target.type === 'bastard') { killBastard(s, target, 'was shot'); return; }
     if (target.type === 'grinch') dropGrinchPresents(s, target);
@@ -15722,7 +15774,8 @@
     retargetAttachedDynamite(s, target, corpse);
     unlockAchievement(s, 'incident:corpse');
     shitHappens(s, C.INCIDENTS.corpse.shp, 'corpse uncollected');
-    emit(s, 'alarm', target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
+    emit(s, 'alarm', source === 'vale' ? 'Marcus Vale shot ' + victim + '. Call the coroner!' :
+      target.type === 'porkhead' ? 'Star Patrol shot Porkhead. Call the coroner!' :
       BULLY_PAIR.includes(target.type) ? 'Star Patrol shot ' + victim + '. Call the coroner!' :
         'Star Patrol shot a holiday visitor. Call the coroner!', { floor, x });
   }
@@ -17619,6 +17672,7 @@
       delete s.vale.hideOrder;
       delete s.vale.attackOrder;
       delete s.vale.weaponOrder;
+      delete s.vale.moveOrder;
     }
     emit(s, 'good', remaining ? 'One Slimey is defeated; the others remain!' :
       'Slimey is defeated! Marcus Vale can now be called once per shift.', { floor: boss.floor, x: boss.x });
@@ -17667,6 +17721,7 @@
       delete actor.hideOrder;
       delete actor.attackOrder;
       delete actor.weaponOrder;
+      delete actor.moveOrder;
       emit(s, 'alarm', 'Marcus Vale is wounded and retreating to the lobby.', { floor: actor.floor, x: actor.x });
     }
   }
@@ -17754,10 +17809,25 @@
     return { ok: true, msg: 'Marcus changed weapons.' };
   }
 
+  const VALE_HOSTILE_HUMANS = ['intruder', 'robber', 'disruptor', 'scumbag', 'marauder', 'daniel'];
+
+  function valeHostileHuman(s, inc) {
+    return !!inc && VALE_HOSTILE_HUMANS.includes(inc.type) &&
+      (inc.type === 'daniel' ? !inc.hidden && !inc.detained && !inc.escortedBy &&
+        !inc.terror && !inc.frozenBy && !(inc.knockoutT > 0) && !policeHolding(s, inc) :
+        !!patrolNpcTarget(s, 'incident', inc.id)) && inc.lift?.phase !== 'riding' &&
+      inc.mode !== 'stairs';
+  }
+
+  function damageValeHuman(s, target, damage) {
+    target.hp = Math.max(0, (target.hp ?? 50) - damage);
+    if (!target.hp) killShootableNpc(s, target, 'vale');
+  }
+
   function valeAttackTargets(s) {
     const incidents = s.incidents.filter((inc) => inc.hp > 0 &&
       (inc.type === 'slimey' && inc.mode !== 'landing' ||
-        inc.type === 'bastard' && inc.bastard.phase !== 'rappel'))
+        inc.type === 'bastard' && inc.bastard.phase !== 'rappel') || valeHostileHuman(s, inc))
       .map((inc) => ({ kind: 'incident', id: inc.id, name: incidentName(inc), floor: inc.floor, x: inc.x }));
     const aliens = liveAliens(s).filter((a) => !['peselosaurus', 'grumpol'].includes(a.type) &&
       a.state === 'active' && !a.lift && !a.hostage && !a.heldBy && !a.fallen)
@@ -17772,11 +17842,31 @@
       return { ok: false, msg: 'Marcus is unavailable for an attack order.' };
     if (!valeAttackTargets(s).some((target) => target.kind === kind && target.id === id))
       return { ok: false, msg: 'That Marcus attack target is no longer available.' };
+    leaveDoorCover(m);
     delete m.hideOrder;
     delete m.weaponOrder;
+    delete m.moveOrder;
     m.attackOrder = { kind, id };
     m.phase = 'active';
     return { ok: true, msg: 'Marcus is pursuing the selected target.' };
+  }
+
+  function orderValeMove(s, floor, x) {
+    const m = s.vale;
+    if (s.over || s.won || s.dayEnded || !m || m.hp <= 0 ||
+        !['active', 'hiding'].includes(m.phase) || m.manualHidden || m.doorKoT > 0)
+      return { ok: false, msg: 'Marcus is unavailable for a move order.' };
+    if (!Number.isInteger(floor) || floor < C.MIN_FLOOR || floor >= C.FLOORS ||
+        !Number.isFinite(x) || x < 0 || x >= C.WORLD_W)
+      return { ok: false, msg: 'Choose a valid Marcus destination.' };
+    leaveDoorCover(m);
+    delete m.hideOrder;
+    delete m.attackOrder;
+    delete m.weaponOrder;
+    m.moveOrder = { floor, x };
+    m.phase = 'active';
+    m.target = null;
+    return { ok: true, msg: 'Marcus is moving to the selected destination.' };
   }
 
   function valeExplosiveTargets(s) {
@@ -17825,6 +17915,7 @@
     }
     delete m.hideOrder;
     delete m.attackOrder;
+    delete m.moveOrder;
     m.weaponOrder = order;
     m.phase = 'active';
     return { ok: true, msg: 'Marcus is moving to deploy the explosive.' };
@@ -17904,6 +17995,7 @@
     m.phase = 'active';
     delete m.attackOrder;
     delete m.weaponOrder;
+    delete m.moveOrder;
     m.hideOrder = { floor: Math.max(1, m.floor), x };
     s.valeAbilityCooldowns.hide = T.valeHideCooldownSeconds;
     return { ok: true, msg: 'Marcus is moving to cover.' };
@@ -17988,10 +18080,12 @@
       emit(s, 'alienExplosion', null, { floor: rocket.floor, x: rocket.x, big: true });
       const boss = s.incidents.find((inc) => inc.id === rocket.target && inc.type === 'slimey' && inc.hp > 0);
       const bastard = s.incidents.find((inc) => inc.id === rocket.target && inc.type === 'bastard' && inc.hp > 0);
+      const human = s.incidents.find((inc) => inc.id === rocket.target && valeHostileHuman(s, inc));
       const alien = s.invasion?.aliens.find((a) => a.id === rocket.target && a.state === 'active');
-      const target = boss?.id === rocket.target ? boss : bastard || alien;
+      const target = boss?.id === rocket.target ? boss : bastard || human || alien;
       if (target && target.floor === rocket.floor && Math.abs(target.x - rocket.x) <= 16) {
         if (target === boss) damageSlimey(s, target, valeDamage(s.valeXp, 100, 5), 'vale');
+        else if (target === human) damageValeHuman(s, target, valeDamage(s.valeXp, 100, 5));
         else if (target.type === 'bastard') {
           target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, 100, 5));
           target.hurt = 0.35;
@@ -18024,6 +18118,12 @@
     }
     if (m.phase === 'leaving') {
       if (actorMove(s, m, 0, 10, dt, T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55)) s.vale = null;
+      return;
+    }
+    if (m.moveOrder) {
+      if (!actorRiding(s, m, dt))
+        actorMove(s, m, m.moveOrder.floor, m.moveOrder.x, dt,
+          T.walkSpeed * 1.8, T.stairsSecondsPerFloor * 0.55);
       return;
     }
     if (m.weaponOrder) {
@@ -18115,11 +18215,12 @@
       s.valeShots.splice(s.valeShots.indexOf(shot), 1);
       if (!shot.hit) continue;
       const target = s.incidents.find((inc) => inc.id === shot.target &&
-        ['slimey', 'bastard'].includes(inc.type) && inc.hp > 0) ||
+        (['slimey', 'bastard'].includes(inc.type) && inc.hp > 0 || valeHostileHuman(s, inc))) ||
         s.invasion?.aliens.find((a) => a.id === shot.target && a.state === 'active' && a.hp > 0);
       if (!target || target.doorCover || target.floor !== shot.floor || target.lift?.phase === 'riding' ||
           Math.abs(target.x - shot.x) > 8) continue;
       if (target.type === 'slimey') damageSlimey(s, target, valeDamage(s.valeXp, T.patrolDamage, 1), 'vale');
+      else if (valeHostileHuman(s, target)) damageValeHuman(s, target, valeDamage(s.valeXp, T.patrolDamage, 1));
       else {
         target.hp = Math.max(0, target.hp - valeDamage(s.valeXp, T.patrolDamage, 1));
         target.hurt = 0.35;
@@ -19171,9 +19272,36 @@
     for (const bastard of waveBastards(s)) {
       if (!s.incidents.includes(bastard)) continue;
       const state = bastard.bastard;
+      if (bastard.vossShaft) {
+        const fall = bastard.vossShaft;
+        fall.t = Math.min(4, fall.t + dt);
+        bastard.floor = Math.round(fall.from + (C.MIN_FLOOR - fall.from) * fall.t / 4);
+        if (fall.t >= 4) {
+          const dropper = s.crew.find((c) => c.id === fall.dropper);
+          shaftImpactBlood(s, bastard.x);
+          killBastard(s, bastard, 'Thrown down the service shaft by ' + (dropper?.name || 'staff'), true);
+        }
+        continue;
+      }
+      if (bastard.vossCarrier) {
+        const carrier = s.crew.find((c) => c.id === bastard.vossCarrier);
+        if (carrier && carrier.hp > 0 && !carrier.exhausted &&
+            !['dead', 'down', 'hospital', 'sleeping', 'hidden'].includes(carrier.state) &&
+            carrier.goal?.intent?.type === 'finishVoss' &&
+            carrier.goal.intent.id === bastard.id && carrier.goal.intent.method === 'shaft') {
+          bastard.floor = carrier.floor;
+          bastard.x = clamp(carrier.x - (carrier.face || 1) * 7, 0, C.WORLD_W - 1);
+        } else delete bastard.vossCarrier;
+      }
       if (state.downT > 0) {
         state.downT = Math.max(0, state.downT - dt);
         if (state.downT <= 1e-7) {
+          const carrier = s.crew.find((c) => c.id === bastard.vossCarrier);
+          if (carrier?.goal?.intent?.type === 'finishVoss' && carrier.goal.intent.id === bastard.id) {
+            clearCrewGoal(carrier);
+            emit(s, 'alarm', 'The downed Voss is no longer available.');
+          }
+          delete bastard.vossCarrier;
           delete state.downT;
           bastard.hp = 1;
           emit(s, 'alarm', state.name + ' gets back up!', { floor: bastard.floor, x: bastard.x });
@@ -19489,6 +19617,10 @@
           ['incident', 'alien'].includes(s.vale.attackOrder.kind) &&
           Number.isInteger(s.vale.attackOrder.id) && s.vale.attackOrder.id > 0 &&
           s.vale.attackOrder.id < s.nextId && !s.vale.manualHidden && s.vale.phase === 'active') &&
+        (s.vale.moveOrder === undefined || object(s.vale.moveOrder) && validPoint(s.vale.moveOrder) &&
+          s.vale.phase === 'active' && !s.vale.manualHidden && s.vale.hideOrder === undefined &&
+          s.vale.attackOrder === undefined && s.vale.weaponOrder === undefined &&
+          s.vale.coverOrder === undefined && s.vale.doorCover === undefined) &&
         (s.vale.weaponOrder === undefined || object(s.vale.weaponOrder) &&
           ['bomb', 'dynamite', 'mine'].includes(s.vale.weaponOrder.type) &&
           s.vale.phase === 'active' && !s.vale.manualHidden &&
@@ -20275,6 +20407,16 @@
         (i.hp > 0 || i.hp === 0 && (i.burnInjury !== undefined || i.bastard?.downT > 0)) &&
         i.hp <= (i.type === 'slimey' ? slimeyMaxHp(i) : i.type === 'bastard' ? Infinity : SHOOTABLE_NPC_HP[i.type])) &&
       (i.type !== 'bastard' || validBastard(i)) &&
+      (i.vossCarrier === undefined || i.type === 'bastard' && i.bastard.downT > 0 &&
+        !i.vossShaft && Number.isInteger(i.vossCarrier) && s.crew.some((c) => c.id === i.vossCarrier &&
+          c.goal?.intent?.type === 'finishVoss' && c.goal.intent.id === i.id && c.goal.intent.method === 'shaft')) &&
+      (i.vossShaft === undefined || i.type === 'bastard' && i.bastard.downT > 0 && !i.vossCarrier &&
+        object(i.vossShaft) && Number.isInteger(i.vossShaft.from) && i.vossShaft.from > C.MIN_FLOOR &&
+        i.vossShaft.from < C.FLOORS && Number.isFinite(i.vossShaft.t) && i.vossShaft.t >= 0 &&
+        i.vossShaft.t < 4 && Number.isInteger(i.vossShaft.dropper) &&
+        s.crew.some((c) => c.id === i.vossShaft.dropper) &&
+        i.floor === Math.round(i.vossShaft.from + (C.MIN_FLOOR - i.vossShaft.from) * i.vossShaft.t / 4) &&
+        i.x === doorX(C.ELEVATORS.findIndex((e) => e.service))) &&
       (i.valeKnockoutT === undefined || i.type === 'slimey' &&
         validEncounterTimer(i.valeKnockoutT, T.valeKungfuriiorSeconds) && i.valeKnockoutT > 0) &&
       (i.patrolFlee === undefined || (DANIEL_SPECIAL_INCIDENTS.includes(i.type) && object(i.patrolFlee) &&
@@ -21377,7 +21519,7 @@
 
   KOE.sim = {
     callMarcusVale, throwValeGrenade, returnSlimeyGrenade, slimeyMaxHp,
-    valeLevel, valeMaxStat, selectValeWeapon, valeAttackTargets, orderValeAttack,
+    valeLevel, valeMaxStat, selectValeWeapon, valeAttackTargets, orderValeAttack, orderValeMove,
     valeExplosiveTargets, orderValeExplosive, patrolWeapons: PATROL_WEAPONS,
     valeKnockoutTargets, useValeKungfuriior, useValeHide,
     orderValeOut, useValeRevival,
@@ -21397,7 +21539,7 @@
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
     sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, doorCombatSpots,
-    buyDoorCombat, orderDoorCover, exitDoorCover, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
+    buyDoorCombat, orderDoorCover, orderNearestDoorCover, exitDoorCover, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor,
     controlOccupiedElevator, removeElevatorRider, ejectElevatorRider: removeElevatorRider,
     fixEmergencyStop, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),

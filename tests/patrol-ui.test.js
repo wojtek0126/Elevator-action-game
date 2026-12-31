@@ -1255,6 +1255,45 @@ async function exerciseActorSwitching() {
   renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
     clientX: valeRect.left + valePoint.x, clientY: valeRect.top + valePoint.y }));
   check(renderer.view.selectedVale && card().classList.contains('selected'), 'tower click did not select Marcus');
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: valeRect.left + valePoint.x, clientY: valeRect.top + valePoint.y }));
+  check(!renderer.view.selectedVale, 'second tower click did not deselect Marcus');
+  renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
+    clientX: valeRect.left + valePoint.x, clientY: valeRect.top + valePoint.y }));
+  const at = (x) => {
+    const p = renderer.worldToScreen(x, renderer.feetY(6) - 8);
+    const r = renderer.canvas.getBoundingClientRect();
+    return { clientX: r.left + p.x, clientY: r.top + p.y };
+  };
+  renderer.canvas.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2, ...at(180),
+  }));
+  check(state.vale.moveOrder?.floor === 6 && Math.abs(state.vale.moveOrder.x - 180) < 1,
+    'right click did not move Marcus');
+  const enemy = KOE.sim.addIncident(state, 'robber', 6, 330);
+  for (const type of ['pointerup', 'pointerup', 'dblclick']) {
+    const EventType = type === 'dblclick' ? MouseEvent : PointerEvent;
+    renderer.canvas.dispatchEvent(new EventType(type, { bubbles: true, button: 0, ...at(enemy.x) }));
+  }
+  check(state.vale.attackOrder?.id === enemy.id && renderer.view.selectedVale,
+    'double click did not attack the hostile human');
+  const alien = state.invasion.aliens[0];
+  Object.assign(alien, { floor: 6, x: 360, state: 'active', mode: 'wander', hostage: null,
+    heldBy: null, fallen: false });
+  delete alien.lift;
+  for (let i = 0; i < 2; i++) {
+    const tap = new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'touch', ...at(alien.x) });
+    Object.defineProperty(tap, 'timeStamp', { value: 1000 + i * 100 });
+    renderer.canvas.dispatchEvent(tap);
+  }
+  check(state.vale.attackOrder?.id === alien.id, 'double tap did not attack the alien');
+  for (let i = 0; i < 2; i++) {
+    const tap = new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'touch', ...at(120) });
+    Object.defineProperty(tap, 'timeStamp', { value: 2000 + i * 100 });
+    renderer.canvas.dispatchEvent(tap);
+  }
+  check(state.vale.moveOrder?.floor === 6 && Math.abs(state.vale.moveOrder.x - 120) < 1 &&
+    !state.vale.attackOrder, 'double tap did not move Marcus');
   patrol().click();
   document.querySelector('[data-crew-focus="patrol-mine-' + member.id + '"]').click();
   staff().click();
@@ -1560,12 +1599,6 @@ async function exerciseDoorCombat() {
   const refresh = () => document.querySelector('#difficulty').dispatchEvent(new Event('change'));
   const card = (id) => document.querySelector('[data-crew-focus="patrol-card-' + id + '"]');
   const action = (node, name) => node.querySelector('[data-door-act="' + name + '"]');
-  const clickRoom = (x, touch) => {
-    const point = renderer.worldToScreen(x, renderer.feetY(4) - 8);
-    const rect = renderer.canvas.getBoundingClientRect();
-    renderer.canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0,
-      pointerType: touch ? 'touch' : 'mouse', clientX: rect.left + point.x, clientY: rect.top + point.y }));
-  };
   const [first, second] = state.invasion.patrol.members;
   Object.assign(first, { floor: 4, x: 54 });
   Object.assign(second, { floor: 4, x: 200 });
@@ -1575,8 +1608,7 @@ async function exerciseDoorCombat() {
   action(card(first.id), 'buy').click();
   check(state.money === money - 1000 && state.doorCombatTraining.captain, 'individual purchase failed');
   action(card(first.id), 'cover').click();
-  clickRoom(54, true);
-  check(first.coverOrder?.x === 54 && !second.coverOrder, 'touch cover went to the wrong selected actor');
+  check(first.coverOrder?.x === 54 && !second.coverOrder, 'automatic cover went to the wrong selected actor');
   check(commands.length === 0, 'cover fell through to a selected Patrol command');
   window.fixture.advance(state, 0.02, { noPeople: true, noIncidents: true });
   refresh();
@@ -1591,7 +1623,6 @@ async function exerciseDoorCombat() {
   refresh();
   action(document.querySelector('.vale-card'), 'buy').click();
   action(document.querySelector('.vale-card'), 'cover').click();
-  clickRoom(300, false);
   check(marcus.coverOrder?.x === 300 && !second.coverOrder, 'Marcus cover used stale Patrol selection');
   window.fixture.advance(state, 0.02, { noPeople: true, noIncidents: true });
   refresh();
@@ -1600,9 +1631,6 @@ async function exerciseDoorCombat() {
   check(panel.scrollWidth <= panel.clientWidth + 1, 'Door Combat controls overflow the Marcus card');
   action(panel, 'out').click();
   check(!marcus.doorCover, 'Marcus could not leave cover');
-  action(document.querySelector('.vale-card'), 'cover').click();
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  check(!marcus.coverOrder, 'Escape did not cancel placement');
 }
 
 async function exercisePatrolMinePlacement() {
