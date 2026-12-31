@@ -1069,6 +1069,17 @@ async function exerciseValeCardLayout() {
       await new Promise((resolve) => { frame.onload = resolve; });
       const doc = frame.contentDocument;
       const card = doc.querySelector('.crew-card');
+      const weapon = card.querySelector('select');
+      const action = card.querySelector('[data-vale-act="attack"]');
+      const style = frame.contentWindow.getComputedStyle(weapon);
+      if (weapon.getBoundingClientRect().height < 32 || style.borderTopStyle !== 'solid' ||
+          style.colorScheme !== 'dark' || action.getBoundingClientRect().height < 32) {
+        throw new Error('Marcus controls lack readable dark styling at ' + width + 'px');
+      }
+      weapon.focus();
+      if (frame.contentWindow.getComputedStyle(weapon).outlineStyle !== 'solid') {
+        throw new Error('Marcus dropdown lacks visible keyboard focus');
+      }
       const bounds = card.getBoundingClientRect();
       const panel = doc.querySelector('.panel').getBoundingClientRect();
       if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {
@@ -1118,6 +1129,15 @@ async function exercisePatrolCardLayout() {
         document.body.appendChild(frame);
         await new Promise((resolve) => { frame.onload = resolve; });
         const card = frame.contentDocument.querySelector('.patrol-card');
+        const groupButton = card.querySelector('[data-act="group"]');
+        const style = frame.contentWindow.getComputedStyle(groupButton);
+        if (groupButton.getBoundingClientRect().height < 32 || style.borderTopStyle !== 'solid') {
+          throw new Error('Patrol buttons lack readable styling at ' + width + 'px');
+        }
+        groupButton.focus();
+        if (frame.contentWindow.getComputedStyle(groupButton).outlineStyle !== 'solid') {
+          throw new Error('Patrol button lacks visible keyboard focus');
+        }
         const bounds = card.getBoundingClientRect();
         const panel = frame.contentDocument.querySelector('.panel').getBoundingClientRect();
         if (bounds.left < panel.left || bounds.right > panel.right || panel.left < 0 || panel.right > width) {

@@ -100,7 +100,18 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
 .vale-card .crew-conditions select { flex: 1 1 100%; }
 .vale-card .crew-conditions label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; }
 .vale-card .crew-conditions input { width: 5rem; max-width: 100%; }
-.vale-card .crew-conditions button { padding: 5px 7px; font-size: 11px; }
+.patrol-card .crew-conditions { gap: 6px; }
+.patrol-card .crew-conditions :is(button, select, input) { min-height: 32px; border: 1px solid #4b6573; border-radius: 6px; background: #15232d; color: #d7eee5; font: 11px/1.4 ui-monospace, monospace; }
+.patrol-card .crew-conditions button { padding: 6px 9px; text-align: center; white-space: normal; }
+.patrol-card .crew-conditions select { width: 100%; min-width: 0; padding: 6px 8px; color-scheme: dark; text-overflow: ellipsis; }
+.patrol-card .crew-conditions input { padding: 5px 7px; color-scheme: dark; }
+.patrol-card .crew-conditions button:hover:not(:disabled) { border-color: #85c9b0; background: #254437; color: #effff7; }
+.patrol-card .crew-conditions button[aria-pressed="true"] { border-color: #b5a24f; background: #403a24; color: #ffe39a; }
+.patrol-card .crew-conditions :is(button, select, input):focus-visible, .patrol-card > button.crew-icon:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.patrol-card .crew-conditions :is(button, select, input):disabled { border-color: #394957; background: #1b252e; color: #81909a; opacity: 1; cursor: not-allowed; }
+@media (pointer: coarse) {
+  .patrol-card .crew-conditions :is(button, select, input) { min-height: 44px; }
+}
 .crew-detail { padding: 0 13px 12px; color: #c2cbd1; font-size: 10px; line-height: 1.5; }
 .crew-detail.muted { color: var(--muted); }
 .crew-controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 13px 12px; }
