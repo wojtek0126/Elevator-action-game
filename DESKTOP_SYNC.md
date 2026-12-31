@@ -1,6 +1,24 @@
 # Web-to-desktop agent handoff
 
-## Current werewolf combat and corpse-bait port
+## Current grave-first boss appearance port
+
+Web `1b655ce34751ffcbab13a9397f55031fc2fa10e5` is ported to desktop
+`265a06d5ec5df9ee83026cc5ffcb18e07e67e400` on the same development branches
+below. The owner clarified the sequence: purge **every grave**, then the
+Ghost Imperator appears and later transforms into Suczygonov. At frozen
+01:00, all casualty ledger entries must be `purged`, including earlier
+shifts and cancelled ghosts. Removing ghosts alone does not unlock the boss.
+Empty or already fully purged ledgers allow immediate appearance at 01:00;
+existing active boss saves retain their encounter.
+
+43 focused web and 44 desktop simulation tests passed, covering grave/ghost
+purges, save/load gating, existing boss saves and werewolf combat/bait.
+Dedicated secret scanning, coordinated review and CodeQL tools remain
+unavailable. No production deployment or installer release was made.
+Roadworks, boss-defeat completion gating, celebration/credits and safe
+campaign continuation remain unfinished.
+
+## Previous werewolf combat and corpse-bait port
 
 Web `ad331e954f09b851d17185f1a38db2ecb94f5b98` on
 `copilot/endless-night-work` is ported to desktop

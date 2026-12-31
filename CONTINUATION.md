@@ -12,11 +12,11 @@ do not depend on a particular host's local files.
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `ad331e954f09b851d17185f1a38db2ecb94f5b98`;
+   handoff, its gameplay head was `1b655ce34751ffcbab13a9397f55031fc2fa10e5`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
    `copilot/desktop-gameplay-sync`. Its development gameplay head is
-   `753a4f65dcd39324764cfa568c39ebde177ac5aa`; later documentation-only
+   `265a06d5ec5df9ee83026cc5ffcb18e07e67e400`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another
