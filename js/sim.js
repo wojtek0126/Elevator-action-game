@@ -1824,6 +1824,32 @@
       !s.incidents.some((inc) => inc.type === 'fire' && inc.floor === spot.floor);
   }
 
+  function doorCombatSpots(s, floor) {
+    if (!Number.isInteger(floor) || floor < 0 || floor >= C.FLOORS) return [];
+    const toilets = toiletLocations(s).filter((spot) => spot.floor === floor);
+    const fires = s.incidents.filter((inc) => inc.type === 'fire' && inc.floor === floor);
+    const spots = [];
+    if (floor > 0 && C.FLOOR_TYPES[floor] !== 'canteen') {
+      for (const x of C.LEFT_DOORS.concat(C.RIGHT_DOORS)) {
+        if ((x === 30 && ['office', 'apartment'].includes(C.FLOOR_TYPES[floor])) ||
+            (floor === C.STAFF_HIDEOUT_FLOOR && x === C.STAFF_HIDEOUT_X) ||
+            toilets.some((spot) => Math.abs(spot.x - x) < 14) ||
+            C.LOUNGES.some((spot) => spot.floor === floor && (Math.abs(spot.x - x) <= 11 ||
+              spot.seats.some((seat) => Math.abs(seat - x) <= 8))) ||
+            C.REST_CHAIRS.some((spot) => spot.floor === floor && Math.abs(spot.x - x) <= 9) ||
+            s.fireExtinguishers.some((spot) => spot.floor === floor && Math.abs(spot.x - x) <= 9) ||
+            s.furniture.some((item) => !item.stolen && item.floor === floor &&
+              Math.abs(item.x - x) <= (item.kind === 'tree' ? 11 : 9)) ||
+            fires.some((fire) => Math.abs(fire.x - x) <= fireRadius(fire))) continue;
+        spots.push({ kind: 'door', floor, x });
+      }
+    }
+    for (const toilet of toilets) {
+      if (toiletAvailable(s, toilet.floor)) spots.push({ kind: 'wc', floor, x: toilet.x });
+    }
+    return spots;
+  }
+
   function toiletValveReady(s, c) {
     return c.toiletValve > 0 && c.dumpAPoo && s.upgrades.canteenConnection && s.upgrades.pooPotion &&
       !s.toiletValveSequence && !(s.toiletValveCooldown > 0) && !s.over && !s.won && !s.dayEnded;
@@ -20899,7 +20925,7 @@
     crewAbilityStatus, useCrewAbility, recallCrewStatus, recallCrew,
     setCrewPatrol, setAnimalWatch, setFloorCare, setLootLust, setMultitasking, queueCrewAction, loungeSafe, startFire, hasChatPartner, battleWorkers,
     renameElevator, tuneElevator, buyMysteryElevator, startElevatorConstruction,
-    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
+    sitCrew, visitToilet, visitCrewCanteen, toiletOccupancy, toiletLocations, doorCombatSpots, setCrewElevator, occupyCrewElevator, requestManagerOverride, requestStaffOverride,
     useFireSystems, pickFireExtinguisher, fightFire, startFireHero, fireHeroLevel, fireRadius, igniteActor,
     controlOccupiedElevator, removeElevatorRider, ejectElevatorRider: removeElevatorRider,
     fixEmergencyStop, controlAllElevators, stopAllElevators: (s) => controlAllElevators(s, 'stop'),

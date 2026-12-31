@@ -125,6 +125,17 @@ occupants/nearby blast victims, interrupted travel, destroyed/missing targets,
 and old saves. Do not enable or advertise the improvement until the complete
 behavior is available and validated.
 
+### Work in progress on `copilot/door-combat-work`
+
+The web simulation has an unconnected `doorCombatSpots` helper and focused
+tests for discovering currently usable, unobstructed doors and WCs. The
+helper excludes canteen doors conservatively and accounts for installed WCs,
+hostage locks, WC capacity, jams, fire and overlapping furnishings. It does
+not reserve rooms or implement cover, orders, attacks, projectiles, rendering,
+controls or save state. Future integration must recheck locations during
+travel and occupancy, count Door Combat occupants against WC capacity, and
+review all overlapping decorations and changing obstructions.
+
 ### Implementation findings
 
 - `slimeyTargets` supplies both direct targeting and grenade/shell victims.
