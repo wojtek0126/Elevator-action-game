@@ -295,11 +295,11 @@ test('Marcus bullets transform Imperator once, preserve target identity and cann
   assert.equal(state.valeXp, 5);
   sim.advance(state, 0.05, { noPeople: true });
   assert.equal(state.incidents.some((inc) => ['imperator', 'suczygonov'].includes(inc.type)), false);
-  assert.equal(state.endlessNight.phase, 'aftermath');
+  assert.equal(state.endlessNight.phase, 'celebrating');
   assert.equal(state.won, false);
   assert.equal(state.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 1);
   sim.advance(state, 1, { noPeople: true });
-  assert.equal(state.endlessNight.phase, 'aftermath');
+  assert.equal(state.endlessNight.phase, 'celebrating');
   assert.equal(state.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 1);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
 });
@@ -375,7 +375,7 @@ test('aftermath rejects active bosses and legacy defeated saves transition once'
   assert.equal(restored.casualties[0].ghost, 'pending');
   assert.equal(restored.endlessNight.ghosts.remaining, 0.01);
   sim.advance(restored, 0.05, endlessQuiet);
-  assert.equal(restored.endlessNight.phase, 'aftermath');
+  assert.equal(restored.endlessNight.phase, 'celebrating');
   assert.equal(restored.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 0);
 });
 

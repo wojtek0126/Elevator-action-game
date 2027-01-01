@@ -1446,6 +1446,28 @@ async function exerciseEndlessBoss() {
   roadworks.click();
   if (!state.roadworks) throw new Error('Roadworks was not called');
   renderer.draw(state, 0, 0);
+  delete state.roadworks;
+  state.incidents = state.incidents.filter((inc) => inc.id !== boss.id);
+  Object.assign(state.endlessNight, { phase: 'aftermath', bossStage: 'defeated', plasma: [], venom: [] });
+  KOE.sim.step(state, 0, { noPeople: true, noIncidents: true });
+  if (state.endlessNight.phase !== 'celebrating') throw new Error('Celebration did not begin');
+  const crewCount = state.crew.length;
+  document.querySelector('#hire').click();
+  if (state.crew.length !== crewCount) throw new Error('Gameplay controls changed the frozen tower');
+  renderer.focusFloor(0);
+  renderer.draw(state, 0, 0);
+  KOE.sim.step(state, 12, { noPeople: true, noIncidents: true });
+  renderer.draw(state, 0, 0);
+  KOE.sim.step(state, 108, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 7000);
+  if (!state.won || !document.querySelector('#end-card').textContent.includes('CREDITS')) {
+    throw new Error('Finale credits did not appear');
+  }
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 8000);
+  if (!document.querySelector('#end-card').textContent.includes('TWÓRCY')) {
+    throw new Error('Finale credits were not localized');
+  }
 }
 
 async function exerciseBastardGrenade() {

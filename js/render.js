@@ -2480,7 +2480,34 @@
       }));
 
       // elevators
-      s.elevators.forEach((e) => drawElevator(w, s, e, t));
+      const celebration = s.endlessNight?.phase === 'celebrating' ? s.finaleCelebration : null;
+      const celebrationTime = celebration ? 120 - celebration.remaining : 0;
+      const celebrationStage = celebrationTime % 24;
+      const celebrationIds = new Set(celebration ? celebration.pairs.flat() : []);
+      s.elevators.forEach((e) => {
+        const pair = celebration?.pairs[e.idx];
+        if (!pair) return drawElevator(w, s, e, t);
+        const rise = Math.max(0, Math.min(1, (celebrationStage - 5) / 7));
+        const descend = Math.max(0, Math.min(1, (celebrationStage - 18) / 5));
+        const pos = 2 * (rise - descend);
+        const open = celebrationStage < 4 || celebrationStage >= 23 ? 1 : 0;
+        const view = { ...e, pos, doorT: open, riders: celebrationStage >= 4 ? pair : [],
+          loveT: celebrationStage >= 10 && celebrationStage < 20 ? 1 : 0, dateT: 0,
+          falling: false, possessed: false };
+        drawElevator(w, s, view, celebrationTime);
+      });
+      if (celebration && celebrationStage < 4) {
+        celebration.pairs.forEach((pair, index) => {
+          const x = KOE.sim.doorX(index);
+          pair.forEach((id, side) => {
+            const actor = KOE.sim.getAgent(s, id);
+            const distance = Math.max(3, 18 - celebrationStage * 4);
+            const staged = { ...actor, x: x + (side ? distance : -distance), state: 'walk' };
+            if (actor.role) drawCrew(w, staged, feetY(0), celebrationTime);
+            else drawPerson(w, staged, feetY(0), celebrationTime);
+          });
+        });
+      }
 
       s.responders.forEach((r) => {
         if (r.team && r.id !== r.team) return;
@@ -2772,6 +2799,7 @@
         a.state === 'active' && a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase) ?
           a.hostage.hostageIds : []));
       for (const p of s.people) {
+        if (celebrationIds.has(p.id)) continue;
         if (hostageIds.has(p.id)) continue;
         if (s.incidents.some((inc) => inc.type === 'imperator' &&
             inc.endlessBoss?.suction?.id === p.id && p.frozenBy === inc.id)) continue;
@@ -2898,6 +2926,7 @@
       }
       // crew
       for (const c of s.crew) {
+        if (celebrationIds.has(c.id)) continue;
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' ||
             c.state === 'sleeping' || c.state === 'toilet' ||
             c.showerVisit?.phase === 'washing' && c.state === 'idle' && !c.terror) continue;

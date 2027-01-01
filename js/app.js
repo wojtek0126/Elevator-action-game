@@ -39,6 +39,7 @@
   let minePlacementMember = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
+  let celebrationActive = false;
   let tenantFocus = null;
   let achievementSnapshot = '';
   let achievementFocusId = null;
@@ -1842,7 +1843,13 @@
     } else if (state.won) {
       card.classList.remove('game-over-card');
       card.classList.add('victory-card');
-      card.innerHTML = '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
+      card.innerHTML = state.endlessNight?.phase === 'complete' ?
+        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">' +
+        escapeHtml(locale.t('ENDLESS NIGHT COMPLETE')) + '</span><h2>' + escapeHtml(locale.t('THE END')) +
+        '</h2><p>' + escapeHtml(locale.t('The tower is safe.')) + '</p><h3>' +
+        escapeHtml(locale.t('CREDITS')) + '</h3><p>Elevator King<br>Del Wojtas Studio</p><button id="restart">' +
+        escapeHtml(locale.t('RULE AGAIN')) + '</button></div>' :
+        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
         state = sim.createState(undefined, { scorecarder: true });
@@ -3076,6 +3083,17 @@
     renderer.resize();
     renderer.view.selected = selectedCrew;
     renderer.focusFloor(0);
+    const lockedAreas = '#world, #context-menu, #staff-section, #crew-section, #casualties-section, ' +
+      '#dispensers-section, #incidents-section, #fleet-section, #shop-section';
+    for (const type of ['click', 'pointerdown', 'pointerup', 'contextmenu', 'keydown', 'change']) {
+      document.addEventListener(type, (event) => {
+        if (state.endlessNight?.phase !== 'celebrating' ||
+            (type === 'keydown' && ['Tab', 'Escape'].includes(event.key)) ||
+            !event.target.closest?.(lockedAreas)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
     let touchStart = null;
     canvas.addEventListener('pointerdown', (event) => {
       tenantFocus = null;
@@ -3840,13 +3858,23 @@
     const active = !document.hidden && !paused && !state.over && !state.won && !state.dayEnded;
     const performance = performanceControl.sample(now, active);
     renderer.setQuality(performance.quality);
-    if (performance.cleanup && sim.removeOldestMesses(state)) {
+    if (performance.cleanup && state.endlessNight?.phase !== 'celebrating' && sim.removeOldestMesses(state)) {
       const message = 'Low FPS: up to seven oldest messes removed to improve performance.';
       addLog({ kind: 'info', text: message });
       showToast(locale.t(message));
     }
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
+    const celebrating = state.endlessNight?.phase === 'celebrating';
+    if (celebrating && !celebrationActive) {
+      cancelPendingCanvasTap();
+      dragging = null;
+      closeMenu();
+      tenantFocus = null;
+      trackedCrew = trackedElevator = trackedCctv = null;
+      renderer.focusFloor(0);
+    }
+    celebrationActive = celebrating;
     if (dispenserMenu) {
       const crew = state.crew.find((person) => person.id === dispenserMenu.crew);
       if (dispenserMenu.state !== state || crew?.goal?.intent?.type !== 'dispenserWait' ||
@@ -3874,7 +3902,7 @@
       const next = dispenserQueue.shift();
       if (next.state === state) showDispenserOptions(next.event);
     }
-    const fallingElevator = !state.over && state.elevators.find((e) => e.falling);
+    const fallingElevator = !celebrating && !state.over && state.elevators.find((e) => e.falling);
     if (fallingElevator) {
       tenantFocus = null;
       trackedCctv = null;

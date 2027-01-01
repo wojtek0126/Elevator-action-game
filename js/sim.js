@@ -904,6 +904,43 @@
     emit(s, 'good', 'The final boss is defeated. The tower awaits its celebration.');
   }
 
+  function startEndlessCelebration(s) {
+    const makeGuest = (gender) => {
+      const person = spawnPerson(s, 0, 2, 'regular');
+      Object.assign(person, { name: gender === 'f' ? 'Ms. Valentine' : 'Mr. Valentine', gender });
+      return person;
+    };
+    const guests = [makeGuest('m'), makeGuest('f')];
+    const available = s.crew.filter((c) => c.hp > 0 && !c.burning && !c.exhausted &&
+      !c.fleeing && !c.terror && !c.frozenBy && !c.showerVisit && !heldHostage(s, c.id) &&
+      ['idle', 'walk'].includes(c.state));
+    const male = available.find((c) => c.gender === 'm');
+    const female = available.find((c) => c.gender === 'f');
+    const pairs = [[guests[0].id, guests[1].id]];
+    if (male && female) pairs.push([male.id, female.id]);
+    else if (male || female) {
+      const worker = male || female;
+      pairs.push([worker.id, makeGuest(worker.gender === 'm' ? 'f' : 'm').id]);
+    }
+    s.finaleCelebration = { remaining: 120, pairs };
+    s.endlessNight.phase = 'celebrating';
+    emit(s, 'good', 'The tower celebrates the end of Endless Night.',
+      { floor: 0, x: C.WORLD_W / 2, towerSceneFocus: true });
+  }
+
+  function updateEndlessCelebration(s, dt) {
+    const celebration = s.finaleCelebration;
+    celebration.remaining = Math.max(0, celebration.remaining - dt);
+    if (celebration.remaining > 1e-7) return;
+    celebration.remaining = 0;
+    s.endlessNight.phase = 'complete';
+    s.won = true;
+    s.summary = { day: s.day, delivered: s.stats.deliveredDay, joy: s.stats.joyDay,
+      money: s.stats.moneyDay, incidents: s.stats.incidentsDay, shp: s.stats.shpDay,
+      bonus: 0, bestCombo: s.stats.bestCombo || 0 };
+    emit(s, 'sfx', null, { sfx: 'win' });
+  }
+
   function updateEndlessCombat(s, dt, opts) {
     const night = s.endlessNight;
     if (!night || night.phase !== 'night') return;
@@ -19686,6 +19723,11 @@
   function step(s, dt, opts) {
     opts = opts || {};
     if (s.over || s.won || s.dayEnded) return;
+    if (s.endlessNight?.phase === 'aftermath') startEndlessCelebration(s);
+    if (s.endlessNight?.phase === 'celebrating') {
+      updateEndlessCelebration(s, dt);
+      return;
+    }
     for (const a of doorCombatActors(s)) {
       if (a.doorKoT > 0) {
         a.doorKoT = Math.max(0, a.doorKoT - dt);
@@ -20779,7 +20821,7 @@
           (night.bossStage === 'defeated' ? bosses.length !== 0 :
             bosses.length !== 1 || bosses[0].id !== night.bossId || bosses[0].type !== night.bossStage)) return false;
       return (night.phase !== 'approach' || night.bossStage === 'pending') &&
-        (night.phase !== 'aftermath' || night.bossStage === 'defeated' &&
+        (!['aftermath', 'celebrating', 'complete'].includes(night.phase) || night.bossStage === 'defeated' &&
           !s.roadworks && night.plasma.length === 0 && night.venom.length === 0) &&
         new Set(night.plasma.map((p) => p?.id)).size === night.plasma.length &&
         night.plasma.every((p) => object(p) && Object.keys(p).length === 5 &&
@@ -21666,14 +21708,31 @@
           Math.abs(s.roadworks.targetX - doorX(C.ELEVATORS.findIndex((e) => e.service))) > 2)) ||
         (s.endlessNight === undefined ? s.day > T.lastDay :
           !validEndlessNight(s.endlessNight) ||
-          s.day !== T.lastDay + 1 || s.won || s.dayEnded ||
-          !['approach', 'night', 'aftermath'].includes(s.endlessNight.phase) ||
+          s.day !== T.lastDay + 1 || s.dayEnded ||
+          (s.endlessNight.phase === 'complete' ? !s.won || !!s.over : s.won) ||
+          !['approach', 'night', 'aftermath', 'celebrating', 'complete'].includes(s.endlessNight.phase) ||
           !object(s.endlessNight.ghosts) || Object.keys(s.endlessNight.ghosts).length !== 2 ||
           !Number.isFinite(s.endlessNight.ghosts.remaining) || s.endlessNight.ghosts.remaining < 0 ||
           s.endlessNight.ghosts.remaining > ENDLESS_GHOST_INTERVAL ||
           !Number.isSafeInteger(s.endlessNight.ghosts.cursor) || s.endlessNight.ghosts.cursor < 0 ||
           (s.endlessNight.phase === 'approach' ? s.minutes >= ENDLESS_NIGHT_MINUTE :
             s.minutes !== ENDLESS_NIGHT_MINUTE)) ||
+        (['celebrating', 'complete'].includes(s.endlessNight?.phase) ?
+          !object(s.finaleCelebration) || Object.keys(s.finaleCelebration).length !== 2 ||
+          !Number.isFinite(s.finaleCelebration.remaining) || s.finaleCelebration.remaining < 0 ||
+          s.finaleCelebration.remaining > 120 ||
+          (s.endlessNight.phase === 'complete' ? s.finaleCelebration.remaining !== 0 : s.finaleCelebration.remaining <= 0) ||
+          !Array.isArray(s.finaleCelebration.pairs) || s.finaleCelebration.pairs.length < 1 ||
+          s.finaleCelebration.pairs.length > 2 ||
+          new Set(s.finaleCelebration.pairs.flat()).size !== s.finaleCelebration.pairs.length * 2 ||
+          !s.finaleCelebration.pairs.every((pair) => Array.isArray(pair) && pair.length === 2 &&
+            pair.every((id) => Number.isInteger(id) && (s.crew.some((c) => object(c) && c.id === id && c.hp > 0) ||
+              s.people.some((p) => object(p) && p.id === id && p.kind === 'regular' &&
+                ['Mr. Valentine', 'Ms. Valentine'].includes(p.name)))) &&
+            ['m', 'f'].includes(getAgent(s, pair[0]).gender) &&
+            ['m', 'f'].includes(getAgent(s, pair[1]).gender) &&
+            getAgent(s, pair[0]).gender !== getAgent(s, pair[1]).gender) :
+          s.finaleCelebration !== undefined) ||
         (s.disruptorAttemptDay !== undefined && (!Number.isInteger(s.disruptorAttemptDay) || s.disruptorAttemptDay < 0 || s.disruptorAttemptDay > s.day)) ||
         !numbers(s.stats, ['delivered', 'resolved', 'deliveredDay', 'joyDay', 'moneyDay', 'incidentsDay', 'shpDay', 'bestCombo']) ||
         !Array.isArray(s.showers) || s.showers.length > C.SHOWER.floors.length ||
