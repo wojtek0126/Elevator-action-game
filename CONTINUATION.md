@@ -30,6 +30,10 @@ works for normal combat and Roadworks, occurs once, and accepts older hidden
 defeated-boss saves. The frozen clock remains at 01:00 and the Endless Night
 ghost cycle stops. It deliberately does not win or run the celebration yet.
 
+The owner chose to present the two-minute celebration **in the tower**, with
+adult NPCs and staff using elevators, rather than as a separate montage.
+This choreography and the credits have not yet been implemented.
+
 Remaining work: the two-minute adult-only
 non-explicit celebration and credits; and explicit, save-safe continuation with
 desktop outro integration. The owner's original wording remains in
