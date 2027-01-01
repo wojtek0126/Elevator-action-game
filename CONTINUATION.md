@@ -1,6 +1,6 @@
 # Resume after a lost host
 
-## Current recovery record (2026-12-31)
+## Current recovery record (2027-01-01)
 
 This section supersedes all older branch names, implementation status and
 deployment claims below and in `HANDOFF.md` and `DESKTOP_SYNC.md`. Those files
@@ -11,9 +11,9 @@ do not depend on a particular host's local files.
 ### Latest owner decision and next implementation
 
 On 2026-12-31 the owner asked to deploy both versions, then chose **wait until
-Endless Night is playable** after being told the finale is incomplete and
-hidden. No new deployment or release was made. Continue on the development
-branches and preserve the existing desktop outro and production release.
+Endless Night is playable**. Continuation is now exposed on the development
+branches, but no new deployment or release was requested or made. Preserve
+the existing desktop outro and production release.
 
 The boss now appears only after every grave is purged. Roadworks is implemented
 in both versions: a shift-36 improvement (base $1,500, normal price scaling)
@@ -39,21 +39,29 @@ staging of selected adult visitors and available staff, not actual pathfinding
 or elevator movement. If no staff are available, only visitors take part.
 Desktop retains its existing outro, including after an earlier shift-36 win.
 
-Remaining work: explicit, save-safe continuation from both new and existing
-won shift-36 saves, preserving the original completed save and coordinating
-with the desktop outro. Normal UI cannot yet start shift 37. The owner's
-original wording remains in `HANDOFF.md`; explosive ragdoll/ceiling bounce
-work also remains. The development branches are not deployed.
+New and loaded completed shift-36 campaigns now offer an explicit
+continuation. Download the completed save from the victory card and confirm
+that it is saved before starting Endless Night. The game requests a separate,
+uniquely named JSON download and continues from a copy; the browser cannot
+verify that the user actually saved the download. If the campaign changes,
+another backup is required. On desktop, let the existing shift-36 outro finish,
+then select RESUME GAME from the menu to reach the victory card. The finale
+still runs the existing desktop outro.
+
+The owner's original wording remains in `HANDOFF.md`; explosive ragdoll/
+ceiling bounce work also remains. Focused simulation and browser checks passed,
+but a complete uninterrupted playthrough and native Windows installer/gameplay
+have not been manually verified. The development branches are not deployed.
 
 ### Recover the work
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `0743cbb1a6913d8b3e11402efabcf5b7502bfe70`;
+   handoff, its gameplay head was `4e2a55073f38ceb1379dc9dfc726993e08b8f223`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
    `copilot/desktop-gameplay-sync`. Its development gameplay head is
-   `45885bcc7cda9119f4036de171299ced29794c91`; later documentation-only
+   `bef2c2dc2ed0bf64bd224040e1aafba386869d8b`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another
@@ -124,8 +132,8 @@ to appear immediately at 01:00. Ghost cycling and free coffin purges continue
 while waiting. Existing active boss saves retain their encounter rather than
 being rewound. Imperator still transforms into Suczygonov after defeat.
 
-The continuation remains intentionally inaccessible from normal UI; the
-desktop outro still starts after shift 36. Werewolf combat and corpse bait
+The victory card now exposes shift-37 continuation after the backup step;
+the desktop outro still starts after shift 36. Werewolf combat and corpse bait
 are now implemented: eight seconds walking, four running, six sitting; run
 speed is 1.8 times normal and walk speed 0.75 times normal. Running can leap
 up to 64 pixels over 0.6 seconds. Claws strike within 18 pixels every three
@@ -145,8 +153,8 @@ Voss shaft drops now retain the corpse's dropper ID for the existing dump
 actions. Phase, leap, venom and meal state survive saves; older combat saves
 migrate to default wolf behavior and an empty venom list.
 
-**Still missing:** the save-safe continuation UI and explosive ragdoll/ceiling
-bounce work. See the owner's exact wording in `HANDOFF.md`, section
+**Still missing:** explosive ragdoll/ceiling bounce work and a full manual
+end-to-end playthrough. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner
 authorized balanced defaults for unspecified values; record and test the
 choices. Ask the owner if other requirements are genuinely ambiguous.

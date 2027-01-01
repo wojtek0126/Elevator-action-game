@@ -1,5 +1,23 @@
 # Web-to-desktop agent handoff
 
+## Current shift-37 continuation port
+
+Web `4e2a55073f38ceb1379dc9dfc726993e08b8f223` is ported to desktop
+`bef2c2dc2ed0bf64bd224040e1aafba386869d8b`. New and legacy won shift-36
+campaigns offer a completed-save download followed by explicit confirmation
+and continuation on a cloned state. The original imported file is not
+overwritten. The browser requests the uniquely named backup but cannot verify
+that it was actually saved; the confirmation asks the player to check.
+The desktop shift-36 outro still plays, then its menu retains RESUME GAME so
+the victory card is reachable. The finale outro can run subsequently.
+
+50 web and 53 desktop focused simulation/outro tests passed, as did isolated
+browser checks for new and legacy saves on both versions and the desktop
+outro-to-continuation flow. Browser checks intercept the download rather than
+verifying a physical file. Automated secret scanning, coordinated review and
+CodeQL were unavailable. A complete manual playthrough and native Windows
+verification remain outstanding; no deployment or installer was made.
+
 ## Current celebration and credits port
 
 Web `0743cbb1a6913d8b3e11402efabcf5b7502bfe70` is ported to desktop
