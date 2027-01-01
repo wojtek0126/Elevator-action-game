@@ -1,6 +1,18 @@
 # Web-to-desktop agent handoff
 
-## Current Roadworks roller port
+## Current boss-defeat aftermath port
+
+Web `1959fd3e3496726092c3a10821c7d571dd70023d` is ported to desktop
+`3173bfebc28341d4fa175280a9ce8bc91232048f`. Defeating Suczygonov enters a
+saved `aftermath` after pending plasma and venom resolve and the Roadworks
+roller exits. The 01:00 clock remains frozen, the Endless Night ghost cycle
+stops, and older defeated-boss saves transition on their next step. This is
+an intermediate state: the game does not yet start its celebration or end.
+47 focused web and 48 desktop simulation tests passed. Dedicated secret
+scanning, coordinated review and CodeQL were unavailable. The owner asked to
+wait until the finale is playable before deploying either version.
+
+## Previous Roadworks roller port
 
 Web `25835fc2a24699818eb95115eb7332245bf76e98` is ported to desktop
 `795da0e6314f4d802af735dd9b6fa42637f7642a` on the branches below. Roadworks
