@@ -1,6 +1,24 @@
 # Web-to-desktop agent handoff
 
-## Current boss-defeat aftermath port
+## Current celebration and credits port
+
+Web `0743cbb1a6913d8b3e11402efabcf5b7502bfe70` is ported to desktop
+`45885bcc7cda9119f4036de171299ced29794c91`. After the saved aftermath,
+a saved 120-simulation-second in-tower celebration uses scripted render
+staging for adult visitors and available staff; it does not move the underlying
+actors or elevators. The world and gameplay commands are paused. Victory
+follows, with localized web credits and the existing desktop outro. Desktop
+can trigger the outro again after an earlier shift-36 victory.
+
+50 focused web simulation tests and 53 desktop simulation/outro tests passed.
+Isolated Chrome checks passed for the web celebration and localized credits,
+the desktop celebration, and the desktop outro repeat. Chrome intermittently
+stalled when the desktop celebration and outro ran in the same browser test,
+so those desktop checks were separated. Dedicated secret scanning, coordinated
+review and CodeQL were unavailable. No deployment or installer was made.
+The explicit, save-safe shift-37 continuation UI remains unfinished.
+
+## Previous boss-defeat aftermath port
 
 Web `1959fd3e3496726092c3a10821c7d571dd70023d` is ported to desktop
 `3173bfebc28341d4fa175280a9ce8bc91232048f`. Defeating Suczygonov enters a

@@ -28,27 +28,32 @@ Defeating Suczygonov now enters a saved `aftermath` state once any fired
 plasma/venom resolves and the Roadworks roller has exited. The transition
 works for normal combat and Roadworks, occurs once, and accepts older hidden
 defeated-boss saves. The frozen clock remains at 01:00 and the Endless Night
-ghost cycle stops. It deliberately does not win or run the celebration yet.
+ghost cycle stops.
 
 The owner chose to present the two-minute celebration **in the tower**, with
 adult NPCs and staff using elevators, rather than as a separate montage.
-This choreography and the credits have not yet been implemented.
+The next step starts a saved, non-explicit 120-simulation-second celebration,
+then credits and victory. The world and gameplay commands are paused; pause
+and game speed still control the timer. The in-tower scene is scripted render
+staging of selected adult visitors and available staff, not actual pathfinding
+or elevator movement. If no staff are available, only visitors take part.
+Desktop retains its existing outro, including after an earlier shift-36 win.
 
-Remaining work: the two-minute adult-only
-non-explicit celebration and credits; and explicit, save-safe continuation with
-desktop outro integration. The owner's original wording remains in
-`HANDOFF.md`. Verify save/load and interruptions, then port each coherent
-increment to desktop and record exact revisions here and in the sync ledgers.
+Remaining work: explicit, save-safe continuation from both new and existing
+won shift-36 saves, preserving the original completed save and coordinating
+with the desktop outro. Normal UI cannot yet start shift 37. The owner's
+original wording remains in `HANDOFF.md`; explosive ragdoll/ceiling bounce
+work also remains. The development branches are not deployed.
 
 ### Recover the work
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `1959fd3e3496726092c3a10821c7d571dd70023d`;
+   handoff, its gameplay head was `0743cbb1a6913d8b3e11402efabcf5b7502bfe70`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
    `copilot/desktop-gameplay-sync`. Its development gameplay head is
-   `3173bfebc28341d4fa175280a9ce8bc91232048f`; later documentation-only
+   `45885bcc7cda9119f4036de171299ced29794c91`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another
@@ -107,8 +112,8 @@ a target within 100 pixels, three-second fuse, 30-pixel blast radius and exact
 KO. Suction range 30 pixels, two-second hold, ten-second cooldown, eight-second
 visitor terror and existing green vomit stain/washing behavior. Suczygonov has
 6,666 HP; both forms accept Marcus and Patrol guns and explosives. The same
-boss ID transforms once, without spillover damage. Defeating Suczygonov does
-not finish the event. Later finale timers still need selection.
+boss ID transforms once, without spillover damage. Defeating Suczygonov begins
+the aftermath and celebration sequence rather than immediately ending the game.
 
 The owner clarified the order: **purge every grave, then the final boss
 appears**, not an all-graves check performed only after defeating the boss.
@@ -140,13 +145,11 @@ Voss shaft drops now retain the corpse's dropper ID for the existing dump
 actions. Phase, leap, venom and meal state survive saves; older combat saves
 migrate to default wolf behavior and an empty venom list.
 
-**Still missing:** boss-defeat completion
-gating, the adult-only non-explicit celebration, and integration with desktop
-outro/credits. See the owner's exact wording in `HANDOFF.md`, section
+**Still missing:** the save-safe continuation UI and explosive ragdoll/ceiling
+bounce work. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner
 authorized balanced defaults for unspecified values; record and test the
 choices. Ask the owner if other requirements are genuinely ambiguous.
-Explosive ragdoll/ceiling bounce work also remains pending.
 
 ### Resume and validate
 
