@@ -209,6 +209,7 @@ footer { padding: 14px 0 4px; color: #71808c; text-align: center; font-size: 10p
 .end-card h2 { margin-bottom: 8px; color: var(--mint); font-size: clamp(23px, 4vw, 36px); }
 .end-card p { max-width: 420px; color: #d0d9df; font-size: 13px; line-height: 1.5; }
 .end-card button { padding: 10px 14px; border: 1px solid #537d70; border-radius: 6px; background: #20342f; color: var(--mint); font: 11px ui-monospace, monospace; }
+.end-card button:disabled { opacity: .5; cursor: not-allowed; }
 .night-upgrades { display: grid; gap: 5px; margin: 10px 0; }
 .night-upgrade { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #d0d9df; font: 10px ui-monospace, monospace; }
 .night-upgrade button { padding: 6px 8px; }

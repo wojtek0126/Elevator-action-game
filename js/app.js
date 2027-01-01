@@ -40,6 +40,7 @@
   let lastEventCount = 0;
   let focusedGameOver = null;
   let celebrationActive = false;
+  let completedCampaignBackup = null;
   let tenantFocus = null;
   let achievementSnapshot = '';
   let achievementFocusId = null;
@@ -402,7 +403,9 @@
 
   function updateHeader() {
     if (document.activeElement !== $('difficulty')) $('difficulty').value = state.difficulty;
-    $('day').textContent = String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
+    $('day').textContent = state.endlessNight ?
+      String(state.day).padStart(2, '0') + ' · ' + locale.t('ENDLESS NIGHT') :
+      String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
     $('clock').textContent = sim.clockText(state);
     $('money').textContent = money(state.money);
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
@@ -1812,6 +1815,26 @@
     filterShop();
   }
 
+  function downloadSave(data, day) {
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    try {
+      link.href = url;
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      link.download = 'king-of-elevators-shift-' + day + '-' + timestamp + '-' + id + '.json';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    } finally {
+      link.remove();
+    }
+  }
+
   function showEndCard() {
     const card = $('end-card');
     if (state.over) {
@@ -1820,6 +1843,7 @@
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
+        completedCampaignBackup = null;
         state = sim.createState(undefined, { scorecarder: true });
         minePlacementMember = null;
         tenantFocus = null;
@@ -1841,6 +1865,9 @@
         updateUi();
       });
     } else if (state.won) {
+      const focusedId = card.contains(document.activeElement) ? document.activeElement.id : '';
+      const scrollTop = card.scrollTop;
+      const eligible = state.day === C.TUNING.lastDay && !state.endlessNight;
       card.classList.remove('game-over-card');
       card.classList.add('victory-card');
       card.innerHTML = state.endlessNight?.phase === 'complete' ?
@@ -1849,9 +1876,70 @@
         '</h2><p>' + escapeHtml(locale.t('The tower is safe.')) + '</p><h3>' +
         escapeHtml(locale.t('CREDITS')) + '</h3><p>Elevator King<br>Del Wojtas Studio</p><button id="restart">' +
         escapeHtml(locale.t('RULE AGAIN')) + '</button></div>' :
-        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
+        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p>' + (eligible ? '<p>' +
+        escapeHtml(locale.t('Download your completed campaign before continuing to Endless Night.')) +
+        '</p><button id="backup-victory">' + escapeHtml(locale.t('DOWNLOAD COMPLETED SAVE')) +
+        '</button> <button id="continue-endless"' + (completedCampaignBackup?.source === state ? '' : ' disabled') +
+        '>' + escapeHtml(locale.t('CONTINUE TO ENDLESS NIGHT')) + '</button>' : '') +
+        '<p><button id="restart">RULE AGAIN</button></p></div>';
       card.hidden = false;
+      const backupButton = $('backup-victory');
+      if (backupButton) {
+        backupButton.addEventListener('click', () => {
+          let data;
+          try {
+            data = sim.serialize(state);
+            downloadSave(data, state.day);
+          } catch (error) {
+            console.error('Could not download completed campaign:', error);
+            showToast(locale.t('Could not download the completed campaign. Please try again.'));
+            return;
+          }
+          completedCampaignBackup = { source: state, data };
+          updateUi();
+          showToast(locale.t('Download started. Save the file before continuing.'));
+        });
+        $('continue-endless').addEventListener('click', () => {
+          if (completedCampaignBackup?.source !== state || sim.serialize(state) !== completedCampaignBackup.data) {
+            completedCampaignBackup = null;
+            updateUi();
+            showToast(locale.t('The campaign changed. Download a new completed save first.'));
+            return;
+          }
+          if (!window.confirm(locale.t('Have you saved the downloaded campaign? Start Endless Night now?'))) return;
+          let next;
+          try {
+            next = sim.deserialize(completedCampaignBackup.data);
+            const result = sim.continueToEndlessNight(next);
+            if (!result.ok) {
+              showToast(locale.t(result.msg));
+              return;
+            }
+          } catch (error) {
+            console.error('Could not continue completed campaign:', error);
+            showToast(locale.t('Could not continue the completed campaign.'));
+            return;
+          }
+          closeMenu();
+          state = next;
+          completedCampaignBackup = null;
+          minePlacementMember = null;
+          bodySnatchSelection = null;
+          tenantFocus = trackedCctv = trackedCrew = trackedElevator = null;
+          selectPatrol(null);
+          extraSelected.clear();
+          renderer.view.selectedExtra = [];
+          selectedCrew = state.crew[0].id;
+          renderer.view.selected = selectedCrew;
+          renderer.focusFloor(0);
+          paused = false;
+          lastFrame = 0;
+          updateUi();
+          showToast(locale.t('Endless Night begins.'));
+        });
+      }
       $('restart').addEventListener('click', () => {
+        completedCampaignBackup = null;
         state = sim.createState(undefined, { scorecarder: true });
         minePlacementMember = null;
         trackedCctv = null;
@@ -1871,6 +1959,8 @@
         paused = false;
         updateUi();
       });
+      if (focusedId && $(focusedId) && !$(focusedId).disabled) $(focusedId).focus({ preventScroll: true });
+      card.scrollTop = scrollTop;
     } else if (state.dayEnded) {
       const scrollTop = card.scrollTop;
       card.classList.remove('game-over-card');
@@ -3322,18 +3412,13 @@
       closeMenu();
     });
     $('save-game').addEventListener('click', () => {
-      const blob = new Blob([sim.serialize(state)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-      link.download = 'king-of-elevators-shift-' + state.day + '-' + timestamp + '-' + id + '.json';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('Save file downloaded.');
+      try {
+        downloadSave(sim.serialize(state), state.day);
+        showToast('Save file downloaded.');
+      } catch (error) {
+        console.error('Could not download save file:', error);
+        showToast(locale.t('Could not download save file. Please try again.'));
+      }
     });
     $('load-game').addEventListener('click', () => $('load-file').click());
     $('load-file').addEventListener('change', async (event) => {
@@ -3354,6 +3439,7 @@
         return;
       }
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
+      completedCampaignBackup = null;
       state = loaded;
       minePlacementMember = null;
       tenantFocus = null;

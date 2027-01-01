@@ -1470,6 +1470,80 @@ async function exerciseEndlessBoss() {
   }
 }
 
+async function exerciseEndlessContinuation() {
+  const { state, frame } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  check(!document.querySelector('#continue-endless'), 'continuation offered before victory');
+  state.day = KOE.config.TUNING.lastDay;
+  state.minutes = KOE.config.TUNING.shiftMinutes - 0.01;
+  sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  check(state.won, 'final shift did not win');
+  frame(performance.now() + 1000);
+  check(document.querySelector('#continue-endless')?.disabled, 'backup was not required');
+  document.querySelector('#backup-victory').focus();
+  frame(performance.now() + 1500);
+  check(document.activeElement.id === 'backup-victory', 'victory refresh lost keyboard focus');
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('CONTINUE TO ENDLESS NIGHT').includes('WIECZNĄ NOC'),
+    'continuation controls are not localized');
+  KOE.locale.setLanguage('en');
+
+  const originalCreateURL = URL.createObjectURL;
+  const originalClick = HTMLAnchorElement.prototype.click;
+  const originalContinue = sim.continueToEndlessNight;
+  let downloaded, filename, continued;
+  URL.createObjectURL = (blob) => { downloaded = blob; return 'blob:completed-campaign'; };
+  HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+  sim.continueToEndlessNight = (copy) => { continued = copy; return originalContinue(copy); };
+  URL.createObjectURL = () => { throw new Error('test download failure'); };
+  document.querySelector('#backup-victory').click();
+  check(document.querySelector('#continue-endless').disabled && state.won, 'failed download allowed continuation');
+  URL.createObjectURL = (blob) => { downloaded = blob; return 'blob:completed-campaign'; };
+  document.querySelector('#backup-victory').click();
+  check(!document.querySelector('#continue-endless').disabled && filename.startsWith('king-of-elevators-shift-36-'),
+    'completed save download did not enable continuation');
+  const backup = await downloaded.text();
+  check(JSON.parse(backup).won && JSON.parse(backup).day === 36, 'backup is not a completed campaign');
+  state.money++;
+  document.querySelector('#continue-endless').click();
+  check(document.querySelector('#continue-endless').disabled, 'changed campaign accepted a stale backup');
+  document.querySelector('#backup-victory').click();
+  const currentBackup = await downloaded.text();
+  window.confirm = () => false;
+  document.querySelector('#continue-endless').click();
+  check(state.won && !continued, 'cancelled confirmation advanced the game');
+  window.confirm = () => true;
+  document.querySelector('#continue-endless').click();
+  check(continued && continued !== state && continued.day === 37 && !continued.won &&
+    continued.endlessNight.phase === 'approach', 'continuation did not create shift 37');
+  check(state.won && sim.serialize(state) === currentBackup, 'original completed campaign changed');
+  check(document.querySelector('#day').textContent.includes('ENDLESS NIGHT'), 'shift 37 label missing');
+  continued.minutes = 1139.9;
+  window.fixture.advance(continued, 0.05, { noPeople: true, noIncidents: true });
+  check(continued.minutes === 1140 && continued.endlessNight.phase === 'night', 'night did not reach 01:00');
+  check(sim.deserialize(sim.serialize(continued)).endlessNight.phase === 'night', 'shift 37 did not survive saving');
+
+  const legacy = JSON.parse(currentBackup);
+  delete legacy.casualties;
+  delete legacy.ghostCredits;
+  delete legacy.ghostMilestones;
+  delete legacy.ghostEncounterDay;
+  const files = new DataTransfer();
+  files.items.add(new File([JSON.stringify(legacy)], 'old-win.json', { type: 'application/json' }));
+  const input = document.querySelector('#load-file');
+  input.files = files.files;
+  input.dispatchEvent(new Event('change'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  check(document.querySelector('#continue-endless')?.disabled, 'old won save did not offer safe continuation');
+  document.querySelector('#backup-victory').click();
+  document.querySelector('#continue-endless').click();
+  check(continued.day === 37 && continued.endlessNight.phase === 'approach', 'old won save did not continue');
+  URL.createObjectURL = originalCreateURL;
+  HTMLAnchorElement.prototype.click = originalClick;
+  sim.continueToEndlessNight = originalContinue;
+}
+
 async function exerciseBastardGrenade() {
   const { state, renderer, frame } = window.fixture;
   state.day = 13;
@@ -2669,6 +2743,10 @@ test('Slimey group UI displays each color and scaled health', { skip: !fs.exists
 
 test('Endless Night bosses render, show health and appear in Marcus controls', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseEndlessBoss, 'endlessBoss');
+});
+
+test('completed and legacy campaigns safely continue to Endless Night', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseEndlessContinuation, 'endlessContinuation');
 });
 
 test('Marcus grenade action can target a Bastard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
