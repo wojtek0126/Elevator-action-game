@@ -60,11 +60,13 @@ test('Roadworks unlocks on shift 36 and rolls over an eating werewolf twice', ()
   s = reload(s);
   while (s.roadworks?.phase === 'return') sim.step(s, 0.1, quiet);
   assert.equal(s.endlessNight.bossStage, 'defeated');
+  assert.equal(s.endlessNight.phase, 'night');
   assert.ok(!s.incidents.some((inc) => inc.id === id));
   assert.ok(s.incidents.some((inc) => inc.type === 'mess' && inc.kind === 'blood stain'));
   assert.equal(s.won, false);
   s = reload(s);
   while (s.roadworks) sim.step(s, 0.1, quiet);
+  assert.equal(s.endlessNight.phase, 'aftermath');
   assert.doesNotThrow(() => reload(s));
 });
 
@@ -223,10 +225,13 @@ test('fired venom keeps its fuse after the werewolf dies', () => {
   sim.advance(s, 0.01, quiet);
   assert.equal(s.endlessNight.bossStage, 'defeated');
   assert.equal(s.endlessNight.venom.length, 1);
+  assert.equal(s.endlessNight.phase, 'night');
   const loaded = reload(s);
   sim.advance(loaded, 0.34, quiet);
   assert.equal(loaded.people.find((p) => p.id === person.id).hp, hp - 20);
+  assert.equal(loaded.endlessNight.phase, 'aftermath');
   assert.equal(loaded.won, false);
+  assert.doesNotThrow(() => reload(loaded));
 });
 
 test('venom ejects covered Marcus and applies exactly 20 HP despite Combat Rolls', () => {

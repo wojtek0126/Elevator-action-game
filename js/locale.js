@@ -41,6 +41,7 @@
     'Suczygonov: i was the janitor of the very fround I see my cemetery grew': 'Suczygonow: byłem dozorcą tej ziemi, widzę, że mój cmentarz się rozrósł',
     'The Ghost Imperator spat a terrified visitor covered in green goo.': 'Widmowy Imperator wypluł przerażonego gościa pokrytego zieloną mazią.',
     'Suczygonov has been defeated. Endless Night is not over yet.': 'Suczygonow został pokonany. Wieczna Noc jeszcze się nie skończyła.',
+    'The final boss is defeated. The tower awaits its celebration.': 'Ostatni boss został pokonany. Wieża czeka na świętowanie.',
     'DOOR COMBAT · $1000': 'WALKA ZZA DRZWI · $1000',
     'TAKE DOOR COVER': 'SCHOWAJ SIĘ ZA DRZWIAMI',
     'CHANGE COVER': 'ZMIEŃ OSŁONĘ',

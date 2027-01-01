@@ -295,6 +295,12 @@ test('Marcus bullets transform Imperator once, preserve target identity and cann
   assert.equal(state.valeXp, 5);
   sim.advance(state, 0.05, { noPeople: true });
   assert.equal(state.incidents.some((inc) => ['imperator', 'suczygonov'].includes(inc.type)), false);
+  assert.equal(state.endlessNight.phase, 'aftermath');
+  assert.equal(state.won, false);
+  assert.equal(state.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 1);
+  sim.advance(state, 1, { noPeople: true });
+  assert.equal(state.endlessNight.phase, 'aftermath');
+  assert.equal(state.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 1);
   assert.doesNotThrow(() => sim.deserialize(sim.serialize(state)));
 });
 
@@ -348,6 +354,29 @@ test('Endless combat saves reject mismatched bosses, plasma and held victims', (
     corrupt(invalid);
     assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
   }
+});
+
+test('aftermath rejects active bosses and legacy defeated saves transition once', () => {
+  const { state, boss } = endlessCombat();
+  const invalid = JSON.parse(sim.serialize(state));
+  invalid.endlessNight.phase = 'aftermath';
+  assert.throws(() => sim.deserialize(JSON.stringify(invalid)));
+  state.incidents = state.incidents.filter((inc) => inc.id !== boss.id);
+  state.endlessNight.bossStage = 'defeated';
+  let restored = sim.deserialize(sim.serialize(state));
+  sim.advance(restored, 0.05, endlessQuiet);
+  assert.equal(restored.endlessNight.phase, 'aftermath');
+  restored = sim.deserialize(sim.serialize(restored));
+  restored.casualties.push({ name: 'A later casualty', category: 'npc', floor: 4, x: 200,
+    cause: 'Died', day: restored.day, minute: 0, tier: 1, ghost: 'pending',
+    actorId: null, specialType: null });
+  restored.endlessNight.ghosts.remaining = 0.01;
+  sim.advance(restored, 0.05, { noPeople: true });
+  assert.equal(restored.casualties[0].ghost, 'pending');
+  assert.equal(restored.endlessNight.ghosts.remaining, 0.01);
+  sim.advance(restored, 0.05, endlessQuiet);
+  assert.equal(restored.endlessNight.phase, 'aftermath');
+  assert.equal(restored.events.filter((ev) => ev.text === 'The final boss is defeated. The tower awaits its celebration.').length, 0);
 });
 
 test('Star Patrol stays to fight both finale forms and plasma damages a covered member once', () => {

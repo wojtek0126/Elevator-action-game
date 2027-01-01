@@ -896,6 +896,14 @@
     }
   }
 
+  function updateEndlessAftermath(s) {
+    const night = s.endlessNight;
+    if (!night || night.phase !== 'night' || night.bossStage !== 'defeated' ||
+        s.roadworks || night.plasma.length || night.venom.length) return;
+    night.phase = 'aftermath';
+    emit(s, 'good', 'The final boss is defeated. The tower awaits its celebration.');
+  }
+
   function updateEndlessCombat(s, dt, opts) {
     const night = s.endlessNight;
     if (!night || night.phase !== 'night') return;
@@ -19724,7 +19732,7 @@
     if (s.upgrades.superCharger) chargeSuper(s, 2 * dt);
     if (s.endlessNight) {
       s.minutes = Math.min(ENDLESS_NIGHT_MINUTE, s.minutes + dt * T.gameMinutesPerSecond);
-      if (s.minutes >= ENDLESS_NIGHT_MINUTE) s.endlessNight.phase = 'night';
+      if (s.endlessNight.phase === 'approach' && s.minutes >= ENDLESS_NIGHT_MINUTE) s.endlessNight.phase = 'night';
     } else {
       s.minutes += dt * T.gameMinutesPerSecond;
     }
@@ -19733,7 +19741,7 @@
     if (s.minutes >= T.shiftMinutes - 1e-7 && !waveBastards(s).length) fadeGhostsAtDawn(s);
     if (!opts.noIncidents) {
       if (s.endlessNight?.phase === 'night') updateEndlessGhostCycle(s, s.endlessNight.ghosts, dt);
-      else updateGhostSpawns(s);
+      else if (!s.endlessNight || s.endlessNight.phase === 'approach') updateGhostSpawns(s);
     }
     updateTowerEncounter(s, dt, opts);
     updateConstruction(s, dt);
@@ -19782,6 +19790,7 @@
     }
     updateEndlessCombat(s, dt, opts);
     updateRoadworks(s, dt);
+    updateEndlessAftermath(s);
     updatePeople(s, dt);
     updateRoaches(s, dt);
     updateRats(s, dt);
@@ -20770,6 +20779,8 @@
           (night.bossStage === 'defeated' ? bosses.length !== 0 :
             bosses.length !== 1 || bosses[0].id !== night.bossId || bosses[0].type !== night.bossStage)) return false;
       return (night.phase !== 'approach' || night.bossStage === 'pending') &&
+        (night.phase !== 'aftermath' || night.bossStage === 'defeated' &&
+          !s.roadworks && night.plasma.length === 0 && night.venom.length === 0) &&
         new Set(night.plasma.map((p) => p?.id)).size === night.plasma.length &&
         night.plasma.every((p) => object(p) && Object.keys(p).length === 5 &&
           Number.isInteger(p.id) && p.id > 0 && p.id < s.nextId && p.id !== night.bossId &&
@@ -21656,7 +21667,7 @@
         (s.endlessNight === undefined ? s.day > T.lastDay :
           !validEndlessNight(s.endlessNight) ||
           s.day !== T.lastDay + 1 || s.won || s.dayEnded ||
-          !['approach', 'night'].includes(s.endlessNight.phase) ||
+          !['approach', 'night', 'aftermath'].includes(s.endlessNight.phase) ||
           !object(s.endlessNight.ghosts) || Object.keys(s.endlessNight.ghosts).length !== 2 ||
           !Number.isFinite(s.endlessNight.ghosts.remaining) || s.endlessNight.ghosts.remaining < 0 ||
           s.endlessNight.ghosts.remaining > ENDLESS_GHOST_INTERVAL ||

@@ -24,7 +24,13 @@ crosses back, defeats him, leaves blood and exits left. The saved roller
 continues after loading; if its target or bait is lost, it leaves without
 killing.
 
-Remaining work: boss-defeat completion; the two-minute adult-only
+Defeating Suczygonov now enters a saved `aftermath` state once any fired
+plasma/venom resolves and the Roadworks roller has exited. The transition
+works for normal combat and Roadworks, occurs once, and accepts older hidden
+defeated-boss saves. The frozen clock remains at 01:00 and the Endless Night
+ghost cycle stops. It deliberately does not win or run the celebration yet.
+
+Remaining work: the two-minute adult-only
 non-explicit celebration and credits; and explicit, save-safe continuation with
 desktop outro integration. The owner's original wording remains in
 `HANDOFF.md`. Verify save/load and interruptions, then port each coherent
