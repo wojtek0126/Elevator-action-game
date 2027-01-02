@@ -11,11 +11,17 @@ do not depend on a particular host's local files.
 ### Latest owner decision and next implementation
 
 The owner requested deployment of both versions on 2027-01-02. Web production
-is being promoted from `copilot/endless-night-work` at
-`956c8e6d2088612de3753d3348abe222d9b6bda7`; verify the Pages workflow after
-the production push. The desktop Windows workflow is building
-`e5cdb6536085ea810b560d9ca698f076d0a7e38c`; verify its outcome and release
-before claiming the installer is available. Preserve the existing preview.
+merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages run
+`53220309251`. Direct live-site verification was blocked by DNS on this host.
+Windows workflow `53219974362` passed its tests and built the desktop installer
+from `e5cdb6536085ea810b560d9ca698f076d0a7e38c`.
+
+The new prerelease is
+[`desktop-preview-2027.01.02-endless-night`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-endless-night).
+Its `Elevator-King-1.0.0-Setup.exe` is 121,066,457 bytes, SHA-256
+`19c78af94ff9134c702bc107f5d05363510ab53d28045e64dc8358ba845810b3`.
+The earlier Marcus preview remains available. Native Windows installation and
+a complete manual playthrough have not been verified.
 
 The boss now appears only after every grave is purged. Roadworks is implemented
 in both versions: a shift-36 improvement (base $1,500, normal price scaling)
