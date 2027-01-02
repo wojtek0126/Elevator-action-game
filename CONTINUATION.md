@@ -2,17 +2,23 @@
 
 ## Next feature: alien invasion waves
 
-**Status: Curvidoodler render only; the events are not implemented or
-deployed.** Web `fc472d4448031105f270084bc823eb34866b0491` and desktop
-`9b18cbe70a6f91400790d59e842b31211c3b6502` add the Curvidoodler sprite,
-with front idle, directional walking, prone and constrained impact/flip/carry
-poses. The simulation does not yet register or spawn this type; tests inject
-render actors, so the sprite is not visible during normal gameplay. Focused
-sprite bounds and alien renderer regressions passed in web and desktop detail
-mode. Two unrelated Marcus weapon tests in `corridor-animations.test.js` fail
-on the unmodified web baseline as well. The next step is save-safe shift-10
-arrival, dialogue, combat, descent and toilet/friendly-fire behavior; the
-Scoorvivij and Sultan sprites and all later waves are also unfinished.
+**Status: shift-10 Curvidoodler encounter implemented in development, not
+deployed.** Web `c80b1e12a0b47278d68ae47ee32a41c4358c440f` and desktop
+`675a34b5e3d3be9e1534fd74c825e966ee56da17` add the 09:00 rocket, six
+Curvidoodlers, dialogue, lasers, descent, toilet blow and soiled-alien combat,
+with saved state and Polish text. The 22-pixel corridor sprite bound and
+focused invasion, save, boss, door-cover and disposal regressions passed on
+both versions, including desktop detail mode. A complete manual playthrough
+has not been performed. Two unrelated Marcus weapon tests in the web corridor
+suite fail on its unmodified baseline. The shift-24 and shift-31 encounters,
+Scoorvivij and Sultan sprites and their behaviors are still unfinished.
+
+Balance defaults that were not specified: Curvidoodlers shoot at most once
+per three simulation seconds, check for a toilet on entering each floor with
+30% probability, and spend 12 simulation seconds using it. Dialogue plays
+before normal descent. Existing invasions and the new rocket use separate
+craft timers; overlapping craft are displayed side by side. These defaults
+may need adjustment after playtesting.
 
 The owner selected shifts 10, 24 and 31 for three new alien invasion events.
 All begin at 09:00 with the camera focused on a cringy battle rocket arriving
