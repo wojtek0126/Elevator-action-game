@@ -27,7 +27,9 @@ real or simulation minutes. At the default 3 game minutes per simulation
 second, 2 game minutes is 2/3 simulation second and 3 game minutes is 1
 simulation second. The shift begins at 06:00, so 09:00 is shift minute 180.
 Both Curvidoodlers and Scoorvivijs need front and profile views, idle animation
-and moving legs. A visual concept preview is not an implemented game sprite.
+and moving legs. The owner requested skinny Curvidoodlers and skinny-legged
+red Scoorvivijs with ant-like faces and waving snake tentacles. A visual
+concept preview is not an implemented game sprite.
 
 - **Shift 10:** six Curvidoodlers, each 200 HP, 20% laser accuracy, 15 damage.
   Their appearance combines a Curvinox body with a smaller Suckodoodler head,
