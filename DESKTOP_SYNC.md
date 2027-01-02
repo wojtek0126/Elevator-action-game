@@ -1,5 +1,16 @@
 # Web-to-desktop agent handoff
 
+## Curvidoodler rendering increment
+
+Web `fc472d4448031105f270084bc823eb34866b0491` is ported to desktop
+`9b18cbe70a6f91400790d59e842b31211c3b6502`. Only the Curvidoodler sprite
+exists: front idle, walking profiles, prone and corridor-bounded impact,
+flip and carried poses. Normal gameplay cannot spawn it yet. The focused
+floor-bound tests and alien renderer regression suites passed on both versions.
+Two unrelated Marcus weapon tests in the web corridor suite also fail on its
+unmodified baseline. The shift-10 encounter and the other species remain
+unimplemented; neither version has been deployed for this work.
+
 ## Endless Night release (2027-01-02)
 
 Web merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages

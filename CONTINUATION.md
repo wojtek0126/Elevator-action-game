@@ -2,9 +2,21 @@
 
 ## Next feature: alien invasion waves
 
-**Status: specified, not implemented or deployed.** The owner selected shifts
-10, 24 and 31 for three new alien invasion events. All begin at 09:00 with the
-camera focused on a cringy battle rocket arriving at the roof. These shifts
+**Status: Curvidoodler render only; the events are not implemented or
+deployed.** Web `fc472d4448031105f270084bc823eb34866b0491` and desktop
+`9b18cbe70a6f91400790d59e842b31211c3b6502` add the Curvidoodler sprite,
+with front idle, directional walking, prone and constrained impact/flip/carry
+poses. The simulation does not yet register or spawn this type; tests inject
+render actors, so the sprite is not visible during normal gameplay. Focused
+sprite bounds and alien renderer regressions passed in web and desktop detail
+mode. Two unrelated Marcus weapon tests in `corridor-animations.test.js` fail
+on the unmodified web baseline as well. The next step is save-safe shift-10
+arrival, dialogue, combat, descent and toilet/friendly-fire behavior; the
+Scoorvivij and Sultan sprites and all later waves are also unfinished.
+
+The owner selected shifts 10, 24 and 31 for three new alien invasion events.
+All begin at 09:00 with the camera focused on a cringy battle rocket arriving
+at the roof. These shifts
 have no scheduled bosses, but delayed bosses and other alien arrivals can
 overlap; do not assume the tower is empty. Continue web-first, then port each
 coherent increment to desktop without replacing desktop-only features.
