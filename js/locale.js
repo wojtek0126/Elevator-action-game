@@ -123,6 +123,15 @@
     'Where is Voss?': 'Gdzie jest Voss?',
     'Where the boss?': 'Gdzie szef?',
     'Kill everyone until we find him.': 'Zabijcie wszystkich, aż go znajdziemy.',
+    'what is that shithole?': 'Co to za dziura?',
+    'This is earth my friend': 'To Ziemia, przyjacielu',
+    'where is captain ass?': 'Gdzie jest kapitan dupa?',
+    'Kill everyone and find that bastard': 'Zabijcie wszystkich i znajdźcie tego drania',
+    'I need shit': 'Muszę zrobić kupę',
+    'A battle rocket lands with six Curvidoodlers!': 'Rakieta bojowa ląduje z sześcioma Curvidoodlerami!',
+    'A Curvidoodler was blasted out of the toilet covered in poo!': 'Curvidoodler wyleciał z toalety cały w kupie!',
+    'Spot Curvidoodler': 'Zauważ Curvidoodlera',
+    'Defeat Curvidoodler': 'Pokonaj Curvidoodlera',
     'A black helicopter lands on the roof. The seven Bastards are rappelling into the tower!': 'Czarny helikopter ląduje na dachu. Siedmiu Drabów zjeżdża na linach do wieży!',
     'A black helicopter lands on the roof. Six blue and red Bastards rappel into the tower!': 'Czarny helikopter ląduje na dachu. Sześciu Drabów w niebieskich i czerwonych mundurach zjeżdża na linach do wieży!',
     'The shift is held open while the Bastards remain in the tower.': 'Zmiana zostaje przedłużona, dopóki Draby są w wieży.',
@@ -2362,6 +2371,7 @@
     if (group === 'alien') {
       const rules = {
         curvinox: ['A Curvinox must land: the scripted invasion arrives in shift 2, or a random wave of 1–3 aliens can arrive from shift 3 on a 50% roll at each 3,000 cumulative SHP.', 'Curvinox musi wylądować: zaplanowana inwazja pojawia się w zmianie 2, a od zmiany 3 losowa fala 1–3 kosmitów może przybyć przy 50% szansy na każde 3000 łącznych PK.'],
+        curvidoodler: ['Six Curvidoodlers land at 09:00 on shift 10.', 'Sześć Curvidoodlerów ląduje o 09:00 podczas zmiany 10.'],
         scoorvol: ['A Scoorvol must land: the scripted invasion arrives in shift 2, or a random wave of 1–3 aliens can arrive from shift 3 on a 50% roll at each 3,000 cumulative SHP.', 'Scoorvol musi wylądować: zaplanowana inwazja pojawia się w zmianie 2, a od zmiany 3 losowa fala 1–3 kosmitów może przybyć przy 50% szansy na każde 3000 łącznych PK.'],
         doodlosaur: ['A Doodlosaur must land: it can appear in random waves from shift 3. A six-alien bus arrives once, one minute into shift 4; from shift 4, each 10,000 cumulative SHP also gives a 50% bus roll.', 'Doodlosaurus musi wylądować: może pojawić się w losowej fali od zmiany 3. Autobus z sześcioma kosmitami przybywa jednorazowo po minucie zmiany 4; od zmiany 4 każde 10 000 łącznych PK daje również 50% szansy na autobus.'],
         perveesaurus: ['A Perveesaurus must land in a random wave from shift 6: each 3,000 cumulative SHP gives a 50% invasion roll.', 'Perveesaurus musi wylądować w losowej fali od zmiany 6: każde 3000 łącznych PK daje 50% szansy na inwazję.'],
@@ -2378,6 +2388,7 @@
         'Pokonaj dowolnego Oślizga, zmniejszając jego PŻ do zera. Pierwszy pojawia się w połowie zmiany 7, a kolejne spotkania zaplanowano co siedem zmian; niezakończone spotkanie opóźnia następne.');
       const species = {
         curvinox: ['Curvinox', 'Curvinox'],
+        curvidoodler: ['Curvidoodler', 'Curvidoodler'],
         scoorvol: ['Scoorvol', 'Scoorvol'],
         doodlosaur: ['Doodlosaur', 'Doodlosaurus'],
         perveesaurus: ['Perveesaurus', 'Perveesaurus'],

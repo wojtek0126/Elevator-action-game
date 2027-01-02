@@ -3203,6 +3203,19 @@
       text(g, '7777', x - 8, y - 4, '#fff4dc');
     }
 
+    function drawBattleRocket(g, x, lift, t) {
+      const y = C.ROOF_H - 8 - Math.round(lift);
+      px(g, x - 11, y - 28, 22, 27, '#52643c');
+      px(g, x - 7, y - 34, 14, 6, '#81965b');
+      px(g, x - 4, y - 38, 8, 4, '#afbd71');
+      px(g, x - 15, y - 10, 5, 11, '#984542');
+      px(g, x + 10, y - 10, 5, 11, '#984542');
+      px(g, x - 5, y - 23, 10, 7, '#63bbbc');
+      px(g, x - 4, y - 21, 3, 2, '#c7ffff');
+      px(g, x - 7, y - 9, 14, 3, '#d7bd57');
+      if (lift > 0) px(g, x - 5, y, 10, 5 + Math.floor(t * 9) % 4, '#ffb040');
+    }
+
     function drawRapRocket(g, x, lift, t) {
       const y = C.ROOF_H - 25 - lift;
       px(g, x - 13, y - 29, 26, 30, '#e44ba9');
@@ -4298,16 +4311,22 @@
     function drawInvasion(g, s, t) {
       for (const ex of s.valeExplosives || []) drawExplosive(g, s, ex, t, true);
       const inv = s.invasion;
+      const waveT = s.curvidoodlerWave?.elapsed;
+      if (waveT !== undefined && waveT < 12) {
+        const lift = waveT < 4 ? (1 - waveT / 4) * 80 : waveT < 8 ? 0 : (waveT - 8) / 4 * 90;
+        drawBattleRocket(g, 250, lift, t);
+      }
       if (!inv || inv.phase === 'done' && !inv.patrol) return;
       const shipT = inv.shipT ?? inv.t;
       const alienShipLift = shipT < 4 ? (1 - shipT / 4) * 80 : shipT < 8 ? 0 : shipT < 12 ? (shipT - 8) / 4 * 90 : -1;
       if (alienShipLift >= 0) {
-        if (inv.shipKind === 'grumpolRocket') drawGrumpolRocket(g, 250, alienShipLift, t);
-        else if (inv.shipKind === 'peselRocket') drawPeselRocket(g, 250, alienShipLift, t, false);
-        else if (inv.shipKind === 'rapRocket') drawRapRocket(g, 250, alienShipLift, t);
-        else if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, 250, alienShipLift, t);
-        else if (inv.shipKind === 'bus') drawAlienBus(g, 250, alienShipLift, t);
-        else drawAlienCraft(g, 250, alienShipLift, t);
+        const shipX = waveT !== undefined && waveT < 12 ? 315 : 250;
+        if (inv.shipKind === 'grumpolRocket') drawGrumpolRocket(g, shipX, alienShipLift, t);
+        else if (inv.shipKind === 'peselRocket') drawPeselRocket(g, shipX, alienShipLift, t, false);
+        else if (inv.shipKind === 'rapRocket') drawRapRocket(g, shipX, alienShipLift, t);
+        else if (inv.shipKind === 'macaoRocket') drawMacaoRocket(g, shipX, alienShipLift, t);
+        else if (inv.shipKind === 'bus') drawAlienBus(g, shipX, alienShipLift, t);
+        else drawAlienCraft(g, shipX, alienShipLift, t);
       }
       const pol = inv.police;
       if (pol && pol.phase === 'hunt') {
@@ -4350,7 +4369,8 @@
           if (a.sayT > 0) alienBubble(g, a.x, feetY(a.floor) - 24, a.say);
         }
         if (['arrested', 'departed', 'hospital'].includes(a.state) || a.state === 'dead' && !(a.blastRagT > 0)) continue;
-        if (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.grumpol?.phase === 'using' || a.inBin) continue;
+        if (a.cards?.phase === 'using' || a.pesel?.phase === 'using' || a.grumpol?.phase === 'using' ||
+            a.curvidoodler?.toilet?.phase === 'using' || a.inBin) continue;
         if (a.shaftDrop) {
           const drop = a.shaftDrop;
           const floor = drop.from + (C.MIN_FLOOR - drop.from) * drop.t / 4;
