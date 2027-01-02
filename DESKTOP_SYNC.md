@@ -1,5 +1,36 @@
 # Web-to-desktop agent handoff
 
+## Shift-24 Scoorvivij encounter
+
+Web `3953cc2e13d51db8cfb8702d28da77bf1bbd63c0` is ported to desktop
+`f0b820c41faffadd4bd8e4a9da68d261265b2627`. The 09:00 shift-24 rocket lands
+four Curvidoodlers and two 1000 HP Scoorvivijs. Their red ant-faced sprite
+fits the 22-pixel floor bound, waves its tentacles, walks, and has front and
+profile views. Scoorvivijs chase by stairs, never enter elevators, strike at
+two-tile range for 7 damage with 30% accuracy, and throw close targets for 30
+damage with a 10% visitor-knockout chance. Save state, Polish strings and a
+focused rendering test are included. Related web and desktop regressions
+passed, including desktop detail mode. No manual playthrough, deployment or
+installer was performed. Shift 31 and the Sultan remain.
+
+## Shift-10 Curvidoodler encounter
+
+Web `c80b1e12a0b47278d68ae47ee32a41c4358c440f` is ported to desktop
+`675a34b5e3d3be9e1534fd74c825e966ee56da17`. The shift-10 rocket, six
+Curvidoodlers, dialogue, combat, descent, toilet blow, friendly fire and save
+state are present on both development branches. See `CONTINUATION.md` for
+remaining specifications and balance defaults.
+
+## Previous Curvidoodler rendering increment
+
+Web `fc472d4448031105f270084bc823eb34866b0491` is ported to desktop
+`9b18cbe70a6f91400790d59e842b31211c3b6502`. Only the Curvidoodler sprite
+exists: front idle, walking profiles, prone and corridor-bounded impact,
+flip and carried poses. Normal gameplay cannot spawn it yet. The focused
+floor-bound tests and alien renderer regression suites passed on both versions.
+Two unrelated Marcus weapon tests in the web corridor suite also fail on its
+unmodified baseline. The status of the encounter is updated above.
+
 ## Endless Night release (2027-01-02)
 
 Web merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages

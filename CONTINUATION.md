@@ -1,5 +1,106 @@
 # Resume after a lost host
 
+## Next feature: alien invasion waves
+
+**Status: shift-10 and shift-24 alien encounters are implemented in
+development, not deployed.** Web shift-10 `c80b1e12a0b47278d68ae47ee32a41c4358c440f`
+and desktop `675a34b5e3d3be9e1534fd74c825e966ee56da17` add Curvidoodler
+arrival, dialogue, lasers, descent and toilet blow. Web shift-24
+`3953cc2e13d51db8cfb8702d28da77bf1bbd63c0` and desktop
+`f0b820c41faffadd4bd8e4a9da68d261265b2627` add the mixed Curvidoodler/
+Scoorvivij wave, the red ant-faced animated sprite, tentacle strikes and
+throws. Focused gameplay, save/load, overlap and corridor-bound rendering
+regressions passed on both versions, including desktop detail mode. The full
+encounters have not had a manual playthrough. Two unrelated Marcus weapon
+tests in the web corridor suite fail on its unmodified baseline. Shift 31 and
+the Sultan remain unfinished.
+
+Balance defaults that were not specified: Curvidoodlers shoot at most once
+per three simulation seconds, check for a toilet on entering each floor with
+30% probability, and spend 12 simulation seconds using it. Dialogue plays
+before normal descent. Existing invasions and the new rocket use separate
+craft timers; overlapping craft are displayed side by side. These defaults
+may need adjustment after playtesting. Scoorvivijs tentacle strikes have a
+1.5-second cooldown; close throws have a 2.5-second cooldown. Throws deal
+30 damage and have a 10% chance to knock out a visitor for the existing
+30-second knockout duration. Their attacks target the nearest exposed human,
+crew member or responder. These unspecified rates and durations may also need
+adjustment after playtesting.
+
+The owner selected shifts 10, 24 and 31 for three new alien invasion events.
+All begin at 09:00 with the camera focused on a cringy battle rocket arriving
+at the roof. These shifts
+have no scheduled bosses, but delayed bosses and other alien arrivals can
+overlap; do not assume the tower is empty. Continue web-first, then port each
+coherent increment to desktop without replacing desktop-only features.
+
+The pre-alien versions were backed up remotely:
+
+- Web annotated tag `backup-2027-01-02-pre-alien-waves` points to deployed
+  source `2a9d38c45b6c9d125d3b300f4ebdd51a15c132c5`.
+- Desktop tag and backup prerelease `backup-2027-01-02-pre-alien-waves` point to
+  `e5cdb6536085ea810b560d9ca698f076d0a7e38c` and include an independent copy of
+  `Elevator-King-1.0.0-Setup.exe` (121,066,457 bytes, SHA-256
+  `19c78af94ff9134c702bc107f5d05363510ab53d28045e64dc8358ba845810b3`).
+  The existing Endless Night preview remains available.
+
+### Agreed rules
+
+The owner confirmed that "scurvodoodler" and "scoorvidoodler" mean the same
+new alien as **Curvidoodler**. Timings below use the **in-game clock**, not
+real or simulation minutes. At the default 3 game minutes per simulation
+second, 2 game minutes is 2/3 simulation second and 3 game minutes is 1
+simulation second. The shift begins at 06:00, so 09:00 is shift minute 180.
+Both Curvidoodlers and Scoorvivijs need front and profile views, idle animation
+and moving legs. The owner requested skinny Curvidoodlers and skinny-legged
+red Scoorvivijs with ant-like faces and waving snake tentacles. A visual
+concept preview is not an implemented game sprite.
+All three new alien sprites (including the Sultan) must fit within a single
+floor in all ordinary poses and animation frames, including heads, weapons,
+tentacles and movement. Web and desktop both use `FLOOR_H = 24`; the rendered
+floor surface starts two pixels above the next floor, leaving 22 world pixels
+from corridor ceiling to the feet baseline. Keep the 22-pixel bound under
+transforms, and test front, profile, walking, idle and attack poses in both
+renderers. Speech bubbles, projectiles and explosion effects are separate
+from the character sprite. The concept preview is not proof of game rendering.
+
+- **Shift 10:** six Curvidoodlers, each 200 HP, 20% laser accuracy, 15 damage.
+  Their appearance combines a Curvinox body with a smaller Suckodoodler head,
+  combat helmet and laser. Landing lines: "what is that shithole?", "This is
+  earth my friend", "where is captain ass?", "Kill everyone and find that
+  bastard". They descend after two in-game minutes on each floor. Sometimes
+  one goes to a toilet saying "I need shit"; a toilet blow covers it in poo,
+  and its comrades attack it when it rejoins them.
+- **Shift 24:** four Curvidoodlers and two **Scoorvivijs**. Each Scoorvivij
+  has 1,000 HP, snakes instead of hands and a two-tile tentacle attack with
+  30% accuracy and 7 damage. They chase and throw people for 30 damage with a
+  10% knockout chance, cannot hit people in door cover, and cannot enter
+  elevators. Landing lines: "What is this shithole I have deja vu?" and "Kill
+  all humans anyway."
+- **Shift 31:** six Curvidoodlers first, then six Scoorvivijs three in-game
+  minutes later; the **Sultan of Cosmos** arrives immediately after the
+  Scoorvivijs land. The Sultan has 3,000 HP, is very slow, looks like a fat
+  and ugly djinn/blob hybrid, and uses triple laser pistols and grenades. He
+  descends, visits a toilet and can be toilet-blown and covered in poo. His
+  lines are "Suprise madafakas", "Fuck captain ass and shit patrol", and
+  "Kill all humans". His death creates a giant blood explosion. Award 10,000
+  joy **once after all three actions** have been completed on his corpse:
+  throwing it down the shaft, Dump-a-poo and Dump-a-pee.
+
+### Implementation cautions
+
+The existing `landAlienWave` appends to `s.invasion.aliens` and overwrites the
+single `shipKind`, while `updateInvasion` changes shared phases for all
+aliens. Preserve simultaneous arrivals, existing patrol, active projectiles,
+actors and ship presentation rather than letting an event erase or redirect
+another. The current toilet valve explicitly handles Bastards, not these new
+aliens. Add save validation and old-save migration for any new state; ensure
+triggers are idempotent on reload and respect pause, game speed, interruption,
+door cover, toilets, actor loss and shift transitions. Include rendering,
+dialogue and Polish localization, focused regression tests and desktop parity.
+Do not describe the waves as playable or deploy them until implemented and
+verified; deployment requires a new owner request.
+
 ## Current recovery record (2027-01-02)
 
 This section supersedes all older branch names, implementation status and

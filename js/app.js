@@ -1186,7 +1186,7 @@
       return;
     }
     aliens.forEach((a) => {
-      const name = KOE.locale.t(({ curvinox: 'Curvinox', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' })[a.type] || 'Alien');
+      const name = KOE.locale.t(({ curvinox: 'Curvinox', curvidoodler: 'Curvidoodler', scoorvivij: 'Scoorvivij', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' })[a.type] || 'Alien');
       const hostage = a.state === 'active' && ['locked', 'negotiating', 'breach'].includes(a.hostage?.phase) ? a.hostage : null;
       const status = a.burning ? 'On fire · HP ' + Math.ceil(a.hp) :
         a.burnInjury ? 'Burns · needs medical help' :

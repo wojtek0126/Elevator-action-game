@@ -44,7 +44,7 @@ function harness() {
   state.invasion = { phase: 'active', t: 20, aliens: [] };
   return {
     state, renderer, rotated, rectangles,
-    draw(dt = 0) { rotated.length = 0; rectangles.length = 0; renderer.draw(state, 1, dt); },
+    draw(dt = 0, t = 1) { rotated.length = 0; rectangles.length = 0; renderer.draw(state, t, dt); },
     close() { globalThis.document = previous; },
   };
 }
@@ -110,7 +110,7 @@ test('crew, patrol and Marcus rolls stay within floor and ceiling throughout the
 test('alien trick flips remain within the corridor at every angle', () => {
   const h = harness();
   try {
-    for (const type of ['doodlosaur', 'curvinox', 'perveesaurus', 'suckodoodler', 'grumpol', 'peselosaurus']) {
+    for (const type of ['doodlosaur', 'curvinox', 'curvidoodler', 'perveesaurus', 'suckodoodler', 'grumpol', 'peselosaurus']) {
       const actor = { id: 1, type, x: 200, floor: 2, face: 1, state: 'active', mode: 'surrender',
         look: 0, grumpol: { phase: 'idle' }, pesel: { phase: 'idle' } };
       h.state.invasion.aliens = [actor];
@@ -121,6 +121,88 @@ test('alien trick flips remain within the corridor at every angle', () => {
         assertInCorridor(h, `${type}, face ${face}, frame ${frame}`);
       }
     }
+  } finally { h.close(); }
+});
+
+test('Curvidoodlers have compact animated poses and remain inside their floor during impacts', () => {
+  const h = harness();
+  try {
+    const actor = { id: 8, type: 'curvidoodler', x: 200, floor: 2, face: 1,
+      state: 'active', mode: 'party' };
+    h.state.invasion.aliens = [actor];
+    const detail = process.env.DESKTOP_DETAIL ? 4 : 1;
+    const floor = h.renderer.feetY(2);
+    const palette = new Set(['#254c31', '#244c31', '#182720', '#2b653e', '#4b8c55',
+      '#455643', '#a9bd74', '#3f7d4a', '#304f3f', '#a6be96', '#435842',
+      '#657859', '#202d25', '#789b77', '#252d33', '#fa6e56']);
+    const shapes = (time) => {
+      h.draw(0, time);
+      return h.rectangles.filter((r) => palette.has(r.color) &&
+        r.movedX / detail > 180 && r.movedX / detail < 220 &&
+        r.movedY / detail >= floor - 24 && r.movedY / detail <= floor);
+    };
+    const idle = shapes(0);
+    assert.ok(idle.length > 10);
+    assert.ok(idle.every((r) => r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height <= floor));
+    actor.mode = 'wander';
+    const profile = shapes(0);
+    assert.notDeepEqual(profile, idle);
+    assert.notDeepEqual(shapes(0.18), profile, 'walking legs animate');
+    actor.face = -1;
+    assert.notDeepEqual(shapes(0), profile, 'profile faces both ways');
+    actor.state = 'ko';
+    const prone = shapes(0);
+    assert.ok(prone.length > 3 && prone.every((r) => r.movedY / detail >= floor - 6));
+    actor.state = 'active';
+    actor.heldBy = 123;
+    const held = shapes(0);
+    assert.ok(held.length > 10 && held.every((r) =>
+      r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height * 0.65 <= floor));
+    delete actor.heldBy;
+    for (const field of ['blastRagT', 'ragT']) {
+      for (let frame = 1; frame <= 24; frame++) {
+        actor[field] = (field === 'blastRagT' ? 0.6 : 0.4) * frame / 24;
+        h.draw();
+        assertInCorridor(h, `${field}, frame ${frame}`);
+      }
+      delete actor[field];
+    }
+  } finally { h.close(); }
+});
+
+test('Scoorvivijs have animated red ant faces and two-tile tentacles within their floor', () => {
+  const h = harness();
+  try {
+    const actor = { id: 9, type: 'scoorvivij', x: 200, floor: 2, face: 1,
+      state: 'active', mode: 'party', scoorvivij: { attackT: 0, tentacleT: 0, throwT: 0 } };
+    h.state.invasion.aliens = [actor];
+    const detail = process.env.DESKTOP_DETAIL ? 4 : 1;
+    const floor = h.renderer.feetY(2);
+    const palette = new Set(['#882b35', '#54252e', '#a93340', '#d34b50', '#7f2b34',
+      '#db5a59', '#261d25', '#f2c56d', '#e07868', '#8e2937', '#df665b', '#d95051']);
+    const shapes = (time) => {
+      h.draw(0, time);
+      return h.rectangles.filter((r) => palette.has(r.color) &&
+        r.movedX / detail > 145 && r.movedX / detail < 255 &&
+        r.movedY / detail >= floor - 24 && r.movedY / detail <= floor);
+    };
+    const idle = shapes(0);
+    assert.ok(idle.length > 10);
+    assert.ok(idle.every((r) => r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height <= floor));
+    actor.mode = 'wander';
+    const moving = shapes(0.35);
+    assert.notDeepEqual(moving, idle, 'legs and waving tentacles animate while walking');
+    actor.face = -1;
+    assert.notDeepEqual(shapes(0.35), moving, 'the ant face turns in profile');
+    actor.scoorvivij.attackT = 0.4;
+    const attack = shapes(0.35);
+    assert.ok(Math.min(...attack.map((r) => r.movedX / detail)) <= 160);
+    assert.ok(Math.max(...attack.map((r) => (r.movedX + r.width) / detail)) >= 240);
+    assert.ok(attack.every((r) => r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height <= floor));
   } finally { h.close(); }
 });
 
