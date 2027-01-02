@@ -3485,9 +3485,49 @@
       px(g, x + (f > 0 ? 7 : -9), y - 9, 2, 1, '#fa6e56');
     }
 
+    function drawScoorvivij(g, a, t) {
+      const x = Math.round(a.x), y = feetY(a.floor), f = a.face || 1;
+      const moving = a.state === 'active' && !a.fallen &&
+        (a.moving === true || a.mode === 'stairs' || a.mode === 'wander');
+      const step = moving ? Math.round(Math.sin(t * 8 + a.id) * 2) : 0;
+      const wave = Math.round(Math.sin(t * 7 + a.id) * 2);
+      if (a.state === 'ko' || a.fallen) {
+        px(g, x - 10, y - 4, 20, 3, '#922f37');
+        px(g, x - 8, y - 5, 6, 2, '#c14a50');
+        px(g, x + 3, y - 5, 7, 3, '#d75356');
+        px(g, x - 9, y - 2, 18, 1, '#6d2932');
+        return;
+      }
+      px(g, x - 4 + step, y - 7, 2, 7, '#882b35');
+      px(g, x + 2 - step, y - 7, 2, 7, '#882b35');
+      px(g, x - 5 + step, y - 1, 4, 1, '#54252e');
+      px(g, x + 1 - step, y - 1, 4, 1, '#54252e');
+      px(g, x - 4, y - 13, 8, 7, '#a93340');
+      px(g, x - 3, y - 12, 6, 5, '#d34b50');
+      px(g, x - 5, y - 19, 10, 7, '#a93340');
+      px(g, x - 4, y - 18, 8, 5, '#db5a59');
+      px(g, x - 4, y - 19, 8, 2, '#7f2b34');
+      px(g, x - 2, y - 16, 1, 2, '#261d25');
+      px(g, x + 1, y - 16, 1, 2, '#261d25');
+      px(g, x - 1, y - 14, 2, 1, '#f2c56d');
+      px(g, x - 4, y - 12, 1, 3, '#e07868');
+      px(g, x + 3, y - 12, 1, 3, '#e07868');
+      for (const side of [-1, 1]) {
+        const reach = a.scoorvivij?.attackT > 0 ? 44 : 8;
+        const sway = side * wave;
+        px(g, x + side * 4 + (side < 0 ? -reach : 0), y - 12 + sway, reach, 2, '#8e2937');
+        px(g, x + side * 4 + (side < 0 ? -reach : 0), y - 13 + sway, 2, 4, '#df665b');
+        px(g, x + side * 4 + (side < 0 ? -reach : 0) + (side < 0 ? 0 : reach - 2), y - 15 + sway, 2, 3, '#d95051');
+      }
+      if (f < 0) {
+        px(g, x - 4, y - 16, 2, 2, '#261d25');
+        px(g, x - 5, y - 14, 2, 1, '#f2c56d');
+      }
+    }
+
     function drawAlien(g, a, t, s) {
       if (a.doorCover) { drawDoorCover(g, s, a, t); return; }
-      const body = a.type === 'curvidoodler' ? drawCurvidoodler :
+      const body = a.type === 'curvidoodler' ? drawCurvidoodler : a.type === 'scoorvivij' ? drawScoorvivij :
         a.type === 'grumpol' ? drawGrumpol : a.type === 'peselosaurus' ? drawPeselosaurus :
         a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
@@ -4311,7 +4351,7 @@
     function drawInvasion(g, s, t) {
       for (const ex of s.valeExplosives || []) drawExplosive(g, s, ex, t, true);
       const inv = s.invasion;
-      const waveT = s.curvidoodlerWave?.elapsed;
+      const waveT = s.scoorvivijWave?.elapsed ?? s.curvidoodlerWave?.elapsed;
       if (waveT !== undefined && waveT < 12) {
         const lift = waveT < 4 ? (1 - waveT / 4) * 80 : waveT < 8 ? 0 : (waveT - 8) / 4 * 90;
         drawBattleRocket(g, 250, lift, t);

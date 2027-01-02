@@ -172,6 +172,40 @@ test('Curvidoodlers have compact animated poses and remain inside their floor du
   } finally { h.close(); }
 });
 
+test('Scoorvivijs have animated red ant faces and two-tile tentacles within their floor', () => {
+  const h = harness();
+  try {
+    const actor = { id: 9, type: 'scoorvivij', x: 200, floor: 2, face: 1,
+      state: 'active', mode: 'party', scoorvivij: { attackT: 0, tentacleT: 0, throwT: 0 } };
+    h.state.invasion.aliens = [actor];
+    const detail = process.env.DESKTOP_DETAIL ? 4 : 1;
+    const floor = h.renderer.feetY(2);
+    const palette = new Set(['#882b35', '#54252e', '#a93340', '#d34b50', '#7f2b34',
+      '#db5a59', '#261d25', '#f2c56d', '#e07868', '#8e2937', '#df665b', '#d95051']);
+    const shapes = (time) => {
+      h.draw(0, time);
+      return h.rectangles.filter((r) => palette.has(r.color) &&
+        r.movedX / detail > 145 && r.movedX / detail < 255 &&
+        r.movedY / detail >= floor - 24 && r.movedY / detail <= floor);
+    };
+    const idle = shapes(0);
+    assert.ok(idle.length > 10);
+    assert.ok(idle.every((r) => r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height <= floor));
+    actor.mode = 'wander';
+    const moving = shapes(0.35);
+    assert.notDeepEqual(moving, idle, 'legs and waving tentacles animate while walking');
+    actor.face = -1;
+    assert.notDeepEqual(shapes(0.35), moving, 'the ant face turns in profile');
+    actor.scoorvivij.attackT = 0.4;
+    const attack = shapes(0.35);
+    assert.ok(Math.min(...attack.map((r) => r.movedX / detail)) <= 160);
+    assert.ok(Math.max(...attack.map((r) => (r.movedX + r.width) / detail)) >= 240);
+    assert.ok(attack.every((r) => r.movedY / detail >= floor - (config.FLOOR_H - 2) &&
+      r.movedY / detail + r.height <= floor));
+  } finally { h.close(); }
+});
+
 test('Peselosaurus pair is compact and the female has visible hair and a bust silhouette', () => {
   const h = harness();
   try {

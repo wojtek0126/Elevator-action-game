@@ -7,7 +7,7 @@
   const C = KOE.config;
   const T = C.TUNING;
   const tripFloorCache = new Map();
-  const ALIEN_NAMES = { curvinox: 'Curvinox', curvidoodler: 'Curvidoodler', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' };
+  const ALIEN_NAMES = { curvinox: 'Curvinox', curvidoodler: 'Curvidoodler', scoorvivij: 'Scoorvivij', scoorvol: 'Scoorvol', doodlosaur: 'Doodlosaur', perveesaurus: 'Perveesaurus', suckodoodler: 'Suckodoodler', raperozaurus: 'Raperozaurus', peselosaurus: 'Peselosaurus', grumpol: 'Grumpol' };
   const UNIQUE_GHOSTS = {
     bum: 'Bum ghost', santa: 'Santa ghost', blobfish: 'Blobfish ghost', dick: 'Dick ghost',
     celebrity: 'Celebrity ghost', daniel: 'Daniel S. ghost', slimey: 'Slimey ghost',
@@ -1492,6 +1492,7 @@
       valeExplosives: [],
       alienInvasionTriggered: false,
       curvidoodlerWave: null,
+      scoorvivijWave: null,
       alienWaveMilestone: 0,
       curiousWaveMilestone: 0,
       macaoWaveMilestone: 0,
@@ -3733,6 +3734,7 @@
             p.knockoutCause === 'patrol' ? p.name + ' recovered from the Star Patrol knockout.' :
             p.knockoutCause === 'vale' ? p.name + ' recovered after Kungfuriior.' :
             p.knockoutCause === 'manager' ? p.name + ' recovered from the manager’s knockout.' :
+            p.knockoutCause === 'scoorvivij' ? p.name + ' recovered after being thrown by a Scoorvivij.' :
             p.knockoutCause === 'santa' ? p.name + ' recovered after the encounter with Drunken Santa.' :
             p.knockoutCause === 'slimey' ? p.name + ' recovered after the encounter with Slimey.' :
             p.knockoutCause === 'imperator' ? p.name + ' recovered after the encounter with the Ghost Imperator.' :
@@ -5902,7 +5904,7 @@
     if (actor.role) return crewMax(actor);
     if (actor.rank) return actor.maxHp;
     return C.PERSON_KINDS[actor.kind] ? (actor.scorecarder ? 45 : 100) :
-      SHOOTABLE_NPC_HP[actor.type] || (actor.type === 'curvidoodler' ? T.curvidoodlerHp : actor.type === 'grumpol' ? 200 : actor.type === 'peselosaurus' ? 120 : actor.type === 'raperozaurus' ? T.raperozaurusHp : actor.type === 'doodlosaur' ? T.curiousHp :
+      SHOOTABLE_NPC_HP[actor.type] || (actor.type === 'curvidoodler' ? T.curvidoodlerHp : actor.type === 'scoorvivij' ? T.scoorvivijHp : actor.type === 'grumpol' ? 200 : actor.type === 'peselosaurus' ? 120 : actor.type === 'raperozaurus' ? T.raperozaurusHp : actor.type === 'doodlosaur' ? T.curiousHp :
         actor.type === 'perveesaurus' ? T.perveesaurusHp : actor.type === 'suckodoodler' ? 70 :
           Object.hasOwn(ALIEN_NAMES, actor.type) ? T.alienHp : 100);
   }
@@ -14663,7 +14665,7 @@
 
   function makeAlien(s, type, i) {
     const a = {
-      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'curvidoodler' ? T.curvidoodlerHp : type === 'grumpol' ? 200 : type === 'peselosaurus' ? 120 : type === 'raperozaurus' ? T.raperozaurusHp : type === 'suckodoodler' ? 70 : type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
+      id: s.nextId++, type, actor: true, x: INVASION_SHIP_X - 20 + i * 13, floor: TOP_FLOOR, hp: type === 'curvidoodler' ? T.curvidoodlerHp : type === 'scoorvivij' ? T.scoorvivijHp : type === 'grumpol' ? 200 : type === 'peselosaurus' ? 120 : type === 'raperozaurus' ? T.raperozaurusHp : type === 'suckodoodler' ? 70 : type === 'doodlosaur' ? T.curiousHp : type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp, state: 'active',
       mode: 'drop', dropT: 4.6 + i * 0.8, koT: 0, face: 1, seen: [], wp: 1, look: i % 3, cap: type === 'scoorvol' ? rint(s, 0, 2) : 0,
       smell: null, smelled: [], smellCool: 4, beam: null, say: null, sayT: 0, stairsT: 0, tx: STAIRS_CX, tf: TOP_FLOOR,
       ragT: 0, ragDir: 1, flip: 0, fallen: false, cornered: false,
@@ -14671,6 +14673,10 @@
     if (type === 'doodlosaur') a.curiosity = { kind: 'canteen', index: 0, phase: 'travel', t: 0 };
     if (type === 'perveesaurus') a.hostage = { phase: 'travel', toiletIndex: rint(s, 0, toiletLocations(s).length - 1), hostageIds: [], remaining: 300, attempted: false };
     if (type === 'suckodoodler') a.cards = { phase: 'toilet', t: 0, step: 0, partner: 0, seat: i % 2, toilet: -1 };
+    if (type === 'scoorvivij') {
+      a.scoorvivij = { attackT: 0, tentacleT: 0, throwT: 0 };
+      a.stairsOnly = true;
+    }
     return a;
   }
 
@@ -14789,6 +14795,60 @@
     }
   }
 
+  const SCOORVIVIJ_LINES = ['What is this shithole I have deja vu?', 'Kill all humans anyway.'];
+
+  function startScoorvivijWave(s) {
+    const aliens = [
+      ...Array.from({ length: 4 }, (_, index) => {
+        const a = makeAlien(s, 'curvidoodler', index);
+        a.curvidoodler = { floorWait: 2 / T.gameMinutesPerSecond, shotT: index * 0.1 };
+        return a;
+      }),
+      ...Array.from({ length: 2 }, (_, index) => makeAlien(s, 'scoorvivij', index + 4)),
+    ];
+    s.alienInvasionTriggered = true;
+    if (!s.invasion) {
+      s.invasion = { day: s.day, phase: 'roam', t: 0, partyT: 0, tick: 0, chatterT: 0,
+        shipKind: 'saucer', shipT: 12, aliens, patrol: null, police: null, explosives: [] };
+    } else {
+      const inv = s.invasion;
+      inv.aliens.push(...aliens);
+      if (inv.phase === 'done') inv.phase = 'roam';
+      if (inv.patrol) {
+        inv.patrol.finale = null;
+        inv.patrol.holdFire = false;
+        if (['leaving', 'takeoff', 'gone'].includes(inv.patrol.phase) && !inv.patrol.retreat) {
+          inv.patrol.phase = 'hunt';
+          inv.patrol.members.forEach((m) => { m.aboard = false; m.grouped = false; m.order = null; });
+        }
+      }
+    }
+    s.scoorvivijWave = { elapsed: 0, dialogueStep: 0 };
+    unlockAchievement(s, 'alien:scoorvivij');
+    emit(s, 'alarm', 'A battle rocket lands with four Curvidoodlers and two Scoorvivijs!',
+      { floor: TOP_FLOOR, x: INVASION_SHIP_X, towerSceneFocus: true });
+  }
+
+  function updateScoorvivijWave(s, dt, opts) {
+    if (!s.scoorvivijWave && s.day === 24 &&
+        s.minutes >= T.invasionStartSeconds * T.gameMinutesPerSecond && !opts.noIncidents) {
+      startScoorvivijWave(s);
+    }
+    const wave = s.scoorvivijWave;
+    if (!wave || wave.elapsed >= 13 && wave.dialogueStep >= SCOORVIVIJ_LINES.length) return;
+    wave.elapsed = Math.min(13, wave.elapsed + dt);
+    while (wave.dialogueStep < SCOORVIVIJ_LINES.length &&
+        wave.elapsed >= 9 + wave.dialogueStep * 2) {
+      const speakers = (s.invasion?.aliens || []).filter((a) =>
+        a.type === 'scoorvivij' && a.state === 'active' && a.mode !== 'drop' && !a.heldBy);
+      if (!speakers.length) break;
+      const speaker = speakers[wave.dialogueStep % speakers.length];
+      const line = SCOORVIVIJ_LINES[wave.dialogueStep++];
+      alienSay(speaker, line, 2);
+      emit(s, 'info', line, { floor: speaker.floor, x: speaker.x });
+    }
+  }
+
   function tryAlienWaves(s) {
     if (s.day < 3) return;
     const total = s.shp + s.divineShpOffset;
@@ -14805,7 +14865,7 @@
       }
       const count = rint(s, 1, 3);
       landAlienWave(s, Array.from({ length: count }, () => pick(s, Object.keys(ALIEN_NAMES).filter((type) =>
-        !['curvidoodler', 'suckodoodler', 'raperozaurus', 'peselosaurus', 'grumpol'].includes(type) && (type !== 'perveesaurus' || s.day >= 6)))));
+        !['curvidoodler', 'scoorvivij', 'suckodoodler', 'raperozaurus', 'peselosaurus', 'grumpol'].includes(type) && (type !== 'perveesaurus' || s.day >= 6)))));
     }
     if (s.day < 4) return;
     while (s.macaoWaveMilestone < Math.floor(total / 7777)) {
@@ -15253,6 +15313,68 @@
         emit(s, 'info', 'I need shit', { floor: a.floor, x: a.x });
       }
     }
+  }
+
+  function scoorvivijTargets(s) {
+    return [...s.people.filter((p) => !C.PERSON_KINDS[p.kind]?.animal && p.hp > 0 && !p.abandoned),
+      ...s.crew.filter((c) => c.hp > 0),
+      ...(s.invasion?.patrol?.members || []).filter((m) => m.state === 'active' && m.hp > 0),
+      ...s.responders.filter((r) => r.kind === 'police' && ['travel', 'work'].includes(r.phase)),
+      ...(s.vale?.phase === 'active' ? [s.vale] : [])]
+      .filter((target) => slimeyExposed(target) && !target.doorCover && !heldHostage(s, target.id));
+  }
+
+  function scoorvivijThrow(s, a, target) {
+    const away = Math.sign(target.x - a.x) || -(a.face || 1);
+    a.face = -away;
+    target.face = away;
+    target.x = clamp(target.x + away * 20, 8, C.WORLD_W - 8);
+    if (!s.responders.includes(target)) target.blastRagT = 0.6;
+    slimeyDamageActor(s, target, T.scoorvivijThrowDamage, false, false, true);
+    if (s.people.includes(target) && target.hp > 0 && target.state !== 'injured' &&
+        rnd(s) < T.scoorvivijKnockoutChance) {
+      knockOutPerson(s, target, 'scoorvivij');
+    }
+    emit(s, 'alarm', target.name + ' was caught and thrown by a Scoorvivij!', { floor: a.floor, x: target.x });
+  }
+
+  function updateScoorvivij(s, a, dt) {
+    const state = a.scoorvivij;
+    state.attackT = Math.max(0, state.attackT - dt);
+    state.tentacleT = Math.max(0, state.tentacleT - dt);
+    state.throwT = Math.max(0, state.throwT - dt);
+    const targets = scoorvivijTargets(s);
+    const target = targets.sort((left, right) =>
+      Math.abs(left.floor - a.floor) * C.FLOOR_H + Math.abs(left.x - a.x) -
+      Math.abs(right.floor - a.floor) * C.FLOOR_H - Math.abs(right.x - a.x))[0];
+    if (!target) return;
+    if (target.floor !== a.floor) {
+      a.stairsOnly = true;
+      actorMove(s, a, target.floor, STAIRS_CX, dt, T.walkSpeed, T.stairsSecondsPerFloor * 0.5);
+      return;
+    }
+    const distance = Math.abs(target.x - a.x);
+    a.face = Math.sign(target.x - a.x) || a.face;
+    if (!target.doorCover && distance <= 12 && !state.throwT) {
+      state.throwT = 2.5;
+      state.attackT = 0.65;
+      scoorvivijThrow(s, a, target);
+      return;
+    }
+    if (!target.doorCover && distance <= 48) {
+      if (!state.tentacleT) {
+        state.tentacleT = 1.5;
+        state.attackT = 0.45;
+        const hit = rnd(s) < T.scoorvivijTentacleAccuracy;
+        if (hit && !target.doorCover) {
+          slimeyDamageActor(s, target, T.scoorvivijTentacleDamage, false, false, true);
+          emit(s, 'alienHit', null, { floor: target.floor, x: target.x });
+        }
+      }
+      return;
+    }
+    a.stairsOnly = true;
+    actorMove(s, a, target.floor, target.x, dt, T.walkSpeed, T.stairsSecondsPerFloor * 0.5);
   }
 
   function updateAlienDining(s, a, dt) {
@@ -15981,6 +16103,10 @@
     }
     if (a.type === 'curvidoodler' && a.mode !== 'surrender' && a.mode !== 'flee') {
       updateCurvidoodler(s, a, dt);
+      return;
+    }
+    if (a.type === 'scoorvivij' && a.mode !== 'surrender' && a.mode !== 'flee') {
+      updateScoorvivij(s, a, dt);
       return;
     }
     if (alienCanInvestigateMine(s, a)) {
@@ -18084,13 +18210,15 @@
     }
     if (!opts.noIncidents) tryAlienWaves(s);
     updateCurvidoodlerWave(s, dt, opts);
+    updateScoorvivijWave(s, dt, opts);
     const inv = s.invasion;
     if (!inv) return;
     for (const a of inv.aliens) {
       if (a.blastRagT > 0) a.blastRagT = Math.max(0, a.blastRagT - dt);
     }
     updatePatrolExplosives(s, dt);
-    if (inv.phase === 'done' && inv.aliens.some((a) => a.type === 'curvidoodler' && aliveAlien(a))) inv.phase = 'roam';
+    if (inv.phase === 'done' && inv.aliens.some((a) =>
+      ['curvidoodler', 'scoorvivij'].includes(a.type) && aliveAlien(a))) inv.phase = 'roam';
     if (inv.phase === 'done' && !slimeyBoss(s) && !endlessBoss(s)) return;
     if ((slimeyBoss(s) || endlessBoss(s)) && inv.phase === 'done') inv.phase = 'roam';
     inv.t += dt;
@@ -20362,6 +20490,7 @@
       if (s.towerEncounter === undefined) s.towerEncounter = null;
       if (s.alienInvasionTriggered === undefined) s.alienInvasionTriggered = s.day > 2;
       if (s.curvidoodlerWave === undefined) s.curvidoodlerWave = null;
+      if (s.scoorvivijWave === undefined) s.scoorvivijWave = null;
       if (s.invasion === undefined) s.invasion = null;
       if (s.alienWaveMilestone === undefined) s.alienWaveMilestone = Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / T.alienWaveMilestone);
       if (s.curiousWaveMilestone === undefined) s.curiousWaveMilestone = Math.floor(((s.shp || 0) + (s.divineShpOffset || 0)) / T.curiousWaveMilestone);
@@ -20892,7 +21021,7 @@
           p.scorecarder && p.knockoutState === 'dining') &&
         ['ceo', 'bigot', 'drunk', 'drugvisitor', 'regular', 'staff', 'claustro', 'celebrity'].includes(p.kind))) &&
       (p.knockoutCause === undefined || (p.state === 'knockedOut' &&
-        (        ['santa', 'slimey', 'imperator', 'suczygonov', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
+        (                ['santa', 'slimey', 'imperator', 'suczygonov', 'scoorvivij', 'darkness', 'furious', 'patrol', 'vale', 'toiletBrawl', 'ghost'].includes(p.knockoutCause) ||
           p.scorecarder && p.knockoutCause === 'manager'))) &&
       (p.dining === undefined || p.dining === null || (validDining(p.dining) &&
         (p.dining.washing ? !C.PERSON_KINDS[p.kind]?.animal : p.staffId !== undefined || ['regular', 'staff', 'claustro'].includes(p.kind)) &&
@@ -21468,7 +21597,7 @@
         PERV_REPLIES.includes(a.pervConversation.reply) && typeof a.pervConversation.slap === 'boolean' &&
         (a.pervConversation.stage !== 'answer' || a.pervConversation.slap))) &&
       Number.isInteger(a.floor) && a.x >= 0 && a.x <= C.WORLD_W &&
-      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'curvidoodler' ? T.curvidoodlerHp : a.type === 'grumpol' ? 200 : a.type === 'peselosaurus' ? 120 : a.type === 'raperozaurus' ? T.raperozaurusHp : a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
+      Number.isFinite(a.hp) && a.hp >= 0 && a.hp <= (a.type === 'curvidoodler' ? T.curvidoodlerHp : a.type === 'scoorvivij' ? T.scoorvivijHp : a.type === 'grumpol' ? 200 : a.type === 'peselosaurus' ? 120 : a.type === 'raperozaurus' ? T.raperozaurusHp : a.type === 'suckodoodler' ? 70 : a.type === 'doodlosaur' ? T.curiousHp : a.type === 'perveesaurus' ? T.perveesaurusHp : T.alienHp) &&
       (a.type === 'curvidoodler' ? object(a.curvidoodler) &&
         Number.isFinite(a.curvidoodler.floorWait) && a.curvidoodler.floorWait >= 0 &&
         a.curvidoodler.floorWait <= 2 / T.gameMinutesPerSecond &&
@@ -21482,6 +21611,11 @@
           (a.curvidoodler.toilet.phase === 'travel' ? a.curvidoodler.toilet.remaining === 0 :
             a.curvidoodler.toilet.remaining > 0 && a.curvidoodler.toilet.remaining <= 12)) :
         a.curvidoodler === undefined) &&
+      (a.type === 'scoorvivij' ? object(a.scoorvivij) &&
+        Number.isFinite(a.scoorvivij.attackT) && a.scoorvivij.attackT >= 0 && a.scoorvivij.attackT <= 0.65 &&
+        Number.isFinite(a.scoorvivij.tentacleT) && a.scoorvivij.tentacleT >= 0 && a.scoorvivij.tentacleT <= 1.5 &&
+        Number.isFinite(a.scoorvivij.throwT) && a.scoorvivij.throwT >= 0 && a.scoorvivij.throwT <= 2.5 :
+        a.scoorvivij === undefined) &&
       (a.retaliationT === undefined || Number.isFinite(a.retaliationT) && a.retaliationT >= 0) &&
       ['active', 'ko', 'dead', 'arrested', 'departed', 'hospital'].includes(a.state) && Array.isArray(a.seen) &&
       (a.state !== 'departed' || a.type === 'suckodoodler' && a.cards?.phase === 'pickup' || a.rapLeader !== undefined ||
@@ -21716,6 +21850,11 @@
           s.curvidoodlerWave.elapsed > 12 || !Number.isInteger(s.curvidoodlerWave.dialogueStep) ||
           s.curvidoodlerWave.dialogueStep < 0 || s.curvidoodlerWave.dialogueStep > CURVIDOODLER_LINES.length ||
           s.day < 10 || !s.alienInvasionTriggered)) ||
+        (s.scoorvivijWave !== null && (!object(s.scoorvivijWave) ||
+          !Number.isFinite(s.scoorvivijWave.elapsed) || s.scoorvivijWave.elapsed < 0 ||
+          s.scoorvivijWave.elapsed > 13 || !Number.isInteger(s.scoorvivijWave.dialogueStep) ||
+          s.scoorvivijWave.dialogueStep < 0 || s.scoorvivijWave.dialogueStep > SCOORVIVIJ_LINES.length ||
+          s.day < 24 || !s.alienInvasionTriggered)) ||
         (s.grumpolBeforeInvasion !== undefined && s.grumpolBeforeInvasion !== true) ||
         typeof s.curiousBusTriggered !== 'boolean' ||
         !Number.isInteger(s.alienWaveMilestone) || s.alienWaveMilestone < 0 ||
