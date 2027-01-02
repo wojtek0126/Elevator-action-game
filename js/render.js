@@ -3431,17 +3431,63 @@
       g.restore();
     }
 
+    function drawCurvidoodler(g, a, t) {
+      const x = Math.round(a.x), y = feetY(a.floor), f = a.face || 1;
+      const moving = a.state === 'active' && !a.fallen &&
+        (a.moving === true || a.mode === 'stairs' || a.mode === 'wander');
+      const step = moving ? Math.round(Math.sin(t * 9 + a.id) * 2) : 0;
+      if (a.state === 'ko' || a.fallen) {
+        px(g, x - 8, y - 4, 15, 4, '#304f3f');
+        px(g, x - 6, y - 4, 8, 3, '#4b8c55');
+        px(g, x + 3, y - 5, 5, 4, '#a6be96');
+        px(g, x + 3, y - 6, 5, 2, '#435842');
+        return;
+      }
+      px(g, x - f * 6 - 1, y - 5, 5, 1, '#254c31');
+      px(g, x - 3 + step, y - 6, 2, 6, '#244c31');
+      px(g, x + 1 - step, y - 6, 2, 6, '#244c31');
+      px(g, x - 4 + step, y - 1, 3, 1, '#182720');
+      px(g, x + 1 - step, y - 1, 3, 1, '#182720');
+      px(g, x - 3, y - 11, 6, 6, '#2b653e');
+      px(g, x - 2, y - 10, 4, 4, '#4b8c55');
+      px(g, x - 2, y - 9, 4, 3, '#455643');
+      px(g, x - 2, y - 8, 1, 2, '#a9bd74');
+      px(g, x + 1, y - 8, 1, 2, '#a9bd74');
+      px(g, x - 4, y - 10, 1, 5, '#3f7d4a');
+      px(g, x + 3, y - 10, 1, 5, '#3f7d4a');
+      px(g, x - 4, y - 17, 8, 6, '#304f3f');
+      px(g, x - 3, y - 16, 6, 5, '#a6be96');
+      px(g, x - 4, y - 19, 8, 3, '#435842');
+      px(g, x - 3, y - 20, 6, 1, '#657859');
+      if (moving) {
+        px(g, x + f * 2 - (f < 0 ? 1 : 0), y - 15, 1, 1, '#202d25');
+        px(g, x + f * 4 - (f < 0 ? 2 : 0), y - 13, 2, 2, '#789b77');
+        px(g, x + f * 5 - (f < 0 ? 1 : 0), y - 11, 1, 1, '#789b77');
+      } else {
+        px(g, x - 2, y - 15, 1, 1, '#202d25');
+        px(g, x + 1, y - 15, 1, 1, '#202d25');
+        px(g, x, y - 13, 1, 3, '#789b77');
+      }
+      px(g, x + (f > 0 ? 3 : -8), y - 9, 5, 2, '#252d33');
+      px(g, x + (f > 0 ? 7 : -9), y - 9, 2, 1, '#fa6e56');
+    }
+
     function drawAlien(g, a, t, s) {
       if (a.doorCover) { drawDoorCover(g, s, a, t); return; }
-      const body = a.type === 'grumpol' ? drawGrumpol : a.type === 'peselosaurus' ? drawPeselosaurus :
+      const body = a.type === 'curvidoodler' ? drawCurvidoodler :
+        a.type === 'grumpol' ? drawGrumpol : a.type === 'peselosaurus' ? drawPeselosaurus :
         a.type === 'suckodoodler' ? (g, a, t) => drawSuckodoodler(g, a, t, s) : drawAlienBody;
       const f = a.face || 1;
       const fy = feetY(a.floor);
       if (a.blastRagT > 0) {
         g.save();
-        g.translate(Math.round(a.x), fy - 4);
-        g.rotate((a.ragDir || 1) * Math.sin(a.blastRagT / 0.6 * Math.PI) * 1.2);
-        g.translate(-Math.round(a.x), -(fy - 4));
+        const tilt = (a.ragDir || 1) * Math.sin(a.blastRagT / 0.6 * Math.PI) * 1.2;
+        if (a.type === 'curvidoodler') corridorSpin(g, Math.round(a.x), fy, tilt, 22, -20, 0);
+        else {
+          g.translate(Math.round(a.x), fy - 4);
+          g.rotate(tilt);
+          g.translate(-Math.round(a.x), -(fy - 4));
+        }
         body(g, a, t);
         g.restore();
       } else if (a.doorKoT > 0) {
@@ -3449,7 +3495,11 @@
         drawKnockoutStars(g, a.x, fy - 8, t);
       } else if (a.heldBy) {
         g.save();
-        g.translate(0, -11);
+        if (a.type === 'curvidoodler') {
+          g.translate(Math.round(a.x), fy - 6);
+          g.scale(0.65, 0.65);
+          g.translate(-Math.round(a.x), -fy);
+        } else g.translate(0, -11);
         body(g, a, t);
         g.restore();
       } else if (['suckodoodler', 'peselosaurus', 'grumpol'].includes(a.type) && (a.state === 'ko' || a.fallen)) {
@@ -3465,16 +3515,21 @@
         g.save();
         const large = a.type === 'grumpol' || a.type === 'peselosaurus';
         corridorSpin(g, Math.round(a.x), fy, -f * Math.PI * 2 * prog,
-          large ? 30 : 24, large ? -35 : -24, 1, Math.sin(prog * Math.PI) * 3);
+          a.type === 'curvidoodler' ? 22 : large ? 30 : 24,
+          a.type === 'curvidoodler' ? -20 : large ? -35 : -24,
+          a.type === 'curvidoodler' ? 0 : 1, Math.sin(prog * Math.PI) * 3);
         body(g, a, t);
         g.restore();
       } else if (a.ragT > 0 && a.state === 'active') {
         const prog = 1 - a.ragT / 0.4;
         const tilt = (a.ragDir || 1) * Math.sin(Math.min(1, prog * 1.6) * Math.PI) * (a.fallen ? 0.6 : 0.22);
         g.save();
-        g.translate(Math.round(a.x), fy - 6);
-        g.rotate(tilt);
-        g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
+        if (a.type === 'curvidoodler') corridorSpin(g, Math.round(a.x), fy, tilt, 22, -20, 0);
+        else {
+          g.translate(Math.round(a.x), fy - 6);
+          g.rotate(tilt);
+          g.translate(-Math.round(a.x), -(fy - 6) - Math.round(Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 2));
+        }
         body(g, a, t);
         g.restore();
       } else if ((a.alienMeal?.phase === 'eating' || a.pesel?.phase === 'eating' || a.grumpol?.phase === 'eating') && a.state === 'active' && canteenSeated(a)) {
