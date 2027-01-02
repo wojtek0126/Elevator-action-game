@@ -1,15 +1,25 @@
 # Web-to-desktop agent handoff
 
+## Shift-24 Scoorvivij encounter
+
+Web `3953cc2e13d51db8cfb8702d28da77bf1bbd63c0` is ported to desktop
+`f0b820c41faffadd4bd8e4a9da68d261265b2627`. The 09:00 shift-24 rocket lands
+four Curvidoodlers and two 1000 HP Scoorvivijs. Their red ant-faced sprite
+fits the 22-pixel floor bound, waves its tentacles, walks, and has front and
+profile views. Scoorvivijs chase by stairs, never enter elevators, strike at
+two-tile range for 7 damage with 30% accuracy, and throw close targets for 30
+damage with a 10% visitor-knockout chance. Save state, Polish strings and a
+focused rendering test are included. Related web and desktop regressions
+passed, including desktop detail mode. No manual playthrough, deployment or
+installer was performed. Shift 31 and the Sultan remain.
+
 ## Shift-10 Curvidoodler encounter
 
 Web `c80b1e12a0b47278d68ae47ee32a41c4358c440f` is ported to desktop
 `675a34b5e3d3be9e1534fd74c825e966ee56da17`. The shift-10 rocket, six
 Curvidoodlers, dialogue, combat, descent, toilet blow, friendly fire and save
-state are present on both development branches. Focused invasion, save,
-boss, cover, disposal and floor-bound render checks passed on both versions.
-No full manual playthrough, deployment or new installer was performed.
-Shift 24, shift 31, Scoorvivijs and the Sultan remain to be implemented; see
-`CONTINUATION.md` for the specification and balance defaults.
+state are present on both development branches. See `CONTINUATION.md` for
+remaining specifications and balance defaults.
 
 ## Previous Curvidoodler rendering increment
 

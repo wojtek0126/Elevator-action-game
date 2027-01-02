@@ -2,23 +2,30 @@
 
 ## Next feature: alien invasion waves
 
-**Status: shift-10 Curvidoodler encounter implemented in development, not
-deployed.** Web `c80b1e12a0b47278d68ae47ee32a41c4358c440f` and desktop
-`675a34b5e3d3be9e1534fd74c825e966ee56da17` add the 09:00 rocket, six
-Curvidoodlers, dialogue, lasers, descent, toilet blow and soiled-alien combat,
-with saved state and Polish text. The 22-pixel corridor sprite bound and
-focused invasion, save, boss, door-cover and disposal regressions passed on
-both versions, including desktop detail mode. A complete manual playthrough
-has not been performed. Two unrelated Marcus weapon tests in the web corridor
-suite fail on its unmodified baseline. The shift-24 and shift-31 encounters,
-Scoorvivij and Sultan sprites and their behaviors are still unfinished.
+**Status: shift-10 and shift-24 alien encounters are implemented in
+development, not deployed.** Web shift-10 `c80b1e12a0b47278d68ae47ee32a41c4358c440f`
+and desktop `675a34b5e3d3be9e1534fd74c825e966ee56da17` add Curvidoodler
+arrival, dialogue, lasers, descent and toilet blow. Web shift-24
+`3953cc2e13d51db8cfb8702d28da77bf1bbd63c0` and desktop
+`f0b820c41faffadd4bd8e4a9da68d261265b2627` add the mixed Curvidoodler/
+Scoorvivij wave, the red ant-faced animated sprite, tentacle strikes and
+throws. Focused gameplay, save/load, overlap and corridor-bound rendering
+regressions passed on both versions, including desktop detail mode. The full
+encounters have not had a manual playthrough. Two unrelated Marcus weapon
+tests in the web corridor suite fail on its unmodified baseline. Shift 31 and
+the Sultan remain unfinished.
 
 Balance defaults that were not specified: Curvidoodlers shoot at most once
 per three simulation seconds, check for a toilet on entering each floor with
 30% probability, and spend 12 simulation seconds using it. Dialogue plays
 before normal descent. Existing invasions and the new rocket use separate
 craft timers; overlapping craft are displayed side by side. These defaults
-may need adjustment after playtesting.
+may need adjustment after playtesting. Scoorvivijs tentacle strikes have a
+1.5-second cooldown; close throws have a 2.5-second cooldown. Throws deal
+30 damage and have a 10% chance to knock out a visitor for the existing
+30-second knockout duration. Their attacks target the nearest exposed human,
+crew member or responder. These unspecified rates and durations may also need
+adjustment after playtesting.
 
 The owner selected shifts 10, 24 and 31 for three new alien invasion events.
 All begin at 09:00 with the camera focused on a cringy battle rocket arriving
