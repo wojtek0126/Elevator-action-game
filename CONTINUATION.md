@@ -1,6 +1,6 @@
 # Resume after a lost host
 
-## Current recovery record (2027-01-01)
+## Current recovery record (2027-01-02)
 
 This section supersedes all older branch names, implementation status and
 deployment claims below and in `HANDOFF.md` and `DESKTOP_SYNC.md`. Those files
@@ -10,10 +10,18 @@ do not depend on a particular host's local files.
 
 ### Latest owner decision and next implementation
 
-On 2026-12-31 the owner asked to deploy both versions, then chose **wait until
-Endless Night is playable**. Continuation is now exposed on the development
-branches, but no new deployment or release was requested or made. Preserve
-the existing desktop outro and production release.
+The owner requested deployment of both versions on 2027-01-02. Web production
+merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages run
+`53220309251`. Direct live-site verification was blocked by DNS on this host.
+Windows workflow `53219974362` passed its tests and built the desktop installer
+from `e5cdb6536085ea810b560d9ca698f076d0a7e38c`.
+
+The new prerelease is
+[`desktop-preview-2027.01.02-endless-night`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-endless-night).
+Its `Elevator-King-1.0.0-Setup.exe` is 121,066,457 bytes, SHA-256
+`19c78af94ff9134c702bc107f5d05363510ab53d28045e64dc8358ba845810b3`.
+The earlier Marcus preview remains available. Native Windows installation and
+a complete manual playthrough have not been verified.
 
 The boss now appears only after every grave is purged. Roadworks is implemented
 in both versions: a shift-36 improvement (base $1,500, normal price scaling)
@@ -51,7 +59,7 @@ still runs the existing desktop outro.
 The owner's original wording remains in `HANDOFF.md`; explosive ragdoll/
 ceiling bounce work also remains. Focused simulation and browser checks passed,
 but a complete uninterrupted playthrough and native Windows installer/gameplay
-have not been manually verified. The development branches are not deployed.
+have not been manually verified.
 
 ### Recover the work
 
@@ -67,22 +75,21 @@ have not been manually verified. The development branches are not deployed.
    heads and workflow results before changing anything. Do not reset another
    person's changes or copy web files wholesale over the desktop port.
 
-Production web `main` contains gameplay commit
+Before the 2027-01-02 promotion, production web `main` contained gameplay commit
 `91c922a4fe696a3489d2dcb9fec55b20b7b3e85e`. Pages deployment run
 `52897310251` succeeded. Direct live-site verification was blocked by DNS on
-the previous host. The unfinished finale branch is **not** production and
-must not be merged or exposed as complete.
+the previous host. These are historical production details.
 
-Production `main` additionally contains finished Marcus/Patrol tile styling in
-`0864460772023aac49f3e4360b7a3a8bee058678`; the Imperator code is only on
-`copilot/endless-night-work`. The desktop port of that combat increment is
+The previous production `main` additionally contained Marcus/Patrol tile styling in
+`0864460772023aac49f3e4360b7a3a8bee058678`. The desktop port of the
+Imperator combat increment is
 `3e5803eb355cd7359ee9f24c18335f32587f30fb`, locally verified but not included
 in the existing Windows preview.
 
 The werewolf combat and two-minute corpse-bait follow-up is web
 `ad331e954f09b851d17185f1a38db2ecb94f5b98`, ported to desktop
-`753a4f65dcd39324764cfa568c39ebde177ac5aa`. Neither production `main` nor the
-existing preview installer includes these unfinished finale phases.
+`753a4f65dcd39324764cfa568c39ebde177ac5aa`. The existing Marcus preview
+installer does not include these finale phases.
 
 Windows preview
 [`desktop-preview-2026.12.31-marcus`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2026.12.31-marcus)

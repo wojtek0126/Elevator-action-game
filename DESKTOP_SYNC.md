@@ -1,5 +1,17 @@
 # Web-to-desktop agent handoff
 
+## Endless Night release (2027-01-02)
+
+Web merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages
+run `53220309251`. Desktop commit `e5cdb6536085ea810b560d9ca698f076d0a7e38c`
+passed Windows workflow `53219974362` and was released as
+[`desktop-preview-2027.01.02-endless-night`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-endless-night).
+The installer SHA-256 is
+`19c78af94ff9134c702bc107f5d05363510ab53d28045e64dc8358ba845810b3`.
+Direct Pages verification was blocked by DNS; native Windows installation and
+a full manual playthrough remain unverified. Older release notes below are
+historical.
+
 ## Current shift-37 continuation port
 
 Web `4e2a55073f38ceb1379dc9dfc726993e08b8f223` is ported to desktop
