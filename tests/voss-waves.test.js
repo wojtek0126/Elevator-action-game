@@ -94,6 +94,8 @@ test('a downed boss blocks the clear until staff finish him', () => {
   run(s, 5);
   assert.equal(bastards(s).length, 0);
   assert.equal(s.bastardWave.phase, 'complete');
+  assert.equal(s.incidents.find((inc) => inc.type === 'corpse' &&
+    inc.victim === boss.bastard.name)?.shaftDropper, worker.id);
 });
 
 test('a replaced staff order releases a carried Voss without killing him', () => {

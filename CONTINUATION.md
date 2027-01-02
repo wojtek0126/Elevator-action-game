@@ -1,6 +1,6 @@
 # Resume after a lost host
 
-## Current recovery record (2026-12-31)
+## Current recovery record (2027-01-02)
 
 This section supersedes all older branch names, implementation status and
 deployment claims below and in `HANDOFF.md` and `DESKTOP_SYNC.md`. Those files
@@ -8,25 +8,82 @@ retain the original owner requirements and historical implementation ledger.
 Remote GitHub branches and the release below are the durable recovery source;
 do not depend on a particular host's local files.
 
+### Latest owner decision and next implementation
+
+The owner requested deployment of both versions on 2027-01-02. Web production
+is being promoted from `copilot/endless-night-work` at
+`956c8e6d2088612de3753d3348abe222d9b6bda7`; verify the Pages workflow after
+the production push. The desktop Windows workflow is building
+`e5cdb6536085ea810b560d9ca698f076d0a7e38c`; verify its outcome and release
+before claiming the installer is available. Preserve the existing preview.
+
+The boss now appears only after every grave is purged. Roadworks is implemented
+in both versions: a shift-36 improvement (base $1,500, normal price scaling)
+lets a selected available manager call the roller through its improvement
+button while Suczygonov eats. It enters B2 from the left at 30 pixels per
+simulation second, crosses him, says "Opps I forgot to fix over there", then
+crosses back, defeats him, leaves blood and exits left. The saved roller
+continues after loading; if its target or bait is lost, it leaves without
+killing.
+
+Defeating Suczygonov now enters a saved `aftermath` state once any fired
+plasma/venom resolves and the Roadworks roller has exited. The transition
+works for normal combat and Roadworks, occurs once, and accepts older hidden
+defeated-boss saves. The frozen clock remains at 01:00 and the Endless Night
+ghost cycle stops.
+
+The owner chose to present the two-minute celebration **in the tower**, with
+adult NPCs and staff using elevators, rather than as a separate montage.
+The next step starts a saved, non-explicit 120-simulation-second celebration,
+then credits and victory. The world and gameplay commands are paused; pause
+and game speed still control the timer. The in-tower scene is scripted render
+staging of selected adult visitors and available staff, not actual pathfinding
+or elevator movement. If no staff are available, only visitors take part.
+Desktop retains its existing outro, including after an earlier shift-36 win.
+
+New and loaded completed shift-36 campaigns now offer an explicit
+continuation. Download the completed save from the victory card and confirm
+that it is saved before starting Endless Night. The game requests a separate,
+uniquely named JSON download and continues from a copy; the browser cannot
+verify that the user actually saved the download. If the campaign changes,
+another backup is required. On desktop, let the existing shift-36 outro finish,
+then select RESUME GAME from the menu to reach the victory card. The finale
+still runs the existing desktop outro.
+
+The owner's original wording remains in `HANDOFF.md`; explosive ragdoll/
+ceiling bounce work also remains. Focused simulation and browser checks passed,
+but a complete uninterrupted playthrough and native Windows installer/gameplay
+have not been manually verified.
+
 ### Recover the work
 
 1. Clone `wojtek0126/Elevator-action-game` and check out
    `copilot/endless-night-work` for unfinished finale development. At this
-   handoff, its gameplay head was `3cd086dfe6f5e12ea2d5eec363d72a3e448b664e`;
+   handoff, its gameplay head was `4e2a55073f38ceb1379dc9dfc726993e08b8f223`;
    later documentation-only commits may follow it.
 2. Clone `wojtek0126/Elevator-king-desktop` and check out
-   `copilot/desktop-gameplay-sync`. Its tested gameplay head was
-   `e15c56afb426660b6f8561740af53675dcab8e86`; later documentation-only
+   `copilot/desktop-gameplay-sync`. Its development gameplay head is
+   `bef2c2dc2ed0bf64bd224040e1aafba386869d8b`; later documentation-only
    commits may follow it. Desktop `main` is an initial skeleton, not the game.
 3. Fetch both repositories, inspect `git status`, recent commits, remote branch
    heads and workflow results before changing anything. Do not reset another
    person's changes or copy web files wholesale over the desktop port.
 
-Production web `main` contains gameplay commit
+Before the 2027-01-02 promotion, production web `main` contained gameplay commit
 `91c922a4fe696a3489d2dcb9fec55b20b7b3e85e`. Pages deployment run
 `52897310251` succeeded. Direct live-site verification was blocked by DNS on
-the previous host. The unfinished finale branch is **not** production and
-must not be merged or exposed as complete.
+the previous host. These are historical production details.
+
+The previous production `main` additionally contained Marcus/Patrol tile styling in
+`0864460772023aac49f3e4360b7a3a8bee058678`. The desktop port of the
+Imperator combat increment is
+`3e5803eb355cd7359ee9f24c18335f32587f30fb`, locally verified but not included
+in the existing Windows preview.
+
+The werewolf combat and two-minute corpse-bait follow-up is web
+`ad331e954f09b851d17185f1a38db2ecb94f5b98`, ported to desktop
+`753a4f65dcd39324764cfa568c39ebde177ac5aa`. The existing Marcus preview
+installer does not include these finale phases.
 
 Windows preview
 [`desktop-preview-2026.12.31-marcus`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2026.12.31-marcus)
@@ -50,17 +107,58 @@ floor. Downed Voss is named in the shaft action; staff drag him to that floor's
 shaft and he can recover before being dropped. These fixes are in web `91c922a`,
 finale `3cd086d` and desktop `e15c56a`.
 
-The finale branch and desktop port have only internal shift-37 clock, ghost
-cycle and free-purge groundwork. The continuation is intentionally inaccessible
-from normal UI, and the desktop outro still starts after shift 36. **Still
-missing:** Ghost Imperator, transformation into Suczygonov, its movement and
-venom, shaft-corpse bait and eating, Roadworks, complete grave/boss victory
-gating, the adult-only non-explicit celebration, and integration with desktop
-outro/credits. See the owner's exact wording in `HANDOFF.md`, section
+The finale branch now includes Ghost Imperator combat and its one-time
+transformation into roaming Suczygonov, alongside the internal shift-37 clock,
+ghost cycle and free purges. Both bosses have distinct sprites, health cards
+and Marcus/Patrol combat targets. Saved orders and attached charges retain the
+boss ID through transformation; held visitors are released immediately.
+Plasma and held visitors survive saves, with strict boss/event validation and
+migration of the earlier two-field hidden event.
+
+Chosen defaults: Imperator 1,500 HP; plasma every eight simulation seconds with
+a target within 100 pixels, three-second fuse, 30-pixel blast radius and exact
+30 HP damage to crew/Patrol/Marcus (no Marcus roll reduction), instant visitor
+KO. Suction range 30 pixels, two-second hold, ten-second cooldown, eight-second
+visitor terror and existing green vomit stain/washing behavior. Suczygonov has
+6,666 HP; both forms accept Marcus and Patrol guns and explosives. The same
+boss ID transforms once, without spillover damage. Defeating Suczygonov begins
+the aftermath and celebration sequence rather than immediately ending the game.
+
+The owner clarified the order: **purge every grave, then the final boss
+appears**, not an all-graves check performed only after defeating the boss.
+At frozen 01:00, Imperator remains pending until every casualty ledger entry
+is `purged`, including earlier shifts and cancelled ghosts. Removing a ghost
+alone does not count. An empty or already fully purged ledger allows the boss
+to appear immediately at 01:00. Ghost cycling and free coffin purges continue
+while waiting. Existing active boss saves retain their encounter rather than
+being rewound. Imperator still transforms into Suczygonov after defeat.
+
+The victory card now exposes shift-37 continuation after the backup step;
+the desktop outro still starts after shift 36. Werewolf combat and corpse bait
+are now implemented: eight seconds walking, four running, six sitting; run
+speed is 1.8 times normal and walk speed 0.75 times normal. Running can leap
+up to 64 pixels over 0.6 seconds. Claws strike within 18 pixels every three
+seconds (also a three-second initial grace), ragdoll NPCs into 50% knockout
+or uniformly random light/medium/serious injury; other exposed crew/Patrol/
+Marcus/police take 20 HP. Sitting venom fires every four seconds within
+64 pixels, 60% accuracy, 20 HP, 0.35-second flight and green stains; it ejects
+cover and is not reduced by Marcus's rolls. Flights outlive boss death.
+
+A B2 shaft corpse must have a dropper ID and both completed dumps, with no
+escort, coroner assignment or active carry/fall. The wolf follows stairs,
+says "sniff sniff", then "yummy" and "my first roastbeef since 1649", sits
+covered in poo and eats for 120 **simulation seconds**, respecting pause and
+game speed rather than the frozen clock. It then consumes the corpse and
+resumes hunting; moved, missing or collected bait interrupts explicitly.
+Voss shaft drops now retain the corpse's dropper ID for the existing dump
+actions. Phase, leap, venom and meal state survive saves; older combat saves
+migrate to default wolf behavior and an empty venom list.
+
+**Still missing:** explosive ragdoll/ceiling bounce work and a full manual
+end-to-end playthrough. See the owner's exact wording in `HANDOFF.md`, section
 “Endless Night finale,” and the design issues in this file. The owner
 authorized balanced defaults for unspecified values; record and test the
 choices. Ask the owner if other requirements are genuinely ambiguous.
-Explosive ragdoll/ceiling bounce work also remains pending.
 
 ### Resume and validate
 
@@ -77,6 +175,24 @@ desktop/mobile control tests passed for the latest fixes. Two unrelated local
 Patrol UI tests timed out, including on an isolated retry; Chrome/browser
 availability affects UI tests. Automated secret-scanning, coordinated review
 and CodeQL tools were unavailable; do not describe them as passed.
+
+The Imperator increment passes 144 related web simulation tests and 145
+desktop simulation tests, including plasma, suction/save/load, transformation,
+attached dynamite, weapon damage and no premature win. Styled tile layouts,
+keyboard focus and dropdown refreshes passed at mobile/desktop widths in both
+languages; selection regression checks also passed. Boss health, controls,
+localization and rendering passed isolated Chrome checks on both versions.
+Combined Chrome runs intermittently stalled; the fixture now derives the
+event from a completed campaign and bounds each browser process to 25 seconds
+so a failed check cannot leave it running indefinitely. No new release was
+created.
+
+The werewolf/bait follow-up passes 169 related web and 170 desktop simulation
+tests, including real dump actions, 120-second meal boundaries, interrupted
+bait, saved leaps and venom, venom through cover, migration and Voss dropper
+metadata. The extended Chrome check passed on both versions for sitting,
+leaping, venom sprites, eating timer and localized boss cards. The event
+remains hidden and neither production nor the existing installer was changed.
 
 After a production web push, the automatic Pages run may end `action_required`:
 run `gh workflow run pages.yml --repo wojtek0126/Elevator-action-game --ref main`
@@ -150,6 +266,17 @@ stationary. White-outline correction needs native Windows verification.
 **Still pending:** Endless Night, desktop Door Combat, further Marcus/Patrol features
 and explosive ragdolls. The game still ends after shift 36. Do not advertise
 pending features as shipped.
+
+Endless Night work in progress on `copilot/endless-night-work`: an internal
+explicit continuation of a completed shift-36 save starts shift 37. The clock
+freezes at 01:00 while simulation continues; save validation tracks the phase
+and ghost-cycle timer. During the frozen night coffin purges are free, and
+unpurged graves spawn at ten-second intervals with a cap of eight concurrent
+ghosts. This does not consume normal ghost credits or duplicate a living linked
+ghost; a legacy unlinked grave waits while any unlinked ghost remains. The
+continuation is intentionally not exposed in the UI: boss, finale, victory
+gating, celebration and credits remain pending. Do not merge or deploy this
+partial implementation.
 
 This web revision implements
 Marcus's persistent XP/levels, level-scaled stats and damage, Kungfuriior,

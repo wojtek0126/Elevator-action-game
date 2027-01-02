@@ -1,5 +1,130 @@
 # Web-to-desktop agent handoff
 
+## Current shift-37 continuation port
+
+Web `4e2a55073f38ceb1379dc9dfc726993e08b8f223` is ported to desktop
+`bef2c2dc2ed0bf64bd224040e1aafba386869d8b`. New and legacy won shift-36
+campaigns offer a completed-save download followed by explicit confirmation
+and continuation on a cloned state. The original imported file is not
+overwritten. The browser requests the uniquely named backup but cannot verify
+that it was actually saved; the confirmation asks the player to check.
+The desktop shift-36 outro still plays, then its menu retains RESUME GAME so
+the victory card is reachable. The finale outro can run subsequently.
+
+50 web and 53 desktop focused simulation/outro tests passed, as did isolated
+browser checks for new and legacy saves on both versions and the desktop
+outro-to-continuation flow. Browser checks intercept the download rather than
+verifying a physical file. Automated secret scanning, coordinated review and
+CodeQL were unavailable. A complete manual playthrough and native Windows
+verification remain outstanding; no deployment or installer was made.
+
+## Current celebration and credits port
+
+Web `0743cbb1a6913d8b3e11402efabcf5b7502bfe70` is ported to desktop
+`45885bcc7cda9119f4036de171299ced29794c91`. After the saved aftermath,
+a saved 120-simulation-second in-tower celebration uses scripted render
+staging for adult visitors and available staff; it does not move the underlying
+actors or elevators. The world and gameplay commands are paused. Victory
+follows, with localized web credits and the existing desktop outro. Desktop
+can trigger the outro again after an earlier shift-36 victory.
+
+50 focused web simulation tests and 53 desktop simulation/outro tests passed.
+Isolated Chrome checks passed for the web celebration and localized credits,
+the desktop celebration, and the desktop outro repeat. Chrome intermittently
+stalled when the desktop celebration and outro ran in the same browser test,
+so those desktop checks were separated. Dedicated secret scanning, coordinated
+review and CodeQL were unavailable. No deployment or installer was made.
+The explicit, save-safe shift-37 continuation UI remains unfinished.
+
+## Previous boss-defeat aftermath port
+
+Web `1959fd3e3496726092c3a10821c7d571dd70023d` is ported to desktop
+`3173bfebc28341d4fa175280a9ce8bc91232048f`. Defeating Suczygonov enters a
+saved `aftermath` after pending plasma and venom resolve and the Roadworks
+roller exits. The 01:00 clock remains frozen, the Endless Night ghost cycle
+stops, and older defeated-boss saves transition on their next step. This is
+an intermediate state: the game does not yet start its celebration or end.
+47 focused web and 48 desktop simulation tests passed. Dedicated secret
+scanning, coordinated review and CodeQL were unavailable. The owner asked to
+wait until the finale is playable before deploying either version.
+
+## Previous Roadworks roller port
+
+Web `25835fc2a24699818eb95115eb7332245bf76e98` is ported to desktop
+`795da0e6314f4d802af735dd9b6fa42637f7642a` on the branches below. Roadworks
+unlocks on shift 36 at a base $1,500 (normal scaling); an available selected
+manager calls it in Improvements while Suczygonov eats. A saved roller enters
+from the left of B2, crosses the boss, says the owner's exact line and crosses
+back to defeat him, leaving blood and exiting. Loss of bait/boss causes an
+explicit interruption and exit. It travels at 30 pixels per simulation second.
+
+53 focused web and 54 desktop simulation tests passed, including upgrade,
+saved roller, interruption, grave/ghost and boss regressions. The Chrome boss
+UI/render test passed in both versions, including the manager call button.
+Dedicated secret scanning, coordinated review and CodeQL were unavailable.
+No release or deployment: the owner chose to wait until the finale is playable.
+Boss-defeat completion, celebration/credits and safe continuation remain.
+
+## Previous grave-first boss appearance port
+
+Web `1b655ce34751ffcbab13a9397f55031fc2fa10e5` is ported to desktop
+`265a06d5ec5df9ee83026cc5ffcb18e07e67e400` on the same development branches
+below. The owner clarified the sequence: purge **every grave**, then the
+Ghost Imperator appears and later transforms into Suczygonov. At frozen
+01:00, all casualty ledger entries must be `purged`, including earlier
+shifts and cancelled ghosts. Removing ghosts alone does not unlock the boss.
+Empty or already fully purged ledgers allow immediate appearance at 01:00;
+existing active boss saves retain their encounter.
+
+43 focused web and 44 desktop simulation tests passed, covering grave/ghost
+purges, save/load gating, existing boss saves and werewolf combat/bait.
+Dedicated secret scanning, coordinated review and CodeQL tools remain
+unavailable. No production deployment or installer release was made.
+Roadworks, boss-defeat completion gating, celebration/credits and safe
+campaign continuation remain unfinished.
+
+## Previous werewolf combat and corpse-bait port
+
+Web `ad331e954f09b851d17185f1a38db2ecb94f5b98` on
+`copilot/endless-night-work` is ported to desktop
+`753a4f65dcd39324764cfa568c39ebde177ac5aa` on
+`copilot/desktop-gameplay-sync`. This adds wolf walking/running/sitting,
+saved leaps, ragdoll knockouts and random NPC injuries, four-tile 60% venom
+for 20 HP, completed-dump corpse bait and a saved 120-simulation-second meal.
+Venom survives the boss's death, lost bait interrupts explicitly, and Voss
+shaft corpses retain their dropper ID. Source/desktop save migrations, artwork,
+HUD statuses and localization are ported together without replacing desktop
+raster, menus, packaging or outro.
+
+169 related web and 170 desktop simulation tests passed, plus the extended
+Chrome boss-phase/artwork/meal-timer check on both versions. Dedicated secret
+scanning, coordinated review and CodeQL tools were unavailable. This is
+**not released**. Roadworks, complete grave/boss victory gating, celebration/
+credits and safe campaign continuation remain unfinished and the normal UI
+still ends at shift 36. See `CONTINUATION.md` for recovery.
+
+## Previous Imperator and tile-style port
+
+Web `20db0c4ddc9efff8defc5ea96f9d15bebcbe98ae` on
+`copilot/endless-night-work` is ported to desktop
+`3e5803eb355cd7359ee9f24c18335f32587f30fb` on
+`copilot/desktop-gameplay-sync`. This adds hidden Imperator plasma and visitor
+suctions, one-time Suczygonov transformation, boss combat/save/render/control
+integration, and styled Marcus/Patrol buttons and dropdowns. Desktop raster,
+menus, Electron packaging and the shift-36 outro are preserved.
+
+144 related web simulation tests and 145 desktop simulation tests passed.
+Mobile/desktop tile layouts, dropdowns and selection checks passed; isolated
+Chrome boss health/control/render/localization checks passed on both versions.
+Combined Chrome checks intermittently stalled; browser subprocesses are now
+bounded to 25 seconds. Dedicated secret-scanning, coordinated review and CodeQL
+tools were unavailable. The combat increment is **not released** and the
+finale remains inaccessible until its remaining phases are complete.
+
+Only finished styling from `0864460` was published to web production `main`.
+The existing `desktop-preview-2026.12.31-marcus` is unchanged. See the current
+recovery record in `CONTINUATION.md`; older ledger entries below are historical.
+
 Source: `wojtek0126/Elevator-action-game`.
 Target: `wojtek0126/Elevator-king-desktop`.
 Desktop task: https://github.com/copilot/tasks/62bad460-2d51-49d6-825d-0d5e2e02f7f1

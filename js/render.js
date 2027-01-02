@@ -2480,7 +2480,34 @@
       }));
 
       // elevators
-      s.elevators.forEach((e) => drawElevator(w, s, e, t));
+      const celebration = s.endlessNight?.phase === 'celebrating' ? s.finaleCelebration : null;
+      const celebrationTime = celebration ? 120 - celebration.remaining : 0;
+      const celebrationStage = celebrationTime % 24;
+      const celebrationIds = new Set(celebration ? celebration.pairs.flat() : []);
+      s.elevators.forEach((e) => {
+        const pair = celebration?.pairs[e.idx];
+        if (!pair) return drawElevator(w, s, e, t);
+        const rise = Math.max(0, Math.min(1, (celebrationStage - 5) / 7));
+        const descend = Math.max(0, Math.min(1, (celebrationStage - 18) / 5));
+        const pos = 2 * (rise - descend);
+        const open = celebrationStage < 4 || celebrationStage >= 23 ? 1 : 0;
+        const view = { ...e, pos, doorT: open, riders: celebrationStage >= 4 ? pair : [],
+          loveT: celebrationStage >= 10 && celebrationStage < 20 ? 1 : 0, dateT: 0,
+          falling: false, possessed: false };
+        drawElevator(w, s, view, celebrationTime);
+      });
+      if (celebration && celebrationStage < 4) {
+        celebration.pairs.forEach((pair, index) => {
+          const x = KOE.sim.doorX(index);
+          pair.forEach((id, side) => {
+            const actor = KOE.sim.getAgent(s, id);
+            const distance = Math.max(3, 18 - celebrationStage * 4);
+            const staged = { ...actor, x: x + (side ? distance : -distance), state: 'walk' };
+            if (actor.role) drawCrew(w, staged, feetY(0), celebrationTime);
+            else drawPerson(w, staged, feetY(0), celebrationTime);
+          });
+        });
+      }
 
       s.responders.forEach((r) => {
         if (r.team && r.id !== r.team) return;
@@ -2594,6 +2621,21 @@
           const timer = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
           text(w, timer, toilet.x - 7, y - 9, remaining <= 60 ? '#ff7777' : '#ffcc80');
           text(w, String(captor.hostage.hostageIds.length), toilet.x + 7, y + 7, '#ffcc80');
+        }
+      }
+
+      if (s.roadworks) {
+        const x = Math.round(s.roadworks.x);
+        const y = feetY(C.MIN_FLOOR);
+        px(w, x - 13, y - 10, 25, 7, '#daa520');
+        px(w, x - 5, y - 18, 8, 8, '#d78d29');
+        px(w, x - 3, y - 16, 5, 5, '#a7d6e0');
+        px(w, x - 12, y - 4, 9, 4, '#50535a');
+        px(w, x + 3, y - 5, 10, 5, '#777c80');
+        px(w, x - 2, y - 22, 4, 4, '#e1ae80');
+        px(w, x - 3, y - 23, 6, 2, '#f4c631');
+        if (s.roadworks.phase === 'return') {
+          text(w, 'Opps I forgot to fix over there', Math.max(0, x - 80), y - 29, '#fff3a0');
         }
       }
 
@@ -2757,7 +2799,10 @@
         a.state === 'active' && a.hostage && ['locked', 'negotiating', 'breach'].includes(a.hostage.phase) ?
           a.hostage.hostageIds : []));
       for (const p of s.people) {
+        if (celebrationIds.has(p.id)) continue;
         if (hostageIds.has(p.id)) continue;
+        if (s.incidents.some((inc) => inc.type === 'imperator' &&
+            inc.endlessBoss?.suction?.id === p.id && p.frozenBy === inc.id)) continue;
         if (p.scorecarderCarrier || p.scorecarderShaft) {
           const carrier = s.crew.find((c) => c.id === p.scorecarderCarrier);
           if (p.scorecarderShaft || carrier && !['riding', 'stairs'].includes(carrier.state)) {
@@ -2881,6 +2926,7 @@
       }
       // crew
       for (const c of s.crew) {
+        if (celebrationIds.has(c.id)) continue;
         if (c.state === 'dead' || c.state === 'hidden' || c.state === 'hospital' || c.state === 'riding' ||
             c.state === 'sleeping' || c.state === 'toilet' ||
             c.showerVisit?.phase === 'washing' && c.state === 'idle' && !c.terror) continue;
@@ -4092,6 +4138,23 @@
         px(g, x - 2, y - 11, 4, 3, '#aac16b');
         text(g, Math.ceil(grenade.remaining) + 's', x - 5, y - 20, '#ffb96b');
       }
+      for (const plasma of s.endlessNight?.plasma || []) {
+        const progress = Math.min(1, (3 - plasma.remaining) / 0.6);
+        const x = plasma.fromX + (plasma.x - plasma.fromX) * progress;
+        const y = feetY(plasma.floor) - 4 - Math.sin(progress * Math.PI) * 18;
+        const pulse = Math.floor(t * 10) % 2;
+        px(w, x - 4, y - 4, 9, 9, pulse ? '#336f8f' : '#644694');
+        px(w, x - 2, y - 2, 5, 5, '#6effdd');
+        px(w, x, y - 1, 2, 2, '#eafff8');
+      }
+      for (const venom of s.endlessNight?.venom || []) {
+        const progress = Math.min(1, 1 - venom.remaining / 0.35);
+        const x = venom.fromX + (venom.x - venom.fromX) * progress;
+        const y = feetY(venom.floor) - 16 + progress * 10 - Math.sin(progress * Math.PI) * 5;
+        px(w, x - 2, y - 2, 5, 4, '#769639');
+        px(w, x - 1, y - 1, 2, 2, '#c5d361');
+        px(w, x - Math.sign(venom.x - venom.fromX) * 5, y, 3, 1, '#435c30');
+      }
       for (const grenade of s.valeGrenades || []) {
         const progress = Math.min(1, (3 - grenade.remaining) / 0.65);
         const x = grenade.fromX + (grenade.x - grenade.fromX) * progress;
@@ -4570,6 +4633,61 @@
     function drawIncidentGround(g, s, inc, t) {
       if (inc.hidden || (inc.escortedBy && (inc.person || inc.state === 'riding'))) return;
       if (inc.doorCover) { drawDoorCover(g, s, inc, t); return; }
+      if (['imperator', 'suczygonov'].includes(inc.type)) {
+        const x = Math.round(inc.x);
+        const leap = inc.werewolf?.phase === 'leap' ?
+          Math.sin((1 - inc.werewolf.remaining / 0.6) * Math.PI) * 22 : 0;
+        const y = feetY(inc.floor + (inc.stairsDir || 0) *
+          (inc.stairsT || 0) / T.stairsSecondsPerFloor) - leap;
+        const face = inc.face || 1;
+        g.save();
+        if (inc.type === 'imperator') {
+          g.globalAlpha = inc.hurt > 0 ? 0.9 : 0.7;
+          drawHuman(g, x, y - 2 - Math.floor(t * 3) % 2, [0, 0, 0], 'm', {
+            skin: '#a8edbb', shirt: '#563b73', pants: '#36425a', hair: '#e2e4da',
+            face, profile: inc.moving, walk: inc.moving ? t * 8 : 0, time: t, seed: inc.id,
+          });
+          px(g, x - 5, y - 27, 11, 3, '#e7c751');
+          for (const offset of [-5, 0, 5]) px(g, x + offset, y - 30, 2, 4, '#ffeb91');
+          const person = s.people.find((p) => p.id === inc.endlessBoss?.suction?.id);
+          if (person) {
+            g.translate(x + face * 8, y - 15);
+            g.rotate(t * 12);
+            drawHuman(g, 0, 0, person.look, person.gender, { lying: true });
+            px(g, -4, -4, 8, 3, '#7ea33d');
+          }
+        } else {
+          const sitting = ['sit', 'eating'].includes(inc.werewolf?.phase);
+          const eating = inc.werewolf?.phase === 'eating';
+          if (sitting) {
+            g.translate(x, y);
+            g.scale(1, 0.72);
+            g.translate(-x, -y);
+          }
+          if (eating) g.translate(Math.floor(t * 7) % 2, 0);
+          const stride = inc.moving ? Math.floor(t * (inc.werewolf?.phase === 'run' ? 16 : 8)) % 2 * 3 : 0;
+          const fur = inc.hurt > 0 ? '#aa645c' : '#52603d';
+          px(g, x - 7, y - 22, 15, 17, fur);
+          px(g, x - 9, y - 19, 3, 13, '#34432f');
+          px(g, x + 7, y - 19, 3, 13, '#34432f');
+          px(g, x - 6 - stride, y - 6, 5, 6, fur);
+          px(g, x + 2 + stride, y - 6, 5, 6, fur);
+          px(g, x - 7, y - 31, 15, 12, fur);
+          px(g, x - 7, y - 35, 4, 6, '#34432f');
+          px(g, x + 4, y - 35, 4, 6, '#34432f');
+          px(g, x + face * 7 - 3, y - 26, 8, 5, '#87936b');
+          px(g, x + face * 5, y - 28, 2, 2, '#ffe76d');
+          px(g, x + face * 9, y - 23, 2, 3, '#ddd1a0');
+          px(g, x - face * 10, y - 14, 5, 3, '#34432f');
+          for (const offset of [-4, 2]) px(g, x + offset, y - 15, 3, 4, '#819348');
+          if (!inc.moving && !eating) px(g, x - face * 4, y - 28, 2, 2, '#ffe76d');
+          drawStains(g, x, y, inc.stains);
+        }
+        g.restore();
+        if (inc.werewolf?.sayT > 0) alienBubble(g, x, y - 39,
+          KOE.locale?.t(inc.werewolf.say) || inc.werewolf.say, '#63863a');
+        return;
+      }
       if (inc.type === 'bastard') {
         const look = KOE.sim.bastardLook(inc);
         const colors = inc.bastard.wave === 2 ?

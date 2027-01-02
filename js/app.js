@@ -39,6 +39,8 @@
   let minePlacementMember = null;
   let lastEventCount = 0;
   let focusedGameOver = null;
+  let celebrationActive = false;
+  let completedCampaignBackup = null;
   let tenantFocus = null;
   let achievementSnapshot = '';
   let achievementFocusId = null;
@@ -401,7 +403,9 @@
 
   function updateHeader() {
     if (document.activeElement !== $('difficulty')) $('difficulty').value = state.difficulty;
-    $('day').textContent = String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
+    $('day').textContent = state.endlessNight ?
+      String(state.day).padStart(2, '0') + ' · ' + locale.t('ENDLESS NIGHT') :
+      String(state.day).padStart(2, '0') + ' / ' + C.TUNING.lastDay;
     $('clock').textContent = sim.clockText(state);
     $('money').textContent = money(state.money);
     $('joy').textContent = Math.floor(state.joyTotal).toLocaleString();
@@ -909,11 +913,11 @@
     $('call-vending').title = 'Requires Vending Service Sync and an available manager. A technician refills each depleted machine in 5 seconds.';
     $('call-star-patrol').disabled = !c || c.role !== 'manager' || unavailable || !!state.over || state.dayEnded || state.won ||
       !state.upgrades.starPatrol ||
-      (!state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0) &&
+      (!state.incidents.some((i) => i.type === 'slimey' || ['bastard', 'imperator', 'suczygonov'].includes(i.type) && i.hp > 0) &&
         (!state.invasion || state.invasion.phase === 'done')) ||
       (!!state.invasion?.patrol && !(state.invasion.patrol.phase === 'gone' &&
         (state.invasion.patrol.retreat ? state.invasion.patrol.t >= 60 :
-          state.incidents.some((i) => i.type === 'slimey' || i.type === 'bastard' && i.hp > 0)))) ||
+          state.incidents.some((i) => i.type === 'slimey' || ['bastard', 'imperator', 'suczygonov'].includes(i.type) && i.hp > 0)))) ||
       state.money < C.TUNING.starPatrolCost;
     $('call-star-patrol').title = 'Requires the Star Patrol improvement, an available manager and an active alien or Bastard encounter. Costs $' + C.TUNING.starPatrolCost + '.';
     $('call-marcus-vale').disabled = !c || c.role !== 'manager' || unavailable || !!state.over ||
@@ -1240,7 +1244,8 @@
             ['bastard1', 'bastard2', 'bastard3', 'ditrichVoss'].includes(inc.identity) ?
               locale.t(({ bastard1: 'Bastard ghost I', bastard2: 'Bastard ghost II',
                 bastard3: 'Bastard ghost III', ditrichVoss: 'Ditrich Voss ghost' })[inc.identity]) :
-              C.GHOST_TIERS[inc.tier].name : sim.incidentName(inc);
+              C.GHOST_TIERS[inc.tier].name : ['imperator', 'suczygonov'].includes(inc.type) ?
+                locale.t(sim.incidentName(inc)) : sim.incidentName(inc);
       const assigned = state.crew.filter((c) =>
         (c.goal?.intent && ((['incident', 'knockout'].includes(c.goal.intent.type) && c.goal.intent.id === inc.id) ||
           (c.goal.intent.type === 'use' && c.goal.intent.inc === inc.id))) ||
@@ -1288,12 +1293,18 @@
         inc.type === 'scumbag' || inc.type === 'marauder' ? ' · ' + (inc.mode || 'roaming') +
           (inc.loot ? ' · Loot: ' + inc.loot : '') +
           (inc.type === 'marauder' ? ' · Stamina: ' + Math.ceil(inc.stamina) + '/100 · Visit: ' + Math.max(0, Math.ceil(C.TUNING.marauderVisitSeconds - inc.age)) + 's left' : '') : '';
-      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(inc.type)) {
+      if (['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard', 'imperator', 'suczygonov'].includes(inc.type)) {
         if (inc.type === 'slimey' && inc.tier > 1) detail += ' · ' + locale.t(['', '', 'Yellow', 'Red', 'Blue'][inc.tier]);
         if (inc.type === 'bastard') detail += ' · ' + locale.t(inc.bastard.weapon);
         detail += ' · HP: ' + (inc.type === 'slimey' ? Math.ceil(inc.hp) : inc.hp) + '/' + (inc.type === 'slimey' ? sim.slimeyMaxHp(inc) :
           inc.type === 'bastard' ? sim.bastardMaxHp(inc) :
+            inc.type === 'imperator' ? 1500 : inc.type === 'suczygonov' ? 6666 :
             inc.type === 'santa' ? 45 : inc.type === 'grinch' ? 75 : inc.type === 'porkhead' ? 50 : 35);
+      }
+      if (inc.type === 'suczygonov') {
+        detail += ' · ' + locale.t(({ walk: 'Walking', run: 'Running', sit: 'Sitting · venom',
+          leap: 'Leaping', hunt: 'Following corpse bait', eating: 'Eating corpse' })[inc.werewolf.phase]);
+        if (inc.werewolf.phase === 'eating') detail += ' · ' + Math.ceil(inc.werewolf.remaining) + 's';
       }
       if (inc.type === 'ghost') {
         const fighters = responder?.kind === 'ghostbusters' && responder.team ?
@@ -1648,6 +1659,7 @@
       button.addEventListener('click', () => {
         const result = owned && key === 'emergencyResponse' ?
           sim.setEmergencyResponse(state, state.emergencyResponseOn === false) :
+          owned && key === 'roadworks' ? sim.callRoadworks(state, selectedCrew) :
           owned && key === 'joyConverter' ? sim.useJoyConversion(state) :
           owned && /^inspiration[1-4]$/.test(key) ?
             sim.useInspiration(state, key) : patrolTraining ? sim.trainPatrolSelfPreservation(state, patrolTrainee?.id) : sim.buyUpgrade(state, key, selectedCrew);
@@ -1664,6 +1676,12 @@
           conversion.usedDay === state.day ? 'USED THIS SHIFT' : 'USE';
         button.disabled = conversion.remaining > 0 || conversion.usedDay === state.day ||
           state.joyTotal < 10 || state.shp <= 0 || !!state.over || state.won || state.dayEnded;
+      }
+      if (owned && key === 'roadworks') {
+        button.textContent = state.roadworks ? 'ROADWORKS UNDERWAY' : 'CALL ROADWORKS';
+        button.disabled = !!state.roadworks || !!state.over || state.won || state.dayEnded ||
+          trainee?.role !== 'manager' || !state.incidents.some((inc) =>
+            inc.type === 'suczygonov' && inc.werewolf?.phase === 'eating');
       }
       (patrolUpgradeKeys.has(key) ? patrolUpgrades : elevatorUpgradeKeys.has(key) ? elevatorUpgrades : list).appendChild(row);
     });
@@ -1797,6 +1815,26 @@
     filterShop();
   }
 
+  function downloadSave(data, day) {
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    try {
+      link.href = url;
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      link.download = 'king-of-elevators-shift-' + day + '-' + timestamp + '-' + id + '.json';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    } finally {
+      link.remove();
+    }
+  }
+
   function showEndCard() {
     const card = $('end-card');
     if (state.over) {
@@ -1805,6 +1843,7 @@
       card.innerHTML = '<div><span class="eyebrow">SHIFT ' + state.over.day + ' · ' + escapeHtml(state.over.clock) + '</span><h2>THE BUILDING HAS FALLEN</h2><p>' + escapeHtml(state.over.text || state.over.reason) + '</p><button id="restart">TRY AGAIN</button></div>';
       card.hidden = false;
       $('restart').addEventListener('click', () => {
+        completedCampaignBackup = null;
         state = sim.createState(undefined, { scorecarder: true });
         minePlacementMember = null;
         tenantFocus = null;
@@ -1826,11 +1865,81 @@
         updateUi();
       });
     } else if (state.won) {
+      const focusedId = card.contains(document.activeElement) ? document.activeElement.id : '';
+      const scrollTop = card.scrollTop;
+      const eligible = state.day === C.TUNING.lastDay && !state.endlessNight;
       card.classList.remove('game-over-card');
       card.classList.add('victory-card');
-      card.innerHTML = '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p><button id="restart">RULE AGAIN</button></div>';
+      card.innerHTML = state.endlessNight?.phase === 'complete' ?
+        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">' +
+        escapeHtml(locale.t('ENDLESS NIGHT COMPLETE')) + '</span><h2>' + escapeHtml(locale.t('THE END')) +
+        '</h2><p>' + escapeHtml(locale.t('The tower is safe.')) + '</p><h3>' +
+        escapeHtml(locale.t('CREDITS')) + '</h3><p>Elevator King<br>Del Wojtas Studio</p><button id="restart">' +
+        escapeHtml(locale.t('RULE AGAIN')) + '</button></div>' :
+        '<div><div class="victory-crown" aria-hidden="true">👑</div><span class="eyebrow">ALL ' + C.TUNING.lastDay + ' SHIFTS COMPLETE</span><h2>CONGRATULATIONS!</h2><p class="victory-title">You are the King of Elevators!</p><p>Through breakdowns, ghosts and countless journeys, you kept the tower moving. The crown is yours.</p><p>' + state.stats.delivered.toLocaleString() + ' trips completed · ' + Math.floor(state.joyTotal).toLocaleString() + ' total joy<br>Final shift bonus: ' + money(state.summary.bonus) + ' / ' + money(sim.bonusCap(state.summary.day)) + '</p>' + (eligible ? '<p>' +
+        escapeHtml(locale.t('Download your completed campaign before continuing to Endless Night.')) +
+        '</p><button id="backup-victory">' + escapeHtml(locale.t('DOWNLOAD COMPLETED SAVE')) +
+        '</button> <button id="continue-endless"' + (completedCampaignBackup?.source === state ? '' : ' disabled') +
+        '>' + escapeHtml(locale.t('CONTINUE TO ENDLESS NIGHT')) + '</button>' : '') +
+        '<p><button id="restart">RULE AGAIN</button></p></div>';
       card.hidden = false;
+      const backupButton = $('backup-victory');
+      if (backupButton) {
+        backupButton.addEventListener('click', () => {
+          let data;
+          try {
+            data = sim.serialize(state);
+            downloadSave(data, state.day);
+          } catch (error) {
+            console.error('Could not download completed campaign:', error);
+            showToast(locale.t('Could not download the completed campaign. Please try again.'));
+            return;
+          }
+          completedCampaignBackup = { source: state, data };
+          updateUi();
+          showToast(locale.t('Download started. Save the file before continuing.'));
+        });
+        $('continue-endless').addEventListener('click', () => {
+          if (completedCampaignBackup?.source !== state || sim.serialize(state) !== completedCampaignBackup.data) {
+            completedCampaignBackup = null;
+            updateUi();
+            showToast(locale.t('The campaign changed. Download a new completed save first.'));
+            return;
+          }
+          if (!window.confirm(locale.t('Have you saved the downloaded campaign? Start Endless Night now?'))) return;
+          let next;
+          try {
+            next = sim.deserialize(completedCampaignBackup.data);
+            const result = sim.continueToEndlessNight(next);
+            if (!result.ok) {
+              showToast(locale.t(result.msg));
+              return;
+            }
+          } catch (error) {
+            console.error('Could not continue completed campaign:', error);
+            showToast(locale.t('Could not continue the completed campaign.'));
+            return;
+          }
+          closeMenu();
+          state = next;
+          completedCampaignBackup = null;
+          minePlacementMember = null;
+          bodySnatchSelection = null;
+          tenantFocus = trackedCctv = trackedCrew = trackedElevator = null;
+          selectPatrol(null);
+          extraSelected.clear();
+          renderer.view.selectedExtra = [];
+          selectedCrew = state.crew[0].id;
+          renderer.view.selected = selectedCrew;
+          renderer.focusFloor(0);
+          paused = false;
+          lastFrame = 0;
+          updateUi();
+          showToast(locale.t('Endless Night begins.'));
+        });
+      }
       $('restart').addEventListener('click', () => {
+        completedCampaignBackup = null;
         state = sim.createState(undefined, { scorecarder: true });
         minePlacementMember = null;
         trackedCctv = null;
@@ -1850,6 +1959,8 @@
         paused = false;
         updateUi();
       });
+      if (focusedId && $(focusedId) && !$(focusedId).disabled) $(focusedId).focus({ preventScroll: true });
+      card.scrollTop = scrollTop;
     } else if (state.dayEnded) {
       const scrollTop = card.scrollTop;
       card.classList.remove('game-over-card');
@@ -2007,9 +2118,9 @@
         '<br>' + (ghost ? '<button type="button" class="small-button" data-focus-ghost="' + ghost.id + '">' +
           escapeHtml(locale.t('FOCUS GHOST')) + '</button> ' : '') +
         '<button type="button" class="small-button" data-purge-coffin="' + (state.casualties.length - 1 - reversedIndex) + '"' +
-        (entry.ghost === 'purged' || state.money < C.TUNING.coffinPurgePrice || state.over || state.won || state.dayEnded ? ' disabled' : '') +
+        (entry.ghost === 'purged' || state.money < sim.coffinPurgePrice(state) || state.over || state.won || state.dayEnded ? ' disabled' : '') +
         '>' + escapeHtml(locale.t(entry.ghost === 'purged' ? 'Purged' : 'Purge Coffin')) +
-        (entry.ghost === 'purged' ? '' : ' · ' + money(C.TUNING.coffinPurgePrice)) + '</button></p>';
+        (entry.ghost === 'purged' ? '' : ' · ' + money(sim.coffinPurgePrice(state))) + '</button></p>';
     }).join('') :
       escapeHtml(locale.t('No casualties'));
     if ($('casualties-list').innerHTML !== casualtiesHtml) $('casualties-list').innerHTML = casualtiesHtml;
@@ -2030,7 +2141,7 @@
   }
 
   function cctvTargets() {
-    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'bastard', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
+    const characters = ['cat', 'intruder', 'robber', 'bum', 'scumbag', 'marauder', 'disruptor', 'daniel', 'blobfish', 'dick', 'porkhead', 'santa', 'grinch', 'bastard', 'imperator', 'suczygonov', 'ghost', 'shadow', 'towerEngineer', 'towerSaboteur'];
     return state.people.map((person) => ({
       key: 'person:' + person.id, agent: person, name: person.name, person: true,
     })).concat(state.incidents.filter((inc) => (characters.includes(inc.type) || inc.sceneVictim) && !inc.hidden).map((inc) => ({
@@ -2554,10 +2665,11 @@
         run: () => { showToast(sim.patrolCommand(state, m.id, { type, kind, target: target.id }).msg); updateCrew(); },
       });
       if (activeTarget) {
-        if (!['slimey', 'bastard'].includes(target.type)) add('npcKnockout', 'Knock out NPC');
-        if (!['slimey', 'bastard'].includes(target.type) && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
-        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard'].includes(target.type)) {
+        if (!['slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type)) add('npcKnockout', 'Knock out NPC');
+        if (!['slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type) && m.rank === 'captain' && m.level >= 3) add('npcIntimidate', 'Intimidate NPC · 20 stamina');
+        if (kind === 'incident' && ['santa', 'grinch', 'porkhead', 'blobfish', 'dick', 'slimey', 'bastard', 'imperator', 'suczygonov'].includes(target.type)) {
           add('npcShoot', ['blobfish', 'dick'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
+            ['imperator', 'suczygonov'].includes(target.type) ? 'Shoot ' + C.INCIDENTS[target.type].name :
             target.type === 'slimey' ? 'Shoot Slimey' : target.type === 'bastard' ? 'Shoot ' + target.bastard.name :
               target.type === 'porkhead' ? 'Shoot Porkhead' : 'Shoot holiday visitor');
         }
@@ -2978,7 +3090,7 @@
     const actions = sim.crewContextActions(state, floor, point.x, selectedCrew, crew?.id);
     if (state.vale && state.upgrades.valeGrenades) {
       const boss = state.incidents.find((inc) => inc.hp > 0 &&
-        (inc.type === 'bastard' || inc.type === 'slimey' && inc.mode !== 'landing') &&
+        (['bastard', 'imperator', 'suczygonov'].includes(inc.type) || inc.type === 'slimey' && inc.mode !== 'landing') &&
         inc.floor === floor && Math.abs(inc.x - point.x) < 20);
       const alien = (state.invasion?.aliens || []).find((a) => a.state === 'active' &&
         !['peselosaurus', 'grumpol'].includes(a.type) && a.floor === floor && Math.abs(a.x - point.x) < 16);
@@ -3061,6 +3173,17 @@
     renderer.resize();
     renderer.view.selected = selectedCrew;
     renderer.focusFloor(0);
+    const lockedAreas = '#world, #context-menu, #staff-section, #crew-section, #casualties-section, ' +
+      '#dispensers-section, #incidents-section, #fleet-section, #shop-section';
+    for (const type of ['click', 'pointerdown', 'pointerup', 'contextmenu', 'keydown', 'change']) {
+      document.addEventListener(type, (event) => {
+        if (state.endlessNight?.phase !== 'celebrating' ||
+            (type === 'keydown' && ['Tab', 'Escape'].includes(event.key)) ||
+            !event.target.closest?.(lockedAreas)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
     let touchStart = null;
     canvas.addEventListener('pointerdown', (event) => {
       tenantFocus = null;
@@ -3289,18 +3412,13 @@
       closeMenu();
     });
     $('save-game').addEventListener('click', () => {
-      const blob = new Blob([sim.serialize(state)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-      link.download = 'king-of-elevators-shift-' + state.day + '-' + timestamp + '-' + id + '.json';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('Save file downloaded.');
+      try {
+        downloadSave(sim.serialize(state), state.day);
+        showToast('Save file downloaded.');
+      } catch (error) {
+        console.error('Could not download save file:', error);
+        showToast(locale.t('Could not download save file. Please try again.'));
+      }
     });
     $('load-game').addEventListener('click', () => $('load-file').click());
     $('load-file').addEventListener('change', async (event) => {
@@ -3321,6 +3439,7 @@
         return;
       }
       if (!window.confirm(locale.t('Load this save? Your current unsaved progress will be replaced.'))) return;
+      completedCampaignBackup = null;
       state = loaded;
       minePlacementMember = null;
       tenantFocus = null;
@@ -3825,13 +3944,23 @@
     const active = !document.hidden && !paused && !state.over && !state.won && !state.dayEnded;
     const performance = performanceControl.sample(now, active);
     renderer.setQuality(performance.quality);
-    if (performance.cleanup && sim.removeOldestMesses(state)) {
+    if (performance.cleanup && state.endlessNight?.phase !== 'celebrating' && sim.removeOldestMesses(state)) {
       const message = 'Low FPS: up to seven oldest messes removed to improve performance.';
       addLog({ kind: 'info', text: message });
       showToast(locale.t(message));
     }
     elapsed += dt;
     if (!paused && !state.over && !state.won && !state.dayEnded) sim.advance(state, dt * speed);
+    const celebrating = state.endlessNight?.phase === 'celebrating';
+    if (celebrating && !celebrationActive) {
+      cancelPendingCanvasTap();
+      dragging = null;
+      closeMenu();
+      tenantFocus = null;
+      trackedCrew = trackedElevator = trackedCctv = null;
+      renderer.focusFloor(0);
+    }
+    celebrationActive = celebrating;
     if (dispenserMenu) {
       const crew = state.crew.find((person) => person.id === dispenserMenu.crew);
       if (dispenserMenu.state !== state || crew?.goal?.intent?.type !== 'dispenserWait' ||
@@ -3859,7 +3988,7 @@
       const next = dispenserQueue.shift();
       if (next.state === state) showDispenserOptions(next.event);
     }
-    const fallingElevator = !state.over && state.elevators.find((e) => e.falling);
+    const fallingElevator = !celebrating && !state.over && state.elevators.find((e) => e.falling);
     if (fallingElevator) {
       tenantFocus = null;
       trackedCctv = null;

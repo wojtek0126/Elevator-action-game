@@ -260,6 +260,7 @@
     animalWatch: { name: 'Animal Watch', price: 450, requires: 'cctv', icon: '🐾', desc: 'Enable individual janitors to spot loose dogs, chickens and reindeer across the tower and catch them. Manual orders take priority.' },
     floorCare: { name: 'Floor Care', price: 600, unlock: 1, icon: '🧽', desc: 'Order any staff member to look after one floor. They go there and handle the jobs they can do: janitors clean messes and jammed toilets, medics treat the injured, technicians fix lights and machines, and guards remove troublemakers. Manual orders take priority.' },
     starPatrol: { name: 'Star Patrol', price: 1500, unlock: 2, icon: '🛸', desc: 'A manager can call the Star Patrol during an alien invasion. Captain Tytus and recruits Piotrek and Michal land Eagle 5 on the roof, then join your roster to be commanded.' },
+    roadworks: { name: 'Roadworks', price: 1500, unlock: 36, icon: '🚧', desc: 'A manager can call a road roller to flatten Suczygonov while he eats in B2.' },
     patrolMinigun: { name: 'Patrol Minigun', price: 600, requires: 'starPatrol', icon: '🔫', desc: 'Star Patrol fires twice as fast. Uses twice the firing stamina.' },
     valeRolls: { name: 'Marcus Vale II: Combat Rolls', price: 300, unlock: 5, icon: '🛡️', desc: 'Marcus automatically avoids 80% of explosion damage with a combat roll costing 6 stamina.' },
     valeRocket: { name: 'Marcus Vale III: Rocket Launcher', price: 600, unlock: 5, requires: 'valeRolls', icon: '🚀', desc: 'Marcus fires animated rockets with a giant explosion and 100 damage per direct hit.' },
@@ -423,6 +424,8 @@
     towerEngineer: { shp: 0, name: 'Marcus Vale', icon: '🔧', role: null, work: 0, desc: 'A tower engineer confronting a saboteur.' },
     slimey: { shp: 0, name: 'Slimey', icon: '👽', role: null, work: 0, desc: 'Big, mean, very ugly and very fat. Slimeys return every seven shifts in stronger groups. Call Marcus Vale or Star Patrol; return their poo grenades within three seconds.' },
     bastard: { shp: 0, name: 'Bastard', icon: '🔫', role: null, work: 0, desc: 'Seven armed troublemakers arrive by helicopter on shift 13. They search the floors, use the toilets in small groups and shoot at people and other combatants.' },
+    imperator: { shp: 0, name: 'Ghost Imperator', icon: '👑', role: null, work: 0, desc: 'The ruler of Endless Night throws plasma grenades and twists visitors in spectral goo. Marcus and Star Patrol can fight him.' },
+    suczygonov: { shp: 0, name: 'Suczygonov', icon: '🐺', role: null, work: 0, desc: 'The 6,666-HP rotten werewolf throws visitors and spits venom while sitting: four-tile range, 60% accuracy, 20 damage. A shaft corpse covered with both Dump-a-pee and Dump-a-poo lures him into a two-minute meal.' },
     towerSaboteur: { shp: 0, name: 'Silas Voss', icon: '⚠️', role: null, work: 0, desc: 'A saboteur pursued by the tower engineer.' },
     cat: { shp: 1, name: 'Lost cat', icon: '🐈', role: 'janitor', work: 3, desc: "Mrs. Kowalska's cat escaped. Catch it for a joy bonus!", bonus: true },
   };

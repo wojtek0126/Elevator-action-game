@@ -1372,6 +1372,178 @@ async function exerciseSlimeyGroup() {
   renderer.draw(state, 0, 0);
 }
 
+async function exerciseEndlessBoss() {
+  const { state, renderer, advance, frame } = window.fixture;
+  const resumed = window.fixture.createState(531);
+  resumed.day = 36;
+  resumed.minutes = KOE.config.TUNING.shiftMinutes - 0.01;
+  advance(resumed, 0.05, { noPeople: true, noIncidents: true });
+  if (!KOE.sim.continueToEndlessNight(resumed).ok) throw new Error('Continuation failed');
+  resumed.minutes = 1140;
+  resumed.money = 100000;
+  Object.assign(state, resumed);
+  advance(state, 0.01, { noPeople: true });
+  const boss = state.incidents.find((inc) => inc.type === 'imperator');
+  if (!boss) throw new Error('Imperator did not appear');
+  state.valeUnlocked = true;
+  const manager = state.crew.find((c) => c.role === 'manager');
+  if (!KOE.sim.callMarcusVale(state, manager.id).ok) throw new Error('Marcus call failed');
+  Object.assign(state.vale, { floor: boss.floor, x: boss.x - 20 });
+  frame(performance.now() + 1000);
+  const card = () => [...document.querySelectorAll('#incident-list .incident-card')]
+    .find((node) => node.textContent.includes(boss.type === 'imperator' ? 'Ghost Imperator' : 'Suczygonov'));
+  if (!card()?.textContent.includes('HP: 1500/1500')) throw new Error('Imperator health missing');
+  const target = document.querySelector('[data-crew-focus="vale-attack-target"]');
+  if (![...target.options].some((option) => option.value === 'incident:' + boss.id)) {
+    throw new Error('Imperator missing from Marcus targets');
+  }
+  state.endlessNight.plasma.push({ id: state.nextId++, floor: boss.floor,
+    x: boss.x - 20, fromX: boss.x, remaining: 2.8 });
+  renderer.focusFloor(boss.floor, boss.x);
+  renderer.draw(state, 0, 0);
+  boss.hp = 1;
+  state.valeShots.push({ floor: boss.floor, x: boss.x, ox: state.vale.x,
+    remaining: 0.01, target: boss.id, hit: true, yOff: 7 });
+  advance(state, 0.05, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 2000);
+  if (!card()?.textContent.includes('HP: 6666/6666')) throw new Error('Werewolf health missing');
+  renderer.draw(state, 0, 0);
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 3000);
+  if (![...document.querySelectorAll('#incident-list .incident-card')]
+    .some((node) => node.textContent.includes('Suczygonow'))) throw new Error('Werewolf localization missing');
+  KOE.locale.setLanguage('en');
+  Object.assign(boss.werewolf, { phase: 'sit', remaining: 6 });
+  state.endlessNight.venom.push({ id: state.nextId++, floor: boss.floor, x: boss.x - 20,
+    fromX: boss.x, target: state.vale.id, remaining: 0.2, hit: false });
+  frame(performance.now() + 4000);
+  if (!card()?.textContent.includes('Sitting · venom')) throw new Error('Sitting venom status missing');
+  renderer.draw(state, 0, 0);
+  Object.assign(boss.werewolf, { phase: 'leap', remaining: 0.3,
+    leap: { fromX: boss.x, toX: boss.x - 20 } });
+  renderer.draw(state, 0, 0);
+  Object.assign(boss.werewolf, { phase: 'walk', remaining: 8, leap: null });
+  const shaft = KOE.sim.doorX(KOE.config.ELEVATORS.findIndex((e) => e.service));
+  KOE.sim.addIncident(state, 'corpse', KOE.config.MIN_FLOOR, shaft, {
+    victim: 'Porkhead', crewVictim: null, sceneVictim: true, timer: null,
+    shaftDropper: manager.id, dumpDone: true, peeDone: true,
+  });
+  Object.assign(boss, { floor: KOE.config.MIN_FLOOR, x: shaft, stairsT: 0 });
+  advance(state, 0.01, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 5000);
+  if (!card()?.textContent.includes('Eating corpse') || !card().textContent.includes('120s')) {
+    throw new Error('Eating timer missing from werewolf card');
+  }
+  renderer.focusFloor(boss.floor, boss.x);
+  renderer.draw(state, 0, 0);
+  if (!KOE.sim.buyUpgrade(state, 'roadworks').ok) throw new Error('Roadworks purchase failed');
+  document.querySelector('[data-crew-focus="crew-' + manager.id + '"]').click();
+  frame(performance.now() + 6000);
+  const roadworks = document.querySelector('[data-upgrade="roadworks"] button');
+  if (!roadworks || roadworks.disabled || !roadworks.textContent.includes('CALL ROADWORKS')) {
+    throw new Error('Manager cannot call Roadworks from its improvement');
+  }
+  roadworks.click();
+  if (!state.roadworks) throw new Error('Roadworks was not called');
+  renderer.draw(state, 0, 0);
+  delete state.roadworks;
+  state.incidents = state.incidents.filter((inc) => inc.id !== boss.id);
+  Object.assign(state.endlessNight, { phase: 'aftermath', bossStage: 'defeated', plasma: [], venom: [] });
+  KOE.sim.step(state, 0, { noPeople: true, noIncidents: true });
+  if (state.endlessNight.phase !== 'celebrating') throw new Error('Celebration did not begin');
+  const crewCount = state.crew.length;
+  document.querySelector('#hire').click();
+  if (state.crew.length !== crewCount) throw new Error('Gameplay controls changed the frozen tower');
+  renderer.focusFloor(0);
+  renderer.draw(state, 0, 0);
+  KOE.sim.step(state, 12, { noPeople: true, noIncidents: true });
+  renderer.draw(state, 0, 0);
+  KOE.sim.step(state, 108, { noPeople: true, noIncidents: true });
+  frame(performance.now() + 7000);
+  if (!state.won || !document.querySelector('#end-card').textContent.includes('CREDITS')) {
+    throw new Error('Finale credits did not appear');
+  }
+  KOE.locale.setLanguage('pl');
+  frame(performance.now() + 8000);
+  if (!document.querySelector('#end-card').textContent.includes('TWÓRCY')) {
+    throw new Error('Finale credits were not localized');
+  }
+}
+
+async function exerciseEndlessContinuation() {
+  const { state, frame } = window.fixture;
+  const sim = KOE.sim;
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  check(!document.querySelector('#continue-endless'), 'continuation offered before victory');
+  state.day = KOE.config.TUNING.lastDay;
+  state.minutes = KOE.config.TUNING.shiftMinutes - 0.01;
+  sim.step(state, 0.05, { noPeople: true, noIncidents: true });
+  check(state.won, 'final shift did not win');
+  frame(performance.now() + 1000);
+  check(document.querySelector('#continue-endless')?.disabled, 'backup was not required');
+  document.querySelector('#backup-victory').focus();
+  frame(performance.now() + 1500);
+  check(document.activeElement.id === 'backup-victory', 'victory refresh lost keyboard focus');
+  KOE.locale.setLanguage('pl');
+  check(KOE.locale.t('CONTINUE TO ENDLESS NIGHT').includes('WIECZNĄ NOC'),
+    'continuation controls are not localized');
+  KOE.locale.setLanguage('en');
+
+  const originalCreateURL = URL.createObjectURL;
+  const originalClick = HTMLAnchorElement.prototype.click;
+  const originalContinue = sim.continueToEndlessNight;
+  let downloaded, filename, continued;
+  URL.createObjectURL = (blob) => { downloaded = blob; return 'blob:completed-campaign'; };
+  HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+  sim.continueToEndlessNight = (copy) => { continued = copy; return originalContinue(copy); };
+  URL.createObjectURL = () => { throw new Error('test download failure'); };
+  document.querySelector('#backup-victory').click();
+  check(document.querySelector('#continue-endless').disabled && state.won, 'failed download allowed continuation');
+  URL.createObjectURL = (blob) => { downloaded = blob; return 'blob:completed-campaign'; };
+  document.querySelector('#backup-victory').click();
+  check(!document.querySelector('#continue-endless').disabled && filename.startsWith('king-of-elevators-shift-36-'),
+    'completed save download did not enable continuation');
+  const backup = await downloaded.text();
+  check(JSON.parse(backup).won && JSON.parse(backup).day === 36, 'backup is not a completed campaign');
+  state.money++;
+  document.querySelector('#continue-endless').click();
+  check(document.querySelector('#continue-endless').disabled, 'changed campaign accepted a stale backup');
+  document.querySelector('#backup-victory').click();
+  const currentBackup = await downloaded.text();
+  window.confirm = () => false;
+  document.querySelector('#continue-endless').click();
+  check(state.won && !continued, 'cancelled confirmation advanced the game');
+  window.confirm = () => true;
+  document.querySelector('#continue-endless').click();
+  check(continued && continued !== state && continued.day === 37 && !continued.won &&
+    continued.endlessNight.phase === 'approach', 'continuation did not create shift 37');
+  check(state.won && sim.serialize(state) === currentBackup, 'original completed campaign changed');
+  check(document.querySelector('#day').textContent.includes('ENDLESS NIGHT'), 'shift 37 label missing');
+  continued.minutes = 1139.9;
+  window.fixture.advance(continued, 0.05, { noPeople: true, noIncidents: true });
+  check(continued.minutes === 1140 && continued.endlessNight.phase === 'night', 'night did not reach 01:00');
+  check(sim.deserialize(sim.serialize(continued)).endlessNight.phase === 'night', 'shift 37 did not survive saving');
+
+  const legacy = JSON.parse(currentBackup);
+  delete legacy.casualties;
+  delete legacy.ghostCredits;
+  delete legacy.ghostMilestones;
+  delete legacy.ghostEncounterDay;
+  const files = new DataTransfer();
+  files.items.add(new File([JSON.stringify(legacy)], 'old-win.json', { type: 'application/json' }));
+  const input = document.querySelector('#load-file');
+  input.files = files.files;
+  input.dispatchEvent(new Event('change'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  check(document.querySelector('#continue-endless')?.disabled, 'old won save did not offer safe continuation');
+  document.querySelector('#backup-victory').click();
+  document.querySelector('#continue-endless').click();
+  check(continued.day === 37 && continued.endlessNight.phase === 'approach', 'old won save did not continue');
+  URL.createObjectURL = originalCreateURL;
+  HTMLAnchorElement.prototype.click = originalClick;
+  sim.continueToEndlessNight = originalContinue;
+}
+
 async function exerciseBastardGrenade() {
   const { state, renderer, frame } = window.fixture;
   state.day = 13;
@@ -1603,7 +1775,7 @@ async function runUiTest(exercise, dataset, windowSize = '1280,900') {
   const profile = path.join(root, '.patrol-ui-chrome-' + process.pid + '-' + dataset);
   try {
     const { stdout } = await promisify(execFile)(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-      '--window-size=' + windowSize, '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024 });
+      '--window-size=' + windowSize, '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { maxBuffer: 8 * 1024 * 1024, timeout: 25000 });
     const attribute = dataset.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
     assert.equal(stdout.match(new RegExp('data-' + attribute + '="([^"]*)"'))?.[1], 'pass');
   } finally {
@@ -2567,6 +2739,14 @@ test('Star Patrol explosives can target bosses and human visitors', { skip: !fs.
 
 test('Slimey group UI displays each color and scaled health', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
   await runUiTest(exerciseSlimeyGroup, 'slimeyGroup');
+});
+
+test('Endless Night bosses render, show health and appear in Marcus controls', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseEndlessBoss, 'endlessBoss');
+});
+
+test('completed and legacy campaigns safely continue to Endless Night', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
+  await runUiTest(exerciseEndlessContinuation, 'endlessContinuation');
 });
 
 test('Marcus grenade action can target a Bastard', { skip: !fs.existsSync(chrome), timeout: 30000 }, async () => {
