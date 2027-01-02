@@ -2,8 +2,16 @@
 
 ## Next feature: alien invasion waves
 
-**Status: shift-10 and shift-24 alien encounters are implemented in
-development, not deployed.** Web shift-10 `c80b1e12a0b47278d68ae47ee32a41c4358c440f`
+**Status: shifts 10 and 24 are deployed on web and included in the desktop
+preview.** Web merge `e29d4c216d45ed38c9ad2e6feba683da1be8a282` was deployed by
+Pages run `53289193362`; direct site access could not be verified because DNS
+resolution failed on this host. Desktop `ef9a3e27ef68823bbc069fd682da8349dab502fb`
+passed Windows workflow `53288952319` and is published as
+[`desktop-preview-2027.01.02-alien-waves`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-alien-waves).
+The installer is 121,069,671 bytes, SHA-256
+`08dd67f6e094981dc8b7a35db6a1b850458b69797475d5e37acaf6a3bfb2cafc`.
+Native Windows installation and a complete manual playthrough remain
+unverified. Web shift-10 `c80b1e12a0b47278d68ae47ee32a41c4358c440f`
 and desktop `675a34b5e3d3be9e1534fd74c825e966ee56da17` add Curvidoodler
 arrival, dialogue, lasers, descent and toilet blow. Web shift-24
 `3953cc2e13d51db8cfb8702d28da77bf1bbd63c0` and desktop
@@ -111,18 +119,17 @@ do not depend on a particular host's local files.
 
 ### Latest owner decision and next implementation
 
-The owner requested deployment of both versions on 2027-01-02. Web production
-merge `0e00453247c9c5ae4406bb1464c9d9b1e554fa25` was deployed by Pages run
-`53220309251`. Direct live-site verification was blocked by DNS on this host.
-Windows workflow `53219974362` passed its tests and built the desktop installer
-from `e5cdb6536085ea810b560d9ca698f076d0a7e38c`.
-
-The new prerelease is
-[`desktop-preview-2027.01.02-endless-night`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-endless-night).
-Its `Elevator-King-1.0.0-Setup.exe` is 121,066,457 bytes, SHA-256
-`19c78af94ff9134c702bc107f5d05363510ab53d28045e64dc8358ba845810b3`.
-The earlier Marcus preview remains available. Native Windows installation and
-a complete manual playthrough have not been verified.
+The owner requested deployment of both versions on 2027-01-02. Web merge
+`e29d4c216d45ed38c9ad2e6feba683da1be8a282` was deployed by Pages run
+`53289193362`. The automatic Pages run required action; the manually
+dispatched run succeeded. Direct live-site verification was blocked by DNS.
+Desktop commit `ef9a3e27ef68823bbc069fd682da8349dab502fb` passed Windows
+workflow `53288952319` (`npm test` and installer packaging) and was published
+as [`desktop-preview-2027.01.02-alien-waves`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-alien-waves).
+Its `Elevator-King-1.0.0-Setup.exe` is 121,069,671 bytes, SHA-256
+`08dd67f6e094981dc8b7a35db6a1b850458b69797475d5e37acaf6a3bfb2cafc`.
+Native Windows installation and a complete manual playthrough remain
+unverified. The preceding Endless Night and Marcus previews remain available.
 
 The boss now appears only after every grave is purged. Roadworks is implemented
 in both versions: a shift-36 improvement (base $1,500, normal price scaling)

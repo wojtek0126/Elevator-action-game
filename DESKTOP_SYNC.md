@@ -10,8 +10,10 @@ profile views. Scoorvivijs chase by stairs, never enter elevators, strike at
 two-tile range for 7 damage with 30% accuracy, and throw close targets for 30
 damage with a 10% visitor-knockout chance. Save state, Polish strings and a
 focused rendering test are included. Related web and desktop regressions
-passed, including desktop detail mode. No manual playthrough, deployment or
-installer was performed. Shift 31 and the Sultan remain.
+passed, including desktop detail mode. The desktop port is included in
+[`desktop-preview-2027.01.02-alien-waves`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-alien-waves),
+built by Windows workflow `53288952319`. Native Windows installation and a
+full manual playthrough remain unverified. Shift 31 and the Sultan remain.
 
 ## Shift-10 Curvidoodler encounter
 
@@ -30,6 +32,18 @@ flip and carried poses. Normal gameplay cannot spawn it yet. The focused
 floor-bound tests and alien renderer regression suites passed on both versions.
 Two unrelated Marcus weapon tests in the web corridor suite also fail on its
 unmodified baseline. The status of the encounter is updated above.
+
+## Alien wave preview (2027-01-02)
+
+Web merge `e29d4c216d45ed38c9ad2e6feba683da1be8a282` was deployed by Pages
+run `53289193362`; the manually dispatched deployment succeeded after the
+automatic run required action. Direct site access was blocked by DNS.
+Desktop commit `ef9a3e27ef68823bbc069fd682da8349dab502fb` passed Windows
+workflow `53288952319` and was released as
+[`desktop-preview-2027.01.02-alien-waves`](https://github.com/wojtek0126/Elevator-king-desktop/releases/tag/desktop-preview-2027.01.02-alien-waves).
+The installer is 121,069,671 bytes; SHA-256
+`08dd67f6e094981dc8b7a35db6a1b850458b69797475d5e37acaf6a3bfb2cafc`.
+Native Windows installation and a full manual playthrough remain unverified.
 
 ## Endless Night release (2027-01-02)
 
