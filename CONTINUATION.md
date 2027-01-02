@@ -30,6 +30,14 @@ Both Curvidoodlers and Scoorvivijs need front and profile views, idle animation
 and moving legs. The owner requested skinny Curvidoodlers and skinny-legged
 red Scoorvivijs with ant-like faces and waving snake tentacles. A visual
 concept preview is not an implemented game sprite.
+All three new alien sprites (including the Sultan) must fit within a single
+floor in all ordinary poses and animation frames, including heads, weapons,
+tentacles and movement. Web and desktop both use `FLOOR_H = 24`; the rendered
+floor surface starts two pixels above the next floor, leaving 22 world pixels
+from corridor ceiling to the feet baseline. Keep the 22-pixel bound under
+transforms, and test front, profile, walking, idle and attack poses in both
+renderers. Speech bubbles, projectiles and explosion effects are separate
+from the character sprite. The concept preview is not proof of game rendering.
 
 - **Shift 10:** six Curvidoodlers, each 200 HP, 20% laser accuracy, 15 damage.
   Their appearance combines a Curvinox body with a smaller Suckodoodler head,
